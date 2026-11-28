@@ -57,6 +57,21 @@ repos:
         language: system
         files: ^\.github/workflows/
         pass_filenames: false
+      - id: hadolint
+        name: hadolint
+        entry: hadolint --config .hadolint.yaml
+        language: system
+        files: (^|/)Dockerfile$
+      - id: check-jsonschema-workflows
+        name: check-jsonschema (GitHub workflows)
+        entry: uv run check-jsonschema --builtin-schema vendor.github-workflows
+        language: system
+        files: ^\.github/workflows/.*\.ya?ml$
+      - id: check-jsonschema-renovate
+        name: check-jsonschema (Renovate)
+        entry: uv run check-jsonschema --builtin-schema vendor.renovate
+        language: system
+        files: (^|/)renovate\.json5?$
       - id: no-copier-rej
         name: no leftover copier .rej files
         entry: found copier rejection files; resolve and delete them
