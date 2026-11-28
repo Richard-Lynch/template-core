@@ -1,7 +1,7 @@
 # template-python-app
 
 The [copier](https://copier.readthedocs.io) template every Richard-Lynch Python repo is generated
-from, and kept in sync with. It owns the tooling (uv, Ruff, Pyrefly, pytest, prek, just, Renovate,
+from, and kept in sync with. It owns the tooling (make, uv, Ruff, Pyrefly, pytest, prek, Renovate,
 the devcontainer, CI callers, repository settings); each repo owns its code. A new template tag
 reaches every repo as a Renovate PR, and that repo's CI decides whether it merges.
 
@@ -23,13 +23,13 @@ Host needs: docker, python3 ≥ 3.12, node (the devcontainer CLI runs through np
 ```bash
 uvx copier copy gh:Richard-Lynch/template-python-app my-service
 cd my-service && git init -b main && git add -A && git commit -m "chore: copier copy" --no-verify
-make up                                   # this checkout's devcontainer; postCreate runs `just setup`
+make up                                   # this checkout's devcontainer; postCreate runs `make setup`
 git add uv.lock && git commit -m "chore: lock"   # hooks run in the devcontainer from here on
 gh repo create Richard-Lynch/my-service --private --source . --push
 make repo-apply                           # rulesets, merge settings, environments, Pages (you, as admin)
 ```
 
-`--no-verify` on the very first commit only: the hooks don't exist until `just setup` has run.
+`--no-verify` on the very first commit only: the hooks don't exist until `make setup` has run.
 From then on every change lands through a PR (the `main` ruleset requires it).
 
 Questions (asked once, stored in `.copier-answers.yml`):
@@ -53,16 +53,15 @@ update, D22): `cooldown_days` (7), `library_pythons` (3.13–3.15), `library_dev
 
 | ID  | File(s)                                                                           | Kind        | What                                                                                                                |
 | --- | --------------------------------------------------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------- |
-| G1  | `Dockerfile` `dev` stage, `.devcontainer/`, `.hadolint.yaml`                      | owned       | uv-managed Python from `.python-version`; uv, just, make, prek, copier, hadolint, git. Digest-pinned base images    |
+| G1  | `Dockerfile` `dev` stage, `.devcontainer/`, `.hadolint.yaml`                      | owned       | uv-managed Python from `.python-version`; uv, make, prek, copier, hadolint, git. Digest-pinned base images    |
 | G2  | `Dockerfile` `prod` stage, `tools/smoke.py`                                       | owned, apps | Non-root service image; the smoke test probes it with `docker exec`                                                 |
-| G3  | `Makefile`, `tools/dev.py`                                                        | owned       | The host entrypoint: `make <recipe>` runs `just <recipe>` in this checkout's devcontainer                           |
-| G4  | `justfile`, `just/*.just`                                                         | owned       | `just check` is the gate. Local recipes go below the justfile marker                                                |
+| G3  | `Makefile`, `make/bridge.mk`, `tools/dev.py`, `tools/make_help.py`, `project.mk` (seeded) | owned | **The one entrypoint** (D63): `make` lists targets, `make check` is the gate; on the host every target runs in this checkout's devcontainer. The project's own targets go in `project.mk` |
 | G5  | `.githooks/`, `.pre-commit-config.yaml`, `sgconfig.yml`, `astgrep/`, `zizmor.yml` | owned       | Hooks run prek in the devcontainer: Ruff, ast-grep, typos, actionlint, zizmor, hadolint, check-jsonschema           |
 | G6  | `pyproject.toml`                                                                  | mixed       | `[project]` is the repo's; `[tool.*]`, `[build-system]` and the dev/docs groups are the template's                  |
 | G7  | `.github/workflows/`                                                              | owned       | Callers of `workflows-python@v1`: `ci`, `drift`; `docs` (has_docs); `release` (libraries)                           |
 | G8  | `.github/rulesets/`, `.github/repo-settings.json`, `tools/repo.py`                | owned       | Rulesets, merge settings, environments and Pages as code: `make repo-check` / `make repo-apply`                     |
 | G9  | `renovate.json5`                                                                  | owned       | Extends `config-renovate:project`, sets the cooldown                                                                |
-| G10 | `.claude/settings.json`; apps: `.mcp.json`, `tools/mcp_stdio.py`                  | owned       | Claude Code: allow `make`/`just`/`uv`/read-only git, deny `.env`; the app's MCP server as a git-rooted stdio bridge |
+| G10 | `.claude/settings.json`; apps: `.mcp.json`, `tools/mcp_stdio.py`                  | owned       | Claude Code: allow `make`/`uv`/read-only git, deny `.env`; the app's MCP server as a git-rooted stdio bridge |
 | G11 | `src/<pkg>/`, `tests/`, `README.md`, `AGENTS.md`, `docs/index.md`, `CHANGELOG.md` | seeded      | The quickstart (below), then the project's own                                                                      |
 | G12 | `src/<pkg>/observability.py`                                                      | owned, apps | structlog + Logfire setup (D19, D33)                                                                                |
 
@@ -89,6 +88,8 @@ The seed is a quickstart: every piece of the stack has a working, tested example
 
 ## Where things run
 
+`make <target>` is the only command anyone types or documents (D63): on the host it runs the
+target in this checkout's devcontainer, inside it runs directly, and CI runs the same targets.
 Every action has one place it runs and one entrypoint, so a person, Claude Code and CI do the same
 thing the same way. The checkout's devcontainer is the environment; the host holds only the
 credentials (git push, `gh`) and the docker daemon.
@@ -97,7 +98,7 @@ credentials (git push, `gh`) and the docker daemon.
 | --- | -------------------------- | ------------------------------------- | ------------------------------------ | ------------------------------------------------------ | ------------------------------------------------------------------------------------- |
 | A1  | Create a repo              | person                                | host                                 | `uvx copier copy`, `gh repo create`, `make repo-apply` | Needs your GitHub credentials                                                         |
 | A2  | Start the environment      | person, editor                        | host → devcontainer                  | `make up`, or the editor's "Reopen in Container"       | One container per checkout, worktrees included                                        |
-| A3  | Run any recipe             | person, Claude Code                   | devcontainer                         | `make <recipe>` (host), `just <recipe>` (inside)       | The tools and versions CI uses (RULE-0077)                                            |
+| A3  | Run any target             | person, Claude Code                   | devcontainer                         | `make <target>`, the same on the host and inside       | The tools and versions CI uses (RULE-0077)                                            |
 | A4  | Edit code                  | person, Claude Code                   | host files, bind-mounted             | editor                                                 | Files live on the host; the container sees them live                                  |
 | A5  | Commit                     | person, Claude Code                   | host or devcontainer                 | `git commit`                                           | `.githooks/pre-commit` runs prek in the devcontainer either way                       |
 | A6  | Push, open a PR            | person, Claude Code                   | host                                 | `git push`, `gh pr create`                             | Credentials stay on the host; `.githooks/pre-push` (Pyrefly) runs in the devcontainer |
@@ -108,12 +109,12 @@ credentials (git push, `gh`) and the docker daemon.
 | A11 | Release (libraries)        | person merges a version bump; Actions | devcontainer builds, runners publish | `release.yml`                                          | The build holds no secret; TestPyPI → PyPI by OIDC; tag and release last              |
 | A12 | Dependency updates         | Renovate                              | GitHub                               | `renovate.json5` → `config-renovate`                   | Automatic on every repo; minor/patch dev deps automerge on green CI                   |
 | A13 | Template updates           | Renovate (copier manager)             | GitHub                               | `.copier-answers.yml`                                  | A PR per template tag; CI decides                                                     |
-| A14 | Drift check                | GitHub Actions, weekly                | devcontainer                         | `drift.yml` → `just drift`                             | Catches a closed or missing template PR                                               |
+| A14 | Drift check                | GitHub Actions, weekly                | devcontainer                         | `drift.yml` → `make drift`                             | Catches a closed or missing template PR                                               |
 | A15 | Repository settings        | person (admin)                        | host                                 | `make repo-check`, `make repo-apply`                   | Needs admin `gh`; CI's token can't read or write rulesets                             |
 | A16 | MCP for Claude Code        | Claude Code                           | host → devcontainer                  | `.mcp.json` → `tools/mcp_stdio.py`                     | Starts this checkout's server if needed; stdio only, no host port                     |
 | A17 | Dev server URLs            | person                                | host                                 | `make urls`                                            | Ports are Docker-assigned on loopback, so checkouts never collide                     |
-| A18 | Prod image smoke           | person, CI                            | devcontainer, host daemon            | `just smoke`                                           | docker-outside-of-docker; the image is tagged per checkout                            |
-| A19 | Change the template        | person, Claude Code                   | this repo's devcontainer             | `just check`, `just e2e`, `just dogfood`               | The same shape as a generated repo (D38)                                              |
+| A18 | Prod image smoke           | person, CI                            | devcontainer, host daemon            | `make smoke`                                           | docker-outside-of-docker; the image is tagged per checkout                            |
+| A19 | Change the template        | person, Claude Code                   | this repo's devcontainer             | `make check`, `make e2e`, `make dogfood`               | The same shape as a generated repo (D38)                                              |
 | A20 | Machine setup              | ansible-mac                           | host                                 | the plays                                              | docker, node, uv (O9), global hooks dispatcher (O17)                                  |
 
 ## Change the template
@@ -121,12 +122,12 @@ credentials (git push, `gh`) and the docker daemon.
 1. Branch, then `make up` (this repo's devcontainer). Edit `template/` or `copier.yml`.
 2. `make check`: prek hooks, the Jinja linter, ast-grep rule tests, Pyrefly and the fast tests. They
    render every answer combination (and hypothesis-generated ones) and run each project's own
-   `just lint`, so they check exactly what the project checks (D43); plus structure, ruleset and
+   `make lint`, so they check exactly what the project checks (D43); plus structure, ruleset and
    update tests, and unit tests of the template-owned tools.
 3. `make e2e`: renders an app and a library, builds each devcontainer on the host daemon and runs
    its full gate as CI does (failing on any warning line); then the app's smoke test, MCP bridge,
    `make` bridge and a worktree, and the library's matrix, build, versioned docs and API-break check.
-4. `just dogfood` after changing a file this repo shares (`tests/test_repo.py` names them).
+4. `make dogfood` after changing a file this repo shares (`tests/test_repo.py` names them).
 5. PR (CI runs gate + e2e), squash merge. Tag `vX.Y.Z`: Renovate opens the copier PR everywhere.
 
 | ID  | Change                                  | Do                                                                                            |
@@ -169,5 +170,5 @@ docs/design/   the design handover this implements
 | --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | O1  | Handover items still open: Pyrefly in PyCharm, Mend Renovate + `--trust`, Renovate on git-tag deps; ty 1.0 is [#2](https://github.com/Richard-Lynch/template-python-app/issues/2) |
 | O9  | Host uv is 0.12.3: [ansible-mac#76](https://github.com/Richard-Lynch/ansible-mac/issues/76) (deferred; only host-side `uv` needs it)                                              |
-| O17 | Hooks on a fresh clone before `just setup`: [ansible-mac#77](https://github.com/Richard-Lynch/ansible-mac/issues/77)                                                              |
+| O17 | Hooks on a fresh clone before `make setup`: [ansible-mac#77](https://github.com/Richard-Lynch/ansible-mac/issues/77)                                                              |
 | O18 | `make repo-apply` enables Pages only once the first docs deploy has created `gh-pages`                                                                                            |

@@ -38,8 +38,8 @@ def healthy() -> bool:
 def main() -> None:
     subprocess.run([*DEV[:-1], "up"], stdin=subprocess.DEVNULL, stdout=sys.stderr, check=True)
     if not healthy():
-        print("starting the dev server (`just serve`) in the devcontainer", file=sys.stderr)
-        quietly("bash", "-c", "setsid nohup just serve > /tmp/serve.log 2>&1 < /dev/null &")
+        print("starting the dev server (`make serve`) in the devcontainer", file=sys.stderr)
+        quietly("bash", "-c", "setsid nohup make serve > /tmp/serve.log 2>&1 < /dev/null &")
         deadline = time.monotonic() + START_TIMEOUT_S
         while not healthy():
             if time.monotonic() > deadline:

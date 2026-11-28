@@ -40,10 +40,10 @@ def test_findings(tmp_path: Path, files: dict[str, str], finding: str) -> None:
         {"a.py.jinja": "x = {{ name }}\n"},
         {"{% if x %}a.py{% endif %}": "plain\n"},
         {"a.toml": "plain = 1\n"},
-        {"just/shared.just": "test *args:\n    pytest {{ args }}\n"},
-        {"{% if x %}lib.just{% endif %}": "build:\n    echo {{ x }}\n"},
+        {"make/bridge.mk": "test:\n\tpytest $(ARGS)\n"},
+        {"{% if x %}lib.mk{% endif %}": "build:\n\tuv build\n"},
     ],
-    ids=["valid-template", "valid-path", "plain-file", "just-braces", "conditional-just"],
+    ids=["valid-template", "valid-path", "plain-file", "make-variables", "conditional-plain-file"],
 )
 def test_near_misses_are_clean(tmp_path: Path, files: dict[str, str]) -> None:
     assert lint(tree(tmp_path, files)) == []

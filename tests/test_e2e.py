@@ -1,6 +1,6 @@
 """Render a project, build its devcontainer and run its gate exactly as CI does.
 
-Slow (image builds + dependency installs). Needs a docker daemon and node: `just e2e` in this
+Slow (image builds + dependency installs). Needs a docker daemon and node: `make e2e` in this
 repo's devcontainer has both. Renders under the pytest basetemp (`.e2e/` in the checkout; see the
 justfile).
 """
@@ -105,9 +105,9 @@ def workspace(
     git(out, "commit", "--quiet", "-m", "copier copy")
     dc = Devcontainer(out)
     try:
-        dc.up()  # developer flow: postCreate `just setup` creates uv.lock
+        dc.up()  # developer flow: postCreate `make setup` creates uv.lock
         assert (out / "uv.lock").is_file()
-        # `just setup` installed the hooks, which run inside the container: commit from there.
+        # `make setup` installed the hooks, which run inside the container: commit from there.
         dc.exec("git", "add", "-A")
         dc.exec(
             "git",
@@ -127,8 +127,8 @@ def workspace(
 
 
 def gate(dc: Devcontainer) -> None:
-    """Run `just check` as CI does: it must pass, print no warnings, and rewrite nothing."""
-    output = dc.exec("just", "check")
+    """Run `make check` as CI does: it must pass, print no warnings, and rewrite nothing."""
+    output = dc.exec("make", "check")
     assert not WARNING.findall(output), "\n".join(m.group(0) for m in WARNING.finditer(output))
     assert_clean(dc.workspace)
 
@@ -201,7 +201,7 @@ def test_app(workspace: Path) -> None:
     gate(dc)
 
     # CI's smoke job: docker-outside-of-docker builds the prod image and probes it.
-    smoke = dc.exec("just", "smoke")
+    smoke = dc.exec("make", "smoke")
     assert "healthz: healthy" in smoke
     assert "mcp: {" in smoke
 
@@ -235,8 +235,8 @@ def test_app(workspace: Path) -> None:
     assert isinstance(result, dict)
     assert result["structuredContent"]["message"] == "Hello, Ada!"
 
-    # `make` on the host runs the recipe in the devcontainer; `make urls` finds the published ports.
-    assert "Available recipes" in host(workspace, "make")
+    # `make` on the host runs the target in the devcontainer; `make urls` finds the published ports.
+    assert "the gate: everything CI checks" in host(workspace, "make")  # `make` alone = help
     assert re.search(r"app \(REST .*\): http://127\.0\.0\.1:\d+", host(workspace, "make", "urls"))
 
 
@@ -272,8 +272,8 @@ def test_a_worktree_gets_its_own_devcontainer_with_working_git(workspace: Path) 
 def test_library(workspace: Path) -> None:
     dc = Devcontainer(workspace)
     gate(dc)
-    dc.exec("just", "test-on", "3.13")
-    dc.exec("just", "build")
+    dc.exec("make", "test-on", "PYTHON=3.13")
+    dc.exec("make", "build")
     built = sorted(p.suffix for p in (workspace / "dist").iterdir() if p.name != ".gitignore")
     assert built == [".gz", ".whl"]
     assert "First release of e2e-library" in dc.exec("python3", "tools/release.py", "notes")
@@ -284,12 +284,12 @@ def test_library(workspace: Path) -> None:
         for who in ("AUTHOR", "COMMITTER")
         for what, value in (("NAME", "t"), ("EMAIL", "t@example.com"))
     ]
-    dc.exec("env", *identity, "just", "docs-deploy", "0.1.0", "latest")
+    dc.exec("env", *identity, "make", "docs-deploy", "VERSION=0.1.0", "ALIAS=latest")
     pages = git(workspace, "ls-tree", "--name-only", "gh-pages")
     assert {"0.1.0", "latest", "versions.json"} <= set(pages.split())
 
     # The API-break check: nothing to compare before a release, a breaking change after one.
-    assert "no release tag yet" in dc.exec("just", "api-check")
+    assert "no release tag yet" in dc.exec("make", "api-check")
     git(workspace, "tag", "v0.1.0")
     data = workspace / "src" / "e2e_library" / "data.py"
     data.write_text(
@@ -298,4 +298,4 @@ def test_library(workspace: Path) -> None:
         )
     )
     with pytest.raises(pytest.fail.Exception, match="api-check"):
-        dc.exec("just", "api-check")
+        dc.exec("make", "api-check")

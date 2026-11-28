@@ -1,6 +1,6 @@
 """Copy the files this repo shares with every generated repo from a fresh render (D38).
 
-Usage: `just dogfood` after changing any of them in template/. tests/test_repo.py fails until then.
+Usage: `make dogfood` after changing any of them in template/. tests/test_repo.py fails until then.
 """
 
 import shutil
@@ -14,7 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 # Rendered as a library named like this repo: byte-identical in both places.
 SHARED = (
     "Dockerfile",
-    "Makefile",
+    "make/bridge.mk",
+    "tools/make_help.py",
     ".python-version",
     ".claude/settings.json",
     ".githooks/pre-commit",

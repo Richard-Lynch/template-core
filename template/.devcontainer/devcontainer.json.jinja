@@ -10,7 +10,7 @@
   "workspaceFolder": "${localWorkspaceFolder}",
   "remoteUser": "dev",
 {%- if kind == 'app' %}
-  // The host's docker daemon (socket + CLI), for `just smoke`: builds and runs the prod image.
+  // The host's docker daemon (socket + CLI), for `make smoke`: builds and runs the prod image.
   "features": {
     "ghcr.io/devcontainers/features/docker-outside-of-docker:1": { "moby": false }
   },
@@ -24,14 +24,13 @@
 {%- if ports %}
   "runArgs": [{% for port in ports %}"--publish", "127.0.0.1::{{ port }}"{% if not loop.last %}, {% endif %}{% endfor %}],
 {%- endif %}
-  "postCreateCommand": "just setup",
+  "postCreateCommand": "make setup",
   "customizations": {
     "vscode": {
       "extensions": [
         "charliermarsh.ruff",
         "meta.pyrefly",
         "ms-python.python",
-        "nefrob.vscode-just-syntax",
         "tamasfe.even-better-toml"
       ],
       "settings": {

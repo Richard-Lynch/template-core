@@ -7,8 +7,9 @@ managed by template-python-app.
     python3 tools/dev.py down              remove this checkout's devcontainer (keeps volumes)
     python3 tools/dev.py urls              host URLs of the dev servers' published ports
 
-`make <recipe>` is `dev.py run just <recipe>`, so a person, Claude Code or a git hook on the host
-runs exactly what CI runs. Inside the devcontainer (IN_DEVCONTAINER=1) `run` runs it directly.
+On the host, `make <target>` is `dev.py run make <target>` (make/bridge.mk), so a person, Claude
+Code or a git hook runs exactly what CI runs. Inside the devcontainer (IN_DEVCONTAINER=1) `run`
+runs the command directly.
 Each checkout, git worktrees included, gets its own container: it is found by the devcontainer
 CLI's `devcontainer.local_folder` label. A worktree's git metadata lives in the main checkout, so
 that directory is mounted at its host path too. Stdlib only; needs docker and the devcontainer CLI

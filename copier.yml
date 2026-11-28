@@ -80,11 +80,12 @@ _skip_if_exists:
   - AGENTS.md
   - CLAUDE.md
   - _typos.toml
+  - project.mk
   - docs/index.md
   - "src/{{ package_name }}/**"
   - "!src/{{ package_name }}/observability.py"
   - tests/**
 
 _message_after_copy: |
-  Next: open {{ project_name }} in its devcontainer (postCreate runs `just setup`),
-  then commit uv.lock. Everything else: `just` lists the recipes.
+  Next, in {{ project_name }}: git init, then `make up` (builds the devcontainer; postCreate runs
+  `make setup`) and commit uv.lock. `make` lists every target.

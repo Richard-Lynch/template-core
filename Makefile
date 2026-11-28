@@ -1,18 +1,41 @@
-# managed by template-python-app: the host entrypoint (D12, O15). `make <recipe>` runs `just <recipe>` in
-# this checkout's devcontainer via tools/dev.py (started if needed), so the host needs only docker,
-# python3 and the devcontainer CLI or npx. Inside the devcontainer it runs just directly.
-# Host-only targets (they act on this checkout's container or on GitHub as you) are listed first.
-# Every goal is phony, so a file named like a target can never shadow it (TRAP-0017).
-.DEFAULT_GOAL := default
-HOST_TARGETS := up down urls repo-check repo-apply
-.PHONY: default $(HOST_TARGETS) $(filter-out $(HOST_TARGETS),$(MAKECMDGOALS))
+# template-python-app's own targets. Same entrypoint as every generated repo (D63): `make` lists
+# them, `make check` is the gate, and on the host every target runs in this repo's devcontainer.
+include make/bridge.mk
 
-up down urls:
-	@python3 tools/dev.py $@
-repo-check:
-	@python3 tools/repo.py check
-repo-apply:
-	@python3 tools/repo.py apply
+ifeq ($(IN_DEVCONTAINER),1)
+.PHONY: setup check fix lint types test e2e dogfood render upgrade
 
-default $(filter-out $(HOST_TARGETS),$(MAKECMDGOALS)):
-	@python3 tools/dev.py run just $(if $(filter default,$@),,$@) $(ARGS)
+setup: ## install dependencies and the git hooks (the devcontainer's postCreateCommand)
+	uv sync --all-groups
+	git config core.hooksPath .githooks
+
+check: lint types test ## the gate: lint, types, fast template tests (no docker)
+
+fix: ## format + autofix this repo's Python
+	uv run ruff format
+	uv run ruff check --fix
+
+lint: ## prek hooks over every file, the Jinja sources, the template's ast-grep rule tests
+	prek run --all-files --config .pre-commit-config.yaml
+	uv run python tools/lint_jinja.py
+	uv run ast-grep test --skip-snapshot-tests
+
+types: ## pyrefly
+	uv run pyrefly check
+
+test: ## fast tests: render every answer combination and lint the output; ARGS="-k ..."
+	uv run pytest -m 'not e2e' $(ARGS)
+
+e2e: ## render an app and a library and run their gates in their own devcontainers, as CI does
+	uv run pytest -m e2e -n 0 --basetemp=.e2e $(ARGS)
+
+dogfood: ## copy the files shared with generated repos from a fresh render (D38)
+	uv run python tools/dogfood.py
+
+render: ## render a sample into .render/<name>: ARGS="kind=library has_docs=false"
+	uv run python tools/render.py $(ARGS)
+
+upgrade: ## upgrade this repo's dependencies inside the cooldown, then run the gate
+	uv lock --upgrade
+	$(MAKE) check
+endif

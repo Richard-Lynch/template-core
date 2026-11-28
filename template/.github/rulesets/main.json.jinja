@@ -25,9 +25,9 @@
         "do_not_enforce_on_create": false,
         "strict_required_status_checks_policy": false,
         "required_status_checks": [
-{%- set ns = namespace(checks=["python / just check (devcontainer)", "python / just audit (devcontainer)"]) %}
-{%- if kind == 'app' %}{% set ns.checks = ns.checks + ["python / just smoke (devcontainer)"] %}{% endif %}
-{%- if kind == 'library' %}{% for v in library_pythons %}{% set ns.checks = ns.checks + ["python / just test-on " ~ v ~ " (devcontainer)"] %}{% endfor %}{% endif %}
+{%- set ns = namespace(checks=["python / make check (devcontainer)", "python / make audit (devcontainer)"]) %}
+{%- if kind == 'app' %}{% set ns.checks = ns.checks + ["python / make smoke (devcontainer)"] %}{% endif %}
+{%- if kind == 'library' %}{% for v in library_pythons %}{% set ns.checks = ns.checks + ["python / make test-on " ~ v ~ " (devcontainer)"] %}{% endfor %}{% endif %}
 {%- for check in ns.checks %}
           { "context": "{{ check }}", "integration_id": 15368 }{% if not loop.last %},{% endif %}
 {%- endfor %}

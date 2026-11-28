@@ -41,15 +41,15 @@
         "strict_required_status_checks_policy": false,
         "required_status_checks": [
           {
-            "context": "gate / just check (devcontainer)",
+            "context": "gate / make check (devcontainer)",
             "integration_id": 15368
           },
           {
-            "context": "gate / just audit (devcontainer)",
+            "context": "gate / make audit (devcontainer)",
             "integration_id": 15368
           },
           {
-            "context": "just e2e (devcontainer)",
+            "context": "make e2e (devcontainer)",
             "integration_id": 15368
           }
         ]

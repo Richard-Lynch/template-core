@@ -5,7 +5,7 @@ every answer combination in tests/; this checks the sources themselves:
 
 - every ``*.jinja`` file and every templated path parses with copier's Jinja settings;
 - every ``*.jinja`` file uses Jinja (otherwise it should be a plain file, copied verbatim);
-- no plain file contains copier's Jinja syntax, unless it is a just file (``{{ args }}`` is just's).
+- no plain file contains copier's Jinja syntax (it would be copied unrendered).
 
 Exits non-zero, listing every finding.
 """
@@ -19,8 +19,6 @@ from jinja2 import Environment, StrictUndefined, TemplateSyntaxError
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE = ROOT / "template"
 JINJA = re.compile(r"{{|{%|{#")
-# Plain files whose own syntax uses braces: just recipes interpolate {{ var }} themselves.
-OWN_BRACES = {".just", ""}  # "" = the justfile has no suffix
 
 
 def environment() -> Environment:
@@ -50,10 +48,7 @@ def lint(root: Path) -> list[str]:
                 findings.append(f"{rel}:{exc.lineno}: {exc.message}")
             if not JINJA.search(text):
                 findings.append(f"{rel}: uses no Jinja; drop the .jinja suffix")
-        elif (
-            JINJA.search(text)
-            and Path(path.name.removesuffix("{% endif %}")).suffix not in OWN_BRACES
-        ):
+        elif JINJA.search(text):
             findings.append(f"{rel}: Jinja syntax in a plain file; add the .jinja suffix")
     return findings
 

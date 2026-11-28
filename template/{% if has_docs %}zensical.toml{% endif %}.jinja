@@ -2,7 +2,7 @@
 [project]
 site_name = "{{ project_name }}"
 repo_url = "https://github.com/{{ github_owner }}/{{ project_name }}"
-strict = true # broken links and anchors fail the build (`just docs-build`, part of the gate)
+strict = true # broken links and anchors fail the build (`make docs-build`, part of the gate)
 
 [project.markdown_extensions.pymdownx.superfences]
 custom_fences = [
@@ -18,7 +18,7 @@ docstring_style = "google"
 show_source = false
 show_signature_annotations = true
 
-# Versioned docs (mike fork): `just docs-deploy <version> [alias]`; CI deploys `dev` from main and
+# Versioned docs (mike fork): `make docs-deploy VERSION=<v> [ALIAS=latest]`; CI deploys `dev` from main and
 # each release as `latest`.
 [project.plugins.mike]
 alias_type = "redirect"

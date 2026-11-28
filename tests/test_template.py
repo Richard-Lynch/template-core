@@ -99,8 +99,8 @@ def test_renders_cleanly(project: Project) -> None:
             continue
         text = path.read_text()
         assert "{%" not in text, path
-        # just interpolates {{ var }} itself and GitHub expressions are ${{ }}: both must survive.
-        if path.parent.name != "just" and path.suffix != ".yml":
+        # GitHub expressions are ${{ }}: they must survive.
+        if path.suffix != ".yml":
             assert "{{" not in text, path
         match path.suffix:
             case ".toml":
@@ -160,9 +160,10 @@ def test_expected_files(project: Project) -> None:
     pkg = f"src/{answers.package}"
     library = not answers.app
     expected = {
-        "just/app.just": answers.app,
-        "just/library.just": library,
-        "just/docs.just": answers.docs,
+        "Makefile": True,
+        "make/bridge.mk": True,
+        "project.mk": True,
+        "tools/make_help.py": True,
         "zensical.toml": answers.docs,
         ".github/workflows/docs.yml": answers.docs,
         ".github/workflows/release.yml": library,
@@ -197,17 +198,34 @@ def test_expected_files(project: Project) -> None:
         assert os.access(out / hook, os.X_OK), hook
 
 
-def test_just_recipes_resolve(project: Project) -> None:
-    """Every imported just file exists, and the gate's kind-specific part names real recipes."""
+def make(out: Path, *argv: str) -> str:
+    """Run make in a rendered project as the devcontainer does (IN_DEVCONTAINER=1: run here)."""
+    env = os.environ | {
+        "IN_DEVCONTAINER": "1",
+        "UV_NO_SYNC": "1",
+        "UV_PROJECT_ENVIRONMENT": sys.prefix,
+    }
+    result = subprocess.run(
+        ["make", *argv], cwd=out, env=env, capture_output=True, text=True, check=False
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    return result.stdout
+
+
+def test_make_is_the_one_entrypoint(project: Project) -> None:
+    """`make help` lists the targets; the gate's kind-specific part names real targets (D63)."""
     out, answers = project
-    justfile = (out / "justfile").read_text()
-    imports = re.findall(r'^import "([^"]+)"', justfile, flags=re.MULTILINE)
-    assert imports
-    for imported in imports:
-        assert (out / imported).is_file(), imported
-    (extra,) = re.findall(r"^check-extra:(.*)$", justfile, flags=re.MULTILINE)
-    want = (["docs-build"] if answers.docs else []) + ([] if answers.app else ["api-check"])
-    assert extra.split() == want
+    listed = {line.split()[0] for line in make(out, "help").splitlines()[2:] if line.strip()}
+    want = {"up", "down", "urls", "repo-check", "repo-apply", "help", "setup", "ci", "check", "fix"}
+    want |= {"lint", "types", "test", "test-on", "add", "audit", "upgrade", "drift"}
+    want |= {"serve", "smoke"} if answers.app else {"build", "api-check"}
+    want |= {"docs", "docs-build", "docs-deploy"} if answers.docs else set()
+    assert listed == want
+    extra = ["docs-build"] if answers.docs else []
+    extra += [] if answers.app else ["api-check"]
+    dry_run = make(out, "--dry-run", "check-extra")
+    for target, command in (("docs-build", "zensical build"), ("api-check", "tools/api_check.py")):
+        assert (command in dry_run) is (target in extra), target
 
 
 def test_workflows(project: Project) -> None:
@@ -236,13 +254,13 @@ def test_required_checks_match_the_jobs(project: Project) -> None:
         c["context"]
         for c in rules["required_status_checks"]["parameters"]["required_status_checks"]
     ]
-    want = ["python / just check (devcontainer)", "python / just audit (devcontainer)"]
+    want = ["python / make check (devcontainer)", "python / make audit (devcontainer)"]
     if answers.app:
-        want.append("python / just smoke (devcontainer)")
+        want.append("python / make smoke (devcontainer)")
     else:
         pythons = const("library_pythons")
         assert isinstance(pythons, list)
-        want += [f"python / just test-on {v} (devcontainer)" for v in pythons]
+        want += [f"python / make test-on {v} (devcontainer)" for v in pythons]
     assert contexts == want
     assert rules["pull_request"]["parameters"]["allowed_merge_methods"] == ["squash"]
     environments = read_json5(out / ".github" / "repo-settings.json")["environments"]
@@ -256,7 +274,7 @@ def test_devcontainer(project: Project) -> None:
     out, answers = project
     dc = read_json5(out / ".devcontainer" / "devcontainer.json")
     assert dc["build"] == {"dockerfile": "../Dockerfile", "context": "..", "target": "dev"}
-    assert dc["postCreateCommand"] == "just setup"
+    assert dc["postCreateCommand"] == "make setup"
     assert dc["workspaceFolder"] == "${localWorkspaceFolder}"
     assert "target=${localWorkspaceFolder}" in str(dc["workspaceMount"])
     mounts, run_args = dc["mounts"], dc.get("runArgs", [])
@@ -267,7 +285,7 @@ def test_devcontainer(project: Project) -> None:
     published = re.findall(r"127\.0\.0\.1::(\d+)", " ".join(map(str, run_args)))
     assert [int(p) for p in published] == ports
     assert "forwardPorts" not in dc
-    assert ("features" in dc) is answers.app  # docker-outside-of-docker, for `just smoke`
+    assert ("features" in dc) is answers.app  # docker-outside-of-docker, for `make smoke`
 
 
 def test_claude_code_config(project: Project) -> None:
@@ -291,7 +309,7 @@ def test_claude_code_config(project: Project) -> None:
 
 
 def test_rendered_project_passes_its_own_lint(project: Project) -> None:
-    """Run the rendered project's real `just lint` (its prek hooks, ast-grep rule tests, deptry).
+    """Run the rendered project's real `make lint` (its prek hooks, ast-grep rule tests, deptry).
 
     The checks are the project's own, read from its files: a hook added to the template is exercised
     here with no change to this test, and a tool missing from this repo's dev group fails loudly.
@@ -302,13 +320,14 @@ def test_rendered_project_passes_its_own_lint(project: Project) -> None:
     git(out, "init", "--quiet")
     git(out, "add", "-A")
     env = os.environ | {
+        "IN_DEVCONTAINER": "1",
         "UV_NO_SYNC": "1",
         "UV_PROJECT_ENVIRONMENT": sys.prefix,
         "SKIP": "uv-lock",
         "PREK_HOME": str(out.parent / "prek"),
     }
     result = subprocess.run(
-        ["just", "lint"], cwd=out, env=env, capture_output=True, text=True, check=False
+        ["make", "lint"], cwd=out, env=env, capture_output=True, text=True, check=False
     )
     output = result.stdout + result.stderr
     assert result.returncode == 0, output
@@ -387,14 +406,14 @@ def test_seeded_files_survive_update_and_owned_files_follow(tmp_path: Path) -> N
     git(out, "add", "-A")
     git(out, "commit", "--quiet", "-m", "init")
 
-    shared = tpl / "template" / "just" / "shared.just"
+    shared = tpl / "template" / "make" / "bridge.mk"
     shared.write_text(shared.read_text() + "\n# v1.1 marker\n")
     git(tpl, "commit", "--quiet", "-am", "v1.1")
     git(tpl, "tag", "v1.1.0")
 
     run_update(out, defaults=True, overwrite=True, quiet=True)
 
-    assert "# v1.1 marker" in (out / "just" / "shared.just").read_text()
+    assert "# v1.1 marker" in (out / "make" / "bridge.mk").read_text()
     assert readme.read_text() == "# mine\n"
     assert "local-only/" in gitignore.read_text()
     assert "<<<<<<<" not in gitignore.read_text()

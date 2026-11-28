@@ -13,11 +13,9 @@ WORKDIR /opt/toolchain
 COPY .python-version .
 RUN uv python install --default && chmod -R a+rX /opt/uv-python
 
-# ---- dev: python + uv + just + make + prek + copier + hadolint + git
+# ---- dev: python + uv + make + prek + copier + hadolint + git
 FROM python AS dev
 COPY --from=hadolint /bin/hadolint /usr/local/bin/hadolint
-# renovate: datasource=pypi depName=rust-just
-ARG JUST_VERSION=1.59.0
 # renovate: datasource=pypi depName=prek
 ARG PREK_VERSION=0.5.11
 # renovate: datasource=pypi depName=copier
@@ -27,12 +25,11 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 ENV UV_TOOL_DIR=/opt/uv-tools \
     UV_TOOL_BIN_DIR=/usr/local/bin
-RUN uv tool install "rust-just==${JUST_VERSION}" \
-    && uv tool install "prek==${PREK_VERSION}" \
+RUN uv tool install "prek==${PREK_VERSION}" \
     && uv tool install "copier==${COPIER_VERSION}" \
-    && just --version && prek --version && copier --version && make --version && hadolint --version
+    && prek --version && copier --version && make --version && hadolint --version
 # The bind-mounted checkout belongs to another uid in CI; git must still work in it. Any uid may
-# create the venv and install extra interpreters (`just test-on`). Passwordless sudo is the devcontainer
+# create the venv and install extra interpreters (`make test-on`). Passwordless sudo is the devcontainer
 # convention: features (docker-outside-of-docker's socket proxy) need it. Dev image only, never prod.
 RUN git config --system safe.directory '*' \
     && useradd --create-home --uid 1000 --shell /bin/bash dev \

@@ -11,15 +11,15 @@ Host needs: docker, python3 and node (for the devcontainer CLI). Everything else
 checkout's devcontainer, the same one CI uses. Each checkout and git worktree gets its own.
 
 ```bash
-make up         # build/start the devcontainer (postCreate: `just setup` = deps + git hooks)
-make            # list recipes; `make <recipe>` on the host runs `just <recipe>` in the container
+make up         # build/start the devcontainer (postCreate: `make setup` = deps + git hooks)
+make            # list targets; on the host every target runs in this checkout's container
 make check      # the gate: prek hooks, ast-grep rule tests, deptry, pyrefly, pytest + coverage
 make fix        # format + autofix
 {%- if kind == 'app' %}
 make serve      # dev server (REST /api, OpenAPI /docs, MCP /mcp); `make urls` prints its address
 make smoke      # build the prod image and probe it
 {%- else %}
-make test-on ARGS=3.13   # tests on another interpreter of the support window
+make test-on PYTHON=3.13 # tests on another interpreter of the support window
 make build               # sdist + wheel into dist/
 {%- endif %}
 {%- if has_docs %}

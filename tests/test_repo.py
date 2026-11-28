@@ -21,7 +21,7 @@ def library(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 @pytest.mark.parametrize("path", IDENTICAL)
 def test_shared_file_is_the_rendered_one(library: Path, path: str) -> None:
-    """Same image, entrypoint, hooks and tools as every generated repo: `just dogfood`."""
+    """Same image, entrypoint, hooks and tools as every generated repo: `make dogfood`."""
     assert (TEMPLATE / path).read_text() == (library / path).read_text(), path
 
 

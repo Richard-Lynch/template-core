@@ -1,5 +1,5 @@
 // Same image as every generated repo: the Dockerfile's `dev` stage (kept identical by tests/test_repo.py),
-// plus the host's docker daemon for `just e2e` (node, for the devcontainer CLI, comes from uv.lock), which builds the rendered projects' devcontainers.
+// plus the host's docker daemon for `make e2e` (node, for the devcontainer CLI, comes from uv.lock), which builds the rendered projects' devcontainers.
 // The checkout is mounted at its host path, and the e2e renders inside it, so the nested devcontainers'
 // bind mounts name paths the host daemon can see.
 {
@@ -16,14 +16,13 @@
     "source=uv-cache,target=/cache/uv,type=volume"
   ],
   "containerEnv": { "CHECKOUT_ID": "${devcontainerId}" },
-  "postCreateCommand": "just setup",
+  "postCreateCommand": "make setup",
   "customizations": {
     "vscode": {
       "extensions": [
         "charliermarsh.ruff",
         "meta.pyrefly",
         "ms-python.python",
-        "nefrob.vscode-just-syntax",
         "samuelcolvin.jinjahtml",
         "tamasfe.even-better-toml"
       ],

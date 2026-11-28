@@ -8,7 +8,8 @@ Rules for any agent working in template-python-app. Read [README.md](README.md) 
 - **The gate:** `make check` and `make e2e` must pass before
   work is called done. A template change that is not exercised by a rendered-project test is not done:
   add the assertion to `tests/test_template.py` (fast) or `tests/test_e2e.py` (full gate).
-- **Every operation is a just recipe** (`just --list`); `make <x>` forwards to it.
+- **`make <target>` is the only entrypoint** (`make` lists them), on the host and in the
+  devcontainer alike (D63). Never introduce another runner or document a raw tool command.
 - **`template/` is Jinja source.** Files ending `.jinja` are rendered; everything else is copied
   verbatim. `tools/lint_jinja.py` enforces `.jinja` iff the file uses Jinja. Write template code so the
   rendered output is formatted for any package name (magic trailing commas where a line holds
@@ -17,7 +18,7 @@ Rules for any agent working in template-python-app. Read [README.md](README.md) 
 - **Fleet-wide values are `when: false` constants** (D22); per-repo variation is a question.
 - **Dependency floors** in `pyproject.toml.jinja` are at least `cooldown_days` old (D35).
 - **Dogfood:** files this repo shares with generated repos are byte-identical to a rendered
-  library (`tests/test_repo.py`); after changing one in `template/`, run `just dogfood`.
+  library (`tests/test_repo.py`); after changing one in `template/`, run `make dogfood`.
 - **Scripts are Python** (stdlib where possible); shell only where clearly better (D30).
 - **Suppressions** name the rule and give a reason: `# ruff: ignore[rule-name] why`.
 - Conventional commits on a branch, landed by squash-merged PR (main is protected); record new
