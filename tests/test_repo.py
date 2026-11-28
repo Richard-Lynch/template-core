@@ -1,37 +1,35 @@
-"""This repo dogfoods what it generates: shared files must not drift from the rendered ones."""
+"""This repo dogfoods what it generates: shared files never drift from the rendered ones (D38)."""
 
 import re
 import tomllib
 from pathlib import Path
 
+import pytest
+
 from tests.conftest import TEMPLATE, render
+from tools.dogfood import SHARED
+
+IDENTICAL = SHARED
 
 
-def test_dockerfile_is_the_rendered_library_dockerfile(tmp_path: Path) -> None:
-    """One dev image for the template repo and every generated repo (D26)."""
-    out = render(tmp_path / "p", project_name="template-python-app", kind="library")
-    assert (TEMPLATE / "Dockerfile").read_text() == (out / "Dockerfile").read_text()
+@pytest.fixture(scope="module")
+def library(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return render(
+        tmp_path_factory.mktemp("lib") / "p", project_name="template-python-app", kind="library"
+    )
 
 
-def test_python_version_matches_the_library_dev_python(tmp_path: Path) -> None:
-    out = render(tmp_path / "p", kind="library")
-    assert (TEMPLATE / ".python-version").read_text() == (out / ".python-version").read_text()
+@pytest.mark.parametrize("path", IDENTICAL)
+def test_shared_file_is_the_rendered_one(library: Path, path: str) -> None:
+    """Same image, entrypoint, hooks and tools as every generated repo: `just dogfood`."""
+    assert (TEMPLATE / path).read_text() == (library / path).read_text(), path
 
 
-def test_makefile_shim_matches_except_header(tmp_path: Path) -> None:
-    out = render(tmp_path / "p")
-
+def test_hadolint_config_matches_except_its_header(library: Path) -> None:
     def body(path: Path) -> list[str]:
-        return [line for line in path.read_text().splitlines() if not line.startswith("#")]
+        return path.read_text().splitlines()[1:]
 
-    assert body(TEMPLATE / "Makefile") == body(out / "Makefile")
-
-
-def test_claude_settings_match_the_rendered_library(tmp_path: Path) -> None:
-    out = render(tmp_path / "p", kind="library")
-    assert (TEMPLATE / ".claude" / "settings.json").read_text() == (
-        out / ".claude" / "settings.json"
-    ).read_text()
+    assert body(TEMPLATE / ".hadolint.yaml") == body(library / ".hadolint.yaml")
 
 
 def test_image_tool_pins_match_the_lock() -> None:

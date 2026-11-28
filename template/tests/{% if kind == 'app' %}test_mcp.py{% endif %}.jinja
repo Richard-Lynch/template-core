@@ -46,7 +46,10 @@ async def test_hello_schema(mcp: McpClient) -> None:
 
 async def test_hello_by_name(mcp: McpClient) -> None:
     result = await mcp.call_tool("hello", {"name": "Ada"})
-    assert result.structured_content == {"message": "Hello, Ada!"}
+    assert result.structured_content == {
+        "message": "Hello, Ada!",
+        "issued_at": "2026-01-02T03:04:05Z",
+    }
 
 
 @pytest.mark.parametrize("arguments", [{"name": ""}, {"name": "x" * 101}])
@@ -62,5 +65,5 @@ async def test_tools_delegate_to_the_use_case_port() -> None:
     async with Client(build_mcp_server(use_cases)) as client:
         result = await client.call_tool("hello", {"name": "Ada"})
 
-    assert result.structured_content == {"message": "recorded"}
+    assert result.structured_content == {"message": "recorded", "issued_at": "2026-01-02T03:04:05Z"}
     assert use_cases.requests == [HelloRequest(name="Ada")]

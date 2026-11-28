@@ -12,7 +12,11 @@ concurrency:
 jobs:
   gate:
     # `just check` in this repo's devcontainer: lint, types, fast tests over every answer combination
-    uses: Richard-Lynch/ci/.github/workflows/python.yml@v1
+    uses: Richard-Lynch/workflows-python/.github/workflows/python.yml@v2
+    # The ceiling for the called jobs; only the image-cache job (pushes to main) writes packages.
+    permissions:
+      contents: read
+      packages: write
     with:
       fetch-depth: 0 # copier renders this repo from its own git history
 
@@ -22,16 +26,15 @@ jobs:
     name: just e2e (devcontainer)
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0 # copier renders this repo from its own git history
-      - uses: devcontainers/ci@513af61f4de4f75d37e4438f184ba4358f0fc1ca # v0.3.1900000450
+      - uses: Richard-Lynch/workflows-python/.github/actions/devcontainer-run@v2
         with:
-          push: never
-          env: |
-            CI=true
-            UV_LOCKED=1
-            GH_TOKEN=${{ github.token }}
-          runCmd: just e2e
+          run: just e2e
+          env: GH_TOKEN=${{ github.token }}

@@ -1,10 +1,16 @@
 # managed by template-python-app: docs recipes
 
-# serve the docs with live reload
+# serve the docs with live reload on :8001 (`make urls` for the host address)
 [group('docs')]
 docs:
     uv run zensical serve --dev-addr 0.0.0.0:8001
 
+# build the site strictly (broken links fail) into site/
 [group('docs')]
 docs-build:
-    uv run zensical build --clean
+    uv run zensical build --clean --strict
+
+# commit version VERSION (and move ALIAS, e.g. latest) to the local gh-pages branch with mike; CI pushes it
+[group('docs')]
+docs-deploy version alias="":
+    uv run mike deploy --update-aliases {{ version }} {{ alias }}

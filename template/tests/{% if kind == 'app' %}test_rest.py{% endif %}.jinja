@@ -1,8 +1,10 @@
-"""HTTP adapter and contract."""
+"""HTTP adapter and contract: dirty-equals for shapes, inline-snapshot for the OpenAPI document."""
 
 import pytest
+from dirty_equals import IsDatetime, IsPartialDict, IsStr
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from inline_snapshot import snapshot
 
 from {{ package_name }}.adapters.rest import build_router
 from {{ package_name }}.domain.models import HelloRequest
@@ -11,16 +13,17 @@ from tests.conftest import RecordingUseCases
 
 def test_healthz(client: TestClient) -> None:
     r = client.get("/healthz")
+    assert (r.status_code, r.json()) == (200, {"status": "ok"})
+
+
+@pytest.mark.parametrize(
+    ("params", "message"),
+    [({}, "Hello, world!"), ({"name": "Ada"}, "Hello, Ada!")],
+)
+def test_hello(client: TestClient, params: dict[str, str], message: str) -> None:
+    r = client.get("/api/hello", params=params)
     assert r.status_code == 200
-    assert r.json() == {"status": "ok"}
-
-
-def test_hello_defaults_to_the_world(client: TestClient) -> None:
-    assert client.get("/api/hello").json() == {"message": "Hello, world!"}
-
-
-def test_hello_by_name(client: TestClient) -> None:
-    assert client.get("/api/hello", params={"name": "Ada"}).json() == {"message": "Hello, Ada!"}
+    assert r.json() == {"message": message, "issued_at": IsDatetime(iso_string=True)}
 
 
 @pytest.mark.parametrize(
@@ -34,13 +37,12 @@ def test_hello_by_name(client: TestClient) -> None:
 def test_invalid_query_is_422(client: TestClient, params: dict[str, str], loc: list[str]) -> None:
     r = client.get("/api/hello", params=params)
     assert r.status_code == 422
-    assert [d["loc"] for d in r.json()["detail"]] == [loc]
+    assert r.json() == {"detail": [IsPartialDict(loc=loc, msg=IsStr(), type=IsStr())]}
 
 
 def test_unknown_route_is_a_json_404(client: TestClient) -> None:
     r = client.get("/api/nope")
-    assert r.status_code == 404
-    assert r.json() == {"detail": "Not Found"}
+    assert (r.status_code, r.json()) == (404, {"detail": "Not Found"})
 
 
 def test_router_delegates_to_the_use_case_port() -> None:
@@ -48,14 +50,68 @@ def test_router_delegates_to_the_use_case_port() -> None:
     app = FastAPI()
     app.include_router(build_router(use_cases))
 
-    assert TestClient(app).get("/api/hello", params={"name": "Ada"}).json() == {
-        "message": "recorded"
-    }
+    reply = TestClient(app).get("/api/hello", params={"name": "Ada"}).json()
+
+    assert reply["message"] == "recorded"
     assert use_cases.requests == [HelloRequest(name="Ada")]
 
 
-def test_openapi_documents_the_contract(client: TestClient) -> None:
+def test_openapi_contract(client: TestClient) -> None:
+    """The published contract. After a deliberate change: `just test --inline-snapshot=fix -n0`."""
     spec = client.get("/openapi.json").json()
-    assert set(spec["paths"]) == {"/healthz", "/api/hello"}
-    ok = spec["paths"]["/api/hello"]["get"]["responses"]["200"]["content"]["application/json"]
-    assert ok["schema"] == {"$ref": "#/components/schemas/Greeting"}
+    assert spec["paths"]["/api/hello"] == snapshot(
+        {
+            "get": {
+                "tags": ["hello"],
+                "summary": "Hello",
+                "operationId": "hello_api_hello_get",
+                "parameters": [
+                    {
+                        "name": "name",
+                        "in": "query",
+                        "required": False,
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 100,
+                            "description": "Who to greet.",
+                            "default": "world",
+                            "title": "Name",
+                        },
+                        "description": "Who to greet.",
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {"$ref": "#/components/schemas/Greeting"}
+                            }
+                        },
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {"$ref": "#/components/schemas/HTTPValidationError"}
+                            }
+                        },
+                    },
+                },
+            }
+        }
+    )
+    assert spec["components"]["schemas"]["Greeting"] == snapshot(
+        {
+            "properties": {
+                "message": {"type": "string", "title": "Message"},
+                "issued_at": {"type": "string", "format": "date-time", "title": "Issued At"},
+            },
+            "additionalProperties": False,
+            "type": "object",
+            "required": ["message", "issued_at"],
+            "title": "Greeting",
+            "description": "A greeting, stamped with when it was issued (UTC).",
+        }
+    )

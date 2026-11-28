@@ -1,0 +1,44 @@
+"""Command line: `{{ project_name }} --help` (D18: Typer, Annotated options, keyword-only flags)."""
+{%- if kind == 'app' %}
+
+from typing import Annotated
+{%- endif %}
+
+import typer
+{%- if kind == 'app' %}
+import uvicorn
+{%- endif %}
+
+from {{ package_name }} import __version__
+
+app = typer.Typer(no_args_is_help=True)
+
+
+@app.callback()
+def main() -> None:
+    """{{ description | trim('.') }}."""
+
+
+@app.command()
+def version() -> None:
+    """Print the version."""
+    typer.echo(__version__)
+{%- if kind == 'app' %}
+
+
+@app.command()
+def serve(
+    *,
+    host: Annotated[str, typer.Option(help="Interface to bind.")] = "127.0.0.1",
+    port: Annotated[int, typer.Option(help="Port to listen on.")] = 8000,
+    reload: Annotated[bool, typer.Option(help="Restart on source changes.")] = False,
+) -> None:
+    """Run the HTTP + MCP server."""
+    uvicorn.run(
+        "{{ package_name }}.main:app",
+        host=host,
+        port=port,
+        reload=reload,
+        reload_dirs=["src"] if reload else None,
+    )
+{%- endif %}

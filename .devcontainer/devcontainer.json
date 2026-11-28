@@ -12,9 +12,10 @@
     "ghcr.io/devcontainers/features/docker-outside-of-docker:1": { "moby": false }
   },
   "mounts": [
-    "source=template-python-app-venv,target=/opt/venv,type=volume",
+    "source=venv-${devcontainerId},target=/opt/venv,type=volume",
     "source=uv-cache,target=/cache/uv,type=volume"
   ],
+  "containerEnv": { "CHECKOUT_ID": "${devcontainerId}" },
   "postCreateCommand": "just setup",
   "customizations": {
     "vscode": {

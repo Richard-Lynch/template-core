@@ -3,6 +3,7 @@ set dotenv-load
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
 # list recipes
+[default]
 default:
     @just --list --unsorted
 
@@ -10,7 +11,7 @@ default:
 [group('setup')]
 setup:
     uv sync --all-groups
-    prek install --config .pre-commit-config.yaml
+    git config core.hooksPath .githooks
 
 # the gate: lint, types, fast template tests (no docker)
 [group('dev')]
@@ -45,6 +46,11 @@ test *args:
 [group('dev')]
 e2e *args:
     uv run pytest -m e2e -n 0 --basetemp=.e2e {{ args }}
+
+# copy the files this repo shares with generated repos from a fresh render (D38)
+[group('template')]
+dogfood:
+    uv run python tools/dogfood.py
 
 # render a sample project into .render/<name> to look at, e.g. `just render kind=library`
 [group('template')]

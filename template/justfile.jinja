@@ -5,4 +5,8 @@ import "just/{{ kind }}.just"
 import "just/docs.just"
 {%- endif %}
 
+# the gate's kind-specific part (`just check` runs it last)
+[private]
+check-extra:{% if has_docs %} docs-build{% endif %}{% if kind == 'library' %} api-check{% endif %}
+
 # --- project-specific recipes below ---

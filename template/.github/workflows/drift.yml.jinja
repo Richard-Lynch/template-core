@@ -8,4 +8,7 @@ permissions:
   contents: read
 jobs:
   template:
-    uses: {{ github_owner }}/ci/.github/workflows/drift.yml@{{ ci_ref }}
+    uses: {{ github_owner }}/{{ workflows_repo }}/.github/workflows/drift.yml@{{ workflows_ref }}
+    permissions:
+      contents: read
+      packages: read

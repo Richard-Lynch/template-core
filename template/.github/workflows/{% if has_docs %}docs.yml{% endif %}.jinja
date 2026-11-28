@@ -1,0 +1,19 @@
+# managed by template-python-app: publish the `dev` docs from main (D13). Releases publish their own
+# version as `latest` from release.yml.
+name: docs
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: docs
+  cancel-in-progress: false
+jobs:
+  deploy:
+    uses: {{ github_owner }}/{{ workflows_repo }}/.github/workflows/docs.yml@{{ workflows_ref }}
+    permissions:
+      contents: write
+      packages: read
+    with:
+      version: dev

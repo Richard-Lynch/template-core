@@ -2,16 +2,17 @@
 set dotenv-load
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
-# list recipes
+# list recipes (`[default]`: the justfile's own recipes must not become the default)
+[default]
 default:
     @just --list --unsorted
 
-# install dependencies and the git hooks; the devcontainer's postCreateCommand.
 # Locally this creates/refreshes uv.lock; CI sets UV_LOCKED=1, so a stale lock fails here instead.
+# install dependencies and the git hooks (the devcontainer's postCreateCommand)
 [group('setup')]
 setup:
     uv sync --all-groups
-    prek install
+    git config core.hooksPath .githooks
 
 # what CI runs: install exactly what uv.lock pins, then the gate
 [group('dev')]
@@ -21,7 +22,7 @@ ci:
 
 # the gate: everything CI checks
 [group('dev')]
-check: lint types test
+check: lint types test check-extra
 
 # format + autofix
 [group('dev')]
@@ -49,6 +50,11 @@ test *args:
 [group('dev')]
 test-on python *args:
     UV_PROJECT_ENVIRONMENT=/tmp/venv-{{ python }} uv run --locked --all-groups --python {{ python }} pytest {{ args }}
+
+# add dependencies (inside the cooldown), e.g. `make add ARGS=httpx2` or `just add --dev x`
+[group('deps')]
+add +packages:
+    uv add {{ packages }}
 
 [group('deps')]
 audit:

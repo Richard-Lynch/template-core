@@ -10,7 +10,9 @@ requires-python = "==3.14.*"
 dev = [
   "actionlint-py>=1.7",
   "ast-grep-cli>=0.51",
+  "check-jsonschema>=0.39",
   "copier>=9.19",
+  "hypothesis>=6.170",
   "deptry>=0.25",
   "json5>=0.12",
   "nodejs-wheel>=24.19", # node + npx for the devcontainer CLI in `just e2e`, pinned by uv.lock
@@ -57,7 +59,9 @@ ban-relative-imports = "all"
 [tool.ruff.lint.per-file-ignores]
 # Tests and tools drive git, docker and the devcontainer CLI by fixed argv: S603/S607 are the point.
 "tests/**" = ["ANN", "ARG", "D", "FBT", "PLR2004", "S101", "S603", "S607", "SLF001"]
-"tools/**" = ["INP001", "T20"]
+# Standalone stdlib scripts, as in template/: fixed argv, print is output, asserts narrow JSON.
+"tools/**" = ["INP001", "S101", "S603", "S606", "S607", "T20", "TID251"]
+".githooks/*" = ["INP001", "S606"]
 
 [tool.ruff.format]
 docstring-code-format = true
