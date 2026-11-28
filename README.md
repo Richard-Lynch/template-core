@@ -131,9 +131,8 @@ included, runs in the devcontainer.
 | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | O1–O8 | From the design handover: Pyrefly in PyCharm, respx vs httpx2, Mend Renovate + `--trust`, `uv audit` flag, Zensical strict build, Renovate on git-tag deps, ty 1.0. (O4, action majors, is resolved: all pinned to current releases by SHA, D40) |
 | O9    | Host uv is 0.12.3: [ansible-mac#76](https://github.com/Richard-Lynch/ansible-mac/issues/76). Then set `required-version = ">=0.13"` here |
-| O10   | Not yet run on GitHub: create the three repos, set `ci`'s Actions access to "repositories owned by the user", tag `ci@v1` and `template-python-app@v1.0.0`                        |
 | O12   | No devcontainer image cache in CI yet (`devcontainers/ci` `cacheFrom` needs a registry push, which needs a write token outside PR jobs)                                           |
-| O13   | `drift.yml` needs read access to this repo if it stays private                                                                                                                    |
+| O13   | `drift.yml` runs `copier check-update` against this private repo: generated repos need read access to it (a token or deploy key) |
 | O14   | Apply `<type>-<slug>` to `ci` and `renovate-config`? (e.g. `workflows-python`, `config-renovate`)                                                                                 |
 | O15   | Claude Code runs on the host, where just/prek/uv 0.13 are missing: run it in the devcontainer (Claude Code devcontainer feature) or wrap commands in `devcontainer exec` |
 | O16   | Fixed dev ports (8000, 8001) collide across worktrees on the host: per-checkout derived port (proposal P1) |
