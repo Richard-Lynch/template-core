@@ -1,0 +1,155 @@
+# [project] and the runtime dependencies are the project's. Every [tool.*] table, [build-system]
+# and the dev/docs groups are managed by template-python-app: change them in the template (F3).
+[project]
+name = "{{ project_name }}"
+version = "0.1.0"
+description = "{{ description }}"
+readme = "README.md"
+{%- if kind == 'app' %}
+requires-python = "=={{ python_version }}.*"
+dependencies = [
+  "fastapi>=0.165",
+  "fastmcp>=4.2",
+  "logfire>=6.0",
+  "mcp>=2.3",
+  "pydantic>=2.14",
+  "pydantic-settings>=2.16",
+  "starlette>=1.10",
+  "structlog>=26.1",
+  "uvicorn>=0.54",
+]
+{%- else %}
+requires-python = ">={{ library_pythons[0] }}"
+classifiers = [
+  "Programming Language :: Python :: 3 :: Only",
+{%- for v in library_pythons %}
+  "Programming Language :: Python :: {{ v }}",
+{%- endfor %}
+  "Typing :: Typed",
+]
+dependencies = []
+{%- endif %}
+
+[dependency-groups]
+dev = [
+  "actionlint-py>=1.7",
+  "ast-grep-cli>=0.51",
+  "deptry>=0.25",
+  "dirty-equals>=0.11",
+  "hypothesis>=6.170",
+  "inline-snapshot>=0.37",
+  "pyrefly>=1.5",
+  "pytest>=9.2",
+  "pytest-cov>=7.1",
+  "pytest-randomly>=5.1",
+  "pytest-xdist>=3.8",
+  "ruff>=0.17",
+  "time-machine>=3.6",
+  "typos>=1.52",
+  "zizmor>=1.32",
+]
+{%- if has_docs %}
+docs = ["mkdocstrings-python>=2.0", "zensical>=0.1"]
+{%- endif %}
+
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv]
+required-version = ">=0.13"
+exclude-newer = "{{ cooldown_days }} days" # cooldown; equals renovate minimumReleaseAge (D2)
+{%- if has_docs %}
+default-groups = ["dev", "docs"]
+{%- endif %}
+
+[tool.uv.build-backend]
+module-name = "{{ package_name }}"
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+  "COM812", # formatter owns trailing commas
+  "CPY",    # no copyright headers
+  "D1",     # missing-docstring family: docstrings where they add something
+  "FIX",    # TODOs allowed when TD-compliant
+  "ISC001", # formatter owns implicit string concatenation
+  "TC",     # FastAPI, FastMCP and Pydantic read annotations at runtime; on 3.14 (lazy annotations)
+            # TC would move their imports under TYPE_CHECKING and break them (D25)
+]
+preview = true
+explicit-preview-rules = true
+extend-select = ["DOC", "RUF100", "RUF103", "RUF105", "RUF106"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"datetime.datetime.utcnow".msg = "Use datetime.now(UTC)"
+"httpx".msg = "Use httpx2 (httpx is unmaintained)"
+"os.environ".msg = "Read config via Settings (pydantic-settings)"
+"os.getenv".msg = "Read config via Settings (pydantic-settings)"
+"pandas".msg = "Use polars (pandas only at library boundaries)"
+"requests".msg = "Use httpx2"
+"typing.cast".msg = "No cast: narrow with isinstance or validate with a model"
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.pylint]
+max-args = 6
+max-branches = 12
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Header", "fastapi.Path", "fastapi.Query"]
+
+[tool.ruff.lint.pep8-naming]
+classmethod-decorators = ["pydantic.field_validator", "pydantic.model_validator"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["ANN", "ARG", "D", "FBT", "PLR2004", "S101", "SLF001"]
+"**/cli.py" = ["T20"]
+"scripts/**" = ["INP001", "T20"] # standalone scripts: not a package; print is their output
+
+[tool.ruff.format]
+docstring-code-format = true
+
+[tool.pyrefly]
+search-path = ["src", "."] # `tests` is importable, as under pytest
+project-includes = ["src", "tests"{% if kind == 'app' %}, "scripts"{% endif %}]
+
+[tool.pyrefly.errors]
+deprecated = "error" # warnings do not fail a check, so promote the ones that matter
+
+[tool.pytest]
+minversion = "9.0"
+strict = true
+testpaths = ["tests"]
+addopts = ["-ra", "-n", "auto", "--cov", "--cov-branch", "--cov-report=term-missing"]
+filterwarnings = ["error"]
+
+[tool.coverage.run]
+source = ["src"]
+branch = true
+# An xdist worker whose tests only touch import-time code (models, settings) records nothing and warns;
+# the combined report's fail_under still fails a run that measured nothing.
+disable_warnings = ["no-data-collected"]
+
+[tool.coverage.report]
+fail_under = {{ coverage_floor }}
+skip_covered = true
+exclude_also = ["@overload", "if TYPE_CHECKING:", "raise NotImplementedError"]
+
+[tool.deptry]
+known_first_party = ["{{ package_name }}"]
+{%- if kind == 'app' %}
+
+[tool.deptry.per_rule_ignores]
+DEP002 = ["uvicorn"] # the server process, not imported
+{%- endif %}

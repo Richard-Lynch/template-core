@@ -1,0 +1,13 @@
+"""Ports: the domain's seams. ``HelloUseCases`` is the driving port the adapters depend on."""
+
+from typing import Protocol
+
+from {{ package_name }}.domain.models import Greeting, HelloRequest
+
+
+class HelloUseCases(Protocol):
+    """What the outside world can ask of the service."""
+
+    def hello(self, request: HelloRequest) -> Greeting:
+        """Greet ``request.name``."""
+        ...

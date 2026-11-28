@@ -1,0 +1,30 @@
+"""Driving adapter: FastAPI router over the ``HelloUseCases`` port."""
+
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Query
+from pydantic import BaseModel
+
+from {{ package_name }}.domain.models import Greeting, HelloRequest
+from {{ package_name }}.domain.ports import HelloUseCases
+
+
+class Health(BaseModel):
+    """Liveness payload."""
+
+    status: Literal["ok"] = "ok"
+
+
+def build_router(use_cases: HelloUseCases) -> APIRouter:
+    """Create the HTTP routes, delegating every call to ``use_cases``."""
+    router = APIRouter()
+
+    @router.get("/healthz", tags=["ops"])
+    def healthz() -> Health:
+        return Health()
+
+    @router.get("/api/hello", tags=["hello"])
+    def hello(request: Annotated[HelloRequest, Query()]) -> Greeting:
+        return use_cases.hello(request)
+
+    return router

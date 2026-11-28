@@ -1,0 +1,61 @@
+"""HTTP adapter and contract."""
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from {{ package_name }}.adapters.rest import build_router
+from {{ package_name }}.domain.models import HelloRequest
+from tests.conftest import RecordingUseCases
+
+
+def test_healthz(client: TestClient) -> None:
+    r = client.get("/healthz")
+    assert r.status_code == 200
+    assert r.json() == {"status": "ok"}
+
+
+def test_hello_defaults_to_the_world(client: TestClient) -> None:
+    assert client.get("/api/hello").json() == {"message": "Hello, world!"}
+
+
+def test_hello_by_name(client: TestClient) -> None:
+    assert client.get("/api/hello", params={"name": "Ada"}).json() == {"message": "Hello, Ada!"}
+
+
+@pytest.mark.parametrize(
+    ("params", "loc"),
+    [
+        ({"name": ""}, ["query", "name"]),
+        ({"name": "x" * 101}, ["query", "name"]),
+        ({"nope": "1"}, ["query", "nope"]),
+    ],
+)
+def test_invalid_query_is_422(client: TestClient, params: dict[str, str], loc: list[str]) -> None:
+    r = client.get("/api/hello", params=params)
+    assert r.status_code == 422
+    assert [d["loc"] for d in r.json()["detail"]] == [loc]
+
+
+def test_unknown_route_is_a_json_404(client: TestClient) -> None:
+    r = client.get("/api/nope")
+    assert r.status_code == 404
+    assert r.json() == {"detail": "Not Found"}
+
+
+def test_router_delegates_to_the_use_case_port() -> None:
+    use_cases = RecordingUseCases()
+    app = FastAPI()
+    app.include_router(build_router(use_cases))
+
+    assert TestClient(app).get("/api/hello", params={"name": "Ada"}).json() == {
+        "message": "recorded"
+    }
+    assert use_cases.requests == [HelloRequest(name="Ada")]
+
+
+def test_openapi_documents_the_contract(client: TestClient) -> None:
+    spec = client.get("/openapi.json").json()
+    assert set(spec["paths"]) == {"/healthz", "/api/hello"}
+    ok = spec["paths"]["/api/hello"]["get"]["responses"]["200"]["content"]["application/json"]
+    assert ok["schema"] == {"$ref": "#/components/schemas/Greeting"}

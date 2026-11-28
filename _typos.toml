@@ -1,0 +1,6 @@
+[default.extend-words]
+CPY = "CPY"           # Ruff's flake8-copyright rule prefix
+deprecat = "deprecat" # regex stem in tests/test_e2e.py
+
+[files]
+extend-exclude = ["uv.lock", "docs/design/"] # archived design export, kept verbatim

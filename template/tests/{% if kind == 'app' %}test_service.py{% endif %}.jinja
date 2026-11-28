@@ -1,0 +1,34 @@
+"""Domain service and schemas."""
+
+import pytest
+from hypothesis import given
+from hypothesis import strategies as st
+from pydantic import ValidationError
+
+from {{ package_name }}.domain.models import Greeting, HelloRequest
+from {{ package_name }}.domain.service import HelloService
+
+
+def test_greets_the_world_by_default(service: HelloService) -> None:
+    assert service.hello(HelloRequest()) == Greeting(message="Hello, world!")
+
+
+@given(name=st.text(min_size=1, max_size=100))
+def test_greets_any_valid_name(name: str) -> None:
+    assert HelloService().hello(HelloRequest(name=name)).message == f"Hello, {name}!"
+
+
+@pytest.mark.parametrize("name", ["", "x" * 101])
+def test_name_length_is_bounded(name: str) -> None:
+    with pytest.raises(ValidationError):
+        HelloRequest(name=name)
+
+
+def test_unknown_fields_are_rejected() -> None:
+    with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
+        HelloRequest.model_validate({"nope": 1})
+
+
+def test_models_round_trip() -> None:
+    request = HelloRequest(name="Ada")
+    assert HelloRequest.model_validate_json(request.model_dump_json()) == request

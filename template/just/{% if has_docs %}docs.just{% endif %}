@@ -1,0 +1,10 @@
+# managed by template-python-app: docs recipes
+
+# serve the docs with live reload
+[group('docs')]
+docs:
+    uv run zensical serve --dev-addr 0.0.0.0:8001
+
+[group('docs')]
+docs-build:
+    uv run zensical build --clean

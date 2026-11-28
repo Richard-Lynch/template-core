@@ -1,0 +1,14 @@
+# AGENTS.md
+
+Rules for any agent working in {{ project_name }}.
+
+- `just check` is the gate and the source of truth. Run it before declaring work done. It runs inside
+  the devcontainer; CI runs the same command in the same container.
+- Every development operation is a just recipe (`just --list`). If one is missing, add it to the
+  `justfile` below the project-specific marker.
+- Files headed `managed by template-python-app` are owned by the template: never edit them here; change
+  the template and let the Renovate copier PR bring the change in. `pyproject.toml`: only `[project]`
+  is this repo's.
+- Suppressions name the rule and give a reason: `# ruff: ignore[rule-name] why`. No `Any`, no `cast`.
+- Dependencies: `uv add <pkg>` (respects the cooldown); commit `uv.lock`.
+- Scripts are Python (stdlib where possible); shell only where clearly better.

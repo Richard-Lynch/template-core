@@ -1,0 +1,11 @@
+"""Implements the use cases. Framework-free."""
+
+from {{ package_name }}.domain.models import Greeting, HelloRequest
+
+
+class HelloService:
+    """Implements the ``HelloUseCases`` port."""
+
+    def hello(self, request: HelloRequest) -> Greeting:
+        """Greet ``request.name``."""
+        return Greeting(message=f"Hello, {request.name}!")

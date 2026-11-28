@@ -1,0 +1,41 @@
+// managed by template-python-app: the image is the Dockerfile's `dev` stage, the same one CI runs the gate in
+{
+  "name": "{{ project_name }}",
+  "build": { "dockerfile": "../Dockerfile", "context": "..", "target": "dev" },
+  "workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind",
+  "workspaceFolder": "/workspace",
+  "remoteUser": "dev",
+{%- if kind == 'app' %}
+  // The host's docker daemon (socket + CLI), for `just smoke`: builds and runs the prod image.
+  "features": {
+    "ghcr.io/devcontainers/features/docker-outside-of-docker:1": { "moby": false }
+  },
+{%- endif %}
+  "mounts": [
+    "source={{ project_name }}-venv,target=/opt/venv,type=volume",
+    "source=uv-cache,target=/cache/uv,type=volume"
+  ],
+  "postCreateCommand": "just setup",
+{%- set ports = ([8000] if kind == 'app' else []) + ([8001] if has_docs else []) %}
+{%- if ports %}
+  "forwardPorts": {{ ports | tojson }},
+{%- endif %}
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "charliermarsh.ruff",
+        "meta.pyrefly",
+        "ms-python.python",
+        "nefrob.vscode-just-syntax",
+        "tamasfe.even-better-toml"
+      ],
+      "settings": {
+        "python.defaultInterpreterPath": "/opt/venv/bin/python",
+        "python.testing.pytestEnabled": true,
+        "ruff.importStrategy": "fromEnvironment",
+        "editor.formatOnSave": true,
+        "[python]": { "editor.defaultFormatter": "charliermarsh.ruff" }
+      }
+    }
+  }
+}

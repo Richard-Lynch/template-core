@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.py[cod]
+.ruff_cache/
+.pytest_cache/
+.hypothesis/
+.coverage
+.coverage.*
+.e2e/
+.env
+*.rej
+*.orig
+.DS_Store
+.claude/settings.local.json
+.render/

@@ -1,0 +1,11 @@
+# managed by template-python-app: app recipes
+
+# dev server with reload on :8000 (HTTP + MCP at /mcp)
+[group('app')]
+serve:
+    uv run uvicorn {{ package_name }}.main:app --reload --reload-dir src --host 0.0.0.0 --port 8000
+
+# build the prod image, start it, probe it, remove it (docker CLI + daemon: the devcontainer has both)
+[group('app')]
+smoke:
+    uv run python scripts/smoke.py

@@ -1,0 +1,20 @@
+# managed by template-python-app: the logic lives in {{ github_owner }}/ci, called by tag (AU2)
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: {% raw %}${{ github.workflow }}-${{ github.ref }}{% endraw %}
+  cancel-in-progress: true
+jobs:
+  python:
+    uses: {{ github_owner }}/ci/.github/workflows/python.yml@{{ ci_ref }}
+    with:
+{%- if kind == 'library' %}
+      python-versions: '{{ library_pythons | tojson }}'
+{%- else %}
+      smoke: true
+{%- endif %}

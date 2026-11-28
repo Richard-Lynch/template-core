@@ -1,0 +1,82 @@
+# template-python-app's own tooling: the template's tests and tools/. Not a package.
+# The [tool.*] tables mirror template/pyproject.toml.jinja, so this repo meets the bar it sets.
+[project]
+name = "template-python-app"
+version = "0"
+description = "Copier template for Richard-Lynch Python apps and libraries"
+requires-python = "==3.14.*"
+
+[dependency-groups]
+dev = [
+  "actionlint-py>=1.7",
+  "ast-grep-cli>=0.51",
+  "copier>=9.19",
+  "deptry>=0.25",
+  "json5>=0.12",
+  "nodejs-wheel>=24.19", # node + npx for the devcontainer CLI in `just e2e`, pinned by uv.lock
+  "prek>=0.5",
+  "pyrefly>=1.5",
+  "pytest>=9.2",
+  "pytest-xdist>=3.8",
+  "pyyaml>=6.0",
+  "ruff>=0.17",
+  "types-pyyaml>=6.0",
+  "typos>=1.52",
+  "zizmor>=1.32",
+]
+
+[tool.uv]
+package = false
+required-version = ">=0.12" # host-side e2e runs on the host uv; the devcontainer has 0.13 (see README "Host requirements")
+exclude-newer = "7 days" # same cooldown as generated repos (copier.yml cooldown_days)
+
+[tool.ruff]
+line-length = 100
+extend-exclude = ["template"] # Jinja sources; the fast tests lint every rendered combination
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+  "COM812", # formatter owns trailing commas
+  "CPY",    # no copyright headers
+  "D1",     # missing-docstring family: docstrings where they add something
+  "FIX",    # TODOs allowed when TD-compliant
+  "ISC001", # formatter owns implicit string concatenation
+  "TC",     # same as the template (D25)
+]
+preview = true
+explicit-preview-rules = true
+extend-select = ["DOC", "RUF100", "RUF103", "RUF105", "RUF106"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+[tool.ruff.lint.per-file-ignores]
+# Tests and tools drive git, docker and the devcontainer CLI by fixed argv: S603/S607 are the point.
+"tests/**" = ["ANN", "ARG", "D", "FBT", "PLR2004", "S101", "S603", "S607", "SLF001"]
+"tools/**" = ["INP001", "T20"]
+
+[tool.ruff.format]
+docstring-code-format = true
+
+[tool.pyrefly]
+search-path = ["."]
+project-includes = ["tests", "tools"]
+
+[tool.pyrefly.errors]
+deprecated = "error" # warnings do not fail a check, so promote the ones that matter
+
+[tool.pytest]
+minversion = "9.0"
+strict = true
+testpaths = ["tests"]
+addopts = ["-ra", "-n", "auto"]
+markers = ["e2e: renders a project and runs its gate in its devcontainer (host only: docker + node)"]
+filterwarnings = [
+  "error",
+  # copier warns that it rendered uncommitted template changes: that is what the tests want
+  "ignore::copier.errors.DirtyLocalWarning",
+]

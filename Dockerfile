@@ -1,0 +1,52 @@
+# syntax=docker/dockerfile:1
+# managed by template-python-app. Stage `dev` is the devcontainer and the CI gate environment
+# (RULE-0077): toolchain only, the source is bind-mounted at /workspace.
+FROM ghcr.io/astral-sh/uv:0.13.10 AS uv
+
+# ---- python: the interpreter .python-version names, installed by uv (RULE-0078)
+FROM debian:trixie-slim AS python
+ENV UV_PYTHON_INSTALL_DIR=/opt/uv-python \
+    UV_PYTHON_PREFERENCE=only-managed
+COPY --from=uv /uv /uvx /usr/local/bin/
+WORKDIR /opt/toolchain
+COPY .python-version .
+RUN uv python install --default && chmod -R a+rX /opt/uv-python
+
+# ---- dev: python + uv + just + make + prek + copier + git
+FROM python AS dev
+# renovate: datasource=pypi depName=rust-just
+ARG JUST_VERSION=1.59.0
+# renovate: datasource=pypi depName=prek
+ARG PREK_VERSION=0.5.11
+# renovate: datasource=pypi depName=copier
+ARG COPIER_VERSION=9.19.1
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl git less make openssh-client sudo \
+    && rm -rf /var/lib/apt/lists/*
+ENV UV_TOOL_DIR=/opt/uv-tools \
+    UV_TOOL_BIN_DIR=/usr/local/bin
+RUN uv tool install "rust-just==${JUST_VERSION}" \
+    && uv tool install "prek==${PREK_VERSION}" \
+    && uv tool install "copier==${COPIER_VERSION}" \
+    && just --version && prek --version && copier --version && make --version
+# The bind-mounted checkout belongs to another uid in CI; git must still work in it. Any uid may
+# create the venv and install extra interpreters (`just test-on`). Passwordless sudo is the devcontainer
+# convention: features (docker-outside-of-docker's socket proxy) need it. Dev image only, never prod.
+RUN git config --system safe.directory '*' \
+    && useradd --create-home --uid 1000 --shell /bin/bash dev \
+    && echo 'dev ALL=(root) NOPASSWD:ALL' > /etc/sudoers.d/dev && chmod 0440 /etc/sudoers.d/dev \
+    && mkdir -p /opt/venv /cache/uv /workspace \
+    && chmod 1777 /opt/venv /cache/uv /opt/uv-python /opt/uv-python/.temp /workspace
+# The venv and every cache live outside the checkout, so any uid can run the gate in it.
+ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
+    UV_CACHE_DIR=/cache/uv \
+    UV_LINK_MODE=copy \
+    PATH=/opt/venv/bin:$PATH \
+    PYTHONDONTWRITEBYTECODE=1 \
+    RUFF_CACHE_DIR=/tmp/ruff-cache \
+    COVERAGE_FILE=/tmp/.coverage \
+    PYTEST_ADDOPTS="-p no:cacheprovider" \
+    PREK_HOME=/tmp/prek
+WORKDIR /workspace
+USER dev
+CMD ["sleep", "infinity"]

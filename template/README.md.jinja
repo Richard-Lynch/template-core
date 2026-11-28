@@ -1,0 +1,32 @@
+# {{ project_name }}
+
+{{ description }}
+
+Generated from [template-python-app](https://github.com/{{ github_owner }}/template-python-app); see `.copier-answers.yml`.
+
+## Develop
+
+The only host requirement is Docker (plus VS Code / any devcontainer client). Open the repo in its
+devcontainer; `postCreateCommand` runs `just setup`. CI runs the gate in the same container.
+
+```bash
+just            # list recipes (make <recipe> works too)
+just check      # the gate: prek hooks, ast-grep rule tests, deptry, pyrefly, pytest + coverage
+just fix        # format + autofix
+{%- if kind == 'app' %}
+just serve      # dev server on :8000 (REST /api, MCP /mcp, docs /docs)
+just smoke      # host: build the prod image and probe it
+{%- else %}
+just test-on 3.13   # tests on another interpreter of the support window
+just build          # sdist + wheel into dist/
+{%- endif %}
+```
+{%- if kind == 'app' %}
+
+## Use the MCP server
+
+With `just serve` running, Claude Code in this repo picks up the server from `.mcp.json`
+(pre-approved in `.claude/settings.json`). Elsewhere:
+`claude mcp add --transport http {{ project_name }} http://localhost:8000/mcp`.
+The endpoint has no authentication: do not expose it publicly as it is.
+{%- endif %}

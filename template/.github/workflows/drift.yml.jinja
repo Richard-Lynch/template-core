@@ -1,0 +1,11 @@
+# managed by template-python-app: weekly check that this repo is not behind the template (AU5)
+name: drift
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  template:
+    uses: {{ github_owner }}/ci/.github/workflows/drift.yml@{{ ci_ref }}

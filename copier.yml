@@ -1,0 +1,73 @@
+_min_copier_version: "9.4"
+_subdirectory: template
+# Keep the template free of _tasks, _migrations and _jinja_extensions (D23): the Mend-hosted
+# Renovate app can then run `copier update` without --trust.
+
+# --- fleet-wide constants: not asked, not stored, change with the template (D22) ---
+github_owner:
+  type: str
+  default: Richard-Lynch
+  when: false
+ci_ref:
+  type: str
+  default: v1 # reusable workflow major, Richard-Lynch/ci
+  when: false
+cooldown_days:
+  type: int
+  default: 7 # uv exclude-newer AND renovate minimumReleaseAge (D2)
+  when: false
+library_pythons:
+  type: yaml
+  default: ["3.13", "3.14", "3.15"] # SPEC 0 window; bump each October (D16)
+  when: false
+library_dev_python:
+  type: str
+  default: "3.14" # .python-version for libraries: the devcontainer interpreter
+  when: false
+coverage_floor:
+  type: int
+  default: 95
+  when: false
+
+# --- per-repo choices: asked once, remembered ---
+project_name:
+  type: str
+  help: Project name (kebab-case)
+  validator: "{% if not (project_name | regex_search('^[a-z][a-z0-9-]+$')) %}lowercase kebab-case only{% endif %}"
+package_name:
+  type: str
+  help: Import name
+  default: "{{ project_name | replace('-', '_') }}"
+  validator: "{% if not (package_name | regex_search('^[a-z][a-z0-9_]+$')) %}lowercase snake_case only{% endif %}"
+description:
+  type: str
+  help: One-line description
+  default: "{{ project_name }}"
+kind:
+  type: str
+  help: app (FastAPI + FastMCP service, one pinned Python) or library (SPEC 0 window, PyPI release)
+  choices: [app, library]
+  default: app
+python_version:
+  type: str
+  help: Python minor for the app (D16)
+  default: "3.14"
+  when: "{{ kind == 'app' }}"
+has_docs:
+  type: bool
+  help: Zensical docs site?
+  default: "{{ kind == 'library' }}"
+
+_skip_if_exists:
+  - README.md
+  - AGENTS.md
+  - CLAUDE.md
+  - _typos.toml
+  - docs/index.md
+  - "src/{{ package_name }}/**"
+  - "!src/{{ package_name }}/observability.py"
+  - tests/**
+
+_message_after_copy: |
+  Next: open {{ project_name }} in its devcontainer (postCreate runs `just setup`),
+  then commit uv.lock. Everything else: `just` lists the recipes.

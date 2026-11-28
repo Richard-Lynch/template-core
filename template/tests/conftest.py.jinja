@@ -1,0 +1,50 @@
+"""Shared fixtures and the hypothesis profile."""
+
+{% if kind == 'app' -%}
+from collections.abc import Iterator
+
+import pytest
+from fastapi.testclient import TestClient
+{% endif -%}
+from hypothesis import settings
+{%- if kind == 'app' %}
+
+from {{ package_name }}.domain.models import Greeting, HelloRequest
+from {{ package_name }}.domain.service import HelloService
+from {{ package_name }}.main import create_app
+from {{ package_name }}.settings import Settings
+{%- endif %}
+
+# No deadline: CI runners are slow and noisy; pick another with --hypothesis-profile.
+settings.register_profile("standard", max_examples=100, deadline=None)
+settings.load_profile("standard")
+{%- if kind == 'app' %}
+
+
+class RecordingUseCases:
+    """A ``HelloUseCases`` double that records what an adapter asked for."""
+
+    def __init__(self) -> None:
+        self.requests: list[HelloRequest] = []
+
+    def hello(self, request: HelloRequest) -> Greeting:
+        self.requests.append(request)
+        return Greeting(message="recorded")
+
+
+@pytest.fixture
+def anyio_backend() -> str:
+    return "asyncio"
+
+
+@pytest.fixture
+def service() -> HelloService:
+    return HelloService()
+
+
+@pytest.fixture
+def client() -> Iterator[TestClient]:
+    """HTTP client against the fully wired app, with its lifespan running."""
+    with TestClient(create_app(Settings(cors_origins=()))) as test_client:
+        yield test_client
+{%- endif %}

@@ -1,0 +1,66 @@
+"""MCP adapter, exercised through a real in-memory FastMCP client."""
+
+from collections.abc import AsyncIterator
+
+import pytest
+from fastmcp import Client, FastMCP
+from fastmcp.client.transports import FastMCPTransport
+from fastmcp.exceptions import ToolError
+
+from {{ package_name }}.adapters.mcp_server import build_mcp_server
+from {{ package_name }}.domain.models import Greeting, HelloRequest
+from {{ package_name }}.domain.service import HelloService
+from tests.conftest import RecordingUseCases
+
+pytestmark = pytest.mark.anyio
+
+type McpClient = Client[FastMCPTransport]
+
+
+@pytest.fixture
+def server(service: HelloService) -> FastMCP:
+    return build_mcp_server(service)
+
+
+@pytest.fixture
+async def mcp(server: FastMCP) -> AsyncIterator[McpClient]:
+    async with Client(server) as client:
+        yield client
+
+
+async def test_exposes_exactly_the_contract_tools(mcp: McpClient) -> None:
+    tools = {tool.name: tool for tool in await mcp.list_tools()}
+    assert set(tools) == {"hello"}
+    assert tools["hello"].description
+    assert tools["hello"].annotations is not None
+    assert tools["hello"].annotations.read_only_hint is True
+
+
+async def test_hello_schema(mcp: McpClient) -> None:
+    (tool,) = await mcp.list_tools()
+    name = tool.input_schema["properties"]["name"]
+    assert (name["minLength"], name["maxLength"], name["default"]) == (1, 100, "world")
+    assert tool.output_schema is not None
+    assert set(tool.output_schema["properties"]) == set(Greeting.model_fields)
+
+
+async def test_hello_by_name(mcp: McpClient) -> None:
+    result = await mcp.call_tool("hello", {"name": "Ada"})
+    assert result.structured_content == {"message": "Hello, Ada!"}
+
+
+@pytest.mark.parametrize("arguments", [{"name": ""}, {"name": "x" * 101}])
+async def test_invalid_arguments_are_tool_errors(
+    mcp: McpClient, arguments: dict[str, object]
+) -> None:
+    with pytest.raises(ToolError, match="name"):
+        await mcp.call_tool("hello", arguments)
+
+
+async def test_tools_delegate_to_the_use_case_port() -> None:
+    use_cases = RecordingUseCases()
+    async with Client(build_mcp_server(use_cases)) as client:
+        result = await client.call_tool("hello", {"name": "Ada"})
+
+    assert result.structured_content == {"message": "recorded"}
+    assert use_cases.requests == [HelloRequest(name="Ada")]

@@ -1,0 +1,8 @@
+// The template repo itself: default policy (not :project, nothing here is template-owned).
+// Renovate also keeps template/ current: the Dockerfile.jinja ARG pins via the preset's custom manager,
+// workflow actions via the github-actions manager. Floors in pyproject.toml.jinja are bumped by hand.
+{
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  extends: ["github>Richard-Lynch/renovate-config"],
+  minimumReleaseAge: "7 days", // equals [tool.uv] exclude-newer and copier.yml cooldown_days
+}
