@@ -13,6 +13,8 @@ jobs:
   gate:
     # `just check` in this repo's devcontainer: lint, types, fast tests over every answer combination
     uses: Richard-Lynch/ci/.github/workflows/python.yml@v1
+    with:
+      fetch-depth: 0 # copier renders this repo from its own git history
 
   e2e:
     # `just e2e` in this repo's devcontainer, which reaches the runner's docker daemon
@@ -24,6 +26,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # copier renders this repo from its own git history
       - uses: devcontainers/ci@513af61f4de4f75d37e4438f184ba4358f0fc1ca # v0.3.1900000450
         with:
           push: never
