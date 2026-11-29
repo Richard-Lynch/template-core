@@ -2,7 +2,91 @@
 
 Built from [spec.md](spec.md) (R1–R12, AC1–AC9), [research.md](research.md) and
 [reviews.md](reviews.md): Fable's plan review plus the app-mr-potato-head friction log. **Revision 2**
-folds in that review, the friction triage and the owner's decisions Q22–Q27. Status: **approved by the owner (2026-11-29); spikes next.** Decisions still open are marked **OD-n** and collected at the end.
+folds in that review, the friction triage and the owner's decisions Q22–Q27. Status: **approved; revision 3 adds the spike corrections (§0); build next.** Decisions still open are marked **OD-n** and collected at the end.
+
+## 0. Spike corrections (revision 3, binding; they supersede the sections below where they differ)
+
+All eleven spikes are done and every one is a GO. Details and reference code are in
+[spikes.md](spikes.md) and `spikes/`.
+
+**Ownership and copier (S9)**
+- An **example is owned while its toggle is on** (not seeded), so a deleted `hello` stays deleted and
+  template changes 3-way merge into it.
+- **Seeded files are written only on copy or on an explicit reseed:** `_exclude` on
+  `_copier_operation == 'update'`, unless the stack is in a hidden `reseed` question (not stored).
+  **`make add-stack` is the only way to add a stack** (it passes `-d reseed=[stack]`), pinned by a
+  contract test.
+- Every `_exclude` and `_skip_if_exists` pattern is **anchored with `/`**. Today's unanchored
+  `README.md` matches every README, which is a bug.
+
+**Compose devcontainer (S1, S6)**
+- The staleness guard runs in **`dev.py env` (`initializeCommand`)**: when the dev container's
+  `config_hash` (over `.devcontainer/**`, `compose.yaml` and `*/services.yaml`) is stale, or its
+  `devcontainer.local_folder` label is missing, it runs `docker compose down --remove-orphans`.
+  `devcontainer up` then rebuilds, from the CLI, VS Code and CI alike. Adding a stack takes about 12s.
+- The dev container is **only ever started by `devcontainer up`**, never `docker compose up` (that
+  loses the CLI's labels).
+- **Stack compose files are `<stack>/services.yaml`** (not compose.yaml, which compose auto-discovers).
+- **The `depends_on` lines are Jinja in the root `compose.yaml`,** next to each include line (an
+  included file can't extend `dev`).
+- **compose `name: ${COMPOSE_PROJECT_NAME:?…}`.** `DEV_WORKSPACE` equals `${localWorkspaceFolder}`
+  exactly (don't resolve symlinks).
+- **CI:** devcontainers/ci with `imageName` and `push: filter`, and **no `cacheTo`** (it breaks
+  compose). Prebuilding with build-push-action is the fallback. Cold-runner cache hits get piloted.
+
+**Config overlays (S10).** Every Python tool except deptry has an owned base and a project overlay:
+
+| Tool | Owned base | Project overlay |
+|---|---|---|
+| ruff | `ruff.base.toml` | `ruff.toml` (`extend`); a contract test bans `select`, `per-file-ignores` and `banned-api` in the overlay |
+| pyrefly | `pyrefly.base.toml` | `pyrefly.toml` (`extends`; **pyrefly does support it**) |
+| pytest | owned `pytest.toml` | `tests/conftest.py` `pytest_configure` |
+| coverage | owned `.coveragerc.toml` | none |
+| deptry | none | `[tool.deptry]` stays in pyproject, **seeded** |
+| typos | `typos.base.toml` (`--config`) | seeded `_typos.toml` |
+| import-linter | `importlinter.base.ini` | `.importlinter` |
+
+**Import rules (S11)**
+- A **static owned wildcard `importlinter.base.ini`**: layers domain<ports<adapters across
+  `modules.*`, a framework-free `*.domain`, and acyclic modules.
+- **`dk deps`** handles sync (the only writer of `depends_on`), the stale check, cross-module "via
+  ports" and the `common` rule, with file:line and the fix. It takes 0.27s on 1,400 files.
+- There are **no per-module generated contracts.**
+- **Frontmatter:** `---` YAML restricted to a **flat subset**, with JSON Schema 2020-12 in dk
+  (stdlib-validated) and CI cross-checked by check-jsonschema.
+
+**devkit-core (S5, S3)**
+- `dk` is pinned by **commit SHA** with a `# vX.Y.Z` comment, so it's fully cached (a tag pin
+  re-resolves the remote every run).
+- devkit-core uses a wide `uv_build` range (`>=0.9,<1`).
+- **Renovate:**
+  - template-core adds a github-actions `managerFilePatterns` for `template/.github/workflows/*.jinja`
+    and a copier.yml constant manager;
+  - the own-repo rule (`minimumReleaseAge:null`, `pinDigests:false`, group "own tools") goes in
+    config-renovate `default.json5`;
+  - rendered ignorePaths are precise globs (Renovate matches by substring).
+- **Release classifier** (`spikes/s3/classify_release.py`): template-owned paths, then pin files,
+  then shipped globs. pin-only auto-tags; shipped means a manual release; template-only or none
+  refuses.
+
+**The db and worker scaffold (S2):** the patterns in spikes.md S2 are binding:
+- `MappedAsDataclass`;
+- our own Alembic mako;
+- env.py skips `procrastinate_*` and discovers adapters with pkgutil;
+- a branch label and `--version-path`;
+- Blueprints per module;
+- task logic behind ports.
+
+**Tiers (S8)**
+- **single** changes one axis at a time;
+- **all-but-one** gets the full lint;
+- **pairwise** is a **covering array** (about 10 rows) in the fast tier only;
+- **all**.
+
+That's about 30 combinations, each **rendered once** (a session fixture), for an estimated **~28s**
+fast suite. e2e: four parallel CI jobs (python app, python library, python+db, all-on).
+
+**Machine:** the host has uv 0.12.3 against the template's `>=0.13`, so ansible-mac must bump it.
 
 ## 1. Shape
 

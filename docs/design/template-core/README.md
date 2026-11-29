@@ -2,13 +2,14 @@
 
 The working record for issue #12: decomposing the template into layers that compose into one template,
 `template-core`. Everything decided or found goes here as it happens, so nothing lives only in a
-conversation. Status: **plan approved (OD-1..11 decided) → spikes → build.**
+conversation. Status: **plan approved; spikes done (all GO, see spikes.md); build next.**
 
 | File                         | What it holds                                                                                            |
 | ---------------------------- | -------------------------------------------------------------------------------------------------------- |
 | [spec.md](spec.md)           | The spec from the grill-me session: goal, requirements R1–R12, AC1–AC9, decisions                        |
 | [research.md](research.md)   | Condensed findings of each research stream, with evidence and risks                                      |
 | [prior-art.md](prior-art.md) | The April 2026 attempt (`~/code/templates/`) and ansible-devkit: lessons, and what each had that we lack |
+| [spikes.md](spikes.md)       | Spike results S1–S11 (all GO) with corrections; reference code in `spikes/` |
 | [plan.md](plan.md)           | The plan built from the spec and research; reviewed by Fable, then the owner                             |
 
 ## Process log

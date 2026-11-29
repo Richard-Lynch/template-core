@@ -228,3 +228,69 @@ devcontainer.json:
 
 Reference: `spikes/s1/` (`dev.py` with env/guard/ensure, compose, the db stack file, devcontainer.json,
 Dockerfile).
+
+## S9: examples stay off; seeds that don't resurrect. **GO, two plan changes**
+
+Toy template, copier 9.19.1, releases v1→v2→v3. Harness: `spikes/s9/s9.py`.
+
+1. **The example is OWNED while its toggle is on** (not seeded). As seeded, a deleted `hello` comes back
+   and template changes never reach it.
+2. **Seeded files are written only on copy or an explicit reseed.**
+   - `_exclude` sees `_copier_operation` (a contextvar, `update` in all three internal renders).
+   - Excluding every seed on update breaks adding a stack.
+   - Reading the previous answers needs `--trust`, which D23 forbids.
+   - So: a hidden question `reseed` (`type: yaml`, `default: []`, `when: false`, never stored).
+     `make add-stack L` passes `-d reseed=[L]`.
+
+```yaml
+_exclude:
+  - "{% if 'db' not in stacks %}db{% endif %}"
+  - "{% if not python_example %}python/src/{{ package_name }}/modules/hello{% endif %}"
+  - "{% if _copier_operation == 'update' and 'core' not in reseed %}/README.md{% endif %}"
+  - "{% if _copier_operation == 'update' and 'db' not in reseed %}/db/README.md{% endif %}"
+_skip_if_exists: [/README.md, /python/README.md, /db/README.md]   # seeds only, never the example
+```
+
+**Anchor every pattern with `/`:** both lists use gitignore matching, so an unanchored `README.md` hits
+every README. **Today's `_skip_if_exists: README.md` has this bug.**
+
+| Case | Recommended behaviour |
+|---|---|
+| (a) example turned off | removed; never returns; answers keep `false` |
+| (b) example deleted, toggle on | stays deleted (copier re-deletes removed owned files) |
+| (c) example edited, then turned off | deleted silently, so the docs say "move it out first" |
+| (c2) example edited, toggle on | 3-way merged with template changes; conflict markers if the same lines change |
+| (d) moved to another module, then off | the moved code is untouched |
+| (e) add the db stack | the db seeds arrive **only with `reseed=[db]`**, so `make add-stack` is the only path (contract test) |
+| (f) seeded README deleted | stays deleted; `-d reseed=[core]` restores it and keeps edited seeds |
+| (g) owned file deleted | stays deleted |
+
+## S8: fast-tier cost. **Measured**
+
+| Measure | Time |
+|---|---|
+| render (devcontainer, in-process) | 0.23–0.40s |
+| render (host, uvx CLI) | 1.2–1.45s |
+| rendered `make lint` | 1.0–1.5s |
+| `lint_jinja` (once, whole template) | 0.07–0.5s |
+| today's fast suite (132 tests) | 38s serial, **11s at 8 workers** (about 3.5×); about 78 renders, one per test |
+
+**Combinations.** 11 binary factors with requires (worker→db→python app, web→rest), giving 268 valid
+configurations.
+
+| Tier | Combinations |
+|---|---|
+| single | 12 (one axis at a time) |
+| all-but-one | 11 |
+| pairwise | a **covering array of 10** (vs 52 at one per pair-state) |
+| all | 1 |
+| union | **about 30** |
+
+**Cut (decided):**
+- Fast tier (render + contract): every combination.
+- **Full project lint:** single, all-but-one (that's where the `*-bare` bugs show) and all.
+- Pairwise: fast tier only.
+- **Render each combination once,** with a session-scoped fixture.
+- Estimate: **about 28s** (40s at most) at 8 workers.
+- e2e: four parallel CI jobs: python app (all interfaces), python library, python+db, all-on.
+  Optionally all 10 covering-array rows nightly.
