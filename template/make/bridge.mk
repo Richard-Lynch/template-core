@@ -10,13 +10,15 @@ SHELL := /bin/bash
 .SHELLFLAGS := -euo pipefail -c
 MAKEFLAGS += --no-builtin-rules --no-print-directory
 .DEFAULT_GOAL := help
-HOST_TARGETS := up down urls repo-check repo-apply
+HOST_TARGETS := up down clean urls repo-check repo-apply
 
 .PHONY: $(HOST_TARGETS)
 up: ## host: build/start this checkout's devcontainer
 	@python3 tools/dev.py up
 down: ## host: remove this checkout's devcontainer (volumes are kept)
 	@python3 tools/dev.py down
+clean: ## host: remove all this checkout made in Docker (container, venv volume, images)
+	@python3 tools/dev.py clean
 urls: ## host: where the dev servers' Docker-assigned ports are
 	@python3 tools/dev.py urls
 repo-check: ## host: compare GitHub settings with .github/ (needs admin gh)

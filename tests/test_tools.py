@@ -7,6 +7,7 @@ generated repo: rendered once per kind, then imported from the rendered tree.
 import importlib.util
 import io
 import json
+import subprocess
 import urllib.error
 from collections.abc import Callable
 from email.message import Message
@@ -174,6 +175,52 @@ def test_cli_without_node_says_what_is_missing(
     monkeypatch.setattr(dev.shutil, "which", lambda _name: None)
     with pytest.raises(dev.DevError, match="devcontainer CLI or npx"):
         dev.cli()
+
+
+def test_clean_removes_what_this_checkout_made_and_keeps_shared_caches(
+    dev: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Containers by the CLI's folder label, their venv volumes and images (and the base the
+    UID-remapped image is built from), images by the checkout label; not the uv-cache volume."""
+    container = {
+        "Config": {"Image": "vsc-app-1a2b-uid"},
+        "Mounts": [
+            {"Type": "volume", "Name": "venv-1a2b"},
+            {"Type": "volume", "Name": "uv-cache"},
+            {"Type": "bind", "Name": "", "Source": "/src"},
+        ],
+    }
+    answers = {
+        "ps": "c1\n",
+        "inspect": json.dumps([container]),
+        "images": "smoke-image-id\n",
+    }
+    asked: list[tuple[str, ...]] = []
+
+    def capture(*argv: str) -> str:
+        asked.append(argv)
+        return answers.get(argv[1], "")
+
+    removed: list[list[str]] = []
+
+    def run(argv: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        removed.append(argv)
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(dev, "capture", capture)
+    monkeypatch.setattr(dev.subprocess, "run", run)
+    dev.clean()
+
+    assert ("docker", "rm", "--force", "c1") in asked
+    folder = f"label=devcontainer.local_folder={dev.ROOT}"
+    assert ("docker", "ps", "--all", "--quiet", "--filter", folder) in asked
+    assert removed == [
+        ["docker", "volume", "rm", "venv-1a2b"],
+        ["docker", "image", "rm", "smoke-image-id"],
+        ["docker", "image", "rm", "vsc-app-1a2b"],
+        ["docker", "image", "rm", "vsc-app-1a2b-uid"],
+    ]
+    assert "removed" in capsys.readouterr().out
 
 
 def test_inside_the_devcontainer_commands_run_directly(

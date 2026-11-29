@@ -51,28 +51,9 @@ class Devcontainer:
         return self._cli("exec", "--workspace-folder", str(self.workspace), *CI_ENV, *command)
 
     def remove(self) -> None:
-        """Remove every container this test started, with its per-checkout venv volume."""
-        for container_id in self.container_ids:
-            inspected = subprocess.run(
-                [
-                    "docker",
-                    "inspect",
-                    "--format",
-                    "{{range .Mounts}}{{.Name}} {{end}}",
-                    container_id,
-                ],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            subprocess.run(
-                ["docker", "rm", "--force", container_id], check=False, capture_output=True
-            )
-            for volume in inspected.stdout.split():
-                if volume.startswith("venv-"):
-                    subprocess.run(
-                        ["docker", "volume", "rm", volume], check=False, capture_output=True
-                    )
+        """`make clean` on the host, as a person would: nothing this checkout made may remain."""
+        host(self.workspace, "make", "clean")
+        assert_cleaned(self.workspace)
 
     @staticmethod
     def _cli(*args: str) -> str:
@@ -141,6 +122,24 @@ def gate(dc: Devcontainer) -> None:
 def assert_clean(out: Path) -> None:
     """The gate must not rewrite tracked files (a formatter or lock change would hide a failure)."""
     assert git(out, "status", "--porcelain", "--untracked-files=no") == ""
+
+
+def assert_cleaned(folder: Path) -> None:
+    """No container, image or venv volume made for ``folder`` is left in Docker."""
+
+    def docker(*argv: str) -> list[str]:
+        return subprocess.run(
+            ["docker", *argv], capture_output=True, text=True, check=True
+        ).stdout.split()
+
+    assert (
+        docker("ps", "--all", "--quiet", "--filter", f"label=devcontainer.local_folder={folder}")
+        == []
+    )
+    assert (
+        docker("images", "--quiet", "--filter", f"label=template-python-app.checkout={folder}")
+        == []
+    )
 
 
 def host_env() -> dict[str, str]:
@@ -279,7 +278,8 @@ def test_a_worktree_gets_its_own_devcontainer_with_working_git(workspace: Path) 
         assert ids[worktree]
         assert not set(ids[worktree]) & set(ids[workspace])
     finally:
-        host(worktree, "python3", "tools/dev.py", "down")
+        host(worktree, "make", "clean")
+        assert_cleaned(worktree)
 
 
 @pytest.mark.parametrize("workspace", ["library"], indirect=True)

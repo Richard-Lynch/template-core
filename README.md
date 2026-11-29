@@ -118,6 +118,7 @@ credentials (git push, `gh`) and the docker daemon.
 | A19 | Change the template        | person, Claude Code                   | this repo's devcontainer             | `make check`, `make e2e`, `make dogfood`               | The same shape as a generated repo (D38)                                              |
 | A20 | Machine setup              | ansible-mac                           | host                                 | the plays                                              | docker, node, uv (O9), global hooks dispatcher (O17)                                  |
 | A21 | Add a module (apps)        | person, Claude Code                   | devcontainer                         | `make module NAME=notes [DESCRIPTION=...]`             | copier renders `scaffold/module/` (D64); registered and passing `make check` as made  |
+| A22 | Clean up                   | person, the template's e2e            | host                                 | `make clean`                                           | Container, its venv volume, its images (smoke too); `make down` keeps the volume      |
 
 ## Change the template
 

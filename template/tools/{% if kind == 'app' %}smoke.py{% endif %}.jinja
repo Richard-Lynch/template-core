@@ -15,6 +15,7 @@ from typing import Final
 ROOT: Final = Path(__file__).resolve().parents[1]
 # Tagged per checkout (CHECKOUT_ID: the devcontainer id), so parallel checkouts never share it.
 IMAGE: Final = f"{{ project_name }}:smoke-{os.environ.get('CHECKOUT_ID', 'local')}"
+CHECKOUT: Final = f"template-python-app.checkout={Path(__file__).resolve().parents[1]}"
 TIMEOUT_S: Final = 60
 # Runs inside the prod container with its own interpreter: POST an MCP initialize, print the reply.
 MCP_INITIALIZE: Final = """
@@ -77,7 +78,8 @@ def wait_until_healthy(container: str) -> None:
 
 def main() -> None:
     """Build, run, probe, remove."""
-    docker("build", "--target", "prod", "--tag", IMAGE, ".")
+    # Labelled for this checkout, so `make clean` removes it (tools/dev.py CHECKOUT_LABEL).
+    docker("build", "--target", "prod", "--label", CHECKOUT, "--tag", IMAGE, ".")
     container = docker("run", "--detach", IMAGE)
     try:
         wait_until_healthy(container)
