@@ -6,12 +6,16 @@ FROM hadolint/hadolint:v2.15.1-debian@sha256:9a3944b7fddcb947d1ffd90829ac1a6e5c3
 
 # ---- python: the interpreter .python-version names, installed by uv (RULE-0078)
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS python
+# `python`/`python3` go on every user's PATH (uv's default bin dir is root's ~/.local/bin).
 ENV UV_PYTHON_INSTALL_DIR=/opt/uv-python \
+    UV_PYTHON_BIN_DIR=/usr/local/bin \
     UV_PYTHON_PREFERENCE=only-managed
 COPY --from=uv /uv /uvx /usr/local/bin/
 WORKDIR /opt/toolchain
 COPY .python-version .
-RUN uv python install --default && chmod -R a+rX /opt/uv-python
+# --default opted in explicitly: uv marks it a preview feature
+RUN uv python install --default --preview-features python-install-default \
+    && chmod -R a+rX /opt/uv-python
 
 # ---- dev: python + uv + make + prek + copier + hadolint + git
 FROM python AS dev

@@ -41,6 +41,9 @@ class Devcontainer:
             "--remove-existing-container",
             *extra,
         )
+        # The image build and postCreate (`make setup`) are held to the gate's no-warnings bar.
+        found = [m.group(0) for m in WARNING.finditer(out)]
+        assert not found, "devcontainer up:\n" + "\n".join(found)
         outcome = next(line for line in reversed(out.splitlines()) if line.startswith("{"))
         self.container_ids.add(json.loads(outcome)["containerId"])
 
