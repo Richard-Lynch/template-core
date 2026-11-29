@@ -5,6 +5,7 @@ from collections.abc import Iterator
 from datetime import UTC, datetime
 
 import pytest
+import structlog
 from fastapi.testclient import TestClient
 {% endif -%}
 from hypothesis import settings
@@ -43,6 +44,14 @@ class RecordingUseCases:
     def hello(self, request: HelloRequest) -> Greeting:
         self.requests.append(request)
         return Greeting(message="recorded", issued_at=NOW)
+
+
+@pytest.fixture(autouse=True)
+def fresh_structlog() -> Iterator[None]:
+    """Each test starts from structlog's defaults: configure() in one test (a level filter, say)
+    would otherwise leak into whichever tests the same xdist worker runs next."""
+    yield
+    structlog.reset_defaults()
 
 
 @pytest.fixture
