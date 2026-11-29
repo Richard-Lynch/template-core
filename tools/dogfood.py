@@ -104,7 +104,7 @@ def render_scaffold(dst: Path, data: dict[str, object], *, keep_interfaces: bool
 def hello_sources() -> dict[Path, str]:
     """The hello example's template/ sources, keyed by path relative to this repo."""
     sources: dict[Path, str] = {}
-    data = {**HELLO, "package_name": PACKAGE, "interfaces": ALL_INTERFACES}
+    data: dict[str, object] = {**HELLO, "package_name": PACKAGE, "interfaces": ALL_INTERFACES}
     with tempfile.TemporaryDirectory() as tmp:
         out = render_scaffold(Path(tmp) / "out", data, keep_interfaces=True)
         for path in sorted(p for p in out.rglob("*") if p.is_file()):
