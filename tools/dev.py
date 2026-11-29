@@ -9,6 +9,7 @@ managed by template-core.
     python3 tools/dev.py clean             remove all it made in Docker: containers, volumes, images
     python3 tools/dev.py urls              host URLs of the dev servers' published ports
     python3 tools/dev.py mcp               MCP over stdio to this checkout's app (`.mcp.json`)
+    python3 tools/dev.py dk <args...>      devkit-core's `dk` on the host, at the dev image's pin
 
 On the host, `make <target>` is `dev.py run make <target>` (make/bridge.mk), so a person, Claude
 Code or a git hook runs exactly what CI runs. Inside the devcontainer (IN_DEVCONTAINER=1) `run`
@@ -44,6 +45,10 @@ CHECKOUT_LABEL = "template-core.checkout"
 SHARED_VOLUMES = ("uv-cache",)
 # `dev.py mcp`: the app's dev server, started in the devcontainer if it is not answering.
 APP_URL = "http://127.0.0.1:8000"
+# `dk` on the host (`make repo-check|apply`: an admin gh token never enters the container, OD-9),
+# at the commit the dev image installs: the pin has one home, .devcontainer/Dockerfile.
+DEVKIT_CORE = "https://github.com/Richard-Lynch/devkit-core"
+DEVKIT_PIN = re.compile(r"^ARG DEVKIT_CORE_REF=([0-9a-f]{40})$", re.MULTILINE)
 # Claude Code waits 30 s for an MCP server (MCP_TIMEOUT); leave room for the bridge itself.
 MCP_START_TIMEOUT_S = 25
 
@@ -271,6 +276,24 @@ def mcp() -> None:
     os.execvp(argv[0], argv)
 
 
+def devkit_ref() -> str:
+    """The devkit-core commit the dev image installs."""
+    found = DEVKIT_PIN.search((ROOT / ".devcontainer" / "Dockerfile").read_text())
+    if found is None:
+        msg = ".devcontainer/Dockerfile has no `ARG DEVKIT_CORE_REF=<sha>`"
+        raise DevError(msg)
+    return found.group(1)
+
+
+def host_dk(args: list[str]) -> None:
+    """Run `dk` on the host through uvx, at the dev image's pin (cached after the first run)."""
+    if not shutil.which("uvx"):
+        msg = "needs uv (uvx) on the host"
+        raise DevError(msg)
+    source = f"git+{DEVKIT_CORE}@{devkit_ref()}"
+    os.execvp("uvx", ["uvx", "--from", source, "--python", "3.14", "dk", *args])
+
+
 def main(argv: list[str]) -> int:
     match argv:
         case ["env"]:
@@ -287,6 +310,8 @@ def main(argv: list[str]) -> int:
             urls()
         case ["mcp"]:
             mcp()
+        case ["dk", *args]:
+            host_dk(args)
         case _:
             print(__doc__, file=sys.stderr)
             return 2

@@ -7,7 +7,8 @@ include $(sort $(wildcard */stack.mk))
 include make/bridge.mk
 
 ifeq ($(IN_DEVCONTAINER),1)
-.PHONY: setup setup-core check lint lint-core fix test audit upgrade drift update add-stack remove-stack
+.PHONY: setup setup-core check lint lint-core fix test audit upgrade drift update docs-index
+.PHONY: add-stack remove-stack
 
 setup: setup-core $(STACK_SETUP) ## install every stack's dependencies and the git hooks (postCreate)
 
@@ -20,6 +21,10 @@ lint: lint-core $(STACK_LINT) ## every prek hook over every file (each stack's t
 
 lint-core:
 	prek run --all-files
+	dk docs check
+
+docs-index: ## rewrite REPO.md's index from every PURPOSE.md and MODULE.md (`make lint` fails if stale)
+	dk docs index
 
 fix: $(STACK_FIX) ## format + autofix every stack
 	@:

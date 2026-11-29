@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from tests.kit.gate import assert_lint_clean, devcontainer_env
@@ -131,6 +131,7 @@ assert CONTRACT_PATTERN, "the module contract defines NAME"
 CONTRACT_NAME = re.compile(CONTRACT_PATTERN[1])
 
 
+@settings(deadline=None)  # each example renders a Jinja template: slow on a busy machine
 @given(st.from_regex(r"[a-zA-Z0-9_ -]{0,12}", fullmatch=True) | st.sampled_from(keyword.kwlist))
 def test_copier_accepts_exactly_the_names_the_app_contract_does(name: str) -> None:
     """The question and ``Module`` agree, bar names that would not import (keywords) or clash."""

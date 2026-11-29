@@ -33,7 +33,7 @@ repos:
         pass_filenames: false
       - id: module-deps
         name: module dependencies (MODULE.md depends_on; `make deps-sync` fixes a stale one)
-        entry: python3 ../tools/deps.py check
+        entry: dk deps check
         language: system
         files: (\.py|MODULE\.md)$
         pass_filenames: false

@@ -14,8 +14,11 @@ _envops:
   comment_start_string: "[#"
   comment_end_string: "#]"
   keep_trailing_newline: true
-# A module serves the app's interfaces (`make module` passes them); hello's files in the repo
-# template follow the same rules (copier.yml at template-core's root).
+# A module serves the app's interfaces, read from the repo's own answers (the destination is the
+# python/ stack, so they are one level up); hello's files in the repo template follow the same rules
+# (copier.yml at template-core's root).
+_external_data:
+  app: scaffold/app.yml
 _exclude:
   - copier.yml
   - "**/__pycache__"
@@ -57,8 +60,9 @@ package_name:
     [% if not (package_name | regex_search('^[a-z][a-z0-9_]+$')) %]snake_case only[% endif %]
 interfaces:
   type: yaml
-  help: The app's module interfaces, a subset of [rest, mcp] (`make module` passes them)
-  default: [rest, mcp]
+  help: The app's module interfaces, a subset of [rest, mcp] (from the repo's answers)
+  default: "[[ (_external_data.app.interfaces | default(['rest', 'mcp'])) | select('in', ['rest', 'mcp']) | list ]]"
+  when: false
   validator: >-
     [% if not interfaces or interfaces | reject('in', ['rest', 'mcp']) | list %]a non-empty
     subset of [rest, mcp][% endif %]

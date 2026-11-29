@@ -6,7 +6,7 @@
 #   (tools/dev.py starts it if needed, and rebuilds it first if its config changed); inside the
 #   devcontainer (IN_DEVCONTAINER=1) it runs directly.
 # Every goal is .PHONY, so a file named like a target can never shadow it (TRAP-0017); recipes are
-# single tool or script invocations, with logic in tools/*.py.
+# single tool or script invocations, the logic in devkit-core's `dk` (pinned in the dev image).
 SHELL := /bin/bash
 .SHELLFLAGS := -euo pipefail -c
 MAKEFLAGS += --no-builtin-rules --no-print-directory
@@ -23,9 +23,9 @@ clean: ## host: remove all this checkout made in Docker (containers, volumes, im
 urls: ## host: where the dev servers' Docker-assigned ports are
 	@python3 tools/dev.py urls
 repo-check: ## host: compare GitHub settings with .github/ (needs admin gh)
-	@python3 tools/repo.py check
+	@python3 tools/dev.py dk repo check
 repo-apply: ## host: apply .github/ rulesets, settings, environments, Pages (needs admin gh)
-	@python3 tools/repo.py apply
+	@python3 tools/dev.py dk repo apply
 
 ifneq ($(IN_DEVCONTAINER),1)
 # On the host: anything else (and `make` alone) runs in the devcontainer, variables passed along
@@ -40,5 +40,5 @@ $(FORWARD):
 else
 .PHONY: help
 help: ## list targets (`make` alone)
-	@python3 tools/make_help.py $(MAKEFILE_LIST)
+	@dk help $(MAKEFILE_LIST)
 endif

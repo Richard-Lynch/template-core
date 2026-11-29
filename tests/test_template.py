@@ -72,10 +72,9 @@ def test_expected_files(project: Project) -> None:
         ".devcontainer/Dockerfile": True,
         ".devcontainer/devcontainer.json": True,
         "tools/dev.py": True,
-        "tools/repo.py": True,
-        "tools/deps.py": True,
         "tools/stack.py": True,
-        "tools/make_help.py": True,
+        "tools/repo.py": False,  # behaviour is devkit-core's `dk` (AC6)
+        "tools/make_help.py": False,
         "REPO.md": True,
         "docs/PURPOSE.md": True,
         "logs/PURPOSE.md": True,
@@ -100,12 +99,10 @@ def test_expected_files(project: Project) -> None:
         "python/zensical.toml": project.docs,
         ".github/workflows/docs.yml": project.docs,
         ".github/workflows/release.yml": library,
-        "python/CHANGELOG.md": library,
-        "python/tools/release.py": library,
-        "python/tools/api_check.py": library,
-        "python/tools/smoke.py": app,
-        "python/tools/module.py": app,
+        "CHANGELOG.md": library,
+        "python/tools": False,
         "python/scaffold/module/copier.yml": app,
+        "python/scaffold/app.yml": app,
         f"{pkg}/main.py": app,
         f"{pkg}/module.py": app,
         f"{pkg}/registry.py": app,
@@ -182,7 +179,7 @@ def test_renovate_presets_name_their_json5_file(project: Project) -> None:
 
 def expected_targets(project: Project) -> set[str]:
     want = {"up", "down", "clean", "urls", "repo-check", "repo-apply", "help", "setup", "check"}
-    want |= {"lint", "fix", "test", "audit", "upgrade", "drift", "update"}
+    want |= {"lint", "fix", "test", "audit", "upgrade", "drift", "update", "docs-index"}
     want |= {"add-stack", "remove-stack"}
     if project.python:
         want |= {"python-setup", "python-lint", "python-types", "python-test", "python-fix"}
@@ -202,12 +199,13 @@ def test_make_is_the_one_entrypoint(project: Project) -> None:
     assert_targets(project.path, expected_targets(project))
     dry_run = make(project.path, "--dry-run", "check")
     assert "prek run --all-files" in dry_run
+    assert "dk docs check" in dry_run
     for command, wanted in (
         ("pyrefly check", project.python),
         ("pytest", project.python),
         ("deptry src", project.python),
         ("zensical build", project.docs),
-        ("tools/api_check.py", project.library),
+        ("dk python api-check", project.library),
     ):
         assert (command in dry_run) is wanted, command
 

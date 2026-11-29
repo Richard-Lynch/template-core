@@ -1,28 +1,67 @@
-"""Docs assertions: REPO.md, PURPOSE.md and MODULE.md frontmatter against their schemas.
+"""Docs assertions: REPO.md, PURPOSE.md and MODULE.md frontmatter against devkit-core's schemas.
 
-The frontmatter parser is tools/deps.py's (the one `make deps` uses); the schemas are JSON Schema
-2020-12, checked here with the small subset they use. Both move into devkit-core's `dk docs`.
+`dk docs check` is the real check (the rendered projects run it in `make lint`); these helpers let a
+test assert one doc's fields. The schemas come from `dk docs schema`, the one copy; the parser reads
+the flat subset the docs use (`key: scalar` or `key: [a, b]`, one per line).
 """
 
+import functools
 import json
 import re
+import subprocess
 from pathlib import Path
 
-from tools.deps import frontmatter as parse
-
-SCHEMAS = Path(__file__).resolve().parent / "schemas"
+FRONTMATTER = re.compile(r"\A---\n(.*?\n)---\n", re.DOTALL)
+KEY = re.compile(r"^([a-z_]+):[ \t]*(.*)$")
 
 type Value = str | bool | list[str]
 
 
+def unquote(text: str) -> str:
+    text = text.strip()
+    if len(text) > 1 and text[0] == text[-1] == '"':
+        return str(json.loads(text))
+    return text.strip("'")
+
+
 def frontmatter(path: Path) -> dict[str, Value]:
-    return parse(path.read_text(), str(path))
+    """The flat frontmatter of ``path`` (a test helper; dk's parser is the strict one)."""
+    found = FRONTMATTER.match(path.read_text())
+    assert found, f"{path}: no '---' frontmatter at the top"
+    out: dict[str, Value] = {}
+    for line in found.group(1).splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        pair = KEY.match(line)
+        assert pair, f"{path}: {line!r} is not 'key: value'"
+        value = re.sub(r"\s+#[^\"']*$", "", pair.group(2)).strip()
+        if value.startswith("["):
+            out[pair.group(1)] = [unquote(v) for v in value[1:-1].split(",") if v.strip()]
+        elif value in {"true", "false"}:
+            out[pair.group(1)] = value == "true"
+        else:
+            out[pair.group(1)] = unquote(value)
+    return out
 
 
+@functools.cache
 def schema(name: str) -> dict[str, object]:
-    loaded = json.loads((SCHEMAS / f"{name}.schema.json").read_text())
+    """The doc's JSON Schema, as devkit-core ships it."""
+    printed = subprocess.run(
+        ["dk", "docs", "schema", name], capture_output=True, text=True, check=True
+    ).stdout
+    loaded = json.loads(printed)
     assert isinstance(loaded, dict)
     return loaded
+
+
+def assert_docs_check(root: Path) -> str:
+    """`dk docs check` passes on the repo at ``root``; its output."""
+    result = subprocess.run(
+        ["dk", "docs", "check", "--root", str(root)], capture_output=True, text=True, check=False
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    return result.stdout
 
 
 def string_problems(value: str, spec: dict[str, object], where: str) -> list[str]:

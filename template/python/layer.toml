@@ -8,6 +8,7 @@ requires = []
 # when the layer is switched on).
 shared = [
   ".claude/settings.json",
+  "CHANGELOG.md",
   ".devcontainer/devcontainer.json",
   ".github/CODEOWNERS",
   ".github/repo-settings.json",
@@ -23,7 +24,8 @@ shared = [
   "docs/template/python.md",
   "renovate.json5",
 ]
-root_owned = []
+# Root files that belong to this layer (seeded or owned by it, not by the core).
+root_owned = ["CHANGELOG.md"]
 
 # The values the tiers combine. A multiselect question lists its flags (each one on or off); any
 # other question lists its values.

@@ -14,7 +14,11 @@ Renovate PR, and that repo's CI decides whether it merges. (It was `template-pyt
 | R3  | [AGENTS.md](AGENTS.md)                                   | Rules for agents working in this repo                    |
 | R4  | [docs/design/template-core/](docs/design/template-core/) | The v2 design: spec, plan (§0 binding), spikes           |
 
-Related repos: [`workflows-python`](https://github.com/Richard-Lynch/workflows-python) (reusable
+Behaviour is [`devkit-core`](https://github.com/Richard-Lynch/devkit-core)'s `dk` (pinned by
+commit in the dev image): `make help`, `docs-index` and the docs check in `lint`, `deps`, `module`,
+`smoke`, `api-check`, `repo-check`/`repo-apply` (on the host, through uvx at the same pin). A
+generated repo copies only `make/bridge.mk` and `tools/dev.py` (plus `tools/stack.py` until dk has
+a stack command). Related repos: [`workflows-python`](https://github.com/Richard-Lynch/workflows-python) (reusable
 workflows and the `devcontainer-run` action, called by exact tag) and
 [`config-renovate`](https://github.com/Richard-Lynch/config-renovate) (Renovate presets).
 
@@ -61,7 +65,7 @@ Every path has one of four owners (plan §3), written into each directory's `PUR
 
 | Owner       | On `make update`                         | Examples                                                                                                                                 |
 | ----------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| **owned**   | replaced (3-way merge; edits conflict)   | `Makefile`, `make/bridge.mk`, `tools/*.py`, `compose.yaml`, `.devcontainer/`, CI callers, rulesets, `python/stack.mk`, `python/*.base.*` |
+| **owned**   | replaced (3-way merge; edits conflict)   | `Makefile`, `make/bridge.mk`, `tools/dev.py`, `compose.yaml`, `.devcontainer/`, CI callers, rulesets, `python/stack.mk`, `python/*.base.*` |
 | **seeded**  | written on copy (or `-d reseed=[layer]`) | `README.md`, `AGENTS.md`, `REPO.md`, `_typos.toml`, `project.mk`, `python/ruff.toml`, `python/src/<pkg>/main.py`                         |
 | **example** | owned while its toggle is on; off = gone | `python/src/<pkg>/modules/hello/` and its tests                                                                                          |
 | **project** | never written by the template            | every other module, `docs/` (outside `docs/template/`), `logs/`, `data/`                                                                 |
@@ -146,9 +150,9 @@ template/             the generated repo as Jinja sources, core at the root
   python/             the python layer: layer.toml, copier.python.yml, and what lands in python/
 tests/kit/            the test kit (render, files, gate, answers, docs, docker, tiers)
 tests/                test_template (every combination), test_contracts, test_update, test_module,
-                      test_deps, test_tools, test_bridge, test_repo (dogfood), test_e2e
-tools/                dev.py, repo.py, deps.py, stack.py (shared with generated repos), render.py,
-                      lint_jinja.py, dogfood.py
+                      test_tools (dev.py), test_bridge, test_repo (dogfood), test_tiers, test_e2e
+tools/                dev.py, stack.py (shared with generated repos), render.py, lint_jinja.py,
+                      dogfood.py
 docs/design/          the design this implements
 ```
 
@@ -156,7 +160,7 @@ docs/design/          the design this implements
 
 | ID  | Item                                                                                                                       |
 | --- | -------------------------------------------------------------------------------------------------------------------------- |
-| O1  | The plan's later steps (§11): devkit-core (`dk`), lifecycles + skills, db/worker/web layers, per-stack CI, `new-repo`      |
+| O1  | The plan's later steps (§11): lifecycles + skills, db/worker/web layers, per-stack CI, `new-repo`      |
 | O9  | Host uv is 0.12.3: [ansible-mac#76](https://github.com/Richard-Lynch/ansible-mac/issues/76) (only host-side `uv` needs it) |
 | O17 | Hooks on a fresh clone before `make setup`: [ansible-mac#77](https://github.com/Richard-Lynch/ansible-mac/issues/77)       |
 | O18 | `make repo-apply` enables Pages only once the first docs deploy has created `gh-pages`                                     |

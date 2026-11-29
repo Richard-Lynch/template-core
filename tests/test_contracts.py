@@ -21,7 +21,7 @@ import yaml
 
 from tests.conftest import Project, params
 from tests.kit.answers import answers
-from tests.kit.docs import assert_frontmatter
+from tests.kit.docs import assert_docs_check, assert_frontmatter
 from tests.kit.files import load
 from tests.kit.render import TEMPLATE, git, render
 from tests.kit.tiers import layers
@@ -88,8 +88,14 @@ def test_seeds_are_written_once() -> None:
     )
     guarded = {m[2]: m[1] for e in excludes if (m := reseed.fullmatch(str(e)))}
     assert set(seeds) == set(guarded), "keep _skip_if_exists and the reseed excludes in step"
+    root_owned: dict[str, str] = {}
+    for name, declared in layers().items():
+        paths = declared.get("root_owned", [])
+        assert isinstance(paths, list)
+        root_owned |= {f"/{path}": name for path in paths}
     for seed, layer in guarded.items():
-        assert layer == (seed.split("/")[1] if seed.startswith("/python/") else "core"), seed
+        owner = seed.split("/")[1] if seed.count("/") > 1 else root_owned.get(seed, "core")
+        assert layer == owner, seed
 
 
 def test_every_pattern_is_anchored() -> None:
@@ -180,10 +186,10 @@ def test_a_layer_touches_only_its_directory_and_shared(tmp_path: Path, layer: st
     allowed = [f"{layer}/*", ".copier-answers.yml", *map(str, shared)]
     stray = sorted(p for p in differing if not any(fnmatch.fnmatch(p, g) for g in allowed))
     assert not stray, f"{layer} changes paths it doesn't declare in layer.toml `shared`: {stray}"
-    # The declarations are exact: each shared path does change with the layer, or is its own.
+    # A root file the layer owns is declared shared too (it is outside the layer's directory).
     root_owned = declared.get("root_owned", [])
     assert isinstance(root_owned, list)
-    assert not root_owned or set(root_owned) <= on
+    assert set(map(str, root_owned)) <= set(map(str, shared))
 
 
 @pytest.mark.parametrize("project", ALL, indirect=True)
@@ -200,6 +206,7 @@ def test_codeowners_has_a_line_per_layer(project: Project) -> None:
 def test_self_describing_docs(project: Project) -> None:
     """REPO.md, a PURPOSE.md in every top-level directory and a MODULE.md in every module."""
     out = project.path
+    assert_docs_check(out)  # devkit-core's own check, as `make lint` runs it
     repo = assert_frontmatter(out / "REPO.md", "repo")
     assert repo["stacks"] == answers(out)["stacks"]
     assert_text_markers(out / "REPO.md")
@@ -277,21 +284,24 @@ def manager(rel: str, lines: str) -> str | None:
     """Which Renovate manager keeps this pin current, or None."""
     line, following = lines.split("\n", 1)
     name = Path(rel).name
-    if "@sha256:" in line and line.startswith("FROM ") and name.startswith("Dockerfile"):
-        return "dockerfile"
-    if re.search(r"uses: \S+@[0-9a-f]{40}", line) and "workflows" in rel:
-        return "github-actions"
-    if re.search(r"@ git\+https://\S+@[0-9a-f]{40}", line) and name.startswith("pyproject.toml"):
-        return "pep621 (a git dependency, locked in uv.lock)"
-    if "# renovate:" in line and following.startswith("ARG ") and name.startswith("Dockerfile"):
-        return "config-renovate ARG manager"
-    if (
-        "# renovate:" in line
-        and re.match(r"copier(\.[\w-]+)?\.ya?ml$", name)
+    docker, renovate = name.startswith("Dockerfile"), "# renovate:" in line
+    managers = {
+        "dockerfile": docker and "@sha256:" in line and line.startswith("FROM "),
+        "github-actions": "workflows" in rel and re.search(r"uses: \S+@[0-9a-f]{40}", line),
+        "pep621 (a git dependency, locked in uv.lock)": name.startswith("pyproject.toml")
+        and re.search(r"@ git\+https://\S+@[0-9a-f]{40}", line),
+        "config-renovate ARG manager": docker
+        and renovate
+        and re.match(r"ARG \w+_VERSION=", following),
+        "git-tags digest (renovate.json5)": docker
+        and renovate
+        and "datasource=git-tags" in line
+        and re.match(r"ARG \w+_REF=[0-9a-f]{40}$", following),
+        "copier constant (renovate.json5)": renovate
         and "default:" in line
-    ):
-        return "copier constant (renovate.json5)"
-    return None
+        and re.match(r"copier(\.[\w-]+)?\.ya?ml$", name),
+    }
+    return next((found for found, matches in managers.items() if matches), None)
 
 
 def test_every_pin_has_a_renovate_manager(tmp_path: Path) -> None:
@@ -311,11 +321,11 @@ def test_every_pin_has_a_renovate_manager(tmp_path: Path) -> None:
     patterns = config["github-actions"]["managerFilePatterns"]
     workflow = "template/.github/workflows/{% if x %}docs.yml{% endif %}.jinja"
     assert any(re.search(p.strip("/"), workflow) for p in patterns)
-    (custom,) = config["customManagers"]
-    assert any(
-        re.search(p.strip("/"), "template/python/copier.python.yml")
-        for p in custom["managerFilePatterns"]
-    )
-    assert any(
-        re.search(p.strip("/"), "template/copier.core.yml") for p in custom["managerFilePatterns"]
-    )
+    managed = {p for m in config["customManagers"] for p in m["managerFilePatterns"]}
+    for path in (
+        "template/python/copier.python.yml",
+        "template/copier.core.yml",
+        ".devcontainer/Dockerfile",
+        "template/.devcontainer/Dockerfile",
+    ):
+        assert any(re.search(p.strip("/"), path) for p in managed), path

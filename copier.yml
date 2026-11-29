@@ -33,16 +33,12 @@ _exclude:
   - "{% if kind != 'app' %}/python/tests/modules{% endif %}"
   - "{% if kind != 'app' %}/python/tests/test_app.py{% endif %}"
   - "{% if kind != 'app' %}/python/scaffold{% endif %}"
-  - "{% if kind != 'app' %}/python/tools/module.py{% endif %}"
-  - "{% if kind != 'app' %}/python/tools/smoke.py{% endif %}"
   - "{% if kind != 'app' %}/python/Dockerfile{% endif %}"
   - "{% if kind != 'app' %}/python/.dockerignore{% endif %}"
   - "{% if kind != 'app' %}/python/importlinter.base.ini{% endif %}"
   - "{% if kind != 'app' %}/python/.importlinter{% endif %}"
-  - "{% if kind != 'library' %}/python/CHANGELOG.md{% endif %}"
+  - "{% if 'python' not in stacks or kind != 'library' %}/CHANGELOG.md{% endif %}" # python's, at the root (layer.toml root_owned): dk reads it there
   - "{% if kind != 'library' %}/python/tests/test_version.py{% endif %}"
-  - "{% if kind != 'library' %}/python/tools/api_check.py{% endif %}"
-  - "{% if kind != 'library' %}/python/tools/release.py{% endif %}"
   - "{% if 'python' not in stacks or kind != 'library' %}/.github/workflows/release.yml{% endif %}"
   # python: interfaces, features, docs
   - "{% if 'python' not in stacks or kind != 'app' or 'mcp' not in interfaces %}/.mcp.json{% endif %}"
@@ -70,7 +66,7 @@ _exclude:
   - "{% if _copier_operation == 'update' and 'core' not in reseed %}/_typos.toml{% endif %}"
   - "{% if _copier_operation == 'update' and 'core' not in reseed %}/project.mk{% endif %}"
   - "{% if _copier_operation == 'update' and 'python' not in reseed %}/python/README.md{% endif %}"
-  - "{% if _copier_operation == 'update' and 'python' not in reseed %}/python/CHANGELOG.md{% endif %}"
+  - "{% if _copier_operation == 'update' and 'python' not in reseed %}/CHANGELOG.md{% endif %}"
   - "{% if _copier_operation == 'update' and 'python' not in reseed %}/python/ruff.toml{% endif %}"
   - "{% if _copier_operation == 'update' and 'python' not in reseed %}/python/pyrefly.toml{% endif %}"
   - "{% if _copier_operation == 'update' and 'python' not in reseed %}/python/.importlinter{% endif %}"
@@ -101,7 +97,7 @@ _skip_if_exists:
   - /_typos.toml
   - /project.mk
   - /python/README.md
-  - /python/CHANGELOG.md
+  - /CHANGELOG.md
   - /python/ruff.toml
   - /python/pyrefly.toml
   - /python/.importlinter

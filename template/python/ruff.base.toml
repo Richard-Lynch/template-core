@@ -53,9 +53,6 @@ classmethod-decorators = ["pydantic.field_validator"]
 [lint.per-file-ignores]
 "tests/**" = ["ANN", "ARG", "D", "FBT", "PLR2004", "S101", "SLF001"]
 "**/cli.py" = ["T20"]
-# Standalone stdlib scripts (host or CI side, not the app): fixed argv to git/docker/gh (S603/S606/S607),
-# print is their output, asserts narrow API JSON, and they read their own env vars, not Settings.
-"tools/**" = ["INP001", "S101", "S603", "S606", "S607", "T20", "TID251"]
 
 [format]
 docstring-code-format = true

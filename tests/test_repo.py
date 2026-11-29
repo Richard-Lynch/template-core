@@ -59,8 +59,8 @@ def test_hello_follows_interfaces_as_make_module_would(
 ) -> None:
     """The repo template's hello equals the module template rendered for the same interfaces."""
     app = render(tmp_path / "app", interfaces=interfaces)
-    data: dict[str, object] = {**HELLO, "package_name": "demo_proj", "interfaces": interfaces}
-    module = render_scaffold(tmp_path / "module", data, keep_interfaces=False)
+    data: dict[str, object] = {**HELLO, "package_name": "demo_proj"}
+    module = render_scaffold(tmp_path / "module", data, interfaces, keep_interfaces=False)
 
     def tree(root: Path) -> dict[str, str]:
         return {

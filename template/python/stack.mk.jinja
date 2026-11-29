@@ -51,20 +51,22 @@ serve: ## python: dev server with reload (REST /api, OpenAPI /docs, MCP /mcp); `
 	$(UV) run uvicorn {{ package_name }}.main:app --reload --reload-dir src --host 0.0.0.0 --port 8000
 
 smoke: ## python: build the prod image (python/Dockerfile), start it, probe it, remove it
-	$(UV) run python tools/smoke.py
+	dk python smoke
 
 module: ## python: add a module (MODULE.md, interfaces, tests; registered): NAME=notes [DESCRIPTION="Search notes."]
 	$(if $(value NAME),,$(error NAME is required, e.g. make module NAME=notes))
-	$(UV) run python tools/module.py
-# Through the environment, verbatim: $(value) keeps make from expanding a $ in them.
+	dk module new "$$MODULE_NAME" $(if $(value DESCRIPTION),--description "$$MODULE_DESCRIPTION")
+	dk docs index
+# Through the environment, verbatim: $(value) keeps make from expanding a $ in them, and the shell
+# expands them inside double quotes once, as data.
 module: export MODULE_NAME := $(value NAME)
 module: export MODULE_DESCRIPTION := $(value DESCRIPTION)
 
 deps: ## python: each module's declared (MODULE.md depends_on) and actual imports, and any differences
-	python3 tools/deps.py show
+	dk deps show
 
 deps-sync: ## python: rewrite depends_on from the imports, the only writer of it: [MODULE=notes]
-	python3 tools/deps.py sync $(MODULE)
+	dk deps sync $(if $(MODULE),--module $(MODULE))
 {%- else %}
 
 .PHONY: build api-check
@@ -72,7 +74,7 @@ build: ## python: sdist + wheel into python/dist/
 	$(UV) build
 
 api-check: ## python: fail on a breaking public-API change since the last release tag (griffe)
-	$(UV) run python tools/api_check.py
+	dk python api-check
 {%- endif %}
 {%- if has_docs %}
 

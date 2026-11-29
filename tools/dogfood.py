@@ -29,10 +29,7 @@ SHARED = (
     ".github/rulesets/tags.json",
     ".hadolint.yaml",
     "make/bridge.mk",
-    "tools/deps.py",
     "tools/dev.py",
-    "tools/make_help.py",
-    "tools/repo.py",
     "tools/stack.py",
     "typos.base.toml",
     "zizmor.yml",
@@ -88,8 +85,17 @@ def passthrough(text: str) -> str:
     return TAG.sub(tag, text)
 
 
-def render_scaffold(dst: Path, data: dict[str, object], *, keep_interfaces: bool) -> Path:
-    """The module template rendered into ``dst``; its `interfaces` tags kept if asked."""
+def render_scaffold(
+    dst: Path, data: dict[str, object], interfaces: list[str], *, keep_interfaces: bool
+) -> Path:
+    """The module template rendered into ``dst`` for an app serving ``interfaces``.
+
+    The module template reads them from the app's ``scaffold/app.yml``, as `make module` does; its
+    `interfaces` tags are kept as the repo template's Jinja if asked.
+    """
+    app = dst / "scaffold" / "app.yml"
+    app.parent.mkdir(parents=True, exist_ok=True)
+    app.write_text(f"interfaces: [{', '.join(interfaces)}]\n")
     source = SCAFFOLD
     with tempfile.TemporaryDirectory() as tmp:
         if keep_interfaces:
@@ -98,15 +104,16 @@ def render_scaffold(dst: Path, data: dict[str, object], *, keep_interfaces: bool
             for path in source.rglob("*.tmpl"):
                 path.write_text(passthrough(path.read_text()))
         run_copy(str(source), dst, data=data, defaults=True, quiet=True)
+    shutil.rmtree(dst / "scaffold")
     return dst
 
 
 def hello_sources() -> dict[Path, str]:
     """The hello example's template/ sources, keyed by path relative to this repo."""
     sources: dict[Path, str] = {}
-    data: dict[str, object] = {**HELLO, "package_name": PACKAGE, "interfaces": ALL_INTERFACES}
+    data: dict[str, object] = {**HELLO, "package_name": PACKAGE}
     with tempfile.TemporaryDirectory() as tmp:
-        out = render_scaffold(Path(tmp) / "out", data, keep_interfaces=True)
+        out = render_scaffold(Path(tmp) / "out", data, ALL_INTERFACES, keep_interfaces=True)
         for path in sorted(p for p in out.rglob("*") if p.is_file()):
             rel = str(path.relative_to(out))
             rendered, target = next(

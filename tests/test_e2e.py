@@ -209,7 +209,7 @@ def test_library(workspace: Path) -> None:
     dist = workspace / "python" / "dist"
     built = sorted(p.suffix for p in dist.iterdir() if p.name != ".gitignore")
     assert built == [".gz", ".whl"]
-    assert "First release of e2e-library" in dc.exec("python3", "python/tools/release.py", "notes")
+    assert "First release of e2e-library" in dc.exec("dk", "python", "release", "notes")
 
     # Versioned docs, as CI's docs job builds them (it pushes gh-pages; here it stays local).
     identity = [

@@ -514,17 +514,35 @@ No intermediate releases. Work happens on the renamed repo's `main` behind a `v2
   ports; REPO/PURPOSE/MODULE docs (schemas in `tests/kit/schemas/`); import rules + `make deps` /
   `deps-sync` (`tools/deps.py`); the friction fixes; the test kit and the generated tiers.
 - **TODO, later steps** (deliberately not in step 2):
-  - move `tools/deps.py`, `tools/stack.py`, `tools/repo.py`, `make_help.py` and the docs schemas
-    into devkit-core (`dk deps`, `dk docs check|index`, ...); then `make lint` runs `dk docs check`
-    and `make docs-index` regenerates REPO.md's index;
+  - **done in this PR (step 13):** dk v0.1.0 wired in (D82): help, docs check/index, deps, module,
+    smoke, api-check, release facts, and repo check/apply on the host at the dev image's pin;
+  - a `dk stack add|remove` command, so `tools/stack.py` leaves the template too (AC6);
+  - `dk module new` passing the app's `interfaces` (today the scaffold reads `python/scaffold/app.yml`),
+    and `dk python release notes` reading `<stack>/CHANGELOG.md` if the changelog should live in
+    the stack (today it is the python layer's root-owned `CHANGELOG.md`); `dk` accepting answers
+    without `package_name` (a repo without a python stack);
   - `lifecycles.toml`, `tests/test_lifecycles.py` and the `template-*` skills (§9);
   - the db and worker layers (step 4), web (step 5);
   - per-stack CI callers and rulesets (`.github/workflows/python.yml`, `ci-python.json`) on
     workflows-python v3's `target`; until then one `ci.yml` calls `python.yml`;
-  - workflows-python's `build.yml` still runs `tools/release.py` and uploads `dist/` at the root:
-    a v2 library's release job needs it to look in `python/` (its gate is unaffected);
-  - config-renovate's `project.json5` `ignorePaths` name v1 paths (`Dockerfile`, `tools/mcp_stdio.py`,
-    ...): render them per repo from the owned-file list (S3);
+  - **workflows-python v3.1** (after this PR):
+    1. compose.yaml uses defaults, not the strict `${COMPOSE_PROJECT_NAME:?…}` / `${CONFIG_HASH:?…}`
+       guards (§0). To make them strict again, `devcontainer-run` must run
+       `python3 tools/dev.py env` before devcontainers/ci, which reads the compose config before
+       any initializeCommand in its build step;
+    2. `build.yml` (library releases) runs `tools/release.py` and uploads `dist/` at the root. In
+       the v2 layout: `dk python release status >> "$GITHUB_OUTPUT"` (prints `version=` and
+       `released=`, needs GH_TOKEN and GITHUB_REPOSITORY), `dk python release notes > dist-notes.md`
+       (the section of the root `CHANGELOG.md` for `python/pyproject.toml`'s version), and the
+       artifact path `python/dist/` (`make build` = `uv --directory python build`). dk is in the
+       devcontainer, so run both through `devcontainer-run`, or on the runner with
+       `uvx --from git+https://github.com/Richard-Lynch/devkit-core@<sha> --python 3.14 dk …`;
+  - config-renovate's `project.json5` `ignorePaths` are root-anchored (`[D]ockerfile`,
+    `.devcontainer/**`, `.github/workflows/**`, `[.]pre-commit-config.yaml`): with the v2 layout the
+    owned files also include `python/Dockerfile`, `python/.pre-commit-config.yaml`, `compose.yaml`
+    and the `*.base.*` configs (never `python/pyproject.toml` or `uv.lock`, which Renovate owns),
+    so render each repo's `ignorePaths` from its owned files (the contract tests' ownership list)
+    instead of a fixed preset list (S3);
   - a history scan for gitleaks in CI (the hook scans what is being committed);
   - the `new-repo` plugin (cc-marketplace, #24).
 
