@@ -1,6 +1,10 @@
 # managed by template-python-app: the module template `make module` renders (D64). A copier
 # template like the one this repo came from, with [[ ]] / [% %] delimiters and a .tmpl suffix so the
 # repo template copies it verbatim. One-shot: no answers file, the module is this repo's code after.
+# This file survives the repo template's render because copier's default `_exclude` pattern
+# `copier.yml` matches only at the template root (tests/test_template.py checks it ships).
+# Imports naming [[ package_name ]] are parenthesized with a trailing comma: the seeded hello module
+# is this template rendered (D64) and must stay formatted for any package name.
 _min_copier_version: "9.19"
 _templates_suffix: .tmpl
 _envops:
@@ -22,6 +26,15 @@ name:
     'global', 'if', 'import', 'in', 'is', 'lambda', 'match', 'none', 'nonlocal', 'not', 'or',
     'pass', 'raise', 'return', 'true', 'try', 'type', 'while', 'with', 'yield', 'modules',
     'module', 'registry', 'test', 'tests'] %][[ name ]] is reserved[% endif %]
+# Derived spellings, never asked; before `description`, whose default uses `title`.
+Name:
+  type: str
+  default: "[[ name.split('_') | map('capitalize') | join ]]"
+  when: false
+title:
+  type: str
+  default: "[[ name.split('_') | map('capitalize') | join(' ') ]]"
+  when: false
 description:
   type: str
   help: One sentence for MCP clients, what this module's tools are for
@@ -34,13 +47,3 @@ package_name:
   help: The app's import package (`make module` passes it)
   validator: >-
     [% if not (package_name | regex_search('^[a-z][a-z0-9_]+$')) %]snake_case only[% endif %]
-
-# Derived spellings, never asked.
-Name:
-  type: str
-  default: "[[ name.split('_') | map('capitalize') | join ]]"
-  when: false
-title:
-  type: str
-  default: "[[ name.split('_') | map('capitalize') | join(' ') ]]"
-  when: false

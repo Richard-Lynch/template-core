@@ -9,6 +9,7 @@ MODULE_DESCRIPTION, verbatim (the Makefile passes them so quotes and $ survive).
 """
 
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -17,6 +18,9 @@ ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = "{{ package_name }}"
 SCAFFOLD = ROOT / "scaffold" / "module"
 REGISTRY = ROOT / "src" / PACKAGE / "registry.py"
+MAIN = ROOT / "src" / PACKAGE / "main.py"
+# How copier reports a failed question under --defaults: keep the question and its answer to that.
+INVALID = re.compile(r"Validation error for question '(?P<question>\w+)': (?P<why>.+)")
 # registry.py marker -> the line added above it
 MARKERS = {
     "# module:imports": "from {package}.modules.{name}.module import build_module as build_{name}",
@@ -34,10 +38,10 @@ def destinations(name: str) -> list[Path]:
 
 def registered(name: str) -> str:
     """registry.py with the module added above each marker; raises unless each occurs once."""
-    if not REGISTRY.is_file():
+    if not REGISTRY.is_file() or "build_modules" not in MAIN.read_text():
         msg = (
-            f"no {REGISTRY.relative_to(ROOT)}: this app's code predates modules (template D64); "
-            "move it to the module layout a fresh render has, then add modules"
+            f"{MAIN.relative_to(ROOT)} does not compose modules from registry.py: this app's code "
+            "predates modules (template D64); move it to the layout a fresh render has first"
         )
         raise ModuleError(msg)
     lines = REGISTRY.read_text().splitlines(keepends=True)
@@ -57,6 +61,10 @@ def copier(name: str, description: str) -> None:
     if description:
         data["description"] = description
     flags = [arg for key, value in data.items() for arg in ("--data", f"{key}={value}")]
+    # copier reads previous answers from --answers-file (default: the repo's own
+    # .copier-answers.yml, whose `description` would become the module's). This one never exists:
+    # no template file renders it, so the module starts from its own defaults and writes none.
+    flags += ["--answers-file", ".copier-answers.module.yml"]
     result = subprocess.run(
         ["copier", "copy", "--defaults", "--quiet", *flags, str(SCAFFOLD), str(ROOT)],
         capture_output=True,
@@ -64,7 +72,9 @@ def copier(name: str, description: str) -> None:
         check=False,
     )
     if result.returncode != 0:
-        raise ModuleError(result.stderr.strip() or result.stdout.strip())
+        lines = (result.stderr.strip() or result.stdout.strip()).splitlines() or ["copier failed"]
+        invalid = INVALID.search(lines[-1])
+        raise ModuleError(f"{invalid['question']}: {invalid['why']}" if invalid else lines[-1])
 
 
 def ruff(paths: list[Path]) -> None:
