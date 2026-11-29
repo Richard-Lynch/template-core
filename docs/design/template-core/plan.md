@@ -11,7 +11,7 @@ There is one template, `template-core`, with one `copier.yml`, one release strea
 per generated repo. A generated repo is **a core plus stacks**:
 
 - **The core sits at the root:** devcontainer on Compose, make bridge, hooks, CI, rulesets, Renovate,
-  Claude config, and `docs/` and `logs/`.
+  Claude config, and `docs/` (committed), `logs/` and `data/` (local-only).
 - **Each stack is a plain-named directory** (`python/`, `db/`, later `web/`, `infra/`, `ansible/`),
   switched on or off by a Jinja-rendered `_exclude`.
 - **The template's tree mirrors the generated repo,** so a layer is one directory with an owner, and
@@ -80,6 +80,7 @@ compose.yaml                 owned: dev service (labels incl. CONFIG_HASH) + one
 .github/workflows/{core.yml, python.yml}  .github/rulesets/{main.json, ci-python.json}  CODEOWNERS
 docs/   PURPOSE.md (committed; project-owned except docs/template/)
 logs/   PURPOSE.md (the only tracked file; agent session output)
+data/   PURPOSE.md (the only tracked file; local datasets, exports, large fixtures)
 python/ PURPOSE.md stack.mk pyproject.toml uv.lock .python-version ruff.base.toml ruff.toml .importlinter
         .pre-commit-config.yaml Dockerfile src/<pkg>/ tests/ scaffold/module/
 db/     PURPOSE.md stack.mk compose.yaml
@@ -170,21 +171,24 @@ runs in `make lint` and so in CI.
 Spike S11 decides between generating explicit contracts per module and import-linter's wildcards.
 Either way, `MODULE.md` is the one source.
 
-**Making `depends_on` easy.** It is never edited by hand unless you want to. Everything below goes
-through `dk module …` and `make`:
+**`depends_on` is derived, never edited** (owner, 2026-11-29). `make deps-sync` is the only way the
+value changes: it writes each module's `depends_on` from the code's real imports, so every new
+module-to-module dependency shows up as a reviewed diff to `MODULE.md` in the PR.
 
-| Need                  | Command                                     | What it does                                                                                                                             |
-| --------------------- | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| see the graph         | `make deps`                                 | prints each module's declared and actual imports, and any differences                                                                    |
-| add a dependency      | `make depend MODULE=games ON=engine`        | adds it to `games/MODULE.md`; refuses cycles and refuses `common` → anything                                                             |
-| drop one              | `make depend MODULE=games ON=engine DROP=1` | removes it, then rechecks                                                                                                                |
-| sync after a refactor | `make deps-sync [MODULE=]`                  | writes `depends_on` from the code's actual imports and shows the diff to review                                                          |
-| a violation in lint   | `make lint`                                 | the failure names the import, the file and line, and **the exact fix**: `make depend MODULE=games ON=engine`, or "move it into `common`" |
+| Need | Command | What it does |
+|---|---|---|
+| see the graph | `make deps` | each module's declared and actual imports, and any differences |
+| update after any change | `make deps-sync [MODULE=]` | rewrites `depends_on` from the imports and shows the diff (the only writer) |
+| stale record | prek hook + `make lint` (CI) | **fails loudly**: "MODULE.md is stale for `games` (imports `engine`, not declared): run `make deps-sync`" |
+| forbidden import | prek hook + `make lint` (CI) | rules that sync can't fix (a cycle, `common` importing a module, reaching into another module's internals, the domain/ports/adapters layering, a framework in `domain`) fail with the file, the line and the fix ("move it into `common`", "go through its ports") |
 
-Docs: an AGENTS.md section, the comment block of `MODULE.md`'s template, and README row L11. Skill:
-`template-deps` ("Use when an import is rejected or you are adding a module dependency"). It runs
-`make deps`, explains the violation, and offers `make depend` or `deps-sync`. Tests: the fast suite
-checks the graph, cycle refusal, sync, and that the error message names the fix.
+- **Docs:** AGENTS.md ("never edit `depends_on`; run `make deps-sync`"), the comment block of the
+  `MODULE.md` template, and README row L11.
+- **Skill:** `template-deps`, "Use when a commit or lint fails on module dependencies". It runs
+  `make deps`, then `make deps-sync`, and explains any forbidden import.
+- **Tests (fast suite):** sync is idempotent; the stale check fails with the fix; cycles and forbidden
+  imports are caught; the hook runs offline.
+
 
 ## 7. Layers in this lift
 
@@ -198,7 +202,7 @@ checks the graph, cycle refusal, sync, and that the error message names the fix.
   - prek workspace (the shims drop `--config`);
   - gitleaks (#18), typos, actionlint, zizmor, hadolint, check-jsonschema;
   - CODEOWNERS (#19);
-  - `docs/` and `logs/`;
+  - `docs/` (committed), `logs/` and `data/` (gitignored except `PURPOSE.md`);
   - `REPO.md`/`PURPOSE.md` and `dk docs check`;
   - `make clean` = `compose down -v --rmi local` plus the label sweep;
   - `dev.py mcp` (absorbs `mcp_stdio.py`);
@@ -274,6 +278,18 @@ also needs a `workflows-ansible` (or ansible-devkit's callers) when it's built.
      pin lines only, and only once steps 1–4 are proven.
   6. Every repo gets a copier PR, and its own CI gates it.
 
+- **The release-trigger rule: no update cycles** (OD-10). Once tool repos are generated from
+  template-core, a loop is possible: template-core releases → devkit-core takes the copier PR and
+  releases → template-core bumps the pin and releases → and round again. The rule: **a repo releases
+  only when what its consumers receive changes.**
+  - Tool repos release on changes to their shipped surface only (package source, workflow files).
+    Merging a template update changes only their own dev setup, so it never triggers a release.
+  - template-core auto-releases only on tool-pin bumps.
+
+  Template updates flow into tool repos and stop there; tool releases flow into template-core and then
+  out to the repos. The graph is acyclic by construction. Each release job classifies the diff since
+  its last tag and refuses to tag a template-update-only change (tested).
+
 ## 9. Lifecycles: `lifecycles.toml` (one source; the README rows and skills are cross-checked)
 
 | L   | What                                     | Target (new *)                                                                                                       | Verifies at the end                                                                 | Skill                                                 |
@@ -288,7 +304,7 @@ also needs a `workflows-ansible` (or ansible-devkit's callers) when it's built.
 | L8  | release template-core                    | `make release VERSION=`* (main, clean, green; a removed owned file means a major)                                    | the tag; pilot PRs                                                                  | `release` (core)                                      |
 | L9  | remove a module / stack / example; clean | `make module-remove NAME=`_, `make remove-stack STACK=`_, `make update ARGS="-d python_example=false"`, `make clean` | check green; `assert_cleaned`                                                       | `template-module`, `template-stack`, `template-clean` |
 | L10 | retire template-python-app               | the rename + a checklist (one downstream repo)                                                                       | the pilot regenerated                                                               | —                                                     |
-| L11 | maintain module dependencies             | `make deps`, `make depend`, `make deps-sync` (§6)                                                                    | the graph matches the code; lint green                                              | `template-deps`                                       |
+| L11 | maintain module dependencies             | `make deps-sync` (the only writer), `make deps` (§6) | the graph matches the code; lint green                                              | `template-deps`                                       |
 | L12 | keep the docs valid                      | `make docs-index`; `dk docs check` in lint                                                                           | schemas valid, index fresh                                                          | `template-docs`                                       |
 
 **Skills** wrap targets and never re-implement them (the marketplace frontmatter; allowed-tools
@@ -359,7 +375,7 @@ No intermediate releases. Work happens on the renamed repo's `main` behind a `v2
    - the layout move (plain dirs, `_exclude`, `layer.toml`, `!include`);
    - the ownership model plus its contract tests;
    - Compose devcontainer + guard + clean;
-   - prek workspace, CODEOWNERS, gitleaks, `docs/` and `logs/`;
+   - prek workspace, CODEOWNERS, gitleaks, `docs/`, `logs/` and `data/`;
    - hex layout + `common` + async ports;
    - REPO/PURPOSE/MODULE docs + `dk docs`;
    - import rules + the `depends_on` tooling;
@@ -393,11 +409,11 @@ No intermediate releases. Work happens on the renamed repo's `main` behind a `v2
 - **OD-5:** `worker` requires `db` (a validator). _Recommended: yes._
 - **OD-6:** exact tags plus Renovate PRs; no floating majors. _Recommended: yes._
 - **OD-7:** `devkit-core` / `dk`, once `dk` is confirmed free. _Recommended: yes._
-- **OD-8:** accept `uvx copier copy` as the one raw command in L1 (nothing exists to wrap it yet), with
-  the `new-repo` skill around it. _Recommended: yes._
-- **OD-9:** `repo apply` stays on the host (`uvx` devkit-core), so the admin token never enters the
-  container. _Recommended: yes._
-- **OD-10:** tool repos (devkit-core, workflows-*) are hand-rolled for now; generating them from
-  template-core (a `tool` kind) waits until after stable. _Recommended: yes._
-- **OD-11:** `features: http|cli|data` is replaced by the `interfaces` list plus an httpx helper in
-  `common`, with `data` kept as an optional feature. _Recommended: yes._
+- **OD-8: decided, yes.** `uvx copier copy` is the one raw command in L1, inside the `new-repo` skill.
+- **OD-9: decided, yes.** `repo apply` stays on the host.
+- **OD-10: decided, yes.** Tool repos are hand-rolled for now but copy template-core's structure (bridge,
+  hooks, rulesets, docs conventions), so adopting the template later is a regenerate. Adopt once
+  template-core is stable. Update cycles are prevented by the release-trigger rule (§8).
+- **OD-11: decided, yes.** `features` is replaced by `interfaces`, plus the httpx helper in `common`;
+  `data` (DuckDB/Polars) stays an optional feature. Also added: a gitignored `data/` directory in the
+  core.
