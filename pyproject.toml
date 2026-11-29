@@ -19,6 +19,7 @@ dev = [
   "prek>=0.5",
   "pyrefly>=1.5",
   "pytest>=9.2",
+  "pytest-randomly>=5.1",
   "pytest-xdist>=3.8",
   "pyyaml>=6.0",
   "ruff>=0.17",
