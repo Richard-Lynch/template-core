@@ -39,6 +39,16 @@ conversation. Status: **research done → plan (writing) → Fable review → ow
      downstream, release, remove, clean, retire) is defined, scripted, tested, documented and has a skill.
    - Cleanup is part of the lifecycle. Shipped as `make clean` in v1.2.2 (D68).
 
+6. **Owner additions after the reviews (2026-11-29):**
+   - **Example toggle:** each layer has a variable, default true, that controls generating its example
+     (e.g. `hello`). Turning it off stops the example coming back (friction #2).
+   - **Structured docs:** every module has a `MODULE.md`, and directories have a `PURPOSE.md`. Each has
+     structured frontmatter, its own schema, and CI validation.
+   - **Enforced directories:** `logs/` (agent session output, gitignored) and `docs/` (all
+     documentation, committed), each with a `PURPOSE.md`.
+   - **Hexagonal layout:** `src/<pkg>/modules/<module>/{ports, adapters, domain, …}` with lint-enforced
+     import rules, plus `modules/common/`, which any module may import.
+
 ## Findings already acted on
 
 - Fable's D64 review (v1.2.1): copier needs `--answers-file` to stop inheriting the repo's answers, and
