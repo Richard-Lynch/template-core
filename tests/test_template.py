@@ -227,7 +227,7 @@ def test_make_is_the_one_entrypoint(project: Project) -> None:
     out, answers = project
     listed = {line.split()[0] for line in make(out, "help").splitlines()[2:] if line.strip()}
     want = {"up", "down", "urls", "repo-check", "repo-apply", "help", "setup", "ci", "check", "fix"}
-    want |= {"lint", "types", "test", "test-on", "add", "audit", "upgrade", "drift"}
+    want |= {"lint", "types", "test", "test-on", "add", "audit", "upgrade", "drift", "update"}
     want |= {"serve", "smoke"} if answers.app else {"build", "api-check"}
     want |= {"docs", "docs-build", "docs-deploy"} if answers.docs else set()
     assert listed == want

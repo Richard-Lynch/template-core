@@ -9,7 +9,8 @@ Rules for any agent working in {{ project_name }}.
   and open a PR (`gh pr create`): `main` only accepts squash-merged PRs with green CI.
 - Every development operation is a make target (`make` lists them). Add this project's own to
   `project.mk`, with a `## ` description; never edit the template-owned `Makefile`.
-- Files headed `managed by template-python-app` are owned by the template: never edit them here.
+- Files headed `managed by template-python-app` are owned by the template: never edit them here;
+  change the template and take it with `make update`.
   `pyproject.toml`: only `[project]` is this repo's.
 - Suppressions name the rule and give a reason: `# ruff: ignore[rule-name] why`. No `Any`, no `cast`.
 - Dependencies: `make add ARGS=<pkg>` (respects the cooldown), then commit `uv.lock`.
