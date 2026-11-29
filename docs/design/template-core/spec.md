@@ -65,6 +65,12 @@
 | Q20 | Port the April backlog as issues; lift items labelled |  | user |
 | Q21 | ansible-devkit: pattern only for now |  | user |
 | Q13–18 | Settled by Q19 (directories, a devkit-style package, per-stack directories, app interfaces, db layer / worker interface, retire and regenerate) | consistent with Q19 | recommended (implied by Q19) |
+| Q22 | A per-layer example toggle (python_example, …), default on; off removes the example once, and it never returns | friction #2 | user |
+| Q23 | MODULE.md per module with validated frontmatter; `depends_on` is the import contract | self-describing, enforced | user |
+| Q24 | PURPOSE.md in every top-level directory (stack dirs included), its own schema, CI-validated; `logs/` (gitignored) and `docs/` (committed) are enforced | | user |
+| Q25 | A repo-level REPO.md (validated frontmatter + generated index); AGENTS.md says to navigate by REPO.md → PURPOSE.md → MODULE.md | | user |
+| Q26 | Hex layout `modules/<m>/{domain,ports,adapters}` + `modules/common`, lint-enforced; `depends_on` maintained by scripts, a skill and docs | | user |
+| Q27 | No intermediate v1.x releases: the quickest path, one major bump | | user |
 
 ### Assumptions and open risks
 

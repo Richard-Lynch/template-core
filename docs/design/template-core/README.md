@@ -2,7 +2,7 @@
 
 The working record for issue #12: decomposing the template into layers that compose into one template,
 `template-core`. Everything decided or found goes here as it happens, so nothing lives only in a
-conversation. Status: **research done → plan (writing) → Fable review → owner review → build.**
+conversation. Status: **plan revision 2 (Fable review + friction triage + Q22–Q27 folded in) → owner review → build.**
 
 | File                         | What it holds                                                                                            |
 | ---------------------------- | -------------------------------------------------------------------------------------------------------- |
