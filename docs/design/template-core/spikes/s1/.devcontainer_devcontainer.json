@@ -1,0 +1,8 @@
+{
+  "name": "spike",
+  "dockerComposeFile": ["../compose.yaml"],
+  "service": "dev",
+  "workspaceFolder": "${localWorkspaceFolder}",
+  "initializeCommand": "python3 tools/dev.py env",
+  "shutdownAction": "stopCompose"
+}

@@ -1,0 +1,120 @@
+[project]
+name = "spike"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Richard Lynch", email = "richardlynch93@gmail.com" }
+]
+requires-python = ">=3.14"
+dependencies = [
+    "alembic>=1.20.1",
+    "procrastinate>=3.12.0",
+    "psycopg[binary]>=3.3",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.3",
+    "sqlalchemy[asyncio]>=2.1",
+]
+
+[project.scripts]
+spike-worker = "spike.worker:main"
+
+[build-system]
+requires = ["uv_build>=0.12.3,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "anyio>=4.16.0",
+    "pyrefly>=1.5.0",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+  "COM812",
+  "CPY",
+  "D1",
+  "FIX",
+  "ISC001",
+  "TC",
+]
+preview = true
+explicit-preview-rules = true
+extend-select = ["DOC", "RUF100", "RUF103", "RUF105", "RUF106"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"datetime.datetime.utcnow".msg = "Use datetime.now(UTC)"
+"httpx".msg = "Use httpx2 (httpx is unmaintained)"
+"os.environ".msg = "Read config via Settings (pydantic-settings)"
+"os.getenv".msg = "Read config via Settings (pydantic-settings)"
+"pandas".msg = "Use polars (pandas only at library boundaries)"
+"requests".msg = "Use httpx2"
+"typing.cast".msg = "No cast: narrow with isinstance or validate with a model"
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.pylint]
+max-args = 6
+max-branches = 12
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Header", "fastapi.Path", "fastapi.Query"]
+
+[tool.ruff.lint.pep8-naming]
+classmethod-decorators = ["pydantic.field_validator", "pydantic.model_validator"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["ANN", "ARG", "D", "FBT", "PLR2004", "S101", "SLF001"]
+
+[tool.ruff.format]
+docstring-code-format = true
+
+[tool.pyrefly]
+search-path = ["src", "."]
+project-includes = ["src", "tests"]
+
+[tool.pyrefly.errors]
+deprecated = "error"
+
+[tool.pytest]
+minversion = "9.0"
+strict = true
+testpaths = ["tests"]
+addopts = ["-ra"]
+filterwarnings = ["error"]
+
+[tool.uv]
+exclude-newer = "2026-11-22T00:00:00Z"
+
+[tool.alembic]
+script_location = "%(here)s/src/spike/db/migrations"
+version_locations = [
+  "%(here)s/src/spike/db/migrations/versions",
+  "procrastinate.contrib.alembic:versions",
+]
+path_separator = "os"
+
+[[tool.alembic.post_write_hooks]]
+name = "ruff_fix"
+type = "module"
+module = "ruff"
+options = "check --fix REVISION_SCRIPT_FILENAME"
+
+[[tool.alembic.post_write_hooks]]
+name = "ruff_format"
+type = "module"
+module = "ruff"
+options = "format REVISION_SCRIPT_FILENAME"

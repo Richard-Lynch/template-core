@@ -1,0 +1,5 @@
+search-path = ["src", "."]
+project-includes = ["src", "tests"]
+[errors]
+deprecated = "error"
+unused-ignore = "error"
