@@ -7,6 +7,7 @@ generated repo: rendered once per kind, then imported from the rendered tree.
 import importlib.util
 import io
 import json
+import re
 import subprocess
 import urllib.error
 from collections.abc import Callable
@@ -18,7 +19,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from tests.conftest import git, render
+from tests.kit.render import git, render
 
 
 @pytest.fixture(scope="module")
@@ -41,7 +42,7 @@ def load(path: Path) -> ModuleType:
 
 @pytest.fixture(scope="module")
 def release(rendered: dict[str, Path]) -> ModuleType:
-    return load(rendered["library"] / "tools" / "release.py")
+    return load(rendered["library"] / "python" / "tools" / "release.py")
 
 
 @pytest.fixture(scope="module")
@@ -141,21 +142,96 @@ def checkout(tmp_path: Path) -> tuple[Path, Path]:
     return main.resolve(), worktree.resolve()
 
 
-def test_a_main_checkout_needs_no_extra_mount(
-    dev: ModuleType, monkeypatch: pytest.MonkeyPatch, checkout: tuple[Path, Path]
-) -> None:
-    main, _ = checkout
-    monkeypatch.setattr(dev, "ROOT", main)
-    assert dev.git_mounts() == []
-
-
-def test_a_worktree_mounts_the_main_git_dir_at_its_host_path(
+def test_a_worktree_mounts_its_main_checkouts_git_dir(
     dev: ModuleType, monkeypatch: pytest.MonkeyPatch, checkout: tuple[Path, Path]
 ) -> None:
     main, worktree = checkout
+    monkeypatch.setattr(dev, "ROOT", main)
+    assert dev.git_common_dir() == main / ".git"
     monkeypatch.setattr(dev, "ROOT", worktree)
-    common = main / ".git"
-    assert dev.git_mounts() == ["--mount", f"type=bind,source={common},target={common}"]
+    assert dev.git_common_dir() == main / ".git"
+
+
+def test_each_checkout_is_its_own_compose_project(
+    dev: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Same basename, different paths: different projects (the isolation bug S1a fixed)."""
+    names = set()
+    for parent in ("a", "b"):
+        monkeypatch.setattr(dev, "ROOT", tmp_path / parent / "My.App")
+        names.add(dev.project_name())
+    assert len(names) == 2
+    assert all(re.fullmatch(r"myapp-[0-9a-f]{8}", name) for name in names)
+
+
+def test_the_config_hash_covers_what_the_dev_container_is_built_from(
+    dev: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    for path in (".devcontainer/Dockerfile", "compose.yaml", "README.md", "db/services.yaml"):
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text("v1\n")
+    monkeypatch.setattr(dev, "ROOT", tmp_path)
+    before = dev.config_hash()
+    (tmp_path / "README.md").write_text("v2\n")
+    assert dev.config_hash() == before, "a change the image doesn't see"
+    for path in (".devcontainer/Dockerfile", "compose.yaml", "db/services.yaml"):
+        (tmp_path / path).write_text("v2\n")
+        assert dev.config_hash() != before, path
+        before = dev.config_hash()
+
+
+class FakeDocker:
+    """Stands in for docker: `ps` finds the dev container ``labels`` (None: none)."""
+
+    def __init__(self, labels: dict[str, str] | None) -> None:
+        self.labels = labels
+        self.ran: list[list[str]] = []
+
+    def capture(self, *argv: str) -> str:
+        if argv[:2] == ("docker", "ps"):
+            return "" if self.labels is None else "c1"
+        if argv[:2] == ("docker", "inspect"):
+            return json.dumps([{"Config": {"Labels": self.labels, "Image": "vsc-x-uid"}}])
+        return ""
+
+    def run(self, argv: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        self.ran.append(argv)
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+
+@pytest.mark.parametrize(
+    ("labels", "recreated"),
+    [
+        (None, False),
+        ({"config_hash": "fresh", "devcontainer.local_folder": "/x"}, False),
+        ({"config_hash": "stale", "devcontainer.local_folder": "/x"}, True),
+        ({"config_hash": "fresh"}, True),  # started by `docker compose up`: no CLI labels
+    ],
+    ids=["no-container", "fresh", "stale", "not-the-clis"],
+)
+def test_env_writes_the_project_and_recreates_a_stale_dev_container(
+    dev: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    labels: dict[str, str] | None,
+    recreated: bool,
+) -> None:
+    docker = FakeDocker(labels)
+    monkeypatch.setattr(dev, "ROOT", tmp_path)
+    monkeypatch.setattr(dev, "config_hash", lambda: "fresh")
+    monkeypatch.setattr(dev, "git_common_dir", lambda: tmp_path / ".git")
+    monkeypatch.setattr(dev, "capture", docker.capture)
+    monkeypatch.setattr(dev.subprocess, "run", docker.run)
+    dev.env()
+    written = dict(line.split("=", 1) for line in (tmp_path / ".env").read_text().splitlines())
+    assert written == {
+        "COMPOSE_PROJECT_NAME": dev.project_name(),
+        "CONFIG_HASH": "fresh",
+        "DEV_WORKSPACE": str(tmp_path),
+        "DEV_GIT_COMMON": str(tmp_path / ".git"),
+    }
+    down = [*dev.compose("down", "--remove-orphans")]
+    assert (down in docker.ran) is recreated
 
 
 @pytest.mark.parametrize(
@@ -177,50 +253,27 @@ def test_cli_without_node_says_what_is_missing(
         dev.cli()
 
 
-def test_clean_removes_what_this_checkout_made_and_keeps_shared_caches(
-    dev: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def test_clean_takes_the_project_down_with_its_volumes_and_images(
+    dev: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Containers by the CLI's folder label, their venv volumes and images (and the base the
-    UID-remapped image is built from), images by the checkout label; not the uv-cache volume."""
-    container = {
-        "Config": {"Image": "vsc-app-1a2b-uid"},
-        "Mounts": [
-            {"Type": "volume", "Name": "venv-1a2b"},
-            {"Type": "volume", "Name": "uv-cache"},
-            {"Type": "bind", "Name": "", "Source": "/src"},
-        ],
-    }
-    answers = {
-        "ps": "c1\n",
-        "inspect": json.dumps([container]),
-        "images": "smoke-image-id\n",
-    }
-    asked: list[tuple[str, ...]] = []
+    """compose down -v --rmi local, then the CLI's images and the checkout-labelled ones."""
+    docker = FakeDocker({"config_hash": "fresh", "devcontainer.local_folder": "/x"})
+    images = {"vsc-x-uid", "vsc-x", f"{tmp_path.name}-x-dev", "smoke"}
 
     def capture(*argv: str) -> str:
-        asked.append(argv)
-        return answers.get(argv[1], "")
+        if argv[:3] == ("docker", "images", "--quiet"):
+            return "smoke" if "--filter" in argv else (argv[3] if argv[3] in images else "")
+        return docker.capture(*argv)
 
-    removed: list[list[str]] = []
-
-    def run(argv: list[str], **_: object) -> subprocess.CompletedProcess[str]:
-        removed.append(argv)
-        return subprocess.CompletedProcess(argv, 0, "", "")
-
+    monkeypatch.setattr(dev, "ROOT", tmp_path)
+    monkeypatch.setattr(dev, "config_hash", lambda: "fresh")
     monkeypatch.setattr(dev, "capture", capture)
-    monkeypatch.setattr(dev.subprocess, "run", run)
+    monkeypatch.setattr(dev.subprocess, "run", docker.run)
     dev.clean()
-
-    assert ("docker", "rm", "--force", "c1") in asked
-    folder = f"label=devcontainer.local_folder={dev.ROOT}"
-    assert ("docker", "ps", "--all", "--quiet", "--filter", folder) in asked
-    assert removed == [
-        ["docker", "volume", "rm", "venv-1a2b"],
-        ["docker", "image", "rm", "smoke-image-id"],
-        ["docker", "image", "rm", "vsc-app-1a2b"],
-        ["docker", "image", "rm", "vsc-app-1a2b-uid"],
-    ]
-    assert "removed" in capsys.readouterr().out
+    assert dev.compose("down", "--volumes", "--rmi", "local", "--remove-orphans") in docker.ran
+    removed = {argv[-1] for argv in docker.ran if argv[:3] == ["docker", "image", "rm"]}
+    assert removed == {"vsc-x-uid", "vsc-x", "smoke"}
+    assert ["docker", "volume", "rm", "uv-cache"] not in docker.ran
 
 
 def test_inside_the_devcontainer_commands_run_directly(

@@ -10,6 +10,7 @@ are dropped and combinations that come out equal are merged, so each is rendered
 question's validator refuses are never generated. A new layer joins by declaring its axes.
 """
 
+import functools
 import itertools
 import tomllib
 from dataclasses import dataclass, field
@@ -25,6 +26,8 @@ TIERS = ("default", "single", "all-but-one", "pairwise", "all")
 COPIER_FILTERS = "jinja2_ansible_filters.AnsibleCoreFiltersExtension"
 
 type Value = str | bool | tuple[str, ...]
+# One value per factor: a flag's on/off, or a question's value.
+type Assignment = dict["Factor", str | bool]
 
 
 @dataclass(frozen=True)
@@ -108,7 +111,7 @@ class Model:
             return value.strip() == "True"
         return value
 
-    def effective(self, assignment: dict[Factor, object]) -> dict[str, Value | None] | None:
+    def effective(self, assignment: Assignment) -> dict[str, Value | None] | None:
         """Each axis question's answer (None: not asked); None if a validator refuses."""
         context: dict[str, object] = dict(DEFAULTS)
         result: dict[str, Value | None] = {}
@@ -130,7 +133,7 @@ class Model:
         return result
 
     def assign(
-        self, name: str, spec: dict[str, object], default: object, assignment: dict[Factor, object]
+        self, name: str, spec: dict[str, object], default: object, assignment: Assignment
     ) -> object:
         if spec.get("multiselect"):
             chosen = set(default) if isinstance(default, list) else set()
@@ -138,7 +141,10 @@ class Model:
                 if factor.question == name and factor.flag:
                     (chosen.add if on else chosen.discard)(factor.flag)
             choices = spec.get("choices")
-            order = list(choices.values()) if isinstance(choices, dict) else list(choices or [])
+            listed = choices.values() if isinstance(choices, dict) else choices
+            order = (
+                [str(c) for c in listed] if isinstance(listed, (list, type({}.values()))) else []
+            )
             order += sorted(chosen - set(order))
             return [choice for choice in order if choice in chosen]
         for factor, value in assignment.items():
@@ -146,18 +152,27 @@ class Model:
                 return value
         return default
 
+    def effective_of(self, answers: dict[str, object]) -> dict[str, Value | None]:
+        """A combination's answers in effective form again (unasked questions are None)."""
+        return {
+            q: (tuple(map(str, v)) if isinstance(v, list) else as_value(v))
+            if (v := answers.get(q)) is not None
+            else None
+            for q in self.axis_questions
+        }
+
     def default_of(self, factor: Factor, base: dict[str, Value | None]) -> object:
         value = base.get(factor.question)
         if factor.flag is not None:
             return isinstance(value, tuple) and factor.flag in value
         return value
 
-    def fullest(self) -> dict[Factor, object]:
+    def fullest(self) -> Assignment:
         return {
             f: (True if f.flag or f.values == (True, False) else f.values[0]) for f in self.factors
         }
 
-    def offs(self, factor: Factor) -> list[object]:
+    def offs(self, factor: Factor) -> list[str | bool]:
         return [False] if factor.flag or factor.values == (True, False) else list(factor.values[1:])
 
 
@@ -178,17 +193,30 @@ def pairs(answers: dict[str, Value | None], factors: list[Factor]) -> set[tuple[
         value = answers.get(factor.question)
         if value is None:
             continue
-        held.append(f"{factor.name}={factor.flag in value if factor.flag else value}")
+        on = factor.flag in value if isinstance(value, tuple) else value
+        held.append(f"{factor.name}={on if factor.flag else value}")
     return set(itertools.combinations(sorted(held), 2))
 
 
-def generate() -> list[Combo]:
+@functools.cache
+def reachable() -> tuple[Model, list[tuple[Assignment, dict[str, Value | None]]]]:
+    """The model and every valid combination of axis values (the pairwise search space)."""
     model = Model()
+    space = [
+        dict(zip(model.factors, values, strict=True))
+        for values in itertools.product(*[f.values for f in model.factors])
+    ]
+    return model, [(a, e) for a in space if (e := model.effective(a)) is not None]
+
+
+@functools.cache
+def generate() -> list[Combo]:
+    model, candidates = reachable()
     combos: dict[tuple[tuple[str, object], ...], Combo] = {}
     base = model.effective({})
     assert base is not None, "the defaults must be valid"
 
-    def add(assignment: dict[Factor, object], tier: str) -> None:
+    def add(assignment: Assignment, tier: str) -> None:
         answers = model.effective(assignment)
         if answers is None:
             return
@@ -213,11 +241,6 @@ def generate() -> list[Combo]:
         for off in model.offs(factor):
             add({**fullest, factor: off}, "all-but-one")
     # Pairwise: greedily pick from every valid combination until each reachable pair is covered.
-    space = [
-        dict(zip(model.factors, values, strict=True))
-        for values in itertools.product(*[f.values for f in model.factors])
-    ]
-    candidates = [(a, e) for a in space if (e := model.effective(a)) is not None]
     uncovered = set().union(*(pairs(e, model.factors) for _, e in candidates))
     while uncovered:
         assignment, best = max(

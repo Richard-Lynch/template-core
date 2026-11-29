@@ -6,42 +6,31 @@ from pathlib import Path
 
 import pytest
 
-from tests.conftest import TEMPLATE, render
-from tools.dogfood import HELLO_DIRS, SHARED, hello_sources
-
-IDENTICAL = SHARED
+from tests.kit.render import TEMPLATE, render
+from tools.dogfood import HELLO, HELLO_DIRS, SHARED, hello_sources, render_scaffold
 
 
 @pytest.fixture(scope="module")
 def library(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return render(
-        tmp_path_factory.mktemp("lib") / "p", project_name="template-python-app", kind="library"
+        tmp_path_factory.mktemp("lib") / "p", project_name="template-core", kind="library"
     )
 
 
-@pytest.mark.parametrize("path", IDENTICAL)
+@pytest.mark.parametrize("path", SHARED)
 def test_shared_file_is_the_rendered_one(library: Path, path: str) -> None:
     """Same image, entrypoint, hooks and tools as every generated repo: `make dogfood`."""
     assert (TEMPLATE / path).read_text() == (library / path).read_text(), path
 
 
-def test_hadolint_config_matches_except_its_header(library: Path) -> None:
-    def body(path: Path) -> list[str]:
-        return path.read_text().splitlines()[1:]
-
-    assert body(TEMPLATE / ".hadolint.yaml") == body(library / ".hadolint.yaml")
-
-
 def test_image_tool_pins_match_the_lock() -> None:
     """The dev image's prek/copier ARGs and this repo's uv.lock name the same versions."""
-    dockerfile = (TEMPLATE / "Dockerfile").read_text()
+    dockerfile = (TEMPLATE / ".devcontainer" / "Dockerfile").read_text()
     lock = tomllib.loads((TEMPLATE / "uv.lock").read_text())
     locked = {p["name"]: p["version"] for p in lock["package"]}
     for arg, package in (("PREK_VERSION", "prek"), ("COPIER_VERSION", "copier")):
         (pinned,) = re.findall(rf"^ARG {arg}=(\S+)$", dockerfile, flags=re.MULTILINE)
-        assert pinned == locked[package], (
-            f"{arg}={pinned} but uv.lock has {package} {locked[package]}"
-        )
+        assert pinned == locked[package], f"{arg}={pinned} but uv.lock has {locked[package]}"
 
 
 def test_makefile_has_the_targets_ci_runs() -> None:
@@ -50,15 +39,35 @@ def test_makefile_has_the_targets_ci_runs() -> None:
     assert {"check", "audit", "e2e"} <= targets
 
 
-def test_the_seeded_hello_module_is_the_module_template_rendered() -> None:
+def test_the_hello_example_is_the_module_template_rendered() -> None:
     """hello is `make module NAME=hello` (D64): one source, exercised by every render and gate."""
     want = hello_sources()
     have = {
         path.relative_to(TEMPLATE): path.read_text()
         for target in HELLO_DIRS.values()
         for path in (TEMPLATE / target).rglob("*")
-        if path.is_file()
+        if path.is_file() and "__pycache__" not in path.parts
     }
     assert have.keys() == want.keys(), "run `make dogfood`"
     stale = [str(path) for path in want if have[path] != want[path]]
     assert not stale, f"run `make dogfood`: {stale}"
+
+
+@pytest.mark.parametrize("interfaces", [["rest", "mcp"], ["rest"], ["mcp"]], ids="-".join)
+def test_hello_follows_interfaces_as_make_module_would(
+    tmp_path: Path, interfaces: list[str]
+) -> None:
+    """The repo template's hello equals the module template rendered for the same interfaces."""
+    app = render(tmp_path / "app", interfaces=interfaces)
+    data: dict[str, object] = {**HELLO, "package_name": "demo_proj", "interfaces": interfaces}
+    module = render_scaffold(tmp_path / "module", data, keep_interfaces=False)
+
+    def tree(root: Path) -> dict[str, str]:
+        return {
+            str(p.relative_to(root)): p.read_text()
+            for target in ("src/demo_proj/modules/hello", "tests/modules/hello")
+            for p in (root / target).rglob("*")
+            if p.is_file()
+        }
+
+    assert tree(app / "python") == tree(module)

@@ -1,10 +1,8 @@
 """`make module` (D64): the copier module template, the registry edit, and their agreement."""
 
 import keyword
-import os
 import re
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -12,31 +10,24 @@ import yaml
 from hypothesis import given
 from hypothesis import strategies as st
 
-from tests.conftest import TEMPLATE, git, render
+from tests.kit.gate import assert_lint_clean, devcontainer_env
+from tests.kit.render import TEMPLATE, commit, git, render
 from tools.lint_jinja import dialect
 
-SCAFFOLD = TEMPLATE / "template" / "{% if kind == 'app' %}scaffold{% endif %}" / "module"
-CONTRACT = (
-    TEMPLATE
-    / "template"
-    / "src"
-    / "{{ package_name }}"
-    / "{% if kind == 'app' %}module.py{% endif %}"
-)
+SCAFFOLD = TEMPLATE / "template" / "python" / "scaffold" / "module"
+CONTRACT = TEMPLATE / "template" / "python" / "src" / "{{ package_name }}" / "module.py.jinja"
 PACKAGE = "demo_proj"
 
 
 def make(out: Path, *argv: str) -> subprocess.CompletedProcess[str]:
     """Run make in a rendered project as the devcontainer does, tools from this repo's venv."""
-    env = os.environ | {
-        "IN_DEVCONTAINER": "1",
-        "UV_NO_SYNC": "1",
-        "UV_PROJECT_ENVIRONMENT": sys.prefix,
-        "SKIP": "uv-lock",
-        "PREK_HOME": str(out.parent / "prek"),
-    }
     return subprocess.run(
-        ["make", *argv], cwd=out, env=env, capture_output=True, text=True, check=False
+        ["make", *argv],
+        cwd=out,
+        env=devcontainer_env(out),
+        capture_output=True,
+        text=True,
+        check=False,
     )
 
 
@@ -44,9 +35,7 @@ def make(out: Path, *argv: str) -> subprocess.CompletedProcess[str]:
 def app(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """A rendered app, committed, so each test can see exactly what it wrote."""
     out = render(tmp_path_factory.mktemp("app") / "demo-proj", kind="app")
-    git(out, "init", "--quiet")
-    git(out, "add", "-A")
-    git(out, "commit", "--quiet", "--no-verify", "-m", "rendered")
+    commit(out, "rendered")
     git(out, "tag", "rendered")
     return out
 
@@ -63,27 +52,24 @@ def test_adds_a_registered_module_that_passes_lint(clean: Path) -> None:
     """Description verbatim through make, the bridge's quoting and copier; then the real lint."""
     added = make(clean, "module", "NAME=probe_notes", "DESCRIPTION=It's $0: free.")
     assert added.returncode == 0, added.stdout + added.stderr
-    module = clean / "src" / PACKAGE / "modules" / "probe_notes" / "module.py"
+    module = clean / "python" / "src" / PACKAGE / "modules" / "probe_notes" / "module.py"
     assert 'DESCRIPTION = "It\'s $0: free."' in module.read_text()
-    assert (clean / "tests" / "modules" / "probe_notes" / "test_mcp.py").is_file()
-    registry = (clean / "src" / PACKAGE / "registry.py").read_text()
+    assert (clean / "python" / "tests" / "modules" / "probe_notes" / "test_mcp.py").is_file()
+    registry = (clean / "python" / "src" / PACKAGE / "registry.py").read_text()
     assert "build_probe_notes()," in registry
     assert (
         f"from {PACKAGE}.modules.probe_notes.module import build_module as build_probe_notes"
         in registry
     )
-    git(clean, "add", "-A")
-    linted = make(clean, "lint")
-    output = linted.stdout + linted.stderr
-    assert linted.returncode == 0, output
-    assert not re.search(r"\bwarn(ing)?\b", output, re.IGNORECASE), output
+    assert (clean / "python" / "src" / PACKAGE / "modules" / "probe_notes" / "MODULE.md").is_file()
+    assert_lint_clean(clean)
 
 
 def test_without_a_description_the_module_gets_its_own_default(clean: Path) -> None:
     """Not the app's: copier must not read the repo's .copier-answers.yml as this template's."""
     added = make(clean, "module", "NAME=probe_notes")
     assert added.returncode == 0, added.stdout + added.stderr
-    module = clean / "src" / PACKAGE / "modules" / "probe_notes" / "module.py"
+    module = clean / "python" / "src" / PACKAGE / "modules" / "probe_notes" / "module.py"
     assert 'DESCRIPTION = "Probe Notes tools."' in module.read_text()
 
 
@@ -109,17 +95,17 @@ def test_a_bad_request_says_why_and_writes_nothing(
 
 
 def test_a_registry_without_its_markers_writes_nothing(clean: Path) -> None:
-    registry = clean / "src" / PACKAGE / "registry.py"
+    registry = clean / "python" / "src" / PACKAGE / "registry.py"
     registry.write_text(registry.read_text().replace("# module:modules", "# gone"))
     result = make(clean, "module", "NAME=notes")
     assert "must contain '# module:modules' exactly once" in result.stderr
-    assert git(clean, "status", "--porcelain") == f" M src/{PACKAGE}/registry.py\n"  # only our edit
+    assert git(clean, "status", "--porcelain") == f" M python/src/{PACKAGE}/registry.py\n"
 
 
 @pytest.mark.parametrize("change", ["no-registry", "main-ignores-registry"])
 def test_an_app_from_before_modules_is_told_so(clean: Path, change: str) -> None:
     """Also after `copier update` from v1.1: registry.py arrives, the seeded main.py stays old."""
-    src = clean / "src" / PACKAGE
+    src = clean / "python" / "src" / PACKAGE
     if change == "no-registry":
         (src / "registry.py").unlink()
     else:

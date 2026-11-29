@@ -150,9 +150,7 @@ def env() -> None:
     if stale or foreign:
         why = "its config changed" if stale else "it was not started by the devcontainer CLI"
         print(f"dev.py: recreating the dev container ({why})", file=sys.stderr)
-        subprocess.run(
-            compose("down", "--remove-orphans"), check=True, stdout=sys.stderr, cwd=ROOT
-        )
+        subprocess.run(compose("down", "--remove-orphans"), check=True, stdout=sys.stderr, cwd=ROOT)
 
 
 def container_id() -> str | None:

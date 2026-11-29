@@ -66,6 +66,9 @@ def rendered_patterns(key: str, project: Project) -> list[str]:
 
 
 def files(out: Path) -> list[str]:
+    """What the render wrote: the index as it was staged after rendering, else the tree."""
+    if (out / ".git").exists():
+        return sorted(git(out, "ls-files").splitlines())
     return sorted(
         str(p.relative_to(out))
         for p in out.rglob("*")
@@ -210,7 +213,9 @@ def test_self_describing_docs(project: Project) -> None:
         meta = assert_frontmatter(module / "MODULE.md", "module")
         assert meta["name"] == module.name
         served = {p.stem for p in (module / "adapters").glob("*.py")} & {"rest", "mcp"}
-        assert set(meta["interfaces"]) == served, module.name
+        interfaces = meta["interfaces"]
+        assert isinstance(interfaces, list)
+        assert set(interfaces) == served, module.name
 
 
 def assert_text_markers(path: Path) -> None:
@@ -292,7 +297,9 @@ def manager(rel: str, lines: str) -> str | None:
 def test_every_pin_has_a_renovate_manager(tmp_path: Path) -> None:
     """Every digest, SHA or `# renovate:` pin in this repo and in an all-on render has a manager."""
     tracked = [
-        p for p in git(TEMPLATE, "ls-files").split("\n") if p and not p.startswith("docs/design/")
+        p
+        for p in git(TEMPLATE, "ls-files").split("\n")
+        if p and not p.startswith(("docs/design/", "tests/"))  # tests only describe pins
     ]
     out = render(tmp_path / "demo-proj", interfaces=["rest", "mcp", "cli"], has_docs=True)
     pins = [*pinned_lines(TEMPLATE, tracked), *pinned_lines(out, files(out))]

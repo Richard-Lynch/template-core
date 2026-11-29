@@ -2,3 +2,6 @@
 # words go in _typos.toml, which typos merges on top.
 [files]
 extend-exclude = ["*.lock", "logs/", "data/"]
+
+[default.extend-words]
+CPY = "CPY" # Ruff's flake8-copyright rule prefix (python/ruff.base.toml)
