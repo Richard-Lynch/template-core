@@ -2,7 +2,7 @@
 
 Built from [spec.md](spec.md) (R1–R12, AC1–AC9), [research.md](research.md) and
 [reviews.md](reviews.md): Fable's plan review plus the app-mr-potato-head friction log. **Revision 2**
-folds in that review, the friction triage and the owner's decisions Q22–Q27. Status: **approved; revision 3 adds the spike corrections (§0); build next.** Decisions still open are marked **OD-n** and collected at the end.
+folds in that review, the friction triage and the owner's decisions Q22–Q27. Status: **approved; revision 3 adds the spike corrections (§0); step 2 (the foundation) built, see §11 progress.** Decisions still open are marked **OD-n** and collected at the end.
 
 ## 0. Spike corrections (revision 3, binding; they supersede the sections below where they differ)
 
@@ -87,6 +87,36 @@ That's about 30 combinations, each **rendered once** (a session fixture), for an
 fast suite. e2e: four parallel CI jobs (python app, python library, python+db, all-on).
 
 **Machine:** the host has uv 0.12.3 against the template's `>=0.13`, so ansible-mac must bump it.
+
+**Build deviations (step 2, the foundation; evidence first, DECISIONS D69–D81).** Where building
+it showed the plan wrong or silent:
+- **The dev image is the core's and stack-agnostic** (`.devcontainer/Dockerfile`, built from
+  `.devcontainer/`): the interpreter is a `PYTHON_VERSION` build arg rendered into `compose.yaml`
+  from the answers, not a COPY of `python/.python-version` (a core-only repo and template-core
+  itself have none). The prod image is `python/Dockerfile`, built from `python/` (D73).
+- **The core's hook tools live in the dev image** (gitleaks, typos, zizmor, actionlint,
+  check-jsonschema at one annotated version each); the core hooks are `language: system` with no
+  venv, so they run in a core-only repo too (D73, D74).
+- **Make aggregates are `STACK_*`** (`STACK_LINT`, ...): make predefines `LINT`, and `LINT += x`
+  made `lint` depend on itself (D75).
+- **CI verbs keep plain names** in `python/stack.mk` (`smoke`, `test-on`, `build`, `api-check`,
+  `docs-deploy`; `serve`, `module`, `deps`, `deps-sync` as lifecycle verbs): workflows-python calls
+  them by name until the per-stack callers. The internal ones are `python-*` (D75).
+- **`workflows_ref` is `v3.0.0`**, the exact tag available: v3 keeps v2's inputs and drops
+  `cacheTo`, which the compose devcontainer needs (S1c) (D81).
+- **import-linter:** `--config` is deprecated (positional files), and the project's `.importlinter`
+  must carry its own `[importlinter] root_package` and at least one contract; it seeds "modules never
+  import the composition root" (D76).
+- **No direct `mcp` dependency:** tool annotations are a dict, and `starlette` is an `mcp`-interface
+  dependency (it only serves the `/mcp` route) (D77).
+- **The service and its module's own ports:** domain < ports forbids `domain/service.py` importing
+  its own `ports/`. hello needs only `common`'s Clock, so step 2 holds; the db layer (step 4) must
+  choose: a module's driven `Protocol`s beside the service, or an application layer (D77).
+- **Seeds of an option turned on later** (`interfaces` + cli, `features` + data, `has_docs`) arrive
+  only with `-d reseed=[python]`, like a stack's: seeds are written once (D71).
+- **Library docs** are `python/zensical.toml` + `python/docs/`; root `docs/` is the project's prose.
+- **`remove-stack`** also deletes what copier never rendered in the stack's directory (its lock).
+- **`stacks: []`** (core only) renders and passes its lint: the mechanism is generic before db/web.
 
 ## 1. Shape
 
@@ -471,6 +501,28 @@ No intermediate releases. Work happens on the renamed repo's `main` behind a `v2
 6. **Lifecycles and skills complete,** plus `new-repo` in cc-marketplace (#24).
 7. **Release v2.0.0.** Regenerate the pilot and run L1–L12 live, including AC8's tool-release chain.
    Owner sign-off makes it **stable** (OD-2).
+
+### Progress (2026-11-29)
+
+- **Step 2, the foundation: built** on `feat/v2-foundation` (PR #31): the rename; layers, `_exclude`,
+  `layer.toml`, `!include`; the ownership model and its contracts; compose devcontainer + guard +
+  clean; prek workspace, CODEOWNERS, gitleaks, `docs/`, `logs/`, `data/`; hex + `common` + async
+  ports; REPO/PURPOSE/MODULE docs (schemas in `tests/kit/schemas/`); import rules + `make deps` /
+  `deps-sync` (`tools/deps.py`); the friction fixes; the test kit and the generated tiers.
+- **TODO, later steps** (deliberately not in step 2):
+  - move `tools/deps.py`, `tools/stack.py`, `tools/repo.py`, `make_help.py` and the docs schemas
+    into devkit-core (`dk deps`, `dk docs check|index`, ...); then `make lint` runs `dk docs check`
+    and `make docs-index` regenerates REPO.md's index;
+  - `lifecycles.toml`, `tests/test_lifecycles.py` and the `template-*` skills (§9);
+  - the db and worker layers (step 4), web (step 5);
+  - per-stack CI callers and rulesets (`.github/workflows/python.yml`, `ci-python.json`) on
+    workflows-python v3's `target`; until then one `ci.yml` calls `python.yml`;
+  - workflows-python's `build.yml` still runs `tools/release.py` and uploads `dist/` at the root:
+    a v2 library's release job needs it to look in `python/` (its gate is unaffected);
+  - config-renovate's `project.json5` `ignorePaths` name v1 paths (`Dockerfile`, `tools/mcp_stdio.py`,
+    ...): render them per repo from the owned-file list (S3);
+  - a history scan for gitleaks in CI (the hook scans what is being committed);
+  - the `new-repo` plugin (cc-marketplace, #24).
 
 ## 12. Risks
 
