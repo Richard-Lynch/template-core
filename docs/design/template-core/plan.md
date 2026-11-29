@@ -2,8 +2,7 @@
 
 Built from [spec.md](spec.md) (R1–R12, AC1–AC9), [research.md](research.md) and
 [reviews.md](reviews.md): Fable's plan review plus the app-mr-potato-head friction log. **Revision 2**
-folds in that review, the friction triage and the owner's decisions Q22–Q27. Status: **for owner
-review.** Decisions still open are marked **OD-n** and collected at the end.
+folds in that review, the friction triage and the owner's decisions Q22–Q27. Status: **approved by the owner (2026-11-29); spikes next.** Decisions still open are marked **OD-n** and collected at the end.
 
 ## 1. Shape
 
@@ -384,8 +383,9 @@ No intermediate releases. Work happens on the renamed repo's `main` behind a `v2
 3. **devkit-core:** start it in parallel with step 2, since the step-2 tools land in it rather than
    in `tools/`. Plus workflows-python v3 and the config-renovate changes.
 4. **db + workers** layers.
-5. **Lifecycles and skills complete,** plus `new-repo` in cc-marketplace (#24).
-6. **Release v2.0.0.** Regenerate the pilot and run L1–L12 live, including AC8's tool-release chain.
+5. **web layer** (React + TypeScript + Vite, `workflows-web`), needed for app-generic-mcp (OD-2).
+6. **Lifecycles and skills complete,** plus `new-repo` in cc-marketplace (#24).
+7. **Release v2.0.0.** Regenerate the pilot and run L1–L12 live, including AC8's tool-release chain.
    Owner sign-off makes it **stable** (OD-2).
 
 ## 12. Risks
@@ -401,14 +401,17 @@ No intermediate releases. Work happens on the renamed repo's `main` behind a `v2
 
 ## Open decisions for the owner
 
-- **OD-1:** rename `template-python-app` → `template-core`. _Recommended: yes_ (one downstream repo).
-- **OD-2:** stable = v2.0.0 with the pilot running L1–L12 live; app-generic-mcp migrates after web
-  exists. _Recommended: yes._
-- **OD-3:** every repo's devcontainer on Compose. _Recommended: yes._
-- **OD-4:** async use-case ports for every app. _Recommended: yes._
-- **OD-5:** `worker` requires `db` (a validator). _Recommended: yes._
-- **OD-6:** exact tags plus Renovate PRs; no floating majors. _Recommended: yes._
-- **OD-7:** `devkit-core` / `dk`, once `dk` is confirmed free. _Recommended: yes._
+- **OD-1: decided, yes.** Rename `template-python-app` → `template-core`.
+- **OD-2: decided.** Stable = everything in this plan is done, **app-generic-mcp is adopted** onto
+  template-core, and **app-mr-potato-head is fully updated and in sync**. Consequence: the **web
+  stack** (app-generic-mcp's React `web/`) is in scope before stable, built as a layer (`web/` +
+  workflows-web) after db/workers.
+- **OD-3: decided, yes.** Compose devcontainer in every repo: consistency is the point.
+- **OD-4: decided, yes.** Async use-case ports for every app.
+- **OD-5: decided, yes, documented.** `worker` requires `db` because the queue (procrastinate) is
+  Postgres-backed. Enforced by a validator, explained in the python layer's PURPOSE.md and AGENTS.md.
+- **OD-6: decided, yes.** Exact tags plus Renovate PRs; no floating majors.
+- **OD-7: decided, yes.** `devkit-core` / `dk` (confirm `dk` is free on PATH in the build).
 - **OD-8: decided, yes.** `uvx copier copy` is the one raw command in L1, inside the `new-repo` skill.
 - **OD-9: decided, yes.** `repo apply` stays on the host.
 - **OD-10: decided, yes.** Tool repos are hand-rolled for now but copy template-core's structure (bridge,
