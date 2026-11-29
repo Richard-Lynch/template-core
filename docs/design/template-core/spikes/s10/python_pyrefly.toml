@@ -1,0 +1,4 @@
+extends = "pyrefly.base.toml"
+project-includes = ["src"]
+[errors]
+deprecated = "ignore"

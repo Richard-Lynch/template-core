@@ -1,0 +1,7 @@
+extend = "ruff.base.toml"
+[lint]
+ignore = ["T201"]            # project removes a base-selected rule
+[lint.extend-per-file-ignores]
+"src/pkg/legacy.py" = ["ERA001"]
+[lint.flake8-tidy-imports.banned-api]
+"requests".msg = "Use httpx2"

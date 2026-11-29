@@ -97,3 +97,61 @@ settings, tests).
 
 **Gotcha:** Renovate's `ignorePaths` matches by **substring** (`Dockerfile` also hits
 `sub/Dockerfile`), so the rendered ignorePaths must be precise globs.
+
+## S5: `dk` from a git tag via uvx on the host. **GO**
+
+- **Works with no transitive installs:** 0.74s cold, about 0.2s warm.
+- **Build-backend range:** give devkit-core a wide `uv_build` range (`>=0.9,<1`). Otherwise a host uv
+  outside the range downloads `uv_build` from PyPI.
+- **Host uv is behind:** the host has uv 0.12.3, but the template requires `>=0.13`, so ansible-mac
+  must bump it.
+- **A tag pin re-resolves the remote on every run** (it sees force-moved tags; it fails offline unless
+  `--offline`). **A SHA pin is fully cached.** So pin `dk` as `@<sha>  # vX.Y.Z` and let Renovate's
+  git-refs digest management bump it.
+- Pass `--python 3.14` for determinism.
+- **Public repo:** no credentials needed. A private repo would put a git credential on the host.
+
+## S10: config overlays per tool. **GO** (the plan's assumptions corrected)
+
+| Tool | Owned base | Project overlay | Notes |
+|---|---|---|---|
+| ruff | `python/ruff.base.toml` | `python/ruff.toml` (`extend = "ruff.base.toml"`) | Verified. An overlay `select`, `per-file-ignores` or nested `banned-api` **replaces** the base's, so a contract test bans those keys in the overlay (use `extend-per-file-ignores` / `extend-select`). A `ruff.toml` beats `[tool.ruff]` in the same directory. |
+| pyrefly | `python/pyrefly.base.toml` | `python/pyrefly.toml` (`extends = …`) | Verified: **`extends` exists.** `[errors]` merges key by key; top-level lists are replaced; `[[sub-config]]` for per-path tuning. |
+| pytest | `python/pytest.toml` (addopts, strict, filterwarnings=error) | `tests/conftest.py` `pytest_configure` (markers, filterwarnings via `addinivalue_line`) | Verified. `pytest.toml` beats pyproject. Template fixtures go in an owned `python/conftest.py` or plugin. |
+| coverage | `python/.coveragerc.toml` | none; the floor is the `coverage_floor` answer | first file found wins |
+| deptry | none | `[tool.deptry]` in pyproject, **seeded** (deptry reads deps from the same file) | a contract test checks `known_first_party` |
+| typos | `typos.base.toml` (passed with `--config` in the hook) | `_typos.toml` (seeded) | Verified merge. A nested `_typos.toml` replaces its parent for that subtree. |
+| import-linter | `python/importlinter.base.ini` | `python/.importlinter` | Verified: `lint-imports base.ini .importlinter` runs both |
+
+So pyproject `[tool.*]` shrinks to `uv`, `uv.build-backend`, `inline-snapshot` and the seeded
+`deptry`.
+
+## S11: import rules from MODULE.md. **GO, as a hybrid**
+
+- **import-linter wildcards work for:**
+  - `layers` with `containers = pkg.modules.*` (domain < ports < adapters);
+  - `forbidden` frameworks in `pkg.modules.*.domain`;
+  - `acyclic_siblings` across modules;
+  - `broken_contract_guidance` text.
+- **They can't express:** module independence that excludes `common` and allows `depends_on` edges,
+  and "only via ports". Those would need per-module generated contracts.
+- **Decision:** a **static owned `importlinter.base.ini`** for the layers, framework-free domain and
+  acyclic modules, plus **`dk deps`** for:
+  - sync (the only writer of `depends_on`, idempotent, preserves the body and other keys);
+  - the stale check;
+  - cross-module "via ports";
+  - the `common` rule.
+
+  Both report file:line and the fix. There are no generated contracts.
+- **Speed (1,396 files, 41 modules):** `dk deps --check` 0.27s; `lint-imports` 0.28s cold and 0.12s
+  warm. Fine for a prek hook.
+- **Frontmatter:** `---` YAML restricted to a **flat subset** (`key: scalar` or `key: [a, b]`, one per
+  line). dk parses it in about 30 stdlib lines; JSON Schema 2020-12 ships in dk (names
+  `^[a-z][a-z0-9_]*$` to avoid YAML coercion); CI cross-checks with check-jsonschema. Chosen over TOML
+  `+++` frontmatter, which GitHub doesn't render.
+
+Reference code:
+- `spikes/s11/deps.py` (the deps-sync/check prototype);
+- `spikes/s11/module.schema.json`;
+- `spikes/s11/importlinter.base.ini`;
+- `spikes/s10/*` (the overlay samples).
