@@ -36,7 +36,7 @@ repos:
         types: [python]
       - id: ast-grep
         name: ast-grep scan (incl. suppression-needs-reason)
-        entry: uv run ast-grep scan --error
+        entry: uv run ast-grep scan --error --globs '!docs/design/**' # archived design evidence (spike code) is not shipped
         language: system
         types: [python]
         pass_filenames: false
