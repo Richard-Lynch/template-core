@@ -154,3 +154,66 @@
   - git status clean;
   - answers stored.
 - This goes in the plan's testing section next to single → pairwise → all.
+
+## Native composition (verified: Docker 29.7, Compose v5.3, devcontainer CLI 0.91, prek 0.5.12, make 3.81/4.4)
+
+**Layout (python-app + db)**
+- Root:
+  - `Makefile` (no Jinja): `include make/bridge.mk` plus `include $(sort $(wildcard */stack.mk))` inside the IN_DEVCONTAINER block.
+  - `compose.yaml.jinja`: the dev service plus one `include:` line per stack.
+  - `.devcontainer/devcontainer.json`: `dockerComposeFile`, service `dev`, `initializeCommand`.
+  - `.devcontainer/Dockerfile.jinja`: the dev image; core tools plus one block per stack toolchain.
+  - `.pre-commit-config.yaml`: core hooks only, as `language: system` tools baked into the image.
+  - CI: `.github/workflows/core.yml` plus one conditional `<stack>.yml` caller per stack.
+  - Rulesets: `.github/rulesets/main.json` (no Jinja) plus a conditional `ci-<stack>.json` per stack.
+  - Also: CODEOWNERS.jinja, `.gitignore` (core), `renovate.json5`, README/AGENTS (per-stack sections), `tools/dev.py`.
+- `python/`: `stack.mk`, a standalone `pyproject.toml` + `uv.lock` (not a uv workspace), `.python-version`, `.pre-commit-config.yaml`, `.gitignore`, the prod Dockerfile, `src/`, `tests/`.
+- `db/`: `stack.mk`, `compose.yaml`, `migrations/`, `.pre-commit-config.yaml` (sqlfluff later).
+
+**make**
+- Fragments add prerequisites to the aggregate targets (`check: python-check`, `setup: python-setup`). Make merges prerequisite-only rules on both 3.81 and 4.4.
+- Stack targets are named `<dir>-<verb>`, written literally (not `$(STACK)`) so `make_help` lists them.
+- Recipes run from the root (`uv run --directory python`).
+- The bridge is unchanged: the host falls through to FORWARD for every stack target.
+
+**Devcontainer on Compose: verified**
+- The include brings up `db` and `dev`; the `db` hostname resolves; `127.0.0.1::8000` still gets a Docker-assigned port.
+- The `devcontainer.local_folder` label is still set; `--mount` for the worktree `.git` works; build with `--cache-from` works.
+- **ISOLATION BUG (reproduced):** the Compose project name defaults to the folder basename, so a second checkout with the same basename reused the first one's container, mounted on the wrong folder.
+  - Fix (verified): `initializeCommand: python3 tools/dev.py env` writes a gitignored `.env` with `COMPOSE_PROJECT_NAME=<name>-<sha256(path)[:8]>`. That gives distinct projects and volumes.
+- **Volumes:** declare the venv volume in compose.yaml (volumes from devcontainer `mounts` survive `down -v`). The shared uv cache uses a fixed `name: uv-cache`.
+- **Clean:** `docker compose -p $NAME down -v --rmi local` plus the smoke-image label sweep.
+- Rejected: Postgres inside the dev image (diverges from prod); features per stack (nothing gained now).
+
+**Compose `include:`**
+- Needs Compose ≥ 2.20. A relative build context resolves to the included file's directory.
+- A missing include is an error, so there's one conditional include line per stack.
+
+**Hooks: prek workspace mode (verified)**
+- Nested `python/.pre-commit-config.yaml` hooks run with cwd `python/` and relative paths; root hooks see every file; `prek run python/` selects one project.
+- `-c/--config` DISABLES discovery, so the `.githooks` shims must drop `--config`.
+
+**CI**
+- `core.yml` runs make lint + drift. `python.yml` calls workflows-python, which needs a new `target`/`stack` input instead of the hard-coded `make check` (a breaking change, v3).
+- Compose brings Postgres up in CI through devcontainer-run.
+- Required checks: one ruleset per stack (GitHub aggregates all active rulesets), so main.json has no Jinja.
+- NO `paths:` filters on workflows that carry required checks (skipped means pending forever).
+
+**Python**
+- Standalone `python/pyproject.toml` + `uv.lock`. ruff, pyrefly, pytest, deptry and ast-grep config live in `python/`; typos stays at the root.
+- `python-check` = `prek run python/ --all-files`, then pyrefly, then pytest, all with `--directory python`.
+- `UV_PROJECT_ENVIRONMENT=/opt/venv` works for one Python stack; a second Python service needs a per-stack venv (decide later).
+
+**Remaining Jinja**
+- compose.yaml: includes.
+- dev Dockerfile: per-stack blocks.
+- devcontainer.json: name plus editor extras.
+- CODEOWNERS, README/AGENTS: per-stack lines.
+- None in: Makefile, main.json, the root prek config, .gitignore.
+
+**Risks**
+- `initializeCommand` must run in every entry point (editor, CLI and devcontainers/ci all do), so the host and runner need python3.
+- devcontainers/ci with Compose plus an image cache is unproven (devcontainers/ci#302): pilot it.
+- `repo.py` with several rulesets.
+- The D38 dogfooded Dockerfile moves to `.devcontainer/`.
+- `make help` order follows the directory sort.

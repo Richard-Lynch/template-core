@@ -2,14 +2,14 @@
 
 The working record for issue #12: decomposing the template into layers that compose into one template,
 `template-core`. Everything decided or found goes here as it happens, so nothing lives only in a
-conversation. Status: **research in progress → plan → Fable review → owner review → build.**
+conversation. Status: **research done → plan (writing) → Fable review → owner review → build.**
 
 | File                         | What it holds                                                                                            |
 | ---------------------------- | -------------------------------------------------------------------------------------------------------- |
 | [spec.md](spec.md)           | The spec from the grill-me session: goal, requirements R1–R12, AC1–AC9, decisions                        |
 | [research.md](research.md)   | Condensed findings of each research stream, with evidence and risks                                      |
 | [prior-art.md](prior-art.md) | The April 2026 attempt (`~/code/templates/`) and ansible-devkit: lessons, and what each had that we lack |
-| plan.md (to come)            | The plan built from the spec and research; reviewed by Fable, then the owner                             |
+| [plan.md](plan.md)           | The plan built from the spec and research; reviewed by Fable, then the owner                             |
 
 ## Process log
 
@@ -26,7 +26,7 @@ conversation. Status: **research in progress → plan → Fable review → owner
 4. **Research streams**, each with a narrow brief and experiments where they were cheap. Findings are
    in research.md:
    - copier mechanics: done;
-   - native composition: running;
+   - native composition: done;
    - versioned behaviour and pin propagation: done;
    - db and workers: done;
    - lifecycle tooling and skills: done.
