@@ -1,8 +1,27 @@
 // The template repo itself: default policy (not :project, nothing here is template-owned).
-// Renovate also keeps template/ current: the Dockerfile.jinja ARG pins via the preset's custom manager,
-// workflow actions via the github-actions manager. Floors in pyproject.toml.jinja are bumped by hand.
+// Renovate also keeps template/ current:
+// - Dockerfile ARG pins (`# renovate:` lines) through the preset's custom manager;
+// - image digests in template/**/Dockerfile* through the dockerfile manager (it matches .jinja names);
+// - workflow actions in template/.github/workflows/*.jinja through the github-actions manager, given
+//   the pattern below (it matches `.jinja`, as conditional names end in `{% endif %}.jinja`; S3);
+// - fleet constants in copier.yml and template/**/copier.*.yml (`default: "vX.Y.Z" # renovate: ...`)
+//   through the regex manager below.
+// Floors in template/python/pyproject.toml.jinja are bumped by hand (D35).
 {
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
   extends: ["github>Richard-Lynch/config-renovate:default.json5"],
-  minimumReleaseAge: "7 days", // equals [tool.uv] exclude-newer and copier.yml cooldown_days
+  minimumReleaseAge: "7 days", // equals [tool.uv] exclude-newer and the copier cooldown_days constant
+  "github-actions": {
+    managerFilePatterns: ["/(^|/)template/\\.github/workflows/[^/]+\\.jinja$/"],
+  },
+  customManagers: [
+    {
+      customType: "regex",
+      description: "copier constants pinned to a release: default: \"vX.Y.Z\" # renovate: ...",
+      managerFilePatterns: ["/(^|/)copier(\\.[\\w-]+)?\\.ya?ml$/"],
+      matchStrings: [
+        "default: \"?(?<currentValue>[^\"\\s]+)\"?\\s+# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)",
+      ],
+    },
+  ],
 }

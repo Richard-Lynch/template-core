@@ -1,7 +1,6 @@
 """MCP interface: ``main.py`` mounts it under the module's name, so ``echo`` is ``<name>_echo``."""
 
 from fastmcp import FastMCP
-from mcp.types import ToolAnnotations
 
 from {{ package_name }}.modules.hello.domain.models import (
     DEFAULT_TEXT,
@@ -13,7 +12,8 @@ from {{ package_name }}.modules.hello.ports.inbound import (
     HelloUseCases,
 )
 
-_READ_ONLY = ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False)
+# MCP tool annotations (the spec's camelCase keys): a read-only, repeatable, closed-world tool.
+_READ_ONLY = {"readOnlyHint": True, "idempotentHint": True, "openWorldHint": False}
 
 
 def build_mcp_server(use_cases: HelloUseCases) -> FastMCP:

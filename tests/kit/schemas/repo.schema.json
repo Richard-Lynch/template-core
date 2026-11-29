@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "REPO.md frontmatter",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "summary", "owner", "stacks", "entrypoints"],
+  "properties": {
+    "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+    "summary": { "type": "string", "minLength": 1 },
+    "owner": { "type": "string", "pattern": "^@[A-Za-z0-9-]+(/[A-Za-z0-9-]+)?$" },
+    "stacks": { "type": "array", "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" }, "uniqueItems": true },
+    "entrypoints": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1 }
+  }
+}

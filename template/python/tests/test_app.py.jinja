@@ -1,4 +1,7 @@
-"""Composition root: settings, CORS, observability, and every registered module served."""
+"""Composition root: settings, CORS, observability, and every registered module served.
+
+Seeded by template-core: yours.
+"""
 
 import json
 
@@ -7,7 +10,9 @@ import structlog
 from dirty_equals import IsDatetime
 {%- if 'rest' in interfaces %}
 from fastapi import APIRouter, FastAPI
+{%- if 'mcp' in interfaces %}
 from fastapi.routing import APIRoute
+{%- endif %}
 {%- else %}
 from fastapi import FastAPI
 {%- endif %}
@@ -153,6 +158,13 @@ def test_modules_are_served_under_their_own_prefix(client: TestClient) -> None:
     for module in build_modules():
         assert any(path.startswith(f"{API_PREFIX}/{module.name}/") for path in paths), module.name
 {%- endif %}
+
+
+def test_every_module_is_wired_in() -> None:
+    """The composition root serves whatever modules it is given (none, or one with no tools)."""
+    served = create_app(Settings(), modules=(a_module("notes"),))
+    with TestClient(served) as client:
+        assert client.get("/healthz").status_code == 200
 
 
 def test_module_names_must_be_unique() -> None:

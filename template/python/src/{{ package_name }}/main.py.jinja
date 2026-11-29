@@ -1,4 +1,7 @@
-"""Composition root. Run: uvicorn {{ package_name }}.main:app."""
+"""Composition root. Run: uvicorn {{ package_name }}.main:app.
+
+Seeded by template-core: yours.
+"""
 
 from collections.abc import AsyncGenerator, Sequence
 from contextlib import asynccontextmanager
@@ -94,6 +97,7 @@ def create_app(
         app.include_router(module.router, prefix=f"{API_PREFIX}/{module.name}", tags=[module.name])
 {%- endif %}
 {%- if 'mcp' in interfaces %}
+
     # Routed, not mounted: Mount("/mcp") would serve /mcp/ behind a 307, and Mount("/") would
     # swallow FastAPI's JSON 404s. A Route whose endpoint is an ASGI app is exactly /mcp.
     app.router.routes.append(Route(MCP_PATH, endpoint=mcp_app))

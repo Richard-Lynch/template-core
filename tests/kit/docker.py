@@ -1,0 +1,120 @@
+"""Docker: drive a rendered project's devcontainer as CI does; prove `make clean` left nothing."""
+
+import hashlib
+import json
+import os
+import re
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from tests.kit.gate import assert_warning_free
+
+DEVCONTAINER_CLI = ["npx", "--yes", "@devcontainers/cli@0.91.0"]
+CI_ENV = ["--remote-env", "CI=true", "--remote-env", "UV_LOCKED=1"]
+CHECKOUT_LABEL = "template-core.checkout"
+
+
+def project_name(folder: Path) -> str:
+    """The compose project tools/dev.py names for ``folder``."""
+    base = re.sub(r"[^a-z0-9_-]", "", folder.name.lower()).lstrip("-_") or "repo"
+    return f"{base}-{hashlib.sha256(str(folder).encode()).hexdigest()[:8]}"
+
+
+def docker(*argv: str) -> list[str]:
+    return subprocess.run(
+        ["docker", *argv], capture_output=True, text=True, check=True
+    ).stdout.split()
+
+
+def leftovers(folder: Path) -> dict[str, list[str]]:
+    """What Docker still holds for ``folder``: containers, volumes, images."""
+    project = f"label=com.docker.compose.project={project_name(folder)}"
+    return {
+        "containers": docker("ps", "--all", "--quiet", "--filter", project)
+        + docker("ps", "--all", "--quiet", "--filter", f"label=devcontainer.local_folder={folder}"),
+        "volumes": docker("volume", "ls", "--quiet", "--filter", project),
+        "images": docker("images", "--quiet", "--filter", f"label={CHECKOUT_LABEL}={folder}")
+        + docker("images", "--quiet", f"{project_name(folder)}-dev"),
+    }
+
+
+def assert_cleaned(folder: Path) -> None:
+    """No container, volume or image made for ``folder`` is left in Docker."""
+    left = {kind: ids for kind, ids in leftovers(folder).items() if ids}
+    assert not left, f"left behind for {folder}: {left}"
+
+
+def host_env() -> dict[str, str]:
+    """A host shell's environment: outside any devcontainer, so tools/dev.py bridges into one."""
+    return {k: v for k, v in os.environ.items() if k != "IN_DEVCONTAINER"}
+
+
+def host(workspace: Path, *argv: str) -> str:
+    """Run a command as on the host. stdin stays open (see Devcontainer.cli)."""
+    with subprocess.Popen(
+        argv,
+        cwd=workspace,
+        env=host_env(),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    ) as proc:
+        assert proc.stdout is not None
+        output = proc.stdout.read()
+        returncode = proc.wait()
+    assert returncode == 0, f"{argv}:\n{output[-8000:]}"
+    return output
+
+
+class Devcontainer:
+    """Drives one project's devcontainer through the devcontainer CLI, as devcontainers/ci does."""
+
+    def __init__(self, workspace: Path) -> None:
+        self.workspace = workspace
+
+    def up(self, *extra: str) -> str:
+        """`devcontainer up`; the container id. The build and postCreate must be warning-free."""
+        out = self.cli("up", "--workspace-folder", str(self.workspace), *extra)
+        assert_warning_free(out)
+        outcome = next(line for line in reversed(out.splitlines()) if line.startswith("{"))
+        return str(json.loads(outcome)["containerId"])
+
+    def exec(self, *command: str) -> str:
+        return self.cli("exec", "--workspace-folder", str(self.workspace), *CI_ENV, *command)
+
+    def label(self, name: str) -> str:
+        """A label of the running dev container."""
+        (cid,) = docker(
+            "ps", "--quiet", "--filter", f"label=devcontainer.local_folder={self.workspace}"
+        )
+        config = json.loads(subprocess.check_output(["docker", "inspect", cid]))[0]["Config"]
+        return str((config["Labels"] or {}).get(name, ""))
+
+    def remove(self) -> None:
+        """`make clean` on the host, as a person would: nothing this checkout made may remain."""
+        host(self.workspace, "make", "clean")
+        assert_cleaned(self.workspace)
+
+    @staticmethod
+    def cli(*args: str) -> str:
+        # stdin stays open (a pipe nobody writes) until the command ends. Under
+        # docker-outside-of-docker with a root-owned socket (Docker Desktop), the feature proxies it
+        # through socat, which closes the exec stream soon after stdin hits EOF: output is cut and
+        # the command keeps running.
+        with subprocess.Popen(
+            [*DEVCONTAINER_CLI, *args],
+            env=host_env(),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        ) as proc:
+            assert proc.stdout is not None
+            output = proc.stdout.read()
+            returncode = proc.wait()
+        if returncode != 0:
+            pytest.fail(f"devcontainer {args[0]} failed:\n{output[-12000:]}")
+        return output

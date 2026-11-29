@@ -1,0 +1,158 @@
+"""Updates over released versions of this template: owned files follow, seeds and choices stick.
+
+Each test releases versions of the working tree (tests/kit/render.py TemplateRepo) and takes them
+with `copier update`, as Renovate's copier PRs and `make update` do. The ownership rules (plan §3,
+S9) are pinned here: an example turned off never returns, a deleted seed stays deleted, `reseed`
+restores it, and a stack arrives with its seeds only through `make add-stack`.
+"""
+
+from pathlib import Path
+
+import pytest
+
+from tests.kit.answers import assert_answers, assert_no_conflicts, assert_one_answers_file
+from tests.kit.files import assert_absent, assert_changed_only, assert_exists, assert_text
+from tests.kit.gate import make
+from tests.kit.render import TemplateRepo, commit, git, render, update
+
+HELLO = ("python/src/demo_proj/modules/hello", "python/tests/modules/hello")
+HELLO_MODELS = "python/src/{{ package_name }}/modules/hello/domain/models.py"
+# The python layer's files outside python/ (template/python/layer.toml `shared`), plus the answers.
+PYTHON_SHARED = [
+    "python/*",
+    ".copier-answers.yml",
+    ".claude/settings.json",
+    ".devcontainer/devcontainer.json",
+    ".github/CODEOWNERS",
+    ".github/repo-settings.json",
+    ".github/rulesets/main.json",
+    ".github/workflows/ci.yml",
+    ".mcp.json",
+    "compose.yaml",
+    "docs/template/python.md",
+]
+
+
+def released_project(repo: TemplateRepo, dst: Path, **answers: object) -> Path:
+    """A project rendered from v1.0.0 of ``repo`` and committed, as after `copier copy`."""
+    render(dst, template=repo.path, vcs_ref="v1.0.0", **answers)
+    commit(dst, "copier copy")
+    return dst
+
+
+def test_owned_files_follow_and_seeded_files_stay(
+    template_repo: TemplateRepo, tmp_path: Path
+) -> None:
+    out = released_project(template_repo, tmp_path / "p")
+    (out / "README.md").write_text("# mine\n")
+    gitignore = out / ".gitignore"
+    gitignore.write_text(gitignore.read_text() + "local-only/\n")
+    commit(out, "project edits")
+    bridge = template_repo.read("make/bridge.mk") + "\n# v1.1 marker\n"
+    template_repo.release("v1.1.0", {"make/bridge.mk": bridge})
+
+    update(out)
+
+    assert_text(out / "make" / "bridge.mk", "# v1.1 marker")
+    assert (out / "README.md").read_text() == "# mine\n"
+    assert_text(out / ".gitignore", "local-only/")
+    assert_no_conflicts(out)
+    assert_one_answers_file(out)
+    assert_answers(out, _commit="v1.1.0")
+
+
+def test_an_example_turned_off_never_returns(template_repo: TemplateRepo, tmp_path: Path) -> None:
+    """Friction #2 / S9 (a): `-d python_example=false` removes hello once, for good."""
+    out = released_project(template_repo, tmp_path / "p")
+    assert_exists(out, *HELLO)
+    update(out, {"python_example": False}, vcs_ref="v1.0.0")
+    assert_absent(out, *HELLO)
+    commit(out, "example off")
+    changed = template_repo.read(HELLO_MODELS).replace('"hello"', '"hi"')
+    template_repo.release("v1.1.0", {HELLO_MODELS: changed})
+
+    update(out)
+
+    assert_absent(out, *HELLO)
+    assert_answers(out, python_example=False, _commit="v1.1.0")
+
+
+def test_a_deleted_example_stays_deleted(template_repo: TemplateRepo, tmp_path: Path) -> None:
+    """S9 (b): with the toggle still on, a deleted owned example is not brought back."""
+    out = released_project(template_repo, tmp_path / "p")
+    git(out, "rm", "-r", "--quiet", *HELLO)
+    commit(out, "drop hello")
+    changed = template_repo.read(HELLO_MODELS).replace('"hello"', '"hi"')
+    template_repo.release("v1.1.0", {HELLO_MODELS: changed})
+
+    update(out)
+
+    assert_absent(out, *HELLO)
+
+
+def test_a_deleted_seed_stays_deleted_and_reseed_restores_it(
+    template_repo: TemplateRepo, tmp_path: Path
+) -> None:
+    """S9 (f): seeds are written on copy; `-d reseed=[core]` restores a deleted one, edits kept."""
+    out = released_project(template_repo, tmp_path / "p")
+    (out / "README.md").unlink()
+    (out / "AGENTS.md").write_text("# my rules\n")
+    commit(out, "project edits")
+    readme = template_repo.read("README.md.jinja") + "\nNew in v1.1.\n"
+    template_repo.release("v1.1.0", {"README.md.jinja": readme})
+
+    update(out)
+    assert_absent(out, "README.md")
+    commit(out, "v1.1.0")
+
+    update(out, {"reseed": ["core"]})
+    assert_text(out / "README.md", "New in v1.1.")
+    assert (out / "AGENTS.md").read_text() == "# my rules\n"
+    assert "reseed" not in (out / ".copier-answers.yml").read_text()
+
+
+def test_a_stack_added_by_a_plain_update_lacks_its_seeds(
+    template_repo: TemplateRepo, tmp_path: Path
+) -> None:
+    """Why `make add-stack` is the only way to add a stack: a bare update skips the seeds."""
+    out = released_project(template_repo, tmp_path / "p", stacks=[])
+    update(out, {"stacks": ["python"]}, vcs_ref="v1.0.0")
+    assert_exists(out, "python/ruff.base.toml", "python/stack.mk")
+    assert_absent(out, "python/ruff.toml", "python/src/demo_proj/main.py")
+
+
+def test_add_stack_then_remove_stack(template_repo: TemplateRepo, tmp_path: Path) -> None:
+    """L3 and L9: the stack arrives with its seeds and touches only its directory and `shared`."""
+    out = released_project(template_repo, tmp_path / "p", stacks=[])
+    core_only = sorted(git(out, "ls-files").split())
+
+    output = make(out, "add-stack", "STACK=python")
+
+    assert "stack python: added" in output
+    assert_exists(out, "python/ruff.toml", "python/src/demo_proj/main.py", "python/stack.mk")
+    assert_exists(out, "python/src/demo_proj/modules/hello/MODULE.md")
+    assert_answers(out, stacks=["python"])
+    assert_changed_only(out, PYTHON_SHARED)
+    assert_no_conflicts(out)
+    commit(out, "add python")
+
+    refused = make(out, "add-stack", "STACK=python", check=False)
+    assert "already a stack here" in refused
+
+    make(out, "remove-stack", "STACK=python")
+    assert_absent(out, "python")
+    commit(out, "remove python")
+    assert sorted(git(out, "ls-files").split()) == core_only
+
+
+@pytest.mark.parametrize("target", ["add-stack", "remove-stack"])
+def test_a_stack_change_refuses_a_dirty_tree(
+    template_repo: TemplateRepo, tmp_path: Path, target: str
+) -> None:
+    out = released_project(
+        template_repo, tmp_path / "p", stacks=[] if target == "add-stack" else ["python"]
+    )
+    (out / "README.md").write_text("# uncommitted\n")
+    output = make(out, target, "STACK=python", check=False)
+    assert "commit or stash them first" in output
+    assert git(out, "status", "--porcelain") == " M README.md\n"

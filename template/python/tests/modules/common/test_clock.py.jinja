@@ -5,12 +5,14 @@ from datetime import UTC, datetime, timedelta
 import time_machine
 
 from {{ package_name }}.modules.common.adapters.clock import SystemClock
+from {{ package_name }}.modules.common.ports.outbound import Clock
 from tests.conftest import NOW
 
 
 def test_system_clock_reads_the_current_utc_time() -> None:
+    clock: Clock = SystemClock()  # it implements the port
     with time_machine.travel(NOW, tick=False):
-        assert SystemClock().now() == NOW
+        assert clock.now() == NOW
 
 
 def test_time_moves_on_between_calls() -> None:

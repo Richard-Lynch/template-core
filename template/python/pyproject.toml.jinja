@@ -2,8 +2,8 @@
 # and [tool.deptry] are this project's to edit; the dev/docs groups, [build-system] and [tool.uv]
 # are the template's. Tool settings live in their own files: ruff.base.toml + ruff.toml,
 # pyrefly.base.toml + pyrefly.toml, pytest.toml (+ tests/conftest.py), .coveragerc.toml.
-{%- set app_deps = ["fastapi>=0.165", "httpx2>=2.16", "logfire>=6.0", "pydantic>=2.14", "pydantic-settings>=2.16", "starlette>=1.10", "structlog>=26.1", "uvicorn>=0.54"] %}
-{%- set interface_deps = {"rest": [], "mcp": ["fastmcp>=4.2", "mcp>=2.3"], "cli": ["typer>=0.29"]} %}
+{%- set app_deps = ["fastapi>=0.165", "httpx2>=2.16", "logfire>=6.0", "pydantic>=2.14", "pydantic-settings>=2.16", "structlog>=26.1", "uvicorn>=0.54"] %}
+{%- set interface_deps = {"rest": [], "mcp": ["fastmcp>=4.2", "starlette>=1.10"], "cli": ["typer>=0.29"]} %}
 {%- set feature_deps = {"data": ["duckdb>=2.0", "polars>=2.1", "pyarrow>=26.0"]} %}
 {%- set ns = namespace(deps=(app_deps if kind == 'app' else [])) %}
 {%- if kind == 'app' %}{% for interface in interfaces %}{% set ns.deps = ns.deps + interface_deps[interface] %}{% endfor %}{% endif %}

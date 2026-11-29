@@ -1,4 +1,7 @@
-"""Analytics: SQL over Polars frames with DuckDB, results back as Polars via Arrow (D20)."""
+"""Analytics: SQL over Polars frames with DuckDB, results back as Polars via Arrow (D20).
+
+Seeded by template-core: yours.
+"""
 
 import duckdb
 import polars as pl
