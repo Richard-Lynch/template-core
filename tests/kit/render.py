@@ -1,7 +1,10 @@
 """Render, update and commit: the template driven through copier's API, as `copier copy` does."""
 
+import atexit
+import functools
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 from copier import run_copy, run_update
@@ -21,18 +24,40 @@ def git(cwd: Path, *args: str) -> str:
     ).stdout
 
 
+def copy_template(dst: Path) -> Path:
+    """The template's sources as they are on disk (copier.yml and template/), into ``dst``."""
+    dst.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(TEMPLATE / "copier.yml", dst / "copier.yml")
+    ignore = shutil.ignore_patterns("__pycache__")
+    shutil.copytree(TEMPLATE / "template", dst / "template", ignore=ignore)
+    return dst
+
+
+@functools.cache
+def working_tree() -> Path:
+    """A plain (not git) copy of the working tree: copier renders it without cloning the repo.
+
+    One per test process; renders that need versions (updates) use a TemplateRepo instead.
+    """
+    root = Path(tempfile.mkdtemp(prefix="template-core-"))
+    atexit.register(shutil.rmtree, root, ignore_errors=True)
+    return copy_template(root / "template-core")
+
+
 def render(
     dst: Path,
     data: dict[str, object] | None = None,
     /,
     *,
-    template: Path = TEMPLATE,
-    vcs_ref: str | None = "HEAD",
+    template: Path | None = None,
+    vcs_ref: str | None = None,
     **answers: object,
 ) -> Path:
-    """Render ``template`` into ``dst`` with the defaults plus ``data`` and ``answers``."""
+    """Render ``template`` (default: the working tree) into ``dst`` with the defaults plus
+    ``data`` and ``answers``."""
     merged = {**DEFAULTS, **(data or {}), **answers}
-    run_copy(str(template), dst, data=merged, vcs_ref=vcs_ref, defaults=True, quiet=True)
+    source = template or working_tree()
+    run_copy(str(source), dst, data=merged, vcs_ref=vcs_ref, defaults=True, quiet=True)
     return dst
 
 
@@ -66,14 +91,7 @@ class TemplateRepo:
     @classmethod
     def snapshot(cls, path: Path) -> TemplateRepo:
         """The working tree as one commit, tagged v1.0.0."""
-        for name in ("copier.yml", "template"):
-            source = TEMPLATE / name
-            if source.is_dir():
-                shutil.copytree(source, path / name, ignore=shutil.ignore_patterns("__pycache__"))
-            else:
-                path.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(source, path / name)
-        repo = cls(path)
+        repo = cls(copy_template(path))
         commit(path, "v1")
         git(path, "tag", "v1.0.0")
         return repo
