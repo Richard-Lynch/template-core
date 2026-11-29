@@ -117,6 +117,23 @@ def normalise(rules: object) -> list[object]:
     return sorted(rules if isinstance(rules, list) else [], key=json.dumps)
 
 
+def declared_part(want: object, have: object) -> object:
+    """`have` cut to the keys `want` declares: fields GitHub adds with defaults are not drift."""
+    if isinstance(want, dict) and isinstance(have, dict):
+        return {key: declared_part(value, have.get(key)) for key, value in want.items()}
+    return have
+
+
+def declared_rules(want: object, have: object) -> list[object]:
+    """Live rules matched to the declared ones by type; a live rule nobody declared stays whole."""
+    by_type = {rule.get("type"): rule for rule in as_objects(have)}
+    declared = {rule.get("type") for rule in as_objects(want)}
+    return [
+        *(declared_part(rule, by_type.get(rule.get("type"))) for rule in as_objects(want)),
+        *(rule for kind, rule in by_type.items() if kind not in declared),
+    ]
+
+
 def ruleset_differences(name: str) -> list[str]:
     found: list[str] = []
     live = live_rulesets(name)
@@ -128,7 +145,7 @@ def ruleset_differences(name: str) -> list[str]:
         for field in RULESET_FIELDS:
             mine, theirs = want.get(field), have.get(field)
             if field == "rules":
-                mine, theirs = normalise(mine), normalise(theirs)
+                mine, theirs = normalise(mine), normalise(declared_rules(mine, theirs))
             if mine != theirs:
                 found.append(f"ruleset {title!r} {field}: want {mine!r}, live {theirs!r}")
     return found

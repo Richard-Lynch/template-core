@@ -255,6 +255,17 @@ def test_rule_order_does_not_count_as_drift(repo: ModuleType) -> None:
     assert repo.normalise(rules) == repo.normalise(list(reversed(rules)))
 
 
+def test_fields_github_adds_are_not_drift_but_changed_or_extra_rules_are(repo: ModuleType) -> None:
+    want = [{"type": "pull_request", "parameters": {"required_approving_review_count": 0}}]
+    defaults = {"required_reviewers": [], "require_extra_approval_for_unattributed_changes": True}
+    live = [{"type": "pull_request", "parameters": {**want[0]["parameters"], **defaults}}]
+    assert repo.declared_rules(want, live) == want
+    changed = [{"type": "pull_request", "parameters": {"required_approving_review_count": 1}}]
+    assert repo.declared_rules(want, changed) == changed
+    extra = [*live, {"type": "creation"}]
+    assert repo.declared_rules(want, extra) == [*want, {"type": "creation"}]
+
+
 def test_apply_updates_rulesets_in_place_and_creates_missing_ones(
     repo: ModuleType, github: Callable[[Api], list[tuple[str, str]]]
 ) -> None:
