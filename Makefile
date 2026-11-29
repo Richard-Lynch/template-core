@@ -3,7 +3,7 @@
 include make/bridge.mk
 
 ifeq ($(IN_DEVCONTAINER),1)
-.PHONY: setup check fix lint types test e2e dogfood render upgrade
+.PHONY: setup check fix lint types test e2e audit dogfood render upgrade
 
 setup: ## install dependencies and the git hooks (the devcontainer's postCreateCommand)
 	uv sync --all-groups
@@ -28,6 +28,9 @@ test: ## fast tests: render every answer combination and lint the output; ARGS="
 
 e2e: ## render an app and a library and run their gates in their own devcontainers, as CI does
 	uv run pytest -m e2e -n 0 --basetemp=.e2e $(ARGS)
+
+audit: ## known vulnerabilities in the locked dependencies (the reusable workflow's audit job)
+	uv audit
 
 dogfood: ## copy the files shared with generated repos from a fresh render (D38)
 	uv run python tools/dogfood.py

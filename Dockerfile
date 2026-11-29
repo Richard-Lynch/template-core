@@ -48,5 +48,8 @@ ENV IN_DEVCONTAINER=1 \
     PYTEST_ADDOPTS="-p no:cacheprovider" \
     PREK_HOME=/tmp/prek
 WORKDIR /workspace
-USER 1000:1000
+# By name: the devcontainer CLI remaps dev's uid to the host user's on Linux, and a numeric USER
+# would then name a uid with no passwd entry (sudo, and with it the docker socket proxy, fail).
+# hadolint ignore=DL3066
+USER dev
 CMD ["sleep", "infinity"]

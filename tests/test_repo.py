@@ -42,3 +42,9 @@ def test_image_tool_pins_match_the_lock() -> None:
         assert pinned == locked[package], (
             f"{arg}={pinned} but uv.lock has {package} {locked[package]}"
         )
+
+
+def test_makefile_has_the_targets_ci_runs() -> None:
+    """The reusable workflow's default jobs (`make check`, `make audit`) and `make e2e` exist."""
+    targets = set(re.findall(r"^([\w-]+):", (TEMPLATE / "Makefile").read_text(), re.MULTILINE))
+    assert {"check", "audit", "e2e"} <= targets
