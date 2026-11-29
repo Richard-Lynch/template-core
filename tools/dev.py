@@ -5,6 +5,7 @@ managed by template-python-app.
     python3 tools/dev.py run <command...>  run a command in the devcontainer (started if needed)
     python3 tools/dev.py up                build/start this checkout's devcontainer
     python3 tools/dev.py down              remove this checkout's devcontainer (keeps volumes)
+    python3 tools/dev.py clean             remove all it made in Docker: container, venv, images
     python3 tools/dev.py urls              host URLs of the dev servers' published ports
 
 On the host, `make <target>` is `dev.py run make <target>` (make/bridge.mk), so a person, Claude
@@ -27,6 +28,9 @@ ROOT = Path(__file__).resolve().parents[1]
 DEVCONTAINER_CLI_VERSION = "0.91.0"
 # Container ports the dev servers listen on; Docker assigns the host side (no fixed host ports).
 DEV_PORTS = {"8000": "app (REST /api, /docs, MCP /mcp)", "8001": "docs"}
+# Images built for a checkout outside the devcontainer CLI (the smoke test's) carry this label,
+# valued with the checkout's path, so `clean` finds them.
+CHECKOUT_LABEL = "template-python-app.checkout"
 
 
 class DevError(Exception):
@@ -98,6 +102,38 @@ def down() -> None:
         capture("docker", "rm", "--force", cid)
 
 
+def clean() -> None:
+    """Remove everything this checkout made in Docker.
+
+    Its devcontainers (running or not), their per-checkout venv volumes and images (the
+    UID-remapped one and the one it is built from), and images labelled for this checkout. Shared
+    caches (the uv-cache volume, the build cache) stay.
+    """
+    label = f"label=devcontainer.local_folder={ROOT}"
+    volumes: set[str] = set()
+    images: set[str] = set()
+    for cid in capture("docker", "ps", "--all", "--quiet", "--filter", label).split():
+        container = json.loads(capture("docker", "inspect", cid))[0]
+        image = container["Config"]["Image"]
+        images |= {image, image.removesuffix("-uid")}
+        volumes |= {
+            mount["Name"]
+            for mount in container["Mounts"]
+            if mount["Type"] == "volume" and mount["Name"].startswith("venv-")
+        }
+        capture("docker", "rm", "--force", cid)
+    checkout = f"label={CHECKOUT_LABEL}={ROOT}"
+    images |= set(capture("docker", "images", "--quiet", "--filter", checkout).split())
+    for kind, names in (("volume", volumes), ("image", images)):
+        for name in sorted(names):
+            # Best effort: an image another container still uses stays, and says so.
+            result = subprocess.run(
+                ["docker", kind, "rm", name], capture_output=True, text=True, check=False
+            )
+            note = "removed" if result.returncode == 0 else f"kept ({result.stderr.strip()})"
+            print(f"{kind} {name}: {note}")
+
+
 def urls() -> None:
     """Print where each published dev port is reachable on the host."""
     cid = os.environ.get("HOSTNAME") if in_devcontainer() else container_id()
@@ -118,6 +154,8 @@ def main(argv: list[str]) -> int:
             up()
         case ["down"]:
             down()
+        case ["clean"]:
+            clean()
         case ["urls"]:
             urls()
         case _:

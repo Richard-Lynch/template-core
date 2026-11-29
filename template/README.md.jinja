@@ -15,6 +15,7 @@ checkout's devcontainer, the same one CI uses. Each checkout and git worktree ge
 make up         # build/start the devcontainer (postCreate: `make setup` = deps + git hooks)
 make            # list targets; on the host every target runs in this checkout's container
 make check      # the gate: prek hooks, ast-grep rule tests, deptry, pyrefly, pytest + coverage
+make clean      # remove all this checkout made in Docker (`make down` keeps the venv volume)
 make fix        # format + autofix
 {%- if kind == 'app' %}
 make serve      # dev server (REST /api, OpenAPI /docs, MCP /mcp); `make urls` prints its address
