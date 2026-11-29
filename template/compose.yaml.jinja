@@ -3,7 +3,9 @@
 # (<dir>-<hash of the path>), CONFIG_HASH, DEV_WORKSPACE and DEV_GIT_COMMON. Start the dev service only
 # through the devcontainer (`make up`, the editor, CI), never `docker compose up` (S1).
 # A stack's own services go in <stack>/services.yaml, included below.
-name: ${COMPOSE_PROJECT_NAME:?run python3 tools/dev.py env}
+# The defaults only serve a `docker compose config` before .env exists: devcontainers/ci's build
+# step reads the config without running initializeCommand. Every `devcontainer up` writes .env first.
+name: ${COMPOSE_PROJECT_NAME:-unconfigured}
 services:
   dev:
     build:
@@ -13,13 +15,13 @@ services:
     command: ["sleep", "infinity"]
     labels:
       # Rebuilt when .devcontainer/**, compose.yaml or a stack's services.yaml changes (dev.py env).
-      config_hash: ${CONFIG_HASH:?run python3 tools/dev.py env}
+      config_hash: ${CONFIG_HASH:-unset}
     environment:
       CHECKOUT_ID: ${COMPOSE_PROJECT_NAME}
     volumes:
       # The checkout at its host path, and for a worktree its main checkout's git directory.
-      - ${DEV_WORKSPACE:?run python3 tools/dev.py env}:${DEV_WORKSPACE}
-      - ${DEV_GIT_COMMON:?run python3 tools/dev.py env}:${DEV_GIT_COMMON}
+      - ${DEV_WORKSPACE:-/workspace}:${DEV_WORKSPACE:-/workspace}
+      - ${DEV_GIT_COMMON:-/workspace/.git}:${DEV_GIT_COMMON:-/workspace/.git}
       - venv:/opt/venv
       - uv-cache:/cache/uv
 {%- set ports = ([8000] if 'python' in stacks and kind == 'app' else []) + ([8001] if 'python' in stacks and has_docs else []) %}

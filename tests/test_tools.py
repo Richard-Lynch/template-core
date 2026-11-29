@@ -256,24 +256,29 @@ def test_cli_without_node_says_what_is_missing(
 def test_clean_takes_the_project_down_with_its_volumes_and_images(
     dev: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """compose down -v --rmi local, then the CLI's images and the checkout-labelled ones."""
+    """compose down -v --rmi local, then the CLI's images and the checkout-labelled ones (by id)."""
     docker = FakeDocker({"config_hash": "fresh", "devcontainer.local_folder": "/x"})
-    images = {"vsc-x-uid", "vsc-x", f"{tmp_path.name}-x-dev", "smoke"}
+    present = {"vsc-x-uid", "vsc-x", "f573dc067d97"}  # the last: the smoke image, by id
 
     def capture(*argv: str) -> str:
-        if argv[:3] == ("docker", "images", "--quiet"):
-            return "smoke" if "--filter" in argv else (argv[3] if argv[3] in images else "")
+        if argv[:2] == ("docker", "images"):
+            return "f573dc067d97"
         return docker.capture(*argv)
+
+    def run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        if argv[:3] == ["docker", "image", "inspect"]:
+            return subprocess.CompletedProcess(argv, 0 if argv[3] in present else 1, "", "")
+        return docker.run(argv, **kwargs)
 
     monkeypatch.setattr(dev, "ROOT", tmp_path)
     monkeypatch.setattr(dev, "config_hash", lambda: "fresh")
     monkeypatch.setattr(dev, "capture", capture)
-    monkeypatch.setattr(dev.subprocess, "run", docker.run)
+    monkeypatch.setattr(dev.subprocess, "run", run)
     dev.clean()
     assert dev.compose("down", "--volumes", "--rmi", "local", "--remove-orphans") in docker.ran
     removed = {argv[-1] for argv in docker.ran if argv[:3] == ["docker", "image", "rm"]}
-    assert removed == {"vsc-x-uid", "vsc-x", "smoke"}
-    assert ["docker", "volume", "rm", "uv-cache"] not in docker.ran
+    assert removed == present
+    assert not [argv for argv in docker.ran if argv[:2] == ["docker", "volume"]]
 
 
 def test_inside_the_devcontainer_commands_run_directly(

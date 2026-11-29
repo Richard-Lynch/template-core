@@ -213,8 +213,9 @@ def clean() -> None:
     checkout = f"label={CHECKOUT_LABEL}={ROOT}"
     images |= set(capture("docker", "images", "--quiet", "--filter", checkout).split())
     for name in sorted(images):
-        if not capture("docker", "images", "--quiet", name):
-            continue
+        exists = ["docker", "image", "inspect", name]
+        if subprocess.run(exists, capture_output=True, check=False).returncode != 0:
+            continue  # by name or by id: already gone (or never built)
         # Best effort: an image another container still uses stays, and says so.
         result = subprocess.run(
             ["docker", "image", "rm", name], capture_output=True, text=True, check=False

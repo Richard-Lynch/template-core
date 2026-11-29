@@ -257,9 +257,9 @@ def test_compose_devcontainer(project: Project) -> None:
     assert ("features" in dc) is project.app  # docker-outside-of-docker, for `make smoke`
     compose = load(project.path / "compose.yaml")
     assert isinstance(compose, dict)
-    assert compose["name"].startswith("${COMPOSE_PROJECT_NAME:?")
+    assert compose["name"] == "${COMPOSE_PROJECT_NAME:-unconfigured}"  # .env, by dev.py env
     dev = compose["services"]["dev"]
-    assert dev["labels"]["config_hash"].startswith("${CONFIG_HASH:?")
+    assert dev["labels"]["config_hash"] == "${CONFIG_HASH:-unset}"
     assert dev["build"]["context"] == ".devcontainer"
     python = "3.14" if not project.library else const("library_dev_python")
     assert dev["build"]["args"]["PYTHON_VERSION"] == python

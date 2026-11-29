@@ -116,6 +116,10 @@ it showed the plan wrong or silent:
   only with `-d reseed=[python]`, like a stack's: seeds are written once (D71).
 - **Library docs** are `python/zensical.toml` + `python/docs/`; root `docs/` is the project's prose.
 - **`remove-stack`** also deletes what copier never rendered in the stack's directory (its lock).
+- **compose variables have defaults, not `:?`**: devcontainers/ci's `devcontainer build` runs
+  `docker compose config` before any initializeCommand, so `${COMPOSE_PROJECT_NAME:?}` failed every
+  CI job. Every `devcontainer up` (CLI, VS Code, CI) still writes .env first; the strict guard can
+  return once workflows-python's action runs `python3 tools/dev.py env` before building.
 - **`stacks: []`** (core only) renders and passes its lint: the mechanism is generic before db/web.
 
 ## 1. Shape
