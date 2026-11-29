@@ -11,8 +11,6 @@ from fastapi.testclient import TestClient
 from hypothesis import settings
 {%- if kind == 'app' %}
 
-from {{ package_name }}.domain.models import Greeting, HelloRequest
-from {{ package_name }}.domain.service import HelloService
 from {{ package_name }}.main import create_app
 from {{ package_name }}.settings import Settings
 {%- endif %}
@@ -26,24 +24,13 @@ NOW = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
 
 
 class FixedClock:
-    """A ``Clock`` double that always says ``at``."""
+    """A ``Clock`` port double (any module's) that always says ``at``."""
 
     def __init__(self, at: datetime = NOW) -> None:
         self.at = at
 
     def now(self) -> datetime:
         return self.at
-
-
-class RecordingUseCases:
-    """A ``HelloUseCases`` double that records what an adapter asked for."""
-
-    def __init__(self) -> None:
-        self.requests: list[HelloRequest] = []
-
-    def hello(self, request: HelloRequest) -> Greeting:
-        self.requests.append(request)
-        return Greeting(message="recorded", issued_at=NOW)
 
 
 @pytest.fixture(autouse=True)
@@ -60,13 +47,8 @@ def anyio_backend() -> str:
 
 
 @pytest.fixture
-def service() -> HelloService:
-    return HelloService(clock=FixedClock())
-
-
-@pytest.fixture
 def client() -> Iterator[TestClient]:
-    """HTTP client against the fully wired app, with its lifespan running."""
+    """HTTP client against the fully wired app (every registered module), lifespan running."""
     with TestClient(create_app(Settings(cors_origins=()))) as test_client:
         yield test_client
 {%- endif %}

@@ -226,7 +226,7 @@ def test_app(workspace: Path) -> None:
         "jsonrpc": "2.0",
         "id": 2,
         "method": "tools/call",
-        "params": {"name": "hello", "arguments": {"name": "Ada"}},
+        "params": {"name": "hello_echo", "arguments": {"text": "Ada"}},
     }
     initialized = {"jsonrpc": "2.0", "method": "notifications/initialized"}
     command = json.loads((workspace / ".mcp.json").read_text())["mcpServers"]["e2e-app"]
@@ -235,14 +235,23 @@ def test_app(workspace: Path) -> None:
     )
     server = replies[1]["result"]
     assert isinstance(server, dict)
-    assert server["instructions"] == "A hello-world MCP server."  # the app's, through the proxy
+    assert "- hello_*: " in server["instructions"]  # the app's module list, through the proxy
     result = replies[2]["result"]
     assert isinstance(result, dict)
-    assert result["structuredContent"]["message"] == "Hello, Ada!"
+    assert result["structuredContent"]["text"] == "Ada"
 
     # `make` on the host runs the target in the devcontainer; `make urls` finds the published ports.
     assert "the gate: everything CI checks" in host(workspace, "make")  # `make` alone = help
     assert re.search(r"app \(REST .*\): http://127\.0\.0\.1:\d+", host(workspace, "make", "urls"))
+
+    # `make module` on the host (D64): the bridge carries NAME and DESCRIPTION verbatim into the
+    # devcontainer, copier renders the module, and the gate still passes with no warnings.
+    host(workspace, "make", "module", "NAME=probe_notes", "DESCRIPTION=It's $0: free.")
+    module = workspace / "src" / "e2e_app" / "modules" / "probe_notes" / "module.py"
+    assert 'DESCRIPTION = "It\'s $0: free."' in module.read_text()
+    git(workspace, "add", "-A")
+    git(workspace, "commit", "--quiet", "--no-verify", "-m", "add probe_notes")
+    gate(dc)
 
 
 @pytest.mark.parametrize("workspace", ["app"], indirect=True)

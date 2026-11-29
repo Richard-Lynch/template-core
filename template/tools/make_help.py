@@ -24,7 +24,7 @@ def targets(files: list[str]) -> list[tuple[str, str]]:
 def main(files: list[str]) -> None:
     listed = targets(files)
     width = max(len(target) for target, _ in listed)
-    print("make <target> [ARGS=... PYTHON=... VERSION=... ALIAS=...]\n")
+    print("make <target> [ARGS=... PYTHON=... VERSION=... ALIAS=... NAME=... DESCRIPTION=...]\n")
     for target, description in listed:
         print(f"  {target:<{width}}  {description}")
 

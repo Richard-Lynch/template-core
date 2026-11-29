@@ -25,11 +25,15 @@ repo-apply: ## host: apply .github/ rulesets, settings, environments, Pages (nee
 	@python3 tools/repo.py apply
 
 ifneq ($(IN_DEVCONTAINER),1)
-# On the host: anything else (and `make` alone) runs in the devcontainer, variables passed along.
+# On the host: anything else (and `make` alone) runs in the devcontainer, variables passed along
+# verbatim: unexpanded ($(value)), single-quoted for the shell, any ' inside it escaped.
 FORWARD := $(or $(filter-out $(HOST_TARGETS),$(MAKECMDGOALS)),help)
+FORWARD_VARS := ARGS PYTHON VERSION ALIAS NAME DESCRIPTION
+Q := '
+shell-quote = $(Q)$(subst $(Q),$(Q)\$(Q)$(Q),$(value $(1)))$(Q)
 .PHONY: $(FORWARD)
 $(FORWARD):
-	@python3 tools/dev.py run make $@ $(foreach v,ARGS PYTHON VERSION ALIAS,$(if $($(v)),$(v)='$($(v))'))
+	@python3 tools/dev.py run make $@ $(foreach v,$(FORWARD_VARS),$(if $(value $(v)),$(v)=$(call shell-quote,$(v))))
 else
 .PHONY: help
 help: ## list targets (`make` alone)

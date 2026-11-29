@@ -1,0 +1,29 @@
+"""Ports: the module's seams (PAT-004).
+
+The use-case port is what the interfaces (REST, MCP) call. ``Clock`` is a driven port the service
+needs: the domain asks for the time instead of reading it, so tests control it.
+"""
+
+from datetime import datetime
+from typing import Protocol
+
+from {{ package_name }}.modules.hello.domain.models import (
+    Echo,
+    EchoRequest,
+)
+
+
+class HelloUseCases(Protocol):
+    """What the outside world can ask of this module."""
+
+    def echo(self, request: EchoRequest) -> Echo:
+        """Echo ``request.text``."""
+        ...
+
+
+class Clock(Protocol):
+    """Where the service gets the current time."""
+
+    def now(self) -> datetime:
+        """The current time, timezone-aware."""
+        ...

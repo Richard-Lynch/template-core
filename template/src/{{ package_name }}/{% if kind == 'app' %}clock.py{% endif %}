@@ -1,0 +1,11 @@
+"""Driven adapter shared by every module: the real clock behind each module's ``Clock`` port."""
+
+from datetime import UTC, datetime
+
+
+class SystemClock:
+    """Implements ``Clock`` ports with the system clock, in UTC."""
+
+    def now(self) -> datetime:
+        """The current UTC time."""
+        return datetime.now(UTC)

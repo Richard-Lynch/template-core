@@ -16,7 +16,7 @@ app = typer.Typer(no_args_is_help=True)
 
 @app.callback()
 def main() -> None:
-    """{{ description | trim('.') }}."""
+    """{{ description[:1] | upper }}{{ description[1:] | trim('.') }}."""
 
 
 @app.command()

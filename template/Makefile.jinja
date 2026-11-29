@@ -57,12 +57,19 @@ update: ## take a template-python-app version, then the gate: [VERSION=v1.2.0] [
 	$(MAKE) check
 {%- if kind == 'app' %}
 
-.PHONY: serve smoke
+.PHONY: serve smoke module
 serve: ## dev server with reload (REST /api, OpenAPI /docs, MCP /mcp); `make urls` for its address
 	uv run uvicorn {{ package_name }}.main:app --reload --reload-dir src --host 0.0.0.0 --port 8000
 
 smoke: ## build the prod image, start it, probe it, remove it
 	uv run python tools/smoke.py
+
+module: ## add a module (REST + MCP + tests, registered): NAME=notes [DESCRIPTION="Search notes."]
+	$(if $(value NAME),,$(error NAME is required, e.g. make module NAME=notes))
+	uv run python tools/module.py
+# Through the environment, verbatim: $(value) keeps make from expanding a $ in them.
+module: export MODULE_NAME := $(value NAME)
+module: export MODULE_DESCRIPTION := $(value DESCRIPTION)
 {%- else %}
 
 .PHONY: build api-check

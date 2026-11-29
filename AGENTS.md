@@ -19,6 +19,10 @@ Rules for any agent working in template-python-app. Read [README.md](README.md) 
 - **Dependency floors** in `pyproject.toml.jinja` are at least `cooldown_days` old (D35).
 - **Dogfood:** files this repo shares with generated repos are byte-identical to a rendered
   library (`tests/test_repo.py`); after changing one in `template/`, run `make dogfood`.
+- **The module template** (`template/{% if kind == 'app' %}scaffold{% endif %}/module/`) is a copier
+  template in its own dialect: `[[ ]]` / `[% %]`, `.tmpl` iff it uses Jinja (D64). The seeded `hello`
+  module is generated from it: never edit `modules/hello/` in `template/`; change the scaffold and
+  run `make dogfood`.
 - **Scripts are Python** (stdlib where possible); shell only where clearly better (D30).
 - **Suppressions** name the rule and give a reason: `# ruff: ignore[rule-name] why`.
 - Conventional commits on a branch, landed by squash-merged PR (main is protected); record new
