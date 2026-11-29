@@ -185,7 +185,13 @@ def test_expected_files(project: Project) -> None:
         ".mcp.json": answers.app,
         f"{pkg}/main.py": answers.app,
         f"{pkg}/observability.py": answers.app,
-        f"{pkg}/adapters/clock.py": answers.app,
+        f"{pkg}/clock.py": answers.app,
+        f"{pkg}/module.py": answers.app,
+        f"{pkg}/registry.py": answers.app,
+        f"{pkg}/modules/hello/module.py": answers.app,
+        "tests/modules/hello/test_mcp.py": answers.app,
+        "tools/module.py": answers.app,
+        "scaffold/module/copier.yml": answers.app,
         f"{pkg}/http.py": "http" in answers.features,
         f"{pkg}/cli.py": "cli" in answers.features,
         f"{pkg}/data.py": "data" in answers.features,
@@ -228,7 +234,7 @@ def test_make_is_the_one_entrypoint(project: Project) -> None:
     listed = {line.split()[0] for line in make(out, "help").splitlines()[2:] if line.strip()}
     want = {"up", "down", "urls", "repo-check", "repo-apply", "help", "setup", "ci", "check", "fix"}
     want |= {"lint", "types", "test", "test-on", "add", "audit", "upgrade", "drift", "update"}
-    want |= {"serve", "smoke"} if answers.app else {"build", "api-check"}
+    want |= {"serve", "smoke", "module"} if answers.app else {"build", "api-check"}
     want |= {"docs", "docs-build", "docs-deploy"} if answers.docs else set()
     assert listed == want
     extra = ["docs-build"] if answers.docs else []

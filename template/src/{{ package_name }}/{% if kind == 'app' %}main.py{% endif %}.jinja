@@ -1,31 +1,54 @@
 """Composition root. Run: uvicorn {{ package_name }}.main:app."""
 
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Sequence
 from contextlib import asynccontextmanager
+from typing import Literal
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastmcp import FastMCP
+from pydantic import BaseModel
 from starlette.routing import Route
 
 from {{ package_name }} import __version__, observability
-from {{ package_name }}.adapters.clock import SystemClock
-from {{ package_name }}.adapters.mcp_server import build_mcp_server
-from {{ package_name }}.adapters.rest import build_router
-from {{ package_name }}.domain.ports import HelloUseCases
-from {{ package_name }}.domain.service import HelloService
+from {{ package_name }}.module import Module
+from {{ package_name }}.registry import build_modules
 from {{ package_name }}.settings import Settings
 
 SERVICE = "{{ project_name }}"
 MCP_PATH = "/mcp"
+API_PREFIX = "/api"
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
-    """Wire the service and both inbound adapters into one ASGI app."""
+class Health(BaseModel):
+    """Liveness payload."""
+
+    status: Literal["ok"] = "ok"
+
+
+def build_mcp_server(modules: Sequence[Module]) -> FastMCP:
+    """One MCP server: every module's tools mounted under its name (``<module>_<tool>``)."""
+    groups = "\n".join(f"- {module.name}_*: {module.description}" for module in modules)
+    server = FastMCP(name=SERVICE, instructions=f"Tools are grouped by module:\n{groups}")
+    for module in modules:
+        server.mount(module.mcp, namespace=module.name)
+    return server
+
+
+def create_app(
+    settings: Settings | None = None,
+    modules: Sequence[Module] | None = None,
+) -> FastAPI:
+    """Wire every module's REST routes and MCP tools into one ASGI app."""
     settings = settings if settings is not None else Settings()
-    use_cases: HelloUseCases = HelloService(clock=SystemClock())
+    modules = tuple(modules) if modules is not None else build_modules()
+    names = [module.name for module in modules]
+    if len(set(names)) != len(names):
+        msg = f"module names must be unique: {names}"
+        raise ValueError(msg)
 
     # Stateless with plain JSON responses: no session state, so no sticky routing or SSE needed.
-    mcp_app = build_mcp_server(use_cases).http_app(
+    mcp_app = build_mcp_server(modules).http_app(
         path=MCP_PATH, stateless_http=True, json_response=True
     )
 
@@ -45,7 +68,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             allow_methods=["*"],
             allow_headers=["*"],
         )
-    app.include_router(build_router(use_cases))
+
+    @app.get("/healthz", tags=["ops"])
+    def healthz() -> Health:
+        return Health()
+
+    for module in modules:
+        app.include_router(module.router, prefix=f"{API_PREFIX}/{module.name}", tags=[module.name])
     # Routed, not mounted: Mount("/mcp") would serve /mcp/ behind a 307, and Mount("/") would
     # swallow FastAPI's JSON 404s. A Route whose endpoint is an ASGI app is exactly /mcp.
     app.router.routes.append(Route(MCP_PATH, endpoint=mcp_app))

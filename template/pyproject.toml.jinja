@@ -85,6 +85,10 @@ module-name = "{{ package_name }}"
 
 [tool.ruff]
 line-length = 100
+{%- if kind == 'app' %}
+# Template source (`make module` renders it), checked through what it renders.
+extend-exclude = ["scaffold"]
+{%- endif %}
 
 [tool.ruff.lint]
 select = ["ALL"]
@@ -147,11 +151,25 @@ project-includes = ["src", "tests", "tools"]
 [tool.pyrefly.errors]
 deprecated = "error" # warnings do not fail a check, so promote the ones that matter
 
+[tool.inline-snapshot]
+# `--inline-snapshot=fix|create` writes code Ruff already accepts.
+format-command = "ruff format --stdin-filename {filename}"
+
 [tool.pytest]
 minversion = "9.0"
 strict = true
 testpaths = ["tests"]
-addopts = ["-ra", "-n", "auto", "--cov", "--cov-branch", "--cov-report=term-missing"]
+# At most 8 workers: each is ~300 MB (FastAPI, Polars, DuckDB...), so one per core on a big machine
+# risks crashed workers when Docker's memory is short, and a suite this size gains nothing past 8.
+addopts = [
+  "-ra",
+  "-n",
+  "auto",
+  "--maxprocesses=8",
+  "--cov",
+  "--cov-branch",
+  "--cov-report=term-missing",
+]
 filterwarnings = ["error"]
 
 [tool.coverage.run]

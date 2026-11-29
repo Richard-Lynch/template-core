@@ -72,19 +72,20 @@ The seed is a quickstart: every piece of the stack has a working, tested example
 
 | ID  | Piece                           | Example in a generated app                                                                             |
 | --- | ------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| S1  | Pydantic v2                     | `domain/models.py`: closed models, bounded fields, aware datetimes; JSON round trips                   |
+| S1  | Pydantic v2                     | `modules/hello/domain/models.py`: closed models, bounded fields, aware datetimes; JSON round trips     |
 | S2  | pydantic-settings               | `settings.py`: one prefixed Settings model, the only reader of the environment                         |
-| S3  | Ports and adapters              | `domain/ports.py`: a driving port (use cases) and a driven port (`Clock`)                              |
-| S4  | FastAPI, FastMCP                | `adapters/rest.py`, `adapters/mcp_server.py`: one use-case port behind both                            |
+| S3  | Ports and adapters              | `modules/hello/domain/ports.py`: a driving port (use cases) and a driven port (`Clock`)                |
+| S4  | FastAPI, FastMCP                | `modules/hello/adapters/`: REST and MCP over one use-case port; `main.py` composes every module        |
 | S5  | structlog + Logfire             | `observability.py`; the service logs an event; tests read it with `capture_logs`                       |
 | S6  | httpx2                          | `http.py`: the only client factory (timeout, User-Agent)                                               |
 | S7  | Typer                           | `cli.py`: `version`, and `serve` for apps                                                              |
 | S8  | Polars + DuckDB                 | `data.py`: SQL over Polars frames, back to Polars via Arrow                                            |
 | S9  | hypothesis                      | properties over names, timestamps, model round trips, DuckDB against Polars                            |
-| S10 | inline-snapshot, dirty-equals   | `test_rest.py`: the OpenAPI contract as a snapshot; response shapes with `IsDatetime`, `IsPartialDict` |
+| S10 | inline-snapshot, dirty-equals   | the module's `test_rest.py`: OpenAPI contract snapshot; `IsDatetime`, `IsPartialDict` in `test_app.py` |
 | S11 | time-machine                    | `test_clock.py`: the real clock frozen and shifted                                                     |
-| S12 | anyio, FastMCP Client           | `test_mcp.py`: the MCP adapter through an in-memory client                                             |
+| S12 | anyio, FastMCP Client           | the module's `test_mcp.py`: its tools through an in-memory client and through `/mcp`                   |
 | S13 | httpx2 MockTransport, CliRunner | `test_http.py`, `test_cli.py` (D10: no respx)                                                          |
+| S14 | Modules (copier)                | `make module NAME=notes`: `scaffold/module/` rendered, registered in `registry.py`; `hello` is one     |
 
 ## Where things run
 
@@ -116,6 +117,7 @@ credentials (git push, `gh`) and the docker daemon.
 | A18 | Prod image smoke           | person, CI                            | devcontainer, host daemon            | `make smoke`                                           | docker-outside-of-docker; the image is tagged per checkout                            |
 | A19 | Change the template        | person, Claude Code                   | this repo's devcontainer             | `make check`, `make e2e`, `make dogfood`               | The same shape as a generated repo (D38)                                              |
 | A20 | Machine setup              | ansible-mac                           | host                                 | the plays                                              | docker, node, uv (O9), global hooks dispatcher (O17)                                  |
+| A21 | Add a module (apps)        | person, Claude Code                   | devcontainer                         | `make module NAME=notes [DESCRIPTION=...]`             | copier renders `scaffold/module/` (D64); registered and passing `make check` as made  |
 
 ## Change the template
 

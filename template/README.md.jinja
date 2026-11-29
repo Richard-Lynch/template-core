@@ -18,6 +18,7 @@ make check      # the gate: prek hooks, ast-grep rule tests, deptry, pyrefly, py
 make fix        # format + autofix
 {%- if kind == 'app' %}
 make serve      # dev server (REST /api, OpenAPI /docs, MCP /mcp); `make urls` prints its address
+make module NAME=notes  # add a module: REST + MCP tools + tests, registered
 make smoke      # build the prod image and probe it
 {%- else %}
 make test-on PYTHON=3.13 # tests on another interpreter of the support window
