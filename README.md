@@ -13,7 +13,7 @@ reaches every repo as a Renovate PR, and that repo's CI decides whether it merge
 | R4  | [docs/design/](docs/design/) | The design this implements (stack, config sync)          |
 
 Related repos: [`workflows-python`](https://github.com/Richard-Lynch/workflows-python) (reusable
-workflows and the `devcontainer-run` action, called `@v1`) and
+workflows and the `devcontainer-run` action, called `@v2`) and
 [`config-renovate`](https://github.com/Richard-Lynch/config-renovate) (Renovate presets).
 
 ## Create a repo
@@ -46,7 +46,7 @@ Questions (asked once, stored in `.copier-answers.yml`):
 
 Fleet-wide constants (`when: false`: never stored, so a change reaches every repo on its next
 update, D22): `cooldown_days` (7), `library_pythons` (3.13–3.15), `library_dev_python` (3.14),
-`coverage_floor` (95), `github_owner`, `workflows_repo` + `workflows_ref` (`workflows-python@v1`),
+`coverage_floor` (95), `github_owner`, `workflows_repo` + `workflows_ref` (`workflows-python@v2`),
 `renovate_repo` (`config-renovate`).
 
 ## What a generated repo gets
@@ -58,7 +58,7 @@ update, D22): `cooldown_days` (7), `library_pythons` (3.13–3.15), `library_dev
 | G3  | `Makefile`, `make/bridge.mk`, `tools/dev.py`, `tools/make_help.py`, `project.mk` (seeded) | owned | **The one entrypoint** (D63): `make` lists targets, `make check` is the gate; on the host every target runs in this checkout's devcontainer. The project's own targets go in `project.mk` |
 | G5  | `.githooks/`, `.pre-commit-config.yaml`, `sgconfig.yml`, `astgrep/`, `zizmor.yml` | owned       | Hooks run prek in the devcontainer: Ruff, ast-grep, typos, actionlint, zizmor, hadolint, check-jsonschema           |
 | G6  | `pyproject.toml`                                                                  | mixed       | `[project]` is the repo's; `[tool.*]`, `[build-system]` and the dev/docs groups are the template's                  |
-| G7  | `.github/workflows/`                                                              | owned       | Callers of `workflows-python@v1`: `ci`, `drift`; `docs` (has_docs); `release` (libraries)                           |
+| G7  | `.github/workflows/`                                                              | owned       | Callers of `workflows-python@v2`: `ci`, `drift`; `docs` (has_docs); `release` (libraries)                           |
 | G8  | `.github/rulesets/`, `.github/repo-settings.json`, `tools/repo.py`                | owned       | Rulesets, merge settings, environments and Pages as code: `make repo-check` / `make repo-apply`                     |
 | G9  | `renovate.json5`                                                                  | owned       | Extends `config-renovate:project`, sets the cooldown                                                                |
 | G10 | `.claude/settings.json`; apps: `.mcp.json`, `tools/mcp_stdio.py`                  | owned       | Claude Code: allow `make`/`uv`/read-only git, deny `.env`; the app's MCP server as a git-rooted stdio bridge |
@@ -103,9 +103,9 @@ credentials (git push, `gh`) and the docker daemon.
 | A5  | Commit                     | person, Claude Code                   | host or devcontainer                 | `git commit`                                           | `.githooks/pre-commit` runs prek in the devcontainer either way                       |
 | A6  | Push, open a PR            | person, Claude Code                   | host                                 | `git push`, `gh pr create`                             | Credentials stay on the host; `.githooks/pre-push` (Pyrefly) runs in the devcontainer |
 | A7  | Merge                      | person, or Renovate automerge         | GitHub                               | squash merge                                           | `main` ruleset: PR + required checks, linear history, no bypass                       |
-| A8  | Gate, matrix, smoke, audit | GitHub Actions                        | runner → devcontainer                | `ci.yml` → `workflows-python/python.yml@v1`            | Read-only tokens: PR code never holds a write token (STD-021)                         |
+| A8  | Gate, matrix, smoke, audit | GitHub Actions                        | runner → devcontainer                | `ci.yml` → `workflows-python/python.yml@v2`            | Read-only tokens: PR code never holds a write token (STD-021)                         |
 | A9  | Devcontainer image cache   | GitHub Actions, main only             | runner                               | the `image` job                                        | The only job with `packages: write`; runs merged code only                            |
-| A10 | Docs                       | GitHub Actions, main and releases     | devcontainer builds, runner pushes   | `docs.yml` → `workflows-python/docs.yml@v1`            | The write token never enters the container                                            |
+| A10 | Docs                       | GitHub Actions, main and releases     | devcontainer builds, runner pushes   | `docs.yml` → `workflows-python/docs.yml@v2`            | The write token never enters the container                                            |
 | A11 | Release (libraries)        | person merges a version bump; Actions | devcontainer builds, runners publish | `release.yml`                                          | The build holds no secret; TestPyPI → PyPI by OIDC; tag and release last              |
 | A12 | Dependency updates         | Renovate                              | GitHub                               | `renovate.json5` → `config-renovate`                   | Automatic on every repo; minor/patch dev deps automerge on green CI                   |
 | A13 | Template updates           | Renovate (copier manager)             | GitHub                               | `.copier-answers.yml`                                  | A PR per template tag; CI decides                                                     |

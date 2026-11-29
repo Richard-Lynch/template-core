@@ -127,9 +127,11 @@ def workspace(
 
 
 def gate(dc: Devcontainer) -> None:
-    """Run `make check` as CI does: it must pass, print no warnings, and rewrite nothing."""
-    output = dc.exec("make", "check")
-    assert not WARNING.findall(output), "\n".join(m.group(0) for m in WARNING.finditer(output))
+    """Run CI's every-repo jobs (`make check`, `make audit`): pass, no warnings, rewrite nothing."""
+    for target in ("check", "audit"):
+        output = dc.exec("make", target)
+        found = [m.group(0) for m in WARNING.finditer(output)]
+        assert not found, f"make {target}:\n" + "\n".join(found)
     assert_clean(dc.workspace)
 
 
