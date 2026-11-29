@@ -1,0 +1,37 @@
+"""Command line, through Typer's CliRunner."""
+
+{% if kind == 'app' -%}
+import pytest
+{% endif -%}
+from typer.testing import CliRunner
+
+from {{ package_name }} import __version__
+from {{ package_name }}.cli import app
+
+runner = CliRunner()
+
+
+def test_version() -> None:
+    result = runner.invoke(app, ["version"])
+    assert result.exit_code == 0
+    assert result.output.strip() == __version__
+
+
+def test_no_arguments_shows_help() -> None:
+    result = runner.invoke(app, [])
+    assert "version" in result.output
+{%- if kind == 'app' %}
+
+
+def test_serve_runs_uvicorn_with_the_options(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[tuple[str, dict[str, object]]] = []
+    monkeypatch.setattr("uvicorn.run", lambda target, **kwargs: calls.append((target, kwargs)))
+    result = runner.invoke(app, ["serve", "--port", "9000", "--reload"])
+    assert result.exit_code == 0, result.output
+    assert calls == [
+        (
+            "{{ package_name }}.main:app",
+            {"host": "127.0.0.1", "port": 9000, "reload": True, "reload_dirs": ["src"]},
+        )
+    ]
+{%- endif %}

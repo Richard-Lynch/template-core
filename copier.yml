@@ -8,9 +8,17 @@ github_owner:
   type: str
   default: Richard-Lynch
   when: false
-ci_ref:
+workflows_repo:
   type: str
-  default: v1 # reusable workflow major, Richard-Lynch/ci
+  default: workflows-python # reusable workflows, called by tag
+  when: false
+workflows_ref:
+  type: str
+  default: v2 # their major tag
+  when: false
+renovate_repo:
+  type: str
+  default: config-renovate # shared Renovate presets
   when: false
 cooldown_days:
   type: int
@@ -53,6 +61,15 @@ python_version:
   help: Python minor for the app (D16)
   default: "3.14"
   when: "{{ kind == 'app' }}"
+features:
+  type: str
+  help: Runtime pieces to seed (each adds dependencies, a module and its tests)
+  multiselect: true
+  choices:
+    "http: httpx2 client factory (D17)": http
+    "cli: Typer command line (D18)": cli
+    "data: Polars + DuckDB (D20)": data
+  default: [http, cli, data]
 has_docs:
   type: bool
   help: Zensical docs site?
@@ -63,11 +80,12 @@ _skip_if_exists:
   - AGENTS.md
   - CLAUDE.md
   - _typos.toml
+  - project.mk
   - docs/index.md
   - "src/{{ package_name }}/**"
   - "!src/{{ package_name }}/observability.py"
   - tests/**
 
 _message_after_copy: |
-  Next: open {{ project_name }} in its devcontainer (postCreate runs `just setup`),
-  then commit uv.lock. Everything else: `just` lists the recipes.
+  Next, in {{ project_name }}: git init, then `make up` (builds the devcontainer; postCreate runs
+  `make setup`) and commit uv.lock. `make` lists every target.

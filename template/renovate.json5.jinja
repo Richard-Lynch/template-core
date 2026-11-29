@@ -1,6 +1,6 @@
 // managed by template-python-app
 {
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
-  extends: ["github>{{ github_owner }}/renovate-config:project"],
+  extends: ["github>{{ github_owner }}/{{ renovate_repo }}:project"],
   minimumReleaseAge: "{{ cooldown_days }} days", // equals [tool.uv] exclude-newer (D2)
 }

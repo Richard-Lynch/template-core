@@ -1,8 +1,8 @@
 {
   "mcpServers": {
     "{{ project_name }}": {
-      "type": "http",
-      "url": "http://localhost:8000/mcp"
+      "command": "sh",
+      "args": ["-c", "exec python3 \"$(git rev-parse --show-toplevel)/tools/mcp_stdio.py\""]
     }
   }
 }

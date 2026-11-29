@@ -1,6 +1,6 @@
 """Render a sample project from the working tree into .render/<project_name> for inspection.
 
-Usage: `just render kind=library has_docs=false` (answers as key=value; values parsed as YAML).
+Usage: `make render ARGS="kind=library has_docs=false"` (key=value answers, values read as YAML).
 """
 
 import shutil

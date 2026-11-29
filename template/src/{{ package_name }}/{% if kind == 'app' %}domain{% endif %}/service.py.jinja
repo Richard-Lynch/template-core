@@ -1,11 +1,20 @@
-"""Implements the use cases. Framework-free."""
+"""Implements the use cases. Framework-free: its only collaborators are ports."""
+
+import structlog
 
 from {{ package_name }}.domain.models import Greeting, HelloRequest
+from {{ package_name }}.domain.ports import Clock
 
 
 class HelloService:
     """Implements the ``HelloUseCases`` port."""
 
+    def __init__(self, clock: Clock) -> None:
+        self._clock = clock
+
     def hello(self, request: HelloRequest) -> Greeting:
-        """Greet ``request.name``."""
-        return Greeting(message=f"Hello, {request.name}!")
+        """Greet ``request.name``, stamped with the clock's time."""
+        greeting = Greeting(message=f"Hello, {request.name}!", issued_at=self._clock.now())
+        # A logger per call: cached loggers would ignore later configuration (tests' capture_logs).
+        structlog.get_logger(__name__).info("greeted", name=request.name)
+        return greeting

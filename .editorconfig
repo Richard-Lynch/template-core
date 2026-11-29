@@ -12,8 +12,5 @@ indent_size = 4
 [*.{yml,yaml,json,json5,toml,md}]
 indent_size = 2
 
-[{justfile,*.just}]
-indent_size = 4
-
 [Makefile]
 indent_style = tab

@@ -1,6 +1,0 @@
-# managed by template-python-app: library recipes
-
-# build the sdist and wheel into dist/
-[group('release')]
-build:
-    uv build

@@ -2,31 +2,47 @@
 
 {{ description }}
 
-Generated from [template-python-app](https://github.com/{{ github_owner }}/template-python-app); see `.copier-answers.yml`.
+Generated from [template-python-app](https://github.com/{{ github_owner }}/template-python-app):
+`.copier-answers.yml` records the version and answers; Renovate opens a PR for each template release.
 
 ## Develop
 
-The only host requirement is Docker (plus VS Code / any devcontainer client). Open the repo in its
-devcontainer; `postCreateCommand` runs `just setup`. CI runs the gate in the same container.
+Host needs: docker, python3 and node (for the devcontainer CLI). Everything else runs in this
+checkout's devcontainer, the same one CI uses. Each checkout and git worktree gets its own.
 
 ```bash
-just            # list recipes (make <recipe> works too)
-just check      # the gate: prek hooks, ast-grep rule tests, deptry, pyrefly, pytest + coverage
-just fix        # format + autofix
+make up         # build/start the devcontainer (postCreate: `make setup` = deps + git hooks)
+make            # list targets; on the host every target runs in this checkout's container
+make check      # the gate: prek hooks, ast-grep rule tests, deptry, pyrefly, pytest + coverage
+make fix        # format + autofix
 {%- if kind == 'app' %}
-just serve      # dev server on :8000 (REST /api, MCP /mcp, docs /docs)
-just smoke      # host: build the prod image and probe it
+make serve      # dev server (REST /api, OpenAPI /docs, MCP /mcp); `make urls` prints its address
+make smoke      # build the prod image and probe it
 {%- else %}
-just test-on 3.13   # tests on another interpreter of the support window
-just build          # sdist + wheel into dist/
+make test-on PYTHON=3.13 # tests on another interpreter of the support window
+make build               # sdist + wheel into dist/
 {%- endif %}
+{%- if has_docs %}
+make docs       # docs with live reload; `make urls` prints the address
+{%- endif %}
+make urls       # host addresses of the dev servers (ports are Docker-assigned per checkout)
+make down       # remove this checkout's devcontainer (volumes kept)
 ```
+
+Commit and push as usual from the host or the container: the git hooks run in the devcontainer.
+`main` is protected: changes land by squash-merged PR once CI is green. Repository settings
+(rulesets, environments, Pages) are code in `.github/`: `make repo-check`, `make repo-apply`.
 {%- if kind == 'app' %}
 
-## Use the MCP server
+## MCP
 
-With `just serve` running, Claude Code in this repo picks up the server from `.mcp.json`
-(pre-approved in `.claude/settings.json`). Elsewhere:
-`claude mcp add --transport http {{ project_name }} http://localhost:8000/mcp`.
-The endpoint has no authentication: do not expose it publicly as it is.
+Claude Code picks up this checkout's MCP server from `.mcp.json`: a stdio bridge that starts the
+devcontainer and dev server if needed. No URL or port to configure, in any worktree. The endpoint
+has no authentication: do not expose it beyond development.
+{%- else %}
+
+## Release
+
+Merge a PR that bumps `[project].version` and adds its section to `CHANGELOG.md`. CI then publishes
+to TestPyPI and PyPI (Trusted Publishing), tags the version and creates the GitHub release.
 {%- endif %}

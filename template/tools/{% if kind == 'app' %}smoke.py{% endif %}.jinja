@@ -1,18 +1,20 @@
 """Smoke-test the prod image: build it, start it, wait for healthy, call /mcp, remove it.
 
-managed by template-python-app. Stdlib only; needs a docker CLI and daemon. Probes run inside
-the container (`docker exec`), so no port is published, and it works from the devcontainer (which
-talks to the host's daemon) exactly as from a host. `just smoke`; CI runs it in the devcontainer.
+managed by template-python-app. Stdlib only; needs a docker CLI and daemon. Probes run inside the
+container (`docker exec`), so no port is published, and it works from the devcontainer (which talks
+to the host's daemon) exactly as from a host. `make smoke`; CI runs it in the devcontainer.
 """
 
 import json
+import os
 import subprocess
 import time
 from pathlib import Path
 from typing import Final
 
 ROOT: Final = Path(__file__).resolve().parents[1]
-IMAGE: Final = "{{ project_name }}:smoke"
+# Tagged per checkout (CHECKOUT_ID: the devcontainer id), so parallel checkouts never share it.
+IMAGE: Final = f"{{ project_name }}:smoke-{os.environ.get('CHECKOUT_ID', 'local')}"
 TIMEOUT_S: Final = 60
 # Runs inside the prod container with its own interpreter: POST an MCP initialize, print the reply.
 MCP_INITIALIZE: Final = """
@@ -43,8 +45,8 @@ class SmokeError(Exception):
 
 def docker(*args: str) -> str:
     """Run a docker command, failing loudly, and return its stdout."""
-    result = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] fixed argv, no shell
-        ["docker", *args],  # ruff: ignore[start-process-with-partial-path] docker comes from PATH
+    result = subprocess.run(
+        ["docker", *args],
         stdin=subprocess.DEVNULL,  # else docker eats the caller's stdin (devcontainer exec)
         capture_output=True,
         text=True,

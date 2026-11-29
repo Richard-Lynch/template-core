@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.routing import Route
 
 from {{ package_name }} import __version__, observability
+from {{ package_name }}.adapters.clock import SystemClock
 from {{ package_name }}.adapters.mcp_server import build_mcp_server
 from {{ package_name }}.adapters.rest import build_router
 from {{ package_name }}.domain.ports import HelloUseCases
@@ -21,7 +22,7 @@ MCP_PATH = "/mcp"
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Wire the service and both inbound adapters into one ASGI app."""
     settings = settings if settings is not None else Settings()
-    use_cases: HelloUseCases = HelloService()
+    use_cases: HelloUseCases = HelloService(clock=SystemClock())
 
     # Stateless with plain JSON responses: no session state, so no sticky routing or SSE needed.
     mcp_app = build_mcp_server(use_cases).http_app(

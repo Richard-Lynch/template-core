@@ -2,13 +2,19 @@
 
 Rules for any agent working in {{ project_name }}.
 
-- `just check` is the gate and the source of truth. Run it before declaring work done. It runs inside
-  the devcontainer; CI runs the same command in the same container.
-- Every development operation is a just recipe (`just --list`). If one is missing, add it to the
-  `justfile` below the project-specific marker.
-- Files headed `managed by template-python-app` are owned by the template: never edit them here; change
-  the template and let the Renovate copier PR bring the change in. `pyproject.toml`: only `[project]`
-  is this repo's.
+- **`make <target>` is the only entrypoint**, on the host and inside the devcontainer alike: on the
+  host it runs the target in this checkout's devcontainer (starting it if needed). Never install
+  tools on the host. `make check` is the gate: run it before declaring work done.
+- **Git:** edit, commit and push from the host; the hooks run in the devcontainer. Work on a branch
+  and open a PR (`gh pr create`): `main` only accepts squash-merged PRs with green CI.
+- Every development operation is a make target (`make` lists them). Add this project's own to
+  `project.mk`, with a `## ` description; never edit the template-owned `Makefile`.
+- Files headed `managed by template-python-app` are owned by the template: never edit them here.
+  `pyproject.toml`: only `[project]` is this repo's.
 - Suppressions name the rule and give a reason: `# ruff: ignore[rule-name] why`. No `Any`, no `cast`.
-- Dependencies: `uv add <pkg>` (respects the cooldown); commit `uv.lock`.
+- Dependencies: `make add ARGS=<pkg>` (respects the cooldown), then commit `uv.lock`.
 - Scripts are Python (stdlib where possible); shell only where clearly better.
+{%- if kind == 'app' %}
+- The app's MCP server is in `.mcp.json` (stdio bridge to this checkout's server); `make urls`
+  prints the HTTP address. Never hardcode a host port.
+{%- endif %}

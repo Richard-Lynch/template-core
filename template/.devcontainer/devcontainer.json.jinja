@@ -1,32 +1,36 @@
-// managed by template-python-app: the image is the Dockerfile's `dev` stage, the same one CI runs the gate in
+// managed by template-python-app: the image is the Dockerfile's `dev` stage, the same one CI runs every job in.
+// One container per checkout (worktrees included): the checkout is mounted at its host path (so a
+// worktree's git metadata resolves; tools/dev.py also mounts the main checkout's .git), the venv
+// volume is per container, and dev ports are published on loopback with Docker-assigned host ports
+// (`make urls`), so parallel checkouts never collide.
 {
   "name": "{{ project_name }}",
   "build": { "dockerfile": "../Dockerfile", "context": "..", "target": "dev" },
-  "workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind",
-  "workspaceFolder": "/workspace",
+  "workspaceMount": "source=${localWorkspaceFolder},target=${localWorkspaceFolder},type=bind",
+  "workspaceFolder": "${localWorkspaceFolder}",
   "remoteUser": "dev",
 {%- if kind == 'app' %}
-  // The host's docker daemon (socket + CLI), for `just smoke`: builds and runs the prod image.
+  // The host's docker daemon (socket + CLI), for `make smoke`: builds and runs the prod image.
   "features": {
     "ghcr.io/devcontainers/features/docker-outside-of-docker:1": { "moby": false }
   },
 {%- endif %}
+  "containerEnv": { "CHECKOUT_ID": "${devcontainerId}" },
   "mounts": [
-    "source={{ project_name }}-venv,target=/opt/venv,type=volume",
+    "source=venv-${devcontainerId},target=/opt/venv,type=volume",
     "source=uv-cache,target=/cache/uv,type=volume"
   ],
-  "postCreateCommand": "just setup",
 {%- set ports = ([8000] if kind == 'app' else []) + ([8001] if has_docs else []) %}
 {%- if ports %}
-  "forwardPorts": {{ ports | tojson }},
+  "runArgs": [{% for port in ports %}"--publish", "127.0.0.1::{{ port }}"{% if not loop.last %}, {% endif %}{% endfor %}],
 {%- endif %}
+  "postCreateCommand": "make setup",
   "customizations": {
     "vscode": {
       "extensions": [
         "charliermarsh.ruff",
         "meta.pyrefly",
         "ms-python.python",
-        "nefrob.vscode-just-syntax",
         "tamasfe.even-better-toml"
       ],
       "settings": {

@@ -1,14 +1,17 @@
 """Render a project, build its devcontainer and run its gate exactly as CI does.
 
-Slow (image builds + dependency installs). Needs a docker daemon and node: `just e2e` in this
+Slow (image builds + dependency installs). Needs a docker daemon and node: `make e2e` in this
 repo's devcontainer has both. Renders under the pytest basetemp (`.e2e/` in the checkout; see the
 justfile).
 """
 
 import json
+import os
 import re
+import signal
 import subprocess
-from collections.abc import Iterator
+import threading
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 
 import pytest
@@ -45,12 +48,28 @@ class Devcontainer:
         return self._cli("exec", "--workspace-folder", str(self.workspace), *CI_ENV, *command)
 
     def remove(self) -> None:
+        """Remove every container this test started, with its per-checkout venv volume."""
         for container_id in self.container_ids:
-            subprocess.run(
-                ["docker", "rm", "--force", container_id],
-                check=False,
+            inspected = subprocess.run(
+                [
+                    "docker",
+                    "inspect",
+                    "--format",
+                    "{{range .Mounts}}{{.Name}} {{end}}",
+                    container_id,
+                ],
                 capture_output=True,
+                text=True,
+                check=False,
             )
+            subprocess.run(
+                ["docker", "rm", "--force", container_id], check=False, capture_output=True
+            )
+            for volume in inspected.stdout.split():
+                if volume.startswith("venv-"):
+                    subprocess.run(
+                        ["docker", "volume", "rm", volume], check=False, capture_output=True
+                    )
 
     @staticmethod
     def _cli(*args: str) -> str:
@@ -86,9 +105,9 @@ def workspace(
     git(out, "commit", "--quiet", "-m", "copier copy")
     dc = Devcontainer(out)
     try:
-        dc.up()  # developer flow: postCreate `just setup` creates uv.lock
+        dc.up()  # developer flow: postCreate `make setup` creates uv.lock
         assert (out / "uv.lock").is_file()
-        # `just setup` installed the hooks, which run inside the container: commit from there.
+        # `make setup` installed the hooks, which run inside the container: commit from there.
         dc.exec("git", "add", "-A")
         dc.exec(
             "git",
@@ -105,16 +124,11 @@ def workspace(
         yield out
     finally:
         dc.remove()
-        subprocess.run(
-            ["docker", "volume", "rm", "--force", f"{name}-venv"],
-            check=False,
-            capture_output=True,
-        )
 
 
 def gate(dc: Devcontainer) -> None:
-    """Run `just check` as CI does: it must pass, print no warnings, and rewrite nothing."""
-    output = dc.exec("just", "check")
+    """Run `make check` as CI does: it must pass, print no warnings, and rewrite nothing."""
+    output = dc.exec("make", "check")
     assert not WARNING.findall(output), "\n".join(m.group(0) for m in WARNING.finditer(output))
     assert_clean(dc.workspace)
 
@@ -124,24 +138,164 @@ def assert_clean(out: Path) -> None:
     assert git(out, "status", "--porcelain", "--untracked-files=no") == ""
 
 
+def host_env() -> dict[str, str]:
+    """A host shell's environment: outside any devcontainer, so tools/dev.py bridges into one."""
+    return {k: v for k, v in os.environ.items() if k != "IN_DEVCONTAINER"}
+
+
+def host(workspace: Path, *argv: str) -> str:
+    """Run a command as on the host. stdin stays open (see Devcontainer._cli)."""
+    with subprocess.Popen(
+        argv,
+        cwd=workspace,
+        env=host_env(),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    ) as proc:
+        assert proc.stdout is not None
+        output = proc.stdout.read()
+        returncode = proc.wait()
+    assert returncode == 0, f"{argv}:\n{output[-8000:]}"
+    return output
+
+
+def mcp_session(
+    workspace: Path, argv: list[str], *messages: Mapping[str, object], last_id: int
+) -> dict[int, dict[str, object]]:
+    """Speak MCP over the stdio command as Claude Code does; replies by id, until ``last_id``."""
+    with subprocess.Popen(
+        argv,
+        cwd=workspace,
+        env=host_env(),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+        start_new_session=True,  # a timeout kills the whole bridge, not only its first process
+    ) as proc:
+        assert proc.stdin is not None
+        assert proc.stdout is not None
+        killer = threading.Timer(180, os.killpg, (proc.pid, signal.SIGKILL))
+        killer.start()
+        try:
+            proc.stdin.write("".join(json.dumps(m) + "\n" for m in messages))
+            proc.stdin.flush()
+            replies: dict[int, dict[str, object]] = {}
+            while last_id not in replies:
+                line = proc.stdout.readline()
+                assert line, f"the bridge closed stdout early; replies so far: {replies}"
+                reply = json.loads(line)  # anything that isn't JSON-RPC on stdout fails here
+                if isinstance(reply.get("id"), int):
+                    replies[reply["id"]] = reply
+        finally:
+            killer.cancel()
+            proc.stdin.close()
+            os.killpg(proc.pid, signal.SIGTERM)
+    return replies
+
+
 @pytest.mark.parametrize("workspace", ["app"], indirect=True)
-def test_app_gate_and_smoke(workspace: Path) -> None:
+def test_app(workspace: Path) -> None:
     dc = Devcontainer(workspace)
     gate(dc)
-    # In the devcontainer, as CI's smoke job runs it (docker-outside-of-docker builds the image).
-    output = dc.exec("just", "smoke")
-    assert "healthz: healthy" in output
-    assert "mcp: {" in output
+
+    # CI's smoke job: docker-outside-of-docker builds the prod image and probes it.
+    smoke = dc.exec("make", "smoke")
+    assert "healthz: healthy" in smoke
+    assert "mcp: {" in smoke
+
+    # Claude Code's view (O16): the committed stdio bridge starts this checkout's server and proxies
+    # MCP over stdin/stdout, with no host port involved.
+    initialize = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "e2e", "version": "0"},
+        },
+    }
+    call = {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "tools/call",
+        "params": {"name": "hello", "arguments": {"name": "Ada"}},
+    }
+    initialized = {"jsonrpc": "2.0", "method": "notifications/initialized"}
+    command = json.loads((workspace / ".mcp.json").read_text())["mcpServers"]["e2e-app"]
+    replies = mcp_session(
+        workspace, [command["command"], *command["args"]], initialize, initialized, call, last_id=2
+    )
+    server = replies[1]["result"]
+    assert isinstance(server, dict)
+    assert server["instructions"] == "A hello-world MCP server."  # the app's, through the proxy
+    result = replies[2]["result"]
+    assert isinstance(result, dict)
+    assert result["structuredContent"]["message"] == "Hello, Ada!"
+
+    # `make` on the host runs the target in the devcontainer; `make urls` finds the published ports.
+    assert "the gate: everything CI checks" in host(workspace, "make")  # `make` alone = help
+    assert re.search(r"app \(REST .*\): http://127\.0\.0\.1:\d+", host(workspace, "make", "urls"))
+
+
+@pytest.mark.parametrize("workspace", ["app"], indirect=True)
+def test_a_worktree_gets_its_own_devcontainer_with_working_git(workspace: Path) -> None:
+    worktree = workspace.parent / "e2e-app-worktree"
+    git(workspace, "worktree", "add", "--quiet", "-b", "feature", str(worktree))
+    try:
+        branch = host(worktree, "python3", "tools/dev.py", "run", "git", "branch", "--show-current")
+        assert branch.strip().splitlines()[-1] == "feature"  # after `devcontainer up` progress
+        ids = {
+            folder: subprocess.run(
+                [
+                    "docker",
+                    "ps",
+                    "--quiet",
+                    "--filter",
+                    f"label=devcontainer.local_folder={folder}",
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout.split()
+            for folder in (workspace, worktree)
+        }
+        assert ids[worktree]
+        assert not set(ids[worktree]) & set(ids[workspace])
+    finally:
+        host(worktree, "python3", "tools/dev.py", "down")
 
 
 @pytest.mark.parametrize("workspace", ["library"], indirect=True)
-def test_library_gate_matrix_build_and_docs(workspace: Path) -> None:
+def test_library(workspace: Path) -> None:
     dc = Devcontainer(workspace)
     gate(dc)
-    dc.exec("just", "test-on", "3.13")
-    dc.exec("just", "build")
-    dc.exec("just", "docs-build")
-    assert_clean(workspace)
+    dc.exec("make", "test-on", "PYTHON=3.13")
+    dc.exec("make", "build")
     built = sorted(p.suffix for p in (workspace / "dist").iterdir() if p.name != ".gitignore")
     assert built == [".gz", ".whl"]
-    assert (workspace / "site" / "index.html").is_file()
+    assert "First release of e2e-library" in dc.exec("python3", "tools/release.py", "notes")
+
+    # Versioned docs, as CI's docs job builds them (it pushes gh-pages; here it stays local).
+    identity = [
+        f"GIT_{who}_{what}={value}"
+        for who in ("AUTHOR", "COMMITTER")
+        for what, value in (("NAME", "t"), ("EMAIL", "t@example.com"))
+    ]
+    dc.exec("env", *identity, "make", "docs-deploy", "VERSION=0.1.0", "ALIAS=latest")
+    pages = git(workspace, "ls-tree", "--name-only", "gh-pages")
+    assert {"0.1.0", "latest", "versions.json"} <= set(pages.split())
+
+    # The API-break check: nothing to compare before a release, a breaking change after one.
+    assert "no release tag yet" in dc.exec("make", "api-check")
+    git(workspace, "tag", "v0.1.0")
+    data = workspace / "src" / "e2e_library" / "data.py"
+    data.write_text(
+        data.read_text().replace(
+            "**frames: pl.DataFrame", "*, strict: bool, **frames: pl.DataFrame"
+        )
+    )
+    with pytest.raises(pytest.fail.Exception, match="api-check"):
+        dc.exec("make", "api-check")

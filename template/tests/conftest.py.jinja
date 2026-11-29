@@ -1,7 +1,8 @@
-"""Shared fixtures and the hypothesis profile."""
+"""Shared fixtures, test doubles and the hypothesis profile."""
 
 {% if kind == 'app' -%}
 from collections.abc import Iterator
+from datetime import UTC, datetime
 
 import pytest
 from fastapi.testclient import TestClient
@@ -20,6 +21,18 @@ settings.register_profile("standard", max_examples=100, deadline=None)
 settings.load_profile("standard")
 {%- if kind == 'app' %}
 
+NOW = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
+
+
+class FixedClock:
+    """A ``Clock`` double that always says ``at``."""
+
+    def __init__(self, at: datetime = NOW) -> None:
+        self.at = at
+
+    def now(self) -> datetime:
+        return self.at
+
 
 class RecordingUseCases:
     """A ``HelloUseCases`` double that records what an adapter asked for."""
@@ -29,7 +42,7 @@ class RecordingUseCases:
 
     def hello(self, request: HelloRequest) -> Greeting:
         self.requests.append(request)
-        return Greeting(message="recorded")
+        return Greeting(message="recorded", issued_at=NOW)
 
 
 @pytest.fixture
@@ -39,7 +52,7 @@ def anyio_backend() -> str:
 
 @pytest.fixture
 def service() -> HelloService:
-    return HelloService()
+    return HelloService(clock=FixedClock())
 
 
 @pytest.fixture

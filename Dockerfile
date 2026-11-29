@@ -1,10 +1,11 @@
 # syntax=docker/dockerfile:1
 # managed by template-python-app. Stage `dev` is the devcontainer and the CI gate environment
 # (RULE-0077): toolchain only, the source is bind-mounted at /workspace.
-FROM ghcr.io/astral-sh/uv:0.13.10 AS uv
+FROM ghcr.io/astral-sh/uv:0.13.10@sha256:a3ea1357342c1a4bf9a0c53a3deb1b55379aefa037338d8113d5771efa01774f AS uv
+FROM hadolint/hadolint:v2.15.1-debian@sha256:9a3944b7fddcb947d1ffd90829ac1a6e5c30479223358f249d8b96c7d0019e27 AS hadolint
 
 # ---- python: the interpreter .python-version names, installed by uv (RULE-0078)
-FROM debian:trixie-slim AS python
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS python
 ENV UV_PYTHON_INSTALL_DIR=/opt/uv-python \
     UV_PYTHON_PREFERENCE=only-managed
 COPY --from=uv /uv /uvx /usr/local/bin/
@@ -12,10 +13,9 @@ WORKDIR /opt/toolchain
 COPY .python-version .
 RUN uv python install --default && chmod -R a+rX /opt/uv-python
 
-# ---- dev: python + uv + just + make + prek + copier + git
+# ---- dev: python + uv + make + prek + copier + hadolint + git
 FROM python AS dev
-# renovate: datasource=pypi depName=rust-just
-ARG JUST_VERSION=1.59.0
+COPY --from=hadolint /bin/hadolint /usr/local/bin/hadolint
 # renovate: datasource=pypi depName=prek
 ARG PREK_VERSION=0.5.11
 # renovate: datasource=pypi depName=copier
@@ -25,12 +25,11 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 ENV UV_TOOL_DIR=/opt/uv-tools \
     UV_TOOL_BIN_DIR=/usr/local/bin
-RUN uv tool install "rust-just==${JUST_VERSION}" \
-    && uv tool install "prek==${PREK_VERSION}" \
+RUN uv tool install "prek==${PREK_VERSION}" \
     && uv tool install "copier==${COPIER_VERSION}" \
-    && just --version && prek --version && copier --version && make --version
+    && prek --version && copier --version && make --version && hadolint --version
 # The bind-mounted checkout belongs to another uid in CI; git must still work in it. Any uid may
-# create the venv and install extra interpreters (`just test-on`). Passwordless sudo is the devcontainer
+# create the venv and install extra interpreters (`make test-on`). Passwordless sudo is the devcontainer
 # convention: features (docker-outside-of-docker's socket proxy) need it. Dev image only, never prod.
 RUN git config --system safe.directory '*' \
     && useradd --create-home --uid 1000 --shell /bin/bash dev \
@@ -38,7 +37,8 @@ RUN git config --system safe.directory '*' \
     && mkdir -p /opt/venv /cache/uv /workspace \
     && chmod 1777 /opt/venv /cache/uv /opt/uv-python /opt/uv-python/.temp /workspace
 # The venv and every cache live outside the checkout, so any uid can run the gate in it.
-ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
+ENV IN_DEVCONTAINER=1 \
+    UV_PROJECT_ENVIRONMENT=/opt/venv \
     UV_CACHE_DIR=/cache/uv \
     UV_LINK_MODE=copy \
     PATH=/opt/venv/bin:$PATH \
@@ -48,5 +48,8 @@ ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
     PYTEST_ADDOPTS="-p no:cacheprovider" \
     PREK_HOME=/tmp/prek
 WORKDIR /workspace
+# By name: the devcontainer CLI remaps dev's uid to the host user's on Linux, and a numeric USER
+# would then name a uid with no passwd entry (sudo, and with it the docker socket proxy, fail).
+# hadolint ignore=DL3066
 USER dev
 CMD ["sleep", "infinity"]

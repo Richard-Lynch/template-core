@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 DEFAULT_NAME = "world"
 
@@ -18,8 +18,9 @@ class HelloRequest(BaseModel):
 
 
 class Greeting(BaseModel):
-    """A greeting."""
+    """A greeting, stamped with when it was issued (UTC)."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     message: str
+    issued_at: AwareDatetime

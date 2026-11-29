@@ -584,15 +584,17 @@ def test_sort_examples():
     assert sort([]) == []
     assert sort([1]) == [1]
 
+
 # Property-based: a rule for ALL lists of ints
 from hypothesis import given, strategies as st
+
 
 @given(st.lists(st.integers()))
 def test_sort_properties(xs: list[int]) -> None:
     out = sort(xs)
-    assert len(out) == len(xs)                          # nothing lost or added
-    assert all(a <= b for a, b in zip(out, out[1:]))    # ordered
-    assert sorted(out) == sorted(xs)                    # same elements
+    assert len(out) == len(xs)  # nothing lost or added
+    assert all(a <= b for a, b in zip(out, out[1:]))  # ordered
+    assert sorted(out) == sorted(xs)  # same elements
 ```
 
 If `sort` breaks on duplicates of negative numbers, hypothesis won't report a random 40-element list. It shrinks to something like `xs=[-1, -1]` and prints that as the failing example.
@@ -611,6 +613,7 @@ If `sort` breaks on duplicates of negative numbers, hypothesis won't report a ra
 
 ```python
 from hypothesis import given, strategies as st
+
 
 @given(st.builds(Trade))
 def test_trade_json_roundtrip(t: Trade) -> None:
@@ -651,12 +654,13 @@ class Trade(BaseModel):
 # test_money.py
 from hypothesis import given, strategies as st
 
+
 @given(
     total=st.integers(min_value=0, max_value=10_000_000),
     weights=st.lists(st.floats(min_value=0.01, max_value=100), min_size=1, max_size=10),
 )
 def test_allocate_conserves_money(total: int, weights: list[float]) -> None:
-    assert sum(allocate(total, weights)) == total      # no penny created or lost
+    assert sum(allocate(total, weights)) == total  # no penny created or lost
 
 
 @given(st.builds(Trade))
@@ -718,9 +722,10 @@ def allocate(total_pence: int, weights: list[float]) -> list[int]:
         parts[i] += 1
     return parts
 
+
 class Trade(BaseModel):
     ...
-    price: FiniteFloat     # reject inf/NaN at the boundary
+    price: FiniteFloat  # reject inf/NaN at the boundary
 ```
 
 One more lesson surfaced on the rerun: `st.builds` doesn't read Pydantic's `FiniteFloat` constraint and kept generating `inf`, which the model now rejected at construction. Tell it explicitly with `st.builds(Trade, price=st.floats(allow_nan=False, allow_infinity=False))`. Final run, with `--hypothesis-show-statistics`:
@@ -1643,8 +1648,10 @@ Typer is a CLI framework by the author of FastAPI, **built on top of click**. Yo
 @click.option("--dry-run", is_flag=True)
 def load(path: Path, limit: int, dry_run: bool) -> None: ...
 
+
 # Typer
 app = typer.Typer(no_args_is_help=True)
+
 
 @app.command()
 def load(
@@ -1653,7 +1660,7 @@ def load(
     *,
     dry_run: bool = False,
 ) -> None:
-    """Load trades into DuckDB."""   # becomes the --help text
+    """Load trades into DuckDB."""  # becomes the --help text
 ```
 
 In the click version, types are declared twice (decorator and signature) and can drift. In Typer the signature is the single source of truth, so Pyrefly checks the same types your CLI enforces.
@@ -1706,17 +1713,17 @@ def configure(*, service: str, level: str = "INFO", json: bool | None = None) ->
     logfire.configure(
         service_name=service,
         send_to_logfire="if-token-present",  # no LOGFIRE_TOKEN (tests, CI, laptop) = nothing sent
-        console=False,                       # structlog owns console output
+        console=False,  # structlog owns console output
     )
 
     structlog.configure(
         processors=[
-            structlog.contextvars.merge_contextvars,   # request_id etc. bound per request/flow
+            structlog.contextvars.merge_contextvars,  # request_id etc. bound per request/flow
             structlog.processors.add_log_level,
             structlog.processors.TimeStamper(fmt="iso", utc=True),
             structlog.processors.StackInfoRenderer(),
             structlog.processors.dict_tracebacks if json else structlog.dev.set_exc_info,
-            logfire.StructlogProcessor(),               # must come before the renderer
+            logfire.StructlogProcessor(),  # must come before the renderer
             structlog.processors.JSONRenderer() if json else structlog.dev.ConsoleRenderer(),
         ],
         wrapper_class=structlog.make_filtering_bound_logger(logging.getLevelName(level)),
@@ -1729,7 +1736,7 @@ def configure(*, service: str, level: str = "INFO", json: bool | None = None) ->
 observability.configure(service="trades-api")
 app = FastAPI()
 logfire.instrument_fastapi(app)
-logfire.instrument_httpx()      # traces outgoing httpx2 calls
+logfire.instrument_httpx()  # traces outgoing httpx2 calls
 ```
 
 **Logging conventions (put these in the template README):**
