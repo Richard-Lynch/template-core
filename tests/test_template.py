@@ -138,6 +138,16 @@ def test_pyproject(project: Project) -> None:
     assert ("docs" in cfg["dependency-groups"]) is answers.docs
 
 
+def test_renovate_presets_name_their_json5_file(project: Project) -> None:
+    """Renovate reads `github>o/r` as default.json and `:x` as x.json: the presets are .json5."""
+    out, _ = project
+    for path in (out / "renovate.json5", TEMPLATE / "renovate.json5"):
+        extends = read_json5(path)["extends"]
+        assert isinstance(extends, list)
+        for preset in extends:
+            assert re.fullmatch(r"github>[\w.-]+/[\w.-]+:[\w-]+\.json5", preset), (path, preset)
+
+
 def test_fleet_constants(project: Project) -> None:
     """D2: one cooldown value in both places. D22: constants are never stored as answers."""
     out, _ = project
