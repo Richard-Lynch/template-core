@@ -1,0 +1,95 @@
+# managed by template-core, 3-way merged on `make update`: [project] (its dependencies and scripts)
+# and [tool.deptry] are this project's to edit; the dev/docs groups, [build-system] and [tool.uv]
+# are the template's. Tool settings live in their own files: ruff.base.toml + ruff.toml,
+# pyrefly.base.toml + pyrefly.toml, pytest.toml (+ tests/conftest.py), .coveragerc.toml.
+{%- set app_deps = ["fastapi>=0.165", "httpx2>=2.16", "logfire>=6.0", "pydantic>=2.14", "pydantic-settings>=2.16", "starlette>=1.10", "structlog>=26.1", "uvicorn>=0.54"] %}
+{%- set interface_deps = {"rest": [], "mcp": ["fastmcp>=4.2", "mcp>=2.3"], "cli": ["typer>=0.29"]} %}
+{%- set feature_deps = {"data": ["duckdb>=2.0", "polars>=2.1", "pyarrow>=26.0"]} %}
+{%- set ns = namespace(deps=(app_deps if kind == 'app' else [])) %}
+{%- if kind == 'app' %}{% for interface in interfaces %}{% set ns.deps = ns.deps + interface_deps[interface] %}{% endfor %}{% endif %}
+{%- for feature in features %}{% set ns.deps = ns.deps + feature_deps[feature] %}{% endfor %}
+[project]
+name = "{{ project_name }}"
+version = "0.1.0"
+description = "{{ description }}"
+readme = "README.md"
+{%- if kind == 'app' %}
+requires-python = "=={{ python_version }}.*"
+{%- else %}
+requires-python = ">={{ library_pythons[0] }}"
+classifiers = [
+  "Programming Language :: Python :: 3 :: Only",
+{%- for v in library_pythons %}
+  "Programming Language :: Python :: {{ v }}",
+{%- endfor %}
+  "Typing :: Typed",
+]
+{%- endif %}
+dependencies = [
+{%- for dep in ns.deps | sort %}
+  "{{ dep }}",
+{%- endfor %}
+]
+{%- if kind == 'app' and 'cli' in interfaces %}
+
+[project.scripts]
+{{ project_name }} = "{{ package_name }}.cli:app"
+{%- endif %}
+
+[dependency-groups]
+dev = [
+  "ast-grep-cli>=0.51",
+  "deptry>=0.25",
+  "dirty-equals>=0.11",
+{%- if kind == 'library' %}
+  "griffe>=2.4",
+{%- endif %}
+  "hypothesis>=6.170",
+{%- if kind == 'app' %}
+  "import-linter>=2.17",
+{%- endif %}
+  "inline-snapshot>=0.37",
+  "pyrefly>=1.5",
+  "pytest>=9.2",
+  "pytest-cov>=7.1",
+  "pytest-randomly>=5.1",
+  "pytest-xdist>=3.8",
+  "ruff>=0.17",
+  "time-machine>=3.6",
+]
+{%- if has_docs %}
+docs = [
+  # Zensical's mike-compatible fork (not on PyPI); uv.lock pins the commit (D13)
+  "mike @ git+https://github.com/squidfunk/mike.git@2d4ad799442f4592db8ad53b179bfb33db8c69ac",
+  "mkdocstrings-python>=2.0",
+  "zensical>=0.1",
+]
+{%- endif %}
+
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv]
+required-version = ">=0.13"
+exclude-newer = "{{ cooldown_days }} days" # cooldown; equals renovate minimumReleaseAge (D2)
+{%- if has_docs %}
+default-groups = ["dev", "docs"]
+{%- endif %}
+
+[tool.uv.build-backend]
+module-name = "{{ package_name }}"
+
+[tool.inline-snapshot]
+# `--inline-snapshot=fix|create` writes code Ruff already accepts.
+format-command = "ruff format --stdin-filename {filename}"
+
+# Yours (seeded content): what deptry may treat as first-party or ignore.
+[tool.deptry]
+known_first_party = ["{{ package_name }}"]
+{%- set unimported = (["uvicorn"] if kind == 'app' and 'cli' not in interfaces else []) + (["pyarrow"] if 'data' in features else []) %}
+{%- if unimported %}
+
+[tool.deptry.per_rule_ignores]
+DEP002 = {{ unimported | tojson }} # used at runtime, never imported: uvicorn runs the app, DuckDB loads pyarrow
+{%- endif %}

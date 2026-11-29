@@ -1,0 +1,46 @@
+# managed by template-core: the python stack's hooks. prek (workspace mode) runs them from python/,
+# on the files under it; tool versions come from python/uv.lock via `uv run`.
+repos:
+  - repo: local
+    hooks:
+      - id: uv-lock
+        name: uv lock --check
+        entry: uv lock --check
+        language: system
+        files: ^(pyproject\.toml|uv\.lock)$
+        pass_filenames: false
+      - id: ruff-format
+        name: ruff format
+        entry: uv run ruff format --force-exclude
+        language: system
+        types: [python]
+      - id: ruff-check
+        name: ruff check
+        entry: uv run ruff check --force-exclude --fix --exit-non-zero-on-fix
+        language: system
+        types: [python]
+      - id: ast-grep
+        name: ast-grep scan (incl. suppression-needs-reason)
+        entry: uv run ast-grep scan --error
+        language: system
+        types: [python] # prek passes the files, so the config's excludes apply
+{%- if kind == 'app' %}
+      - id: import-linter
+        name: import-linter (domain < ports < adapters, framework-free domain, acyclic modules)
+        entry: uv run lint-imports importlinter.base.ini .importlinter
+        language: system
+        files: (\.py|\.importlinter|importlinter\.base\.ini)$
+        pass_filenames: false
+      - id: module-deps
+        name: module dependencies (MODULE.md depends_on; `make deps-sync` fixes a stale one)
+        entry: python3 ../tools/deps.py check
+        language: system
+        files: (\.py|MODULE\.md)$
+        pass_filenames: false
+{%- endif %}
+      - id: pyrefly
+        name: pyrefly
+        entry: uv run pyrefly check
+        language: system
+        pass_filenames: false
+        stages: [pre-push]

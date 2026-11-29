@@ -1,0 +1,20 @@
+"""Every module the app serves, in the order clients list them. ``make module`` adds new ones."""
+
+from {{ package_name }}.module import Module
+{%- if python_example %}
+from {{ package_name }}.modules.hello.module import (
+    build_module as build_hello,
+)
+{%- endif %}
+
+# module:imports (`make module` adds an import above this line)
+
+
+def build_modules() -> tuple[Module, ...]:
+    """Build every module with its real adapters."""
+    return (
+{%- if python_example %}
+        build_hello(),
+{%- endif %}
+        # module:modules (`make module` adds a call above this line)
+    )

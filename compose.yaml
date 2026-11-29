@@ -1,0 +1,25 @@
+# template-core's own devcontainer services: the same dev image and compose shape as every generated
+# repo (D38; template/compose.yaml.jinja), with no stack services. `tools/dev.py env` writes .env.
+name: ${COMPOSE_PROJECT_NAME:?run python3 tools/dev.py env}
+services:
+  dev:
+    build:
+      context: .devcontainer
+      args:
+        PYTHON_VERSION: "3.14"
+    command: ["sleep", "infinity"]
+    labels:
+      config_hash: ${CONFIG_HASH:?run python3 tools/dev.py env}
+    environment:
+      CHECKOUT_ID: ${COMPOSE_PROJECT_NAME}
+    volumes:
+      # The checkout at its host path: the e2e renders inside it, so the nested devcontainers' bind
+      # mounts name paths the host daemon can see.
+      - ${DEV_WORKSPACE:?run python3 tools/dev.py env}:${DEV_WORKSPACE}
+      - ${DEV_GIT_COMMON:?run python3 tools/dev.py env}:${DEV_GIT_COMMON}
+      - venv:/opt/venv
+      - uv-cache:/cache/uv
+volumes:
+  venv:
+  uv-cache:
+    external: true

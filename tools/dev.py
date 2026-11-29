@@ -1,36 +1,51 @@
 """Run things in this checkout's devcontainer: the one bridge from the host.
 
-managed by template-python-app.
+managed by template-core.
 
+    python3 tools/dev.py env               write .env; recreate a stale dev container (initialize)
     python3 tools/dev.py run <command...>  run a command in the devcontainer (started if needed)
     python3 tools/dev.py up                build/start this checkout's devcontainer
-    python3 tools/dev.py down              remove this checkout's devcontainer (keeps volumes)
-    python3 tools/dev.py clean             remove all it made in Docker: container, venv, images
+    python3 tools/dev.py down              stop and remove its containers (volumes are kept)
+    python3 tools/dev.py clean             remove all it made in Docker: containers, volumes, images
     python3 tools/dev.py urls              host URLs of the dev servers' published ports
+    python3 tools/dev.py mcp               MCP over stdio to this checkout's app (`.mcp.json`)
 
 On the host, `make <target>` is `dev.py run make <target>` (make/bridge.mk), so a person, Claude
 Code or a git hook runs exactly what CI runs. Inside the devcontainer (IN_DEVCONTAINER=1) `run`
 runs the command directly.
-Each checkout, git worktrees included, gets its own container: it is found by the devcontainer
-CLI's `devcontainer.local_folder` label. A worktree's git metadata lives in the main checkout, so
-that directory is mounted at its host path too. Stdlib only; needs docker and the devcontainer CLI
-(or npx) on the host.
+
+Each checkout, git worktrees included, is its own compose project (compose.yaml), named
+`<dir>-<hash of its path>` in .env. `env` also writes CONFIG_HASH, a hash of everything the dev
+container is built from; the running container carries it as a label, and when it differs (a
+template update, an added stack) `env` takes the project down so the next `devcontainer up`
+rebuilds it. The devcontainer CLI runs `env` first (initializeCommand) from the CLI, the editor and
+CI alike. Stdlib only; needs docker (with compose) and the devcontainer CLI (or npx) on the host.
 """
 
+import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DEVCONTAINER_CLI_VERSION = "0.91.0"
+# What the dev container is built from: a change to any of these rebuilds it (S1).
+HASHED = (".devcontainer/**/*", "compose.yaml", "*/services.yaml")
 # Container ports the dev servers listen on; Docker assigns the host side (no fixed host ports).
 DEV_PORTS = {"8000": "app (REST /api, /docs, MCP /mcp)", "8001": "docs"}
-# Images built for a checkout outside the devcontainer CLI (the smoke test's) carry this label,
-# valued with the checkout's path, so `clean` finds them.
-CHECKOUT_LABEL = "template-python-app.checkout"
+# Images built for a checkout outside compose (the smoke test's) carry this label, valued with the
+# checkout's path, so `clean` finds them.
+CHECKOUT_LABEL = "template-core.checkout"
+SHARED_VOLUMES = ("uv-cache",)
+# `dev.py mcp`: the app's dev server, started in the devcontainer if it is not answering.
+APP_URL = "http://127.0.0.1:8000"
+# Claude Code waits 30 s for an MCP server (MCP_TIMEOUT); leave room for the bridge itself.
+MCP_START_TIMEOUT_S = 25
 
 
 class DevError(Exception):
@@ -59,6 +74,85 @@ def capture(*argv: str) -> str:
     return result.stdout.strip()
 
 
+def project_name() -> str:
+    """This checkout's compose project: its directory's name plus a hash of its path."""
+    base = re.sub(r"[^a-z0-9_-]", "", ROOT.name.lower()).lstrip("-_") or "repo"
+    return f"{base}-{hashlib.sha256(str(ROOT).encode()).hexdigest()[:8]}"
+
+
+def config_hash() -> str:
+    """A hash of every file the dev container is built from."""
+    digest = hashlib.sha256()
+    for path in sorted({p for pattern in HASHED for p in ROOT.glob(pattern) if p.is_file()}):
+        digest.update(path.relative_to(ROOT).as_posix().encode() + b"\0")
+        digest.update(path.read_bytes() + b"\0")
+    return digest.hexdigest()[:16]
+
+
+def git_common_dir() -> Path:
+    """The git directory, which for a worktree lives in its main checkout (outside ROOT)."""
+    result = subprocess.run(
+        ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=ROOT,
+    )
+    return Path(result.stdout.strip()) if result.returncode == 0 else ROOT
+
+
+def env_file() -> str:
+    # DEV_WORKSPACE is the path exactly as the devcontainer CLI names it (no symlinks resolved).
+    return (
+        f"COMPOSE_PROJECT_NAME={project_name()}\n"
+        f"CONFIG_HASH={config_hash()}\n"
+        f"DEV_WORKSPACE={ROOT}\n"
+        f"DEV_GIT_COMMON={git_common_dir()}\n"
+    )
+
+
+def compose(*argv: str) -> list[str]:
+    return ["docker", "compose", "--project-directory", str(ROOT), *argv]
+
+
+def dev_container() -> dict[str, str] | None:
+    """The labels of this project's dev container, running or stopped, if there is one."""
+    ids = capture(
+        "docker",
+        "ps",
+        "--all",
+        "--quiet",
+        "--filter",
+        f"label=com.docker.compose.project={project_name()}",
+        "--filter",
+        "label=com.docker.compose.service=dev",
+    ).split()
+    if not ids:
+        return None
+    labels = json.loads(capture("docker", "inspect", ids[0]))[0]["Config"]["Labels"]
+    return labels or {}
+
+
+def env() -> None:
+    """Write .env, make the shared volumes, and drop a stale dev container so it is rebuilt."""
+    path = ROOT / ".env"
+    body = env_file()
+    if not path.is_file() or path.read_text() != body:
+        path.write_text(body)
+    for volume in SHARED_VOLUMES:
+        capture("docker", "volume", "create", volume)
+    labels = dev_container()
+    if labels is None:
+        return
+    stale = labels.get("config_hash") != config_hash()
+    # Started by `docker compose up` rather than the devcontainer CLI: `exec` can't find it (S1).
+    foreign = "devcontainer.local_folder" not in labels
+    if stale or foreign:
+        why = "its config changed" if stale else "it was not started by the devcontainer CLI"
+        print(f"dev.py: recreating the dev container ({why})", file=sys.stderr)
+        subprocess.run(compose("down", "--remove-orphans"), check=True, stdout=sys.stderr, cwd=ROOT)
+
+
 def container_id() -> str | None:
     """This checkout's running devcontainer, if any."""
     label = f"label=devcontainer.local_folder={ROOT}"
@@ -66,19 +160,12 @@ def container_id() -> str | None:
     return ids.splitlines()[0] if ids else None
 
 
-def git_mounts() -> list[str]:
-    """Mount the main checkout's .git at its host path for a worktree (it lives outside ROOT)."""
-    common = Path(capture("git", "rev-parse", "--path-format=absolute", "--git-common-dir"))
-    if common.is_relative_to(ROOT):
-        return []
-    return ["--mount", f"type=bind,source={common},target={common}"]
-
-
 def up() -> None:
     """Start the devcontainer if it is not running. Progress goes to stderr: stdout stays clean."""
+    env()
     if container_id():
         return
-    argv = [*cli(), "up", "--workspace-folder", str(ROOT), *git_mounts()]
+    argv = [*cli(), "up", "--workspace-folder", str(ROOT)]
     result = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=sys.stderr, check=False)
     if result.returncode != 0:
         msg = f"devcontainer up failed ({result.returncode})"
@@ -98,40 +185,42 @@ def run(command: list[str]) -> int:
 
 
 def down() -> None:
-    if (cid := container_id()) is not None:
-        capture("docker", "rm", "--force", cid)
+    env()
+    subprocess.run(compose("down", "--remove-orphans"), check=True, cwd=ROOT)
 
 
 def clean() -> None:
     """Remove everything this checkout made in Docker.
 
-    Its devcontainers (running or not), their per-checkout venv volumes and images (the
-    UID-remapped one and the one it is built from), and images labelled for this checkout. Shared
-    caches (the uv-cache volume, the build cache) stay.
+    Its compose project (containers, network, its volumes, the images it built) and the images
+    the devcontainer CLI layered on them, plus images labelled for this checkout. Shared caches (the
+    uv-cache volume, the build cache) stay.
     """
-    label = f"label=devcontainer.local_folder={ROOT}"
-    volumes: set[str] = set()
+    env()
     images: set[str] = set()
-    for cid in capture("docker", "ps", "--all", "--quiet", "--filter", label).split():
-        container = json.loads(capture("docker", "inspect", cid))[0]
-        image = container["Config"]["Image"]
+    project = f"label=com.docker.compose.project={project_name()}"
+    for cid in capture("docker", "ps", "--all", "--quiet", "--filter", project).split():
+        image = json.loads(capture("docker", "inspect", cid))[0]["Config"]["Image"]
         images |= {image, image.removesuffix("-uid")}
-        volumes |= {
-            mount["Name"]
-            for mount in container["Mounts"]
-            if mount["Type"] == "volume" and mount["Name"].startswith("venv-")
-        }
-        capture("docker", "rm", "--force", cid)
+    subprocess.run(
+        compose("down", "--volumes", "--rmi", "local", "--remove-orphans"),
+        check=True,
+        stdout=sys.stderr,
+        stderr=sys.stderr,
+        cwd=ROOT,
+    )
+    images.add(f"{project_name()}-dev")
     checkout = f"label={CHECKOUT_LABEL}={ROOT}"
     images |= set(capture("docker", "images", "--quiet", "--filter", checkout).split())
-    for kind, names in (("volume", volumes), ("image", images)):
-        for name in sorted(names):
-            # Best effort: an image another container still uses stays, and says so.
-            result = subprocess.run(
-                ["docker", kind, "rm", name], capture_output=True, text=True, check=False
-            )
-            note = "removed" if result.returncode == 0 else f"kept ({result.stderr.strip()})"
-            print(f"{kind} {name}: {note}")
+    for name in sorted(images):
+        if not capture("docker", "images", "--quiet", name):
+            continue
+        # Best effort: an image another container still uses stays, and says so.
+        result = subprocess.run(
+            ["docker", "image", "rm", name], capture_output=True, text=True, check=False
+        )
+        note = "removed" if result.returncode == 0 else f"kept ({result.stderr.strip()})"
+        print(f"image {name}: {note}")
 
 
 def urls() -> None:
@@ -146,8 +235,45 @@ def urls() -> None:
             print(f"{what}: http://{binding['HostIp'] or '127.0.0.1'}:{binding['HostPort']}")
 
 
+def quietly(*command: str) -> bool:
+    """Run in the devcontainer with all output on stderr; True on success.
+
+    stdin is /dev/null: it belongs to the MCP client, and a `devcontainer exec` would read it.
+    """
+    argv = [sys.executable, str(Path(__file__).resolve()), "run", *command]
+    result = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=sys.stderr, check=False)
+    return result.returncode == 0
+
+
+def mcp() -> None:
+    """Bridge stdio to this checkout's MCP server, starting the devcontainer and server if needed.
+
+    The command in `.mcp.json` is the same in every checkout and worktree; no host port is
+    involved, so parallel checkouts never reach each other. stdout carries the MCP protocol only.
+    """
+
+    def healthy() -> bool:
+        return quietly("curl", "--silent", "--fail", "--output", "/dev/null", f"{APP_URL}/healthz")
+
+    up()
+    if not healthy():
+        print("starting the dev server (`make serve`) in the devcontainer", file=sys.stderr)
+        quietly("bash", "-c", "setsid nohup make serve > /tmp/serve.log 2>&1 < /dev/null &")
+        deadline = time.monotonic() + MCP_START_TIMEOUT_S
+        while not healthy():
+            if time.monotonic() > deadline:
+                msg = f"dev server not healthy after {MCP_START_TIMEOUT_S}s: see /tmp/serve.log"
+                raise DevError(msg)
+            time.sleep(1)
+    bridge = ["uv", "--directory", "python", "run", "fastmcp", "run", f"{APP_URL}/mcp"]
+    argv = [*cli(), "exec", "--workspace-folder", str(ROOT), *bridge, "--no-banner"]
+    os.execvp(argv[0], argv)
+
+
 def main(argv: list[str]) -> int:
     match argv:
+        case ["env"]:
+            env()
         case ["run", *command]:
             return run(command)
         case ["up"]:
@@ -158,6 +284,8 @@ def main(argv: list[str]) -> int:
             clean()
         case ["urls"]:
             urls()
+        case ["mcp"]:
+            mcp()
         case _:
             print(__doc__, file=sys.stderr)
             return 2

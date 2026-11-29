@@ -1,0 +1,36 @@
+---
+# Seeded by template-core: yours. Validated frontmatter (a flat YAML subset, one key per line).
+name: {{ project_name }}
+summary: {{ description }}
+owner: "@{{ github_owner }}"
+stacks: [{{ stacks | join(', ') }}]
+entrypoints: [make{% if 'python' in stacks and kind == 'app' %}, python/src/{{ package_name }}/main.py{% if 'cli' in interfaces %}, python/src/{{ package_name }}/cli.py{% endif %}{% endif %}]
+---
+
+# {{ project_name }}
+
+{{ description }}
+
+`make` is the entrypoint: it lists every target. Navigate by REPO.md (this file), then a directory's
+PURPOSE.md, then a module's MODULE.md (AGENTS.md says more).
+
+## Index
+
+<!-- dk:index:start -->
+| Path | What |
+| --- | --- |
+| `data/` | Local datasets, exports and large fixtures; never committed |
+| `docs/` | This project's documentation; `docs/template/` is the template's |
+| `logs/` | Agent session output and scratch; never committed |
+| `make/` | The make bridge every target goes through (template) |
+| `tools/` | The host bootstrap and repo tooling (template) |
+{%- if 'python' in stacks %}
+| `python/` | The Python {{ kind }}: package, tests, its tool config and targets |
+{%- if kind == 'app' %}
+| `python/src/{{ package_name }}/modules/common/` | Generic ports and adapters every module may use (the clock, the HTTP client); depends on: none |
+{%- if python_example %}
+| `python/src/{{ package_name }}/modules/hello/` | A hello-world module: replace its echo tool with your own.; depends on: none |
+{%- endif %}
+{%- endif %}
+{%- endif %}
+<!-- dk:index:end -->

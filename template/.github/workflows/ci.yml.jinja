@@ -1,4 +1,4 @@
-# managed by template-python-app: the logic lives in {{ github_owner }}/{{ workflows_repo }}, called by tag (AU2)
+# managed by template-core: the logic lives in {{ github_owner }}/{{ workflows_repo }}, called by exact tag (OD-6)
 name: ci
 on:
   pull_request:
@@ -10,17 +10,19 @@ concurrency:
   group: {% raw %}${{ github.workflow }}-${{ github.ref }}{% endraw %}
   cancel-in-progress: true
 jobs:
-  python:
+  {{ 'python' if 'python' in stacks else 'core' }}:
     uses: {{ github_owner }}/{{ workflows_repo }}/.github/workflows/python.yml@{{ workflows_ref }}
     # The ceiling for the called jobs: each keeps only what it needs, and only the image-cache job
     # (pushes to main) writes packages.
     permissions:
       contents: read
       packages: write
+{%- if 'python' in stacks %}
     with:
 {%- if kind == 'library' %}
       python-versions: '{{ library_pythons | tojson }}'
       fetch-depth: 0 # the API-break check compares against the last release tag
 {%- else %}
       smoke: true
+{%- endif %}
 {%- endif %}

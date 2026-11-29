@@ -1,0 +1,4 @@
+# managed by template-core: typos' base config (the core's typos hook passes it). The project's own
+# words go in _typos.toml, which typos merges on top.
+[files]
+extend-exclude = ["*.lock", "logs/", "data/"]

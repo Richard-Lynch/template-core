@@ -1,20 +1,19 @@
-# template-python-app's own tooling: the template's tests and tools/. Not a package.
-# The [tool.*] tables mirror template/pyproject.toml.jinja, so this repo meets the bar it sets.
+# template-core's own tooling: the template's tests and tools/. Not a package.
+# The [tool.*] tables mirror template/python/ruff.base.toml and friends: this repo meets the bar it sets.
 [project]
-name = "template-python-app"
+name = "template-core"
 version = "0"
-description = "Copier template for Richard-Lynch Python apps and libraries"
+description = "Copier template for every Richard-Lynch repo: a core plus stacks"
 requires-python = "==3.14.*"
 
 [dependency-groups]
 dev = [
-  "actionlint-py>=1.7",
   "ast-grep-cli>=0.51",
-  "check-jsonschema>=0.39",
   "copier>=9.19",
-  "hypothesis>=6.170",
   "deptry>=0.25",
-  "json5>=0.12",
+  "hypothesis>=6.170",
+  "import-linter>=2.17", # the rendered apps' import contracts, linted by the fast tests
+  "json5>=0.12", # reads the rendered renovate.json5 and JSONC files
   "nodejs-wheel>=24.19", # node + npx for the devcontainer CLI in `make e2e`, pinned by uv.lock
   "prek>=0.5",
   "pyrefly>=1.5",
@@ -24,8 +23,6 @@ dev = [
   "pyyaml>=6.0",
   "ruff>=0.17",
   "types-pyyaml>=6.0",
-  "typos>=1.52",
-  "zizmor>=1.32",
 ]
 
 [tool.uv]
@@ -78,7 +75,7 @@ deprecated = "error" # warnings do not fail a check, so promote the ones that ma
 minversion = "9.0"
 strict = true
 testpaths = ["tests"]
-addopts = ["-ra", "-n", "auto"]
+addopts = ["-ra", "-n", "auto", "--dist", "loadgroup"] # one worker renders each combination
 markers = ["e2e: renders a project and runs its gate in its devcontainer (host only: docker + node)"]
 filterwarnings = [
   "error",

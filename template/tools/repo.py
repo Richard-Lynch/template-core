@@ -1,4 +1,4 @@
-"""Check or apply this repository's GitHub settings as code (managed by template-python-app).
+"""Check or apply this repository's GitHub settings as code (managed by template-core).
 
     python3 tools/repo.py check   read-only: exit 1 listing every difference from the files
     python3 tools/repo.py apply   create/update everything the files declare, then check

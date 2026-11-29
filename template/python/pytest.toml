@@ -1,0 +1,20 @@
+# managed by template-core: pytest's base config. Add this project's markers and warning filters in
+# tests/conftest.py (`pytest_configure`, yours), not here.
+[pytest]
+minversion = "9.0"
+strict = true
+testpaths = ["tests"]
+# At most 8 workers: each is ~300 MB (FastAPI, Polars, DuckDB...), so one per core on a big machine
+# risks crashed workers when Docker's memory is short, and a suite this size gains nothing past 8.
+# A failure ends with pytest's short summary (`-ra`, short tracebacks), after a coverage table that
+# lists only what is missing (friction #18).
+addopts = [
+  "-ra",
+  "--tb=short",
+  "-n",
+  "auto",
+  "--maxprocesses=8",
+  "--cov",
+  "--cov-report=term-missing:skip-covered",
+]
+filterwarnings = ["error"]

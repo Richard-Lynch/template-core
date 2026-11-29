@@ -1,4 +1,4 @@
-"""List the make targets documented with `## ` comments (managed by template-python-app).
+"""List the make targets documented with `## ` comments (managed by template-core).
 
 Called by `make help` with the Makefiles in use; prints each documented target in file order.
 """

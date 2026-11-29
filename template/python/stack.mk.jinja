@@ -1,0 +1,90 @@
+# managed by template-core: the python stack's targets. The root Makefile includes every */stack.mk;
+# this one feeds the aggregates (`make setup`, `lint`, `check`, `fix`, `test`, `audit`, `upgrade`).
+# Stack-internal targets are `python-*`; lifecycle and CI verbs keep their plain names.
+ifeq ($(IN_DEVCONTAINER),1)
+UV := uv --directory python
+STACK_SETUP += python-setup
+STACK_LINT += python-lint
+STACK_CHECK += python-types python-test{% if has_docs %} python-docs-build{% endif %}{% if kind == 'library' %} api-check{% endif %}
+STACK_FIX += python-fix
+STACK_TEST += python-test
+STACK_AUDIT += python-audit
+STACK_UPGRADE += python-upgrade
+
+.PHONY: python-setup python-lint python-types python-test python-fix python-audit python-upgrade
+.PHONY: python-add test-on
+
+python-setup: ## python: install dependencies (creates/refreshes python/uv.lock; CI's UV_LOCKED=1 fails a stale one)
+	$(UV) sync --all-groups
+
+python-lint: ## python: the ast-grep rule tests and deptry (ruff, import rules and the rest run as prek hooks)
+	$(UV) run ast-grep test --skip-snapshot-tests
+	$(UV) run deptry src
+
+python-types: ## python: pyrefly
+	$(UV) run pyrefly check
+
+python-test: ## python: pytest + coverage; extra pytest args: ARGS="-k hello -x"
+	$(UV) run pytest $(ARGS)
+
+python-fix: ## python: format + autofix
+	$(UV) run ruff format
+	$(UV) run ruff check --fix
+
+python-audit: ## python: known vulnerabilities in the locked dependencies
+	$(UV) audit --preview-features audit-command # opted in: uv marks the command experimental
+
+python-upgrade: ## python: upgrade every dependency inside the cooldown
+	$(UV) lock --upgrade
+
+python-add: ## python: add dependencies inside the cooldown: ARGS="httpx2" or ARGS="--dev x"
+	$(if $(ARGS),,$(error ARGS is required, e.g. make python-add ARGS=httpx2))
+	$(UV) add $(ARGS)
+
+test-on: ## python: tests on another interpreter in its own venv: PYTHON=3.13 [ARGS=...]
+	$(if $(PYTHON),,$(error PYTHON is required, e.g. make test-on PYTHON=3.13))
+	UV_PROJECT_ENVIRONMENT=/tmp/venv-$(PYTHON) $(UV) run --locked --all-groups --python $(PYTHON) pytest $(ARGS)
+{%- if kind == 'app' %}
+
+.PHONY: serve smoke module deps deps-sync
+serve: ## python: dev server with reload (REST /api, OpenAPI /docs, MCP /mcp); `make urls` for its address
+	$(UV) run uvicorn {{ package_name }}.main:app --reload --reload-dir src --host 0.0.0.0 --port 8000
+
+smoke: ## python: build the prod image (python/Dockerfile), start it, probe it, remove it
+	$(UV) run python tools/smoke.py
+
+module: ## python: add a module (MODULE.md, interfaces, tests; registered): NAME=notes [DESCRIPTION="Search notes."]
+	$(if $(value NAME),,$(error NAME is required, e.g. make module NAME=notes))
+	$(UV) run python tools/module.py
+# Through the environment, verbatim: $(value) keeps make from expanding a $ in them.
+module: export MODULE_NAME := $(value NAME)
+module: export MODULE_DESCRIPTION := $(value DESCRIPTION)
+
+deps: ## python: each module's declared (MODULE.md depends_on) and actual imports, and any differences
+	python3 tools/deps.py show
+
+deps-sync: ## python: rewrite depends_on from the imports, the only writer of it: [MODULE=notes]
+	python3 tools/deps.py sync $(MODULE)
+{%- else %}
+
+.PHONY: build api-check
+build: ## python: sdist + wheel into python/dist/
+	$(UV) build
+
+api-check: ## python: fail on a breaking public-API change since the last release tag (griffe)
+	$(UV) run python tools/api_check.py
+{%- endif %}
+{%- if has_docs %}
+
+.PHONY: python-docs python-docs-build docs-deploy
+python-docs: ## python: docs with live reload on :8001; `make urls` for the address
+	$(UV) run zensical serve --dev-addr 0.0.0.0:8001
+
+python-docs-build: ## python: build the site strictly (broken links fail) into python/site/
+	$(UV) run zensical build --clean --strict
+
+docs-deploy: ## python: commit VERSION (and move ALIAS) to the local gh-pages branch with mike; CI pushes it
+	$(if $(VERSION),,$(error VERSION is required, e.g. make docs-deploy VERSION=dev))
+	$(UV) run mike deploy --update-aliases $(VERSION) $(ALIAS)
+{%- endif %}
+endif
