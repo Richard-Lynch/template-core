@@ -51,8 +51,8 @@ drift: ## fail if a newer template-python-app version exists (`make update` take
 	@copier check-update --quiet || { status=$$?; copier check-update; \
 		echo "take it with \`make update\` (Renovate also opens it as a PR)"; exit $$status; }
 
-update: ## take a newer template-python-app version, then the gate: [VERSION=v1.2.0], default latest
-	copier update --defaults $(if $(VERSION),--vcs-ref $(VERSION))
+update: ## take a template-python-app version, then the gate: [VERSION=v1.2.0] [ARGS="-d python_version=3.15"]
+	copier update --defaults $(if $(VERSION),--vcs-ref $(VERSION)) $(ARGS)
 	$(MAKE) setup
 	$(MAKE) check
 {%- if kind == 'app' %}
