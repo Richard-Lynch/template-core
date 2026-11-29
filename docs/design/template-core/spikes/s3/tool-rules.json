@@ -1,0 +1,2 @@
+{"template_owned": [".copier-answers.yml", ".github/workflows/ci.yml", ".github/workflows/drift.yml", "Dockerfile", "Makefile", ".devcontainer/**"],
+ "shipped": ["src/**", ".github/workflows/**", "pyproject.toml"], "pin_files": [], "pin_line": "^$"}

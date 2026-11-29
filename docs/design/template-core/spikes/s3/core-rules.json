@@ -1,0 +1,2 @@
+{"template_owned": [], "shipped": ["template/**", "copier.yml"], "pin_files": ["template/Dockerfile.jinja", "copier.yml"],
+ "pin_line": "^\\s*(ARG [A-Z0-9_]+_VERSION=\\S+|default: \"?[\\w.]+\"? # renovate: datasource=\\S+ depName=\\S+)\\s*$"}
