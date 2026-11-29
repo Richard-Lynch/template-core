@@ -1,4 +1,4 @@
-_min_copier_version: "9.4"
+_min_copier_version: "9.19" # = the devcontainer image's copier; scaffold/module needs the same
 _subdirectory: template
 # Keep the template free of _tasks, _migrations and _jinja_extensions (D23): the Mend-hosted
 # Renovate app can then run `copier update` without --trust.
