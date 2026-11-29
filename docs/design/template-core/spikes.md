@@ -155,3 +155,76 @@ Reference code:
 - `spikes/s11/module.schema.json`;
 - `spikes/s11/importlinter.base.ini`;
 - `spikes/s10/*` (the overlay samples).
+
+## S1 + S6: Compose devcontainer, isolation, rebuild guard, CI, VS Code. **GO** (with corrections)
+
+**S1a, isolation: GO.** Two checkouts with the same basename got separate projects
+(`spkapp-cbb97827` and `spkapp-f4c2d61a`), each with its own containers, venv and pgdata volumes,
+network and image. `db` resolves and is reachable after `service_healthy`, and `127.0.0.1::8000`
+gets a random host port. First up took 22s, a second checkout 4s, dev-only 2s.
+
+```yaml
+# compose.yaml (root, owned)
+name: ${COMPOSE_PROJECT_NAME:?run python3 tools/dev.py env}
+include: [db/services.yaml]               # one Jinja line per stack
+services:
+  dev:
+    build: {context: ., dockerfile: .devcontainer/Dockerfile}
+    command: ["sleep", "infinity"]
+    labels: {config_hash: "${CONFIG_HASH:?run python3 tools/dev.py env}"}
+    volumes: ["${DEV_WORKSPACE:?…}:${DEV_WORKSPACE}", "venv:/opt/venv"]
+    depends_on: {db: {condition: service_healthy}}   # Jinja per stack, HERE (not in the stack file)
+    ports: ["127.0.0.1::8000"]
+volumes: {venv: {}}
+```
+
+devcontainer.json:
+
+```json
+{"dockerComposeFile": ["../compose.yaml"], "service": "dev", "workspaceFolder": "${localWorkspaceFolder}",
+ "initializeCommand": "python3 tools/dev.py env", "shutdownAction": "stopCompose"}
+```
+
+**Corrections to the plan:**
+- **`depends_on` can't live in a stack's file.** An included file can't extend `dev`, so it's Jinja in
+  the root compose next to the include line.
+- **Stack compose files must not be named `compose.yaml`:** compose auto-discovers them when run from
+  inside the stack directory. Use `<stack>/services.yaml`.
+- **`DEV_WORKSPACE` must equal `${localWorkspaceFolder}` byte for byte:** macOS `/tmp` is a symlink to
+  `/private/tmp`, so don't resolve symlinks.
+- **`CONFIG_HASH` must also cover `*/services.yaml`,** or a Postgres digest bump isn't detected as
+  stale.
+
+**S1b, staleness guard: GO, moved.**
+- Plain `devcontainer up` silently reuses a stale container.
+- `docker compose up -d --build` loses the CLI's labels, so `devcontainer exec` breaks, and only
+  `--remove-existing-container` fixes it. **Dev is only ever started through `devcontainer up`.**
+- The verified design: the guard runs in **`dev.py env` (`initializeCommand`)**. When the running
+  container's `config_hash` differs from a fresh hash, or the `devcontainer.local_folder` label is
+  missing, it runs `docker compose down --remove-orphans` (volumes kept). Any plain `devcontainer up`
+  then rebuilds: from the CLI, VS Code and devcontainers/ci alike.
+- `--remove-orphans` also clears a removed stack's container. Adding a service took 8s, with data kept.
+- `dev.py run` = `env` + `devcontainer up` + `exec`.
+
+**S1c, devcontainers/ci with Compose: PARTIAL** (from source, not run in CI).
+- `devcontainer build --image-name` and `--cache-from` work: inline cache through a compose override.
+- `--cache-to`, `--push`, `--platform` and `--output` are rejected for compose. **The action's
+  `cacheTo` breaks compose configs.**
+- Plan: `imageName: ghcr.io/<repo>/dev`, `push: filter` on main, no `cacheTo`, so the inline cache
+  goes through the registry. Cold-runner cache hits are unproven; pilot it.
+- Fallback: prebuild with `docker/build-push-action` (gha cache), tag it as the compose service
+  `image:`, then `devcontainers/ci runCmd`.
+
+**S1d, VS Code and the project name: GO.**
+- The CLI and the extension run `initializeCommand` before compose.
+- The project name resolves in this order: env `COMPOSE_PROJECT_NAME` → `.env` in the workspace
+  folder → compose `name:` → directory name. It's passed as `--project-name` to every compose call.
+- Keep `name: ${COMPOSE_PROJECT_NAME:?…}` so bare `docker compose` and `make clean` target the right
+  project. Caveat: an exported `COMPOSE_PROJECT_NAME` wins over `.env`.
+
+**S6, adding a stack through the host: GO.** dev-only, then add `db/` + the include + `depends_on`
+(simulating copier update). The guard said stale, and db came up healthy with dev reaching it in
+**12s** (initdb included).
+
+Reference: `spikes/s1/` (`dev.py` with env/guard/ensure, compose, the db stack file, devcontainer.json,
+Dockerfile).
