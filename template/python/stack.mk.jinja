@@ -32,7 +32,7 @@ python-fix: ## python: format + autofix
 	$(UV) run ruff check --fix
 
 python-audit: ## python: known vulnerabilities in the locked dependencies
-	$(UV) audit --preview-features audit-command # opted in: uv marks the command experimental
+	$(UV) audit
 
 python-upgrade: ## python: upgrade every dependency inside the cooldown
 	$(UV) lock --upgrade
@@ -46,7 +46,7 @@ test-on: ## python: tests on another interpreter in its own venv: PYTHON=3.13 [A
 	UV_PROJECT_ENVIRONMENT=/tmp/venv-$(PYTHON) $(UV) run --locked --all-groups --python $(PYTHON) pytest $(ARGS)
 {%- if kind == 'app' %}
 
-.PHONY: serve smoke module deps deps-sync
+.PHONY: serve smoke module module-remove deps deps-sync example-off
 serve: ## python: dev server with reload (REST /api, OpenAPI /docs, MCP /mcp); `make urls` for its address
 	$(UV) run uvicorn {{ package_name }}.main:app --reload --reload-dir src --host 0.0.0.0 --port 8000
 
@@ -61,6 +61,16 @@ module: ## python: add a module (MODULE.md, interfaces, tests; registered): NAME
 # expands them inside double quotes once, as data.
 module: export MODULE_NAME := $(value NAME)
 module: export MODULE_DESCRIPTION := $(value DESCRIPTION)
+
+module-remove: ## python: remove a module, its tests, registry lines and index entry: NAME=notes [ARGS=--keep-code]
+	$(if $(value NAME),,$(error NAME is required, e.g. make module-remove NAME=notes))
+	dk module remove "$$MODULE_NAME" $(ARGS)
+module-remove: export MODULE_NAME := $(value NAME)
+
+example-off: ## python: remove the hello example for good (clean tree only; same template version), then the gate
+	copier update --defaults --vcs-ref :current: --data python_example=false
+	dk module remove hello
+	$(MAKE) check
 
 deps: ## python: each module's declared (MODULE.md depends_on) and actual imports, and any differences
 	dk deps show
@@ -82,8 +92,8 @@ api-check: ## python: fail on a breaking public-API change since the last releas
 python-docs: ## python: docs with live reload on :8001; `make urls` for the address
 	$(UV) run zensical serve --dev-addr 0.0.0.0:8001
 
-python-docs-build: ## python: build the site strictly (broken links fail) into python/site/
-	$(UV) run zensical build --clean --strict
+python-docs-build: ## python: build the site into python/site/ (strict in zensical.toml: broken links fail)
+	$(UV) run zensical build --clean
 
 docs-deploy: ## python: commit VERSION (and move ALIAS) to the local gh-pages branch with mike; CI pushes it
 	$(if $(VERSION),,$(error VERSION is required, e.g. make docs-deploy VERSION=dev))

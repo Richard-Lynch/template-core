@@ -1,8 +1,8 @@
 # template-core's own devcontainer services: the same dev image and compose shape as every generated
 # repo (D38; template/compose.yaml.jinja), with no stack services. `tools/dev.py env` writes .env.
-# The defaults only serve a `docker compose config` before .env exists: devcontainers/ci's build
-# step reads the config without running initializeCommand. Every `devcontainer up` writes .env first.
-name: ${COMPOSE_PROJECT_NAME:-unconfigured}
+# No defaults: every `devcontainer up` (CLI, editor, CI's devcontainer-run, which runs `dev.py env`
+# before devcontainers/ci reads the config) writes .env first.
+name: ${COMPOSE_PROJECT_NAME:?run python3 tools/dev.py env}
 services:
   dev:
     build:
@@ -11,14 +11,14 @@ services:
         PYTHON_VERSION: "3.14"
     command: ["sleep", "infinity"]
     labels:
-      config_hash: ${CONFIG_HASH:-unset}
+      config_hash: ${CONFIG_HASH:?run python3 tools/dev.py env}
     environment:
-      CHECKOUT_ID: ${COMPOSE_PROJECT_NAME}
+      CHECKOUT_ID: ${COMPOSE_PROJECT_NAME:?run python3 tools/dev.py env}
     volumes:
       # The checkout at its host path: the e2e renders inside it, so the nested devcontainers' bind
       # mounts name paths the host daemon can see.
-      - ${DEV_WORKSPACE:-/workspace}:${DEV_WORKSPACE:-/workspace}
-      - ${DEV_GIT_COMMON:-/workspace/.git}:${DEV_GIT_COMMON:-/workspace/.git}
+      - ${DEV_WORKSPACE:?run python3 tools/dev.py env}:${DEV_WORKSPACE}
+      - ${DEV_GIT_COMMON:?run python3 tools/dev.py env}:${DEV_GIT_COMMON}
       - venv:/opt/venv
       - uv-cache:/cache/uv
 volumes:

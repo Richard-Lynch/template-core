@@ -53,7 +53,9 @@ def test_the_hello_example_is_the_module_template_rendered() -> None:
     assert not stale, f"run `make dogfood`: {stale}"
 
 
-@pytest.mark.parametrize("interfaces", [["rest", "mcp"], ["rest"], ["mcp"]], ids="-".join)
+@pytest.mark.parametrize(
+    "interfaces", [["rest", "mcp"], ["rest"], ["mcp"], ["mcp", "cli"]], ids="-".join
+)
 def test_hello_follows_interfaces_as_make_module_would(
     tmp_path: Path, interfaces: list[str]
 ) -> None:

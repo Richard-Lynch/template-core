@@ -19,7 +19,7 @@ import pytest
 
 from tests.kit.docker import CI_ENV, Devcontainer, assert_cleaned, host, host_env
 from tests.kit.gate import WARNING, assert_no_diff
-from tests.kit.render import commit, git, render
+from tests.kit.render import TemplateRepo, commit, git, render, update
 
 pytestmark = pytest.mark.e2e
 
@@ -36,12 +36,21 @@ def workspace(
     """A rendered project, committed, with its lock created by the developer flow."""
     kind = request.param
     name = f"e2e-{kind}"
-    out = render(tmp_path_factory.mktemp(kind) / name, ANSWERS[kind], project_name=name)
+    # From a released template repo, as a real project is, so the app can take a copier update.
+    template = TemplateRepo.snapshot(tmp_path_factory.mktemp("template") / "template-core")
+    out = render(
+        tmp_path_factory.mktemp(kind) / name,
+        ANSWERS[kind],
+        template=template.path,
+        vcs_ref="v1.0.0",
+        project_name=name,
+    )
     commit(out, "copier copy")
     dc = Devcontainer(out)
     try:
         dc.up()  # developer flow: postCreate `make setup` creates python/uv.lock
-        assert (out / "python" / "uv.lock").is_file()
+        # ...and nothing else: the committed devcontainer-lock.json is left as it is (D83).
+        assert git(out, "status", "--porcelain") == "?? python/uv.lock\n"
         # `make setup` installed the hooks, which run inside the container: commit from there.
         dc.exec("git", "add", "-A")
         identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
@@ -120,6 +129,8 @@ def check_mcp_bridge(workspace: Path) -> None:
     )
     server = replies[1]["result"]
     assert isinstance(server, dict)
+    # serverInfo is the stdio proxy's (`fastmcp run`); the app's own name and version are checked by
+    # the project's test_app.py over /mcp.
     assert "- hello_*: " in server["instructions"]  # the app's module list, through the proxy
     result = replies[2]["result"]
     assert isinstance(result, dict)
@@ -149,6 +160,14 @@ def test_app(workspace: Path) -> None:
     assert 'DESCRIPTION = "It\'s $0: free."' in module.read_text()
     git(workspace, "add", "-A")
     git(workspace, "commit", "--quiet", "--no-verify", "-m", "add probe_notes")
+    gate(dc)
+
+    # `make example-off`'s steps (D84), then the whole gate: nothing may still import hello. copier
+    # runs here, not in the app's devcontainer, which doesn't mount the template repo.
+    update(workspace, {"python_example": False}, vcs_ref="v1.0.0")
+    dc.exec("dk", "module", "remove", "hello")
+    assert not (workspace / "python" / "src" / "e2e_app" / "modules" / "hello").exists()
+    commit(workspace, "example off")
     gate(dc)
 
 

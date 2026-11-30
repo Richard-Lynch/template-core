@@ -37,11 +37,12 @@ _exclude:
   - "{% if kind != 'app' %}/python/.dockerignore{% endif %}"
   - "{% if kind != 'app' %}/python/importlinter.base.ini{% endif %}"
   - "{% if kind != 'app' %}/python/.importlinter{% endif %}"
-  - "{% if 'python' not in stacks or kind != 'library' %}/CHANGELOG.md{% endif %}" # python's, at the root (layer.toml root_owned): dk reads it there
+  - "{% if kind != 'library' %}/python/CHANGELOG.md{% endif %}"
   - "{% if kind != 'library' %}/python/tests/test_version.py{% endif %}"
   - "{% if 'python' not in stacks or kind != 'library' %}/.github/workflows/release.yml{% endif %}"
   # python: interfaces, features, docs
   - "{% if 'python' not in stacks or kind != 'app' or 'mcp' not in interfaces %}/.mcp.json{% endif %}"
+  - "{% if 'python' not in stacks or kind != 'app' %}/.devcontainer/devcontainer-lock.json{% endif %}" # docker-outside-of-docker's pin
   - "{% if 'cli' not in interfaces or kind != 'app' %}/python/src/{{ package_name }}/cli.py{% endif %}"
   - "{% if 'cli' not in interfaces or kind != 'app' %}/python/tests/test_cli.py{% endif %}"
   - "{% if 'data' not in features %}/python/src/{{ package_name }}/data.py{% endif %}"
@@ -66,7 +67,7 @@ _exclude:
   - "{% if _copier_operation == 'update' and 'core' not in reseed %}/_typos.toml{% endif %}"
   - "{% if _copier_operation == 'update' and 'core' not in reseed %}/project.mk{% endif %}"
   - "{% if _copier_operation == 'update' and 'python' not in reseed %}/python/README.md{% endif %}"
-  - "{% if _copier_operation == 'update' and 'python' not in reseed %}/CHANGELOG.md{% endif %}"
+  - "{% if _copier_operation == 'update' and 'python' not in reseed %}/python/CHANGELOG.md{% endif %}"
   - "{% if _copier_operation == 'update' and 'python' not in reseed %}/python/ruff.toml{% endif %}"
   - "{% if _copier_operation == 'update' and 'python' not in reseed %}/python/pyrefly.toml{% endif %}"
   - "{% if _copier_operation == 'update' and 'python' not in reseed %}/python/.importlinter{% endif %}"
@@ -97,7 +98,7 @@ _skip_if_exists:
   - /_typos.toml
   - /project.mk
   - /python/README.md
-  - /CHANGELOG.md
+  - /python/CHANGELOG.md
   - /python/ruff.toml
   - /python/pyrefly.toml
   - /python/.importlinter

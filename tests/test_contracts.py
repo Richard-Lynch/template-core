@@ -10,6 +10,7 @@
 """
 
 import fnmatch
+import json
 import re
 import subprocess
 import tomllib
@@ -33,6 +34,7 @@ MANAGED_HEADER = "managed by template-core"
 HEADERLESS = {
     ".claude/settings.json",
     ".copier-answers.yml",  # copier's own header
+    ".devcontainer/devcontainer-lock.json",  # the devcontainer CLI's format (D83)
     ".mcp.json",
     ".github/repo-settings.json",
     ".github/rulesets/main.json",
@@ -329,3 +331,30 @@ def test_every_pin_has_a_renovate_manager(tmp_path: Path) -> None:
         "template/.devcontainer/Dockerfile",
     ):
         assert any(re.search(p.strip("/"), path) for p in managed), path
+
+
+def test_the_devcontainer_lock_has_a_renovate_manager() -> None:
+    """The committed feature lock (D83) is matched whole: Renovate rewrites version, digest and
+    integrity together, and with nothing new its rewrite is the file's own text."""
+    config = load(TEMPLATE / "renovate.json5")
+    assert isinstance(config, dict)
+    lock_manager = next(m for m in config["customManagers"] if "lock" in m["description"])
+    pattern = re.compile(lock_manager["matchStrings"][0].replace("(?<", "(?P<"))
+    locks = (
+        ".devcontainer/devcontainer-lock.json",
+        "template/.devcontainer/devcontainer-lock.json",
+    )
+    for rel in locks:
+        assert any(re.search(p.strip("/"), rel) for p in lock_manager["managerFilePatterns"]), rel
+        text = (TEMPLATE / rel).read_text()
+        found = list(pattern.finditer(text))
+        assert len(found) == len(json.loads(text)["features"]), rel
+        for match in found:
+            pin = match.groupdict()
+            rewrite = (
+                lock_manager["autoReplaceStringTemplate"]
+                .replace("{{{newValue}}}", pin["currentValue"])
+                .replace("{{{depName}}}", pin["depName"])
+                .replace("{{{newDigest}}}", pin["currentDigest"])
+            )
+            assert rewrite == match.group(0), rel

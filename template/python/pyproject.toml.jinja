@@ -73,6 +73,7 @@ build-backend = "uv_build"
 [tool.uv]
 required-version = ">=0.13"
 exclude-newer = "{{ cooldown_days }} days" # cooldown; equals renovate minimumReleaseAge (D2)
+preview-features = ["audit-command"] # `make audit`: uv marks `uv audit` experimental
 {%- if has_docs %}
 default-groups = ["dev", "docs"]
 {%- endif %}

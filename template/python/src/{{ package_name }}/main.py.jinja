@@ -41,7 +41,11 @@ class Health(BaseModel):
 def build_mcp_server(modules: Sequence[Module]) -> FastMCP:
     """One MCP server: every module's tools mounted under its name (``<module>_<tool>``)."""
     groups = "\n".join(f"- {module.name}_*: {module.description}" for module in modules)
-    server = FastMCP(name=SERVICE, instructions=f"Tools are grouped by module:\n{groups}")
+    server = FastMCP(
+        name=SERVICE,
+        version=__version__,
+        instructions=f"Tools are grouped by module:\n{groups}",
+    )
     for module in modules:
         server.mount(module.mcp, namespace=module.name)
     return server

@@ -21,7 +21,9 @@ Rules for any agent working in template-core. Read [README.md](README.md) and
 - **Ownership.** Each rendered path is owned, seeded, example or project (plan §3). A seed is listed
   in `copier.yml` twice, in `_skip_if_exists` and as a reseed `_exclude`, and carries
   `Seeded by template-core`; owned config carries `managed by template-core`. Every `_exclude` and
-  `_skip_if_exists` pattern is anchored with `/`.
+  `_skip_if_exists` pattern is anchored with `/`. An example's toggle has an owned make target
+  that turns it off and cleans up after it (`make example-off`: copier, then `dk module remove`);
+  never document a bare `make update ARGS="-d python_example=false"`, which leaves its imports.
 - **`template/` is Jinja source.** Files ending `.jinja` are rendered; everything else is copied
   verbatim. `tools/lint_jinja.py` enforces `.jinja` iff the file uses Jinja. Write template code so the
   rendered output is formatted for any package name (magic trailing commas where a line holds

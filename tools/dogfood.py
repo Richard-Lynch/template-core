@@ -90,12 +90,9 @@ def render_scaffold(
 ) -> Path:
     """The module template rendered into ``dst`` for an app serving ``interfaces``.
 
-    The module template reads them from the app's ``scaffold/app.yml``, as `make module` does; its
-    `interfaces` tags are kept as the repo template's Jinja if asked.
+    They are passed as `make module` (`dk module new`) passes the app's answer; the `interfaces`
+    tags are kept as the repo template's Jinja if asked.
     """
-    app = dst / "scaffold" / "app.yml"
-    app.parent.mkdir(parents=True, exist_ok=True)
-    app.write_text(f"interfaces: [{', '.join(interfaces)}]\n")
     source = SCAFFOLD
     with tempfile.TemporaryDirectory() as tmp:
         if keep_interfaces:
@@ -103,8 +100,9 @@ def render_scaffold(
             shutil.copytree(SCAFFOLD, source)
             for path in source.rglob("*.tmpl"):
                 path.write_text(passthrough(path.read_text()))
-        run_copy(str(source), dst, data=data, defaults=True, quiet=True)
-    shutil.rmtree(dst / "scaffold")
+        run_copy(
+            str(source), dst, data={**data, "interfaces": interfaces}, defaults=True, quiet=True
+        )
     return dst
 
 

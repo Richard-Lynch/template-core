@@ -14,11 +14,9 @@ _envops:
   comment_start_string: "[#"
   comment_end_string: "#]"
   keep_trailing_newline: true
-# A module serves the app's interfaces, read from the repo's own answers (the destination is the
-# python/ stack, so they are one level up); hello's files in the repo template follow the same rules
+# A module serves the app's interfaces: `dk module new` passes the app's `interfaces` answer, and
+# only rest and mcp have module adapters. hello's files in the repo template follow the same rules
 # (copier.yml at template-core's root).
-_external_data:
-  app: scaffold/app.yml
 _exclude:
   - copier.yml
   - "**/__pycache__"
@@ -60,12 +58,12 @@ package_name:
     [% if not (package_name | regex_search('^[a-z][a-z0-9_]+$')) %]snake_case only[% endif %]
 interfaces:
   type: yaml
-  help: The app's module interfaces, a subset of [rest, mcp] (from the repo's answers)
-  default: "[[ (_external_data.app.interfaces | default(['rest', 'mcp'])) | select('in', ['rest', 'mcp']) | list ]]"
+  help: The app's interfaces (`dk module new` passes its answer); the module serves rest and mcp
+  default: [rest, mcp]
   when: false
   validator: >-
-    [% if not interfaces or interfaces | reject('in', ['rest', 'mcp']) | list %]a non-empty
-    subset of [rest, mcp][% endif %]
+    [% if 'rest' not in interfaces and 'mcp' not in interfaces %]an app serves rest, mcp or
+    both[% endif %]
 owner:
   type: str
   help: MODULE.md owner (template only for the template's own example)

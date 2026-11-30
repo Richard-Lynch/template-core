@@ -127,7 +127,8 @@ def test_mcp_endpoint_answers_initialize(client: TestClient) -> None:
         },
     )
     assert isinstance(result, dict)
-    assert result["serverInfo"]["name"] == SERVICE
+    info = result["serverInfo"]
+    assert (info["name"], info["version"]) == (SERVICE, __version__)
     for module in build_modules():
         assert f"- {module.name}_*: {module.description}" in result["instructions"]
 

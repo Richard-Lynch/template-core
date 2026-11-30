@@ -7,7 +7,10 @@
 // - the devkit-core commit in template/.devcontainer/Dockerfile (and this repo's copy): a SHA pin with
 //   its tag in the comment, bumped together by the git-tags regex manager below (S5);
 // - fleet constants in copier.yml and template/**/copier.*.yml (`default: "vX.Y.Z" # renovate: ...`)
-//   through the regex manager below.
+//   through the regex manager below;
+// - devcontainer feature locks (.devcontainer/devcontainer-lock.json, here and in template/): the
+//   version, digest and integrity of each feature, bumped together by the regex manager below within
+//   the major devcontainer.json names (Renovate's devcontainer manager does not update the lock).
 // Floors in template/python/pyproject.toml.jinja are bumped by hand (D35).
 {
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
@@ -16,7 +19,25 @@
   "github-actions": {
     managerFilePatterns: ["/(^|/)template/\\.github/workflows/[^/]+\\.jinja$/"],
   },
+  packageRules: [
+    {
+      description: "a feature's major is its devcontainer.json reference (`:1`); the lock stays within it",
+      matchFileNames: ["**/devcontainer-lock.json"],
+      matchUpdateTypes: ["major"],
+      enabled: false,
+    },
+  ],
   customManagers: [
+    {
+      customType: "regex",
+      description: "devcontainer feature locks: version, resolved digest and integrity move together",
+      managerFilePatterns: ["/(^|/)\\.devcontainer/devcontainer-lock\\.json$/"],
+      matchStrings: [
+        "\"version\": \"(?<currentValue>[^\"]+)\",\\s*\"resolved\": \"(?<depName>[^\"@]+)@(?<currentDigest>sha256:[0-9a-f]{64})\",\\s*\"integrity\": \"sha256:[0-9a-f]{64}\"",
+      ],
+      datasourceTemplate: "docker",
+      autoReplaceStringTemplate: "\"version\": \"{{{newValue}}}\",\n      \"resolved\": \"{{{depName}}}@{{{newDigest}}}\",\n      \"integrity\": \"{{{newDigest}}}\"",
+    },
     {
       customType: "regex",
       description: "devkit-core pinned by commit, its version in the comment above the ARG",

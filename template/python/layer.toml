@@ -8,7 +8,7 @@ requires = []
 # when the layer is switched on).
 shared = [
   ".claude/settings.json",
-  "CHANGELOG.md",
+  ".devcontainer/devcontainer-lock.json",
   ".devcontainer/devcontainer.json",
   ".github/CODEOWNERS",
   ".github/repo-settings.json",
@@ -25,7 +25,7 @@ shared = [
   "renovate.json5",
 ]
 # Root files that belong to this layer (seeded or owned by it, not by the core).
-root_owned = ["CHANGELOG.md"]
+root_owned = [".devcontainer/devcontainer-lock.json"] # an app's docker-outside-of-docker pin
 
 # The values the tiers combine. A multiselect question lists its flags (each one on or off); any
 # other question lists its values.

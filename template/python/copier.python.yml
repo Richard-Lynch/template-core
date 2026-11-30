@@ -21,7 +21,7 @@ package_name:
   help: Import name
   default: "{{ project_name | replace('-', '_') }}"
   validator: "{% if not (package_name | regex_search('^[a-z][a-z0-9_]+$')) %}lowercase snake_case only{% endif %}"
-  # Asked (and stored) even without the python stack: dk reads it from every repo's answers.
+  when: "{{ 'python' in stacks }}"
 kind:
   type: str
   help: app (FastAPI + FastMCP service, one pinned Python) or library (SPEC 0 window, PyPI release)
@@ -59,6 +59,6 @@ has_docs:
   when: "{{ 'python' in stacks }}"
 python_example:
   type: bool
-  help: The hello example module (owned while on; turning it off removes it for good)
+  help: The hello example module (owned while on; turn it off with `make example-off`, for good)
   default: true
   when: "{{ 'python' in stacks and kind == 'app' }}"

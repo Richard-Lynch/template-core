@@ -29,6 +29,7 @@ dev = [
 package = false
 required-version = ">=0.12" # host-side e2e runs on the host uv; the devcontainer has 0.13 (see README "Host requirements")
 exclude-newer = "7 days" # same cooldown as generated repos (copier.yml cooldown_days)
+preview-features = ["audit-command"] # `make audit`: uv marks `uv audit` experimental
 
 [tool.ruff]
 line-length = 100
@@ -75,7 +76,8 @@ deprecated = "error" # warnings do not fail a check, so promote the ones that ma
 minversion = "9.0"
 strict = true
 testpaths = ["tests"]
-addopts = ["-ra", "-n", "auto", "--dist", "loadgroup"] # one worker renders each combination
+# One worker renders each combination; no .pytest_cache in the bind-mounted checkout.
+addopts = ["-p", "no:cacheprovider", "-ra", "-n", "auto", "--dist", "loadgroup"]
 markers = ["e2e: renders a project and runs its gate in its devcontainer (host only: docker + node)"]
 filterwarnings = [
   "error",

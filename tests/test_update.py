@@ -12,7 +12,7 @@ import pytest
 
 from tests.kit.answers import assert_answers, assert_no_conflicts, assert_one_answers_file
 from tests.kit.files import assert_absent, assert_changed_only, assert_exists, assert_text
-from tests.kit.gate import make
+from tests.kit.gate import assert_lint_clean, assert_warning_free, make
 from tests.kit.render import TemplateRepo, commit, git, render, update
 
 HELLO = ("python/src/demo_proj/modules/hello", "python/tests/modules/hello")
@@ -22,6 +22,7 @@ PYTHON_SHARED = [
     "python/*",
     ".copier-answers.yml",
     ".claude/settings.json",
+    ".devcontainer/devcontainer-lock.json",
     ".devcontainer/devcontainer.json",
     ".github/CODEOWNERS",
     ".github/repo-settings.json",
@@ -62,11 +63,20 @@ def test_owned_files_follow_and_seeded_files_stay(
 
 
 def test_an_example_turned_off_never_returns(template_repo: TemplateRepo, tmp_path: Path) -> None:
-    """Friction #2 / S9 (a): `-d python_example=false` removes hello once, for good."""
+    """Friction #2 / S9 (a): `make example-off` removes hello once, for good, with its registry
+    lines and index entry. Its last step, the project's `make check`, needs the project's own venv:
+    here it is swapped for `make lint` (the e2e runs the whole gate after the same steps)."""
     out = released_project(template_repo, tmp_path / "p")
     assert_exists(out, *HELLO)
-    update(out, {"python_example": False}, vcs_ref="v1.0.0")
+
+    output = make(out, "example-off", "MAKE=true")
+
+    assert_warning_free(output)
+    assert_lint_clean(out)
     assert_absent(out, *HELLO)
+    assert "hello" not in (out / "python/src/demo_proj/registry.py").read_text()
+    assert "modules/hello" not in (out / "REPO.md").read_text()
+    assert_answers(out, python_example=False, _commit="v1.0.0")  # the toggle only, no upgrade
     commit(out, "example off")
     changed = template_repo.read(HELLO_MODELS).replace('"hello"', '"hi"')
     template_repo.release("v1.1.0", {HELLO_MODELS: changed})
@@ -143,6 +153,15 @@ def test_add_stack_then_remove_stack(template_repo: TemplateRepo, tmp_path: Path
     assert_absent(out, "python")
     commit(out, "remove python")
     assert sorted(git(out, "ls-files").split()) == core_only
+
+
+def test_example_off_refuses_a_dirty_tree(template_repo: TemplateRepo, tmp_path: Path) -> None:
+    out = released_project(template_repo, tmp_path / "p")
+    (out / "README.md").write_text("# uncommitted\n")
+    output = make(out, "example-off", check=False)
+    assert "commit or stash" in output.lower()
+    assert git(out, "status", "--porcelain") == " M README.md\n"
+    assert_exists(out, *HELLO)
 
 
 @pytest.mark.parametrize("target", ["add-stack", "remove-stack"])

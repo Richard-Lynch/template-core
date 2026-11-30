@@ -30,7 +30,7 @@ e2e: ## render an app and a library and run their gates in their own devcontaine
 	uv run pytest -m e2e -n 0 --basetemp=.e2e $(ARGS)
 
 audit: ## known vulnerabilities in the locked dependencies (the reusable workflow's audit job)
-	uv audit --preview-features audit-command # opted in: uv marks the command experimental
+	uv audit
 
 dogfood: ## copy the files shared with generated repos from a fresh render, regenerate hello (D38)
 	uv run python tools/dogfood.py

@@ -42,9 +42,10 @@ drift: ## fail if a newer template-core version exists (`make update` takes it)
 	@copier check-update --quiet || { status=$$?; copier check-update; \
 		echo "take it with \`make update\` (Renovate also opens it as a PR)"; exit $$status; }
 
-update: ## take a template-core version, then the gate: [VERSION=v2.0.0] [ARGS="-d python_example=false"]
+update: ## take a template-core version, refresh REPO.md's index, then the gate: [VERSION=v2.0.0] [ARGS="-d reseed=[python]"]
 	copier update --defaults $(if $(VERSION),--vcs-ref $(VERSION)) $(ARGS)
 	$(MAKE) setup
+	dk docs index
 	$(MAKE) check
 
 add-stack: ## add a stack and its seeds (clean tree only); the next host `make` rebuilds: STACK=python
