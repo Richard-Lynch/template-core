@@ -147,8 +147,9 @@ def host_env() -> dict[str, str]:
     return {k: v for k, v in os.environ.items() if k != "IN_DEVCONTAINER"}
 
 
-def host(workspace: Path, *argv: str) -> str:
-    """Run a command as on the host. stdin stays open (see Devcontainer._cli)."""
+def host(workspace: Path, *argv: str, ok: bool = True) -> str:
+    """Run a command as on the host; it must succeed (or, with ``ok=False``, fail). stdin stays
+    open (see Devcontainer._cli)."""
     with subprocess.Popen(
         argv,
         cwd=workspace,
@@ -161,8 +162,20 @@ def host(workspace: Path, *argv: str) -> str:
         assert proc.stdout is not None
         output = proc.stdout.read()
         returncode = proc.wait()
-    assert returncode == 0, f"{argv}:\n{output[-8000:]}"
+    assert (returncode == 0) is ok, f"{argv} exited {returncode}:\n{output[-8000:]}"
     return output
+
+
+IDENTITY = ("-c", "user.name=t", "-c", "user.email=t@example.com")
+CLEAN = '"""Scratch."""\n\nX = 1\n'
+UNUSED_IMPORT = '"""Scratch."""\n\nimport os\n\nX = 1\n'
+RUFF_FAILED = re.compile(r"^ruff check\.+Failed$", re.MULTILINE)
+
+
+def assert_hooks_rejected(output: str) -> None:
+    """The commit failed on the hooks' verdict, not on git plumbing (issue #33)."""
+    assert RUFF_FAILED.search(output), output[-8000:]
+    assert "index.lock" not in output
 
 
 def mcp_session(
@@ -254,7 +267,22 @@ def test_app(workspace: Path) -> None:
 
 
 @pytest.mark.parametrize("workspace", ["app"], indirect=True)
-def test_a_worktree_gets_its_own_devcontainer_with_working_git(workspace: Path) -> None:
+def test_host_commits_and_worktrees_run_their_own_checkouts_hooks(workspace: Path) -> None:
+    # A commit on the host runs the hooks in the devcontainer against what is being committed: the
+    # index git stages into for `commit -a` (index.lock) and `commit <paths>` (a temporary one).
+    scratch = workspace / "src" / "e2e_app" / "scratch.py"
+    scratch.write_text(CLEAN)
+    host(workspace, "git", "add", str(scratch))
+    host(workspace, "git", *IDENTITY, "commit", "--quiet", "-m", "scratch")
+    scratch.write_text(UNUSED_IMPORT)
+    assert_hooks_rejected(host(workspace, "git", *IDENTITY, "commit", "-am", "bad", ok=False))
+    scratch.write_text(CLEAN + "Y = 2\n")
+    host(workspace, "git", *IDENTITY, "commit", "--quiet", "-am", "commit -a")
+    scratch.write_text(CLEAN + "Y = 3\n")
+    host(workspace, "git", *IDENTITY, "commit", "--quiet", "-m", "commit <paths>", str(scratch))
+    assert_clean(workspace)
+
+    # Each worktree gets its own devcontainer, with working git and its own hooks.
     worktree = workspace.parent / "e2e-app-worktree"
     git(workspace, "worktree", "add", "--quiet", "-b", "feature", str(worktree))
     try:
@@ -277,6 +305,18 @@ def test_a_worktree_gets_its_own_devcontainer_with_working_git(workspace: Path) 
         }
         assert ids[worktree]
         assert not set(ids[worktree]) & set(ids[workspace])
+
+        # Claude Code points the *shared* core.hooksPath at the main checkout's hooks when it makes
+        # a worktree: they must still check the worktree's own staged changes, in its container.
+        git(workspace, "config", "core.hooksPath", str(workspace / ".githooks"))
+        scratch = worktree / "src" / "e2e_app" / "scratch.py"
+        scratch.write_text(UNUSED_IMPORT)
+        host(worktree, "git", "add", str(scratch))
+        assert_hooks_rejected(host(worktree, "git", *IDENTITY, "commit", "-m", "bad", ok=False))
+        scratch.write_text(CLEAN)
+        host(worktree, "git", "add", str(scratch))
+        host(worktree, "git", *IDENTITY, "commit", "--quiet", "-m", "clean")
+        assert_clean(workspace)  # the main checkout's files were never touched
     finally:
         host(worktree, "make", "clean")
         assert_cleaned(worktree)

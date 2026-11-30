@@ -8,6 +8,7 @@ import importlib.util
 import io
 import json
 import subprocess
+import sys
 import urllib.error
 from collections.abc import Callable
 from email.message import Message
@@ -232,6 +233,97 @@ def test_inside_the_devcontainer_commands_run_directly(
     )
     assert dev.run(["true"]) == 0
     assert dev.run(["false"]) == 1
+
+
+@pytest.fixture
+def bridged(dev: ModuleType, monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
+    """The argv ``dev.run`` hands to the devcontainer CLI, as on the host (no container started)."""
+    monkeypatch.delenv("IN_DEVCONTAINER", raising=False)
+    for name in dev.GIT_ENV:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(dev, "up", lambda: None)
+    monkeypatch.setattr(dev, "cli", lambda: ["devcontainer"])
+    calls: list[list[str]] = []
+
+    def run(argv: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 0)
+
+    monkeypatch.setattr(dev.subprocess, "run", run)
+    return calls
+
+
+def test_on_the_host_commands_run_in_the_devcontainer(
+    dev: ModuleType, bridged: list[list[str]]
+) -> None:
+    assert dev.run(["make", "check"]) == 0
+    assert bridged == [
+        ["devcontainer", "exec", "--workspace-folder", str(dev.ROOT), "make", "check"]
+    ]
+
+
+def test_gits_per_invocation_environment_reaches_the_devcontainer(
+    dev: ModuleType, monkeypatch: pytest.MonkeyPatch, bridged: list[list[str]]
+) -> None:
+    """A hook's GIT_INDEX_FILE (index.lock for `commit -a`) and a worktree's GIT_DIR go along;
+    nothing else from the host does."""
+    monkeypatch.setenv("GIT_INDEX_FILE", "/repo/.git/index.lock")
+    monkeypatch.setenv("GIT_DIR", "/repo/.git/worktrees/wt")
+    monkeypatch.setenv("GIT_PREFIX", "")
+    monkeypatch.setenv("GIT_AUTHOR_NAME", "t")
+    monkeypatch.setenv("HOME", "/host/home")
+    assert dev.run(["prek"]) == 0
+    assert bridged == [
+        [
+            "devcontainer",
+            "exec",
+            "--workspace-folder",
+            str(dev.ROOT),
+            "--remote-env=GIT_INDEX_FILE=/repo/.git/index.lock",
+            "--remote-env=GIT_DIR=/repo/.git/worktrees/wt",
+            "--remote-env=GIT_PREFIX=",
+            "prek",
+        ]
+    ]
+
+
+# --- .githooks ------------------------------------------------------------------------------------
+
+FAKE_DEV = "import sys\nfrom pathlib import Path\nprint(Path(__file__).resolve(), *sys.argv[1:])\n"
+
+
+@pytest.mark.parametrize("hook", ["pre-commit", "pre-push"])
+def test_a_hook_bridges_into_the_checkout_git_runs_it_in_not_its_own(
+    rendered: dict[str, Path], tmp_path: Path, hook: str
+) -> None:
+    """A shared, absolute core.hooksPath runs one checkout's hook file for every worktree: the
+    hook must still run the committing checkout's tools/dev.py (git runs hooks at its top)."""
+    worktree = tmp_path / "worktree"
+    (worktree / "tools").mkdir(parents=True)
+    (worktree / "tools" / "dev.py").write_text(FAKE_DEV)
+    script = rendered["app"] / ".githooks" / hook
+    result = subprocess.run(
+        [sys.executable, str(script), "origin"],
+        cwd=worktree,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    ran, *argv = result.stdout.split()
+    assert Path(ran) == (worktree / "tools" / "dev.py").resolve()
+    assert argv[:2] == ["run", "prek"]
+    assert f"--hook-dir={worktree.resolve() / '.githooks'}" in argv
+    assert f"--hook-type={hook}" in argv
+    assert argv[-2:] == ["--", "origin"]
+
+
+def test_a_hook_outside_a_checkout_fails_loudly(rendered: dict[str, Path], tmp_path: Path) -> None:
+    script = rendered["app"] / ".githooks" / "pre-commit"
+    result = subprocess.run(
+        [sys.executable, str(script)], cwd=tmp_path, capture_output=True, text=True, check=False
+    )
+    assert result.returncode != 0
+    assert "has no tools/dev.py" in result.stderr
 
 
 # --- repo.py --------------------------------------------------------------------------------------
