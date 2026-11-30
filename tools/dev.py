@@ -51,6 +51,22 @@ DEVKIT_CORE = "https://github.com/Richard-Lynch/devkit-core"
 DEVKIT_PIN = re.compile(r"^ARG DEVKIT_CORE_REF=([0-9a-f]{40})$", re.MULTILINE)
 # Claude Code waits 30 s for an MCP server (MCP_TIMEOUT); leave room for the bridge itself.
 MCP_START_TIMEOUT_S = 25
+# Git's per-invocation environment, set for hooks: `commit -a` / `commit <paths>` stage into
+# index.lock or a temporary index (GIT_INDEX_FILE), and a worktree's GIT_DIR is in the main
+# checkout. Forwarded so a hook run in the devcontainer sees the same repository state; the paths
+# resolve there (the checkout and, for a worktree, the common .git are mounted at their host paths:
+# compose.yaml's DEV_WORKSPACE and DEV_GIT_COMMON). An explicit list: the rest of the host's
+# environment stays on the host.
+GIT_ENV = (
+    "GIT_INDEX_FILE",
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_QUARANTINE_PATH",
+    "GIT_PREFIX",
+)
 
 
 class DevError(Exception):
@@ -185,7 +201,8 @@ def run(command: list[str]) -> int:
     if in_devcontainer():
         return subprocess.run(command, check=False).returncode
     up()
-    argv = [*cli(), "exec", "--workspace-folder", str(ROOT), *command]
+    env = [f"--remote-env={name}={os.environ[name]}" for name in GIT_ENV if name in os.environ]
+    argv = [*cli(), "exec", "--workspace-folder", str(ROOT), *env, *command]
     return subprocess.run(argv, check=False).returncode
 
 

@@ -51,8 +51,9 @@ def host_env() -> dict[str, str]:
     return {k: v for k, v in os.environ.items() if k != "IN_DEVCONTAINER"}
 
 
-def host(workspace: Path, *argv: str) -> str:
-    """Run a command as on the host. stdin stays open (see Devcontainer.cli)."""
+def host(workspace: Path, *argv: str, ok: bool = True) -> str:
+    """Run a command as on the host; it must succeed (or, with ``ok=False``, fail). stdin stays
+    open (see Devcontainer.cli)."""
     with subprocess.Popen(
         argv,
         cwd=workspace,
@@ -65,7 +66,7 @@ def host(workspace: Path, *argv: str) -> str:
         assert proc.stdout is not None
         output = proc.stdout.read()
         returncode = proc.wait()
-    assert returncode == 0, f"{argv}:\n{output[-8000:]}"
+    assert (returncode == 0) is ok, f"{argv} exited {returncode}:\n{output[-8000:]}"
     return output
 
 
