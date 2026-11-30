@@ -71,6 +71,7 @@
 | Q25 | A repo-level REPO.md (validated frontmatter + generated index); AGENTS.md says to navigate by REPO.md → PURPOSE.md → MODULE.md | | user |
 | Q26 | Hex layout `modules/<m>/{domain,ports,adapters}` + `modules/common`, lint-enforced; `depends_on` maintained by scripts, a skill and docs | | user |
 | Q27 | No intermediate v1.x releases: the quickest path, one major bump | | user |
+| Q28 | Modules have an application/ layer: domain < ports < application < adapters | | user |
 
 ### Assumptions and open risks
 

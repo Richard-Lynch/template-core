@@ -30,14 +30,19 @@ frontmatter (a flat subset: `key: value` or `key: [a, b]`, one per line):
   are yours. Answers change through `make update ARGS="-d <question>=<value>"`.
 {%- if 'python' in stacks and kind == 'app' %}
 - **Modules:** each group of related capabilities is a module under
-  `python/src/{{ package_name }}/modules/<name>/` (`domain/`, `ports/`, `adapters/`, `MODULE.md`).
+  `python/src/{{ package_name }}/modules/<name>/` (`domain/`, `ports/`, `application/`, `adapters/`,
+  `MODULE.md`; domain < ports < application < adapters).
   Add one with `make module NAME=notes DESCRIPTION="..."` (never by hand): it renders
   `python/scaffold/module/`, registers it in `registry.py`, and passes `make check` as made.
+{%- if python_example %}
+  Remove the `hello` example with `make example-off` (never by hand, never by `make update`): it
+  turns `python_example` off and drops hello's registry lines and index entry.
+{%- endif %}
 - **Module dependencies:** a module imports `common` freely and another module only through its
   `ports`, and only if its MODULE.md lists it in `depends_on`. **Never edit `depends_on`: run
   `make deps-sync`**, which writes it from the imports (`make deps` shows the graph). A forbidden
   import (a cycle, `common` importing a module, reaching into another module's internals, a
-  framework in `domain`) fails `make lint` with the file, the line and the fix.
+  framework in `domain` or `application`) fails `make lint` with the file, the line and the fix.
 {%- endif %}
 {%- if 'python' in stacks %}
 - Python: suppressions name the rule and give a reason (`# ruff: ignore[rule-name] why`); no `Any`,

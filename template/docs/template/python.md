@@ -99,9 +99,9 @@ reset the shared state in a fixture, as `fresh_structlog` does.
 
 ## Module boundaries
 
-Each module is `domain/` (models and the service), `ports/` (`inbound.py`, the async use cases;
-`outbound.py`, driven ports) and `adapters/`. import-linter enforces domain < ports < adapters and a
-framework-free domain; `make deps` enforces `depends_on` and "through ports". The service lives in
-`domain/` and so can't import its own module's `ports/`: type its collaborators with `common`'s
-ports, or with a `Protocol` declared beside the service, which `ports/outbound.py` re-exports for
-the adapters.
+Each module is `domain/` (the models), `ports/` (`inbound.py`, the async use cases;
+`outbound.py`, the driven ports), `application/` (the service: it implements `inbound.py` over
+`outbound.py`) and `adapters/` (the interfaces over the inbound port, and the real driven ports).
+import-linter enforces domain < ports < application < adapters and a framework-free domain and
+application; `make deps` enforces `depends_on` and "through ports". Adapters take the inbound
+port, never the service: `module.py` wires the service to them.

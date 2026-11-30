@@ -11,12 +11,12 @@ from fastmcp.exceptions import ToolError
 from [[ package_name ]].modules.[[ name ]].adapters.mcp import (
     build_mcp_server,
 )
+from [[ package_name ]].modules.[[ name ]].application.service import (
+    [[ Name ]]Service,
+)
 from [[ package_name ]].modules.[[ name ]].domain.models import (
     Echo,
     EchoRequest,
-)
-from [[ package_name ]].modules.[[ name ]].domain.service import (
-    [[ Name ]]Service,
 )
 from tests.modules.[[ name ]].fakes import RecordingUseCases
 

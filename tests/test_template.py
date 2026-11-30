@@ -4,6 +4,7 @@ Every combination of tests/kit/tiers.py is rendered once (tests/conftest.py) and
 single, all-but-one and all tiers also run the project's own `make lint` (pairwise rows skip it).
 """
 
+import json
 import re
 import tempfile
 import tomllib
@@ -99,10 +100,11 @@ def test_expected_files(project: Project) -> None:
         "python/zensical.toml": project.docs,
         ".github/workflows/docs.yml": project.docs,
         ".github/workflows/release.yml": library,
-        "CHANGELOG.md": library,
+        "python/CHANGELOG.md": library,
+        "CHANGELOG.md": False,
         "python/tools": False,
         "python/scaffold/module/copier.yml": app,
-        "python/scaffold/app.yml": app,
+        "python/scaffold/app.yml": False,  # dk passes the interfaces (v0.1.1)
         f"{pkg}/main.py": app,
         f"{pkg}/module.py": app,
         f"{pkg}/registry.py": app,
@@ -110,6 +112,8 @@ def test_expected_files(project: Project) -> None:
         f"{pkg}/modules/common/MODULE.md": app,
         f"{pkg}/modules/common/adapters/http.py": app,
         f"{pkg}/modules/hello/MODULE.md": project.example,
+        f"{pkg}/modules/hello/application/service.py": project.example,  # Q28
+        f"{pkg}/modules/hello/domain/service.py": False,
         f"{pkg}/modules/hello/adapters/rest.py": project.example and "rest" in interfaces,
         f"{pkg}/modules/hello/adapters/mcp.py": project.example and "mcp" in interfaces,
         "python/tests/modules/hello/test_rest.py": project.example and "rest" in interfaces,
@@ -185,7 +189,8 @@ def expected_targets(project: Project) -> set[str]:
         want |= {"python-setup", "python-lint", "python-types", "python-test", "python-fix"}
         want |= {"python-audit", "python-upgrade", "python-add", "test-on"}
     if project.app:
-        want |= {"serve", "smoke", "module", "deps", "deps-sync"}
+        want |= {"serve", "smoke", "module", "deps", "deps-sync", "example-off"}
+        want |= {"module-remove"}
     if project.library:
         want |= {"build", "api-check"}
     if project.docs:
@@ -253,11 +258,20 @@ def test_compose_devcontainer(project: Project) -> None:
     assert dc["workspaceFolder"] == "${localWorkspaceFolder}"
     assert dc["postCreateCommand"] == "make setup"
     assert ("features" in dc) is project.app  # docker-outside-of-docker, for `make smoke`
+    # Its committed lock pins each feature's version and digest, so `make up` dirties nothing.
+    lock = project.path / ".devcontainer" / "devcontainer-lock.json"
+    assert lock.is_file() is project.app
+    if project.app:
+        features = dc["features"]
+        assert isinstance(features, dict)
+        assert json.loads(lock.read_text())["features"].keys() == features.keys()
     compose = load(project.path / "compose.yaml")
     assert isinstance(compose, dict)
-    assert compose["name"] == "${COMPOSE_PROJECT_NAME:-unconfigured}"  # .env, by dev.py env
+    assert (
+        compose["name"] == "${COMPOSE_PROJECT_NAME:?run python3 tools/dev.py env}"
+    )  # .env, by dev.py env
     dev = compose["services"]["dev"]
-    assert dev["labels"]["config_hash"] == "${CONFIG_HASH:-unset}"
+    assert dev["labels"]["config_hash"] == "${CONFIG_HASH:?run python3 tools/dev.py env}"
     assert dev["build"]["context"] == ".devcontainer"
     python = "3.14" if not project.library else const("library_dev_python")
     assert dev["build"]["args"]["PYTHON_VERSION"] == python

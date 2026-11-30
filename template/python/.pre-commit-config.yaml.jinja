@@ -26,7 +26,7 @@ repos:
         types: [python] # prek passes the files, so the config's excludes apply
 {%- if kind == 'app' %}
       - id: import-linter
-        name: import-linter (domain < ports < adapters, framework-free domain, acyclic modules)
+        name: import-linter (domain < ports < application < adapters, framework-free core, acyclic modules)
         entry: uv run lint-imports importlinter.base.ini .importlinter
         language: system
         files: (\.py|\.importlinter|importlinter\.base\.ini)$

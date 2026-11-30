@@ -2,17 +2,20 @@
 
 import structlog
 
-from {{ package_name }}.modules.common.ports.outbound import (
+from [[ package_name ]].modules.common.ports.outbound import (
     Clock,
 )
-from {{ package_name }}.modules.hello.domain.models import (
+from [[ package_name ]].modules.[[ name ]].domain.models import (
     Echo,
     EchoRequest,
 )
+from [[ package_name ]].modules.[[ name ]].ports.inbound import (
+    [[ Name ]]UseCases,
+)
 
 
-class HelloService:
-    """Implements the module's use-case port."""
+class [[ Name ]]Service([[ Name ]]UseCases):
+    """Implements the module's use-case port (subclassed, so the type checker holds it to it)."""
 
     def __init__(self, clock: Clock) -> None:
         self._clock = clock

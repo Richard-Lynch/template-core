@@ -65,12 +65,62 @@ def test_adds_a_registered_module_that_passes_lint(clean: Path) -> None:
     assert_lint_clean(clean)
 
 
+def test_a_module_is_layered_domain_ports_application_adapters(clean: Path) -> None:
+    """Q28: the service is application/, and lint holds a module to its layers (near misses)."""
+    added = make(clean, "module", "NAME=probe_notes")
+    assert added.returncode == 0, added.stdout + added.stderr
+    module = clean / "python" / "src" / PACKAGE / "modules" / "probe_notes"
+    layers = {p.name for p in module.iterdir() if p.is_dir() and p.name != "__pycache__"}
+    assert layers == {"domain", "ports", "application", "adapters"}
+    assert (module / "application" / "service.py").is_file()
+    assert not (module / "domain" / "service.py").exists()
+    (module / "application" / "leak.py").write_text(
+        '"""A use case reaching for a framework and an adapter."""\n\n'
+        "from fastapi import APIRouter\n\n"
+        f"from {PACKAGE}.modules.probe_notes.adapters.rest import build_router\n\n"
+        '__all__ = ["APIRouter", "build_router"]\n'
+    )
+    git(clean, "add", "-A")
+    linted = make(clean, "lint")
+    output = linted.stdout + linted.stderr
+    assert linted.returncode != 0
+    assert "domain < ports < application < adapters in every module BROKEN" in output
+    assert "domain and application are framework-free BROKEN" in output
+
+
 def test_without_a_description_the_module_gets_its_own_default(clean: Path) -> None:
     """Not the app's: copier must not read the repo's .copier-answers.yml as this template's."""
     added = make(clean, "module", "NAME=probe_notes")
     assert added.returncode == 0, added.stdout + added.stderr
     module = clean / "python" / "src" / PACKAGE / "modules" / "probe_notes" / "module.py"
     assert 'DESCRIPTION = "Probe Notes tools."' in module.read_text()
+
+
+def test_module_remove_undoes_make_module(clean: Path) -> None:
+    """L9a: `make module-remove` undoes `make module`: code, tests, registry, index."""
+    added = make(clean, "module", "NAME=probe_notes")
+    assert added.returncode == 0, added.stdout + added.stderr
+    commit(clean, "add probe_notes")
+    removed = make(clean, "module-remove", "NAME=probe_notes")
+    assert removed.returncode == 0, removed.stdout + removed.stderr
+    assert git(clean, "diff", "rendered") == ""  # tracked files as rendered
+    assert "??" not in git(clean, "status", "--porcelain")  # and nothing left behind
+    refused = make(clean, "module-remove", "NAME=common")
+    assert refused.returncode != 0
+    assert "common" in refused.stderr
+
+
+def test_a_module_serves_the_apps_interfaces(tmp_path: Path) -> None:
+    """dk passes the app's `interfaces` (cli included): a rest-only app gets no MCP adapter."""
+    out = render(tmp_path / "demo-proj", kind="app", interfaces=["rest", "cli"])
+    commit(out, "rendered")
+    added = make(out, "module", "NAME=probe_notes")
+    assert added.returncode == 0, added.stdout + added.stderr
+    module = out / "python" / "src" / PACKAGE / "modules" / "probe_notes"
+    assert (module / "adapters" / "rest.py").is_file()
+    assert not (module / "adapters" / "mcp.py").exists()
+    assert "interfaces: [rest]" in (module / "MODULE.md").read_text()
+    assert_lint_clean(out)
 
 
 @pytest.mark.parametrize(

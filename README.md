@@ -51,13 +51,18 @@ Questions (asked once, stored in `.copier-answers.yml`; each layer's live in its
 | Q7  | `interfaces`     | python | `rest`, `mcp`             | apps: how each module is served (REST under `/api/<module>`, MCP at `/mcp`), and `cli` (Typer)    |
 | Q8  | `features`       | python | none                      | `data`: Polars + DuckDB, with seed code and tests                                                 |
 | Q9  | `has_docs`       | python | `true` for libraries      | Zensical site (`python/docs/`), strict build in the gate, mike-versioned deploy                   |
-| Q10 | `python_example` | python | `true`                    | apps: the `hello` module, owned while on; `make update ARGS="-d python_example=false"` removes it |
+| Q10 | `python_example` | python | `true`                    | apps: the `hello` module, owned while on; `make example-off` removes it (and its registry lines)  |
 
 Fleet-wide constants (`when: false`: never stored, so a change reaches every repo on its next
 update, D22): `cooldown_days` (7), `library_pythons` (3.13–3.15), `library_dev_python` (3.14),
 `coverage_floor` (95), `github_owner`, `workflows_repo` + `workflows_ref` (an exact tag,
 Renovate-bumped), `renovate_repo`. The hidden `reseed` (never stored) is how `make add-stack` brings a
 new stack's seeds.
+
+Seeds are written once, so an option turned on later (`cli` in `interfaces`, `data` in `features`,
+`has_docs`) brings its seeded files only with `make update ARGS="-d reseed=[python]"` (a reseed never
+overwrites a file that exists). `make update` runs copier inside the devcontainer, so a repo whose
+`_src_path` in `.copier-answers.yml` is a host path can't update: render from `gh:Richard-Lynch/template-core`.
 
 ## What a generated repo gets
 
@@ -72,15 +77,15 @@ Every path has one of four owners (plan §3), written into each directory's `PUR
 
 Owned files say `managed by template-core`; seeded ones say `Seeded by template-core: yours`.
 
-| ID  | File(s)                                                                            | What                                                                                                  |
-| --- | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| G1  | `compose.yaml`, `.devcontainer/{devcontainer.json,Dockerfile}`, `tools/dev.py`     | One compose project per checkout; the dev image (uv, prek, copier and the core's hook tools)          |
-| G2  | `Makefile`, `make/bridge.mk`, `<stack>/stack.mk`, `project.mk` (seeded)            | **The one entrypoint** (D63): each stack's targets feed the root aggregates (`check`, `lint`, ...)    |
-| G3  | `.pre-commit-config.yaml`, `<stack>/.pre-commit-config.yaml`, `.githooks/`         | prek workspace: gitleaks, typos, actionlint, zizmor, hadolint, check-jsonschema; each stack's own     |
-| G4  | `.github/` (workflows, rulesets, `repo-settings.json`, `CODEOWNERS`)               | CI callers of `workflows-python`; settings as code (`make repo-check`/`repo-apply`); a line per layer |
-| G5  | `REPO.md`, `*/PURPOSE.md`, `MODULE.md`                                             | The repo describes itself: validated frontmatter; navigate REPO.md → PURPOSE.md → MODULE.md           |
-| G6  | `python/` (`pyproject.toml`, `*.base.*` + overlays, `src/`, `tests/`, `scaffold/`) | The Python stack: modules of `domain/ports/adapters`, `make module`, `make deps`/`deps-sync`          |
-| G7  | `docs/` (committed), `logs/` and `data/` (only `PURPOSE.md` tracked)               | The project's docs; agent output; local datasets                                                      |
+| ID  | File(s)                                                                            | What                                                                                                     |
+| --- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| G1  | `compose.yaml`, `.devcontainer/{devcontainer.json,Dockerfile}`, `tools/dev.py`     | One compose project per checkout; the dev image (uv, prek, copier and the core's hook tools)             |
+| G2  | `Makefile`, `make/bridge.mk`, `<stack>/stack.mk`, `project.mk` (seeded)            | **The one entrypoint** (D63): each stack's targets feed the root aggregates (`check`, `lint`, ...)       |
+| G3  | `.pre-commit-config.yaml`, `<stack>/.pre-commit-config.yaml`, `.githooks/`         | prek workspace: gitleaks, typos, actionlint, zizmor, hadolint, check-jsonschema; each stack's own        |
+| G4  | `.github/` (workflows, rulesets, `repo-settings.json`, `CODEOWNERS`)               | CI callers of `workflows-python`; settings as code (`make repo-check`/`repo-apply`); a line per layer    |
+| G5  | `REPO.md`, `*/PURPOSE.md`, `MODULE.md`                                             | The repo describes itself: validated frontmatter; navigate REPO.md → PURPOSE.md → MODULE.md              |
+| G6  | `python/` (`pyproject.toml`, `*.base.*` + overlays, `src/`, `tests/`, `scaffold/`) | The Python stack: modules of `domain/ports/application/adapters`, `make module`, `make deps`/`deps-sync` |
+| G7  | `docs/` (committed), `logs/` and `data/` (only `PURPOSE.md` tracked)               | The project's docs; agent output; local datasets                                                         |
 
 ## Where things run
 

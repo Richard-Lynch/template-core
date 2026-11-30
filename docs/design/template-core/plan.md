@@ -10,6 +10,7 @@ All eleven spikes are done and every one is a GO. Details and reference code are
 [spikes.md](spikes.md) and `spikes/`.
 
 **Ownership and copier (S9)**
+
 - An **example is owned while its toggle is on** (not seeded), so a deleted `hello` stays deleted and
   template changes 3-way merge into it.
 - **Seeded files are written only on copy or on an explicit reseed:** `_exclude` on
@@ -20,6 +21,7 @@ All eleven spikes are done and every one is a GO. Details and reference code are
   `README.md` matches every README, which is a bug.
 
 **Compose devcontainer (S1, S6)**
+
 - The staleness guard runs in **`dev.py env` (`initializeCommand`)**: when the dev container's
   `config_hash` (over `.devcontainer/**`, `compose.yaml` and `*/services.yaml`) is stale, or its
   `devcontainer.local_folder` label is missing, it runs `docker compose down --remove-orphans`.
@@ -36,17 +38,18 @@ All eleven spikes are done and every one is a GO. Details and reference code are
 
 **Config overlays (S10).** Every Python tool except deptry has an owned base and a project overlay:
 
-| Tool | Owned base | Project overlay |
-|---|---|---|
-| ruff | `ruff.base.toml` | `ruff.toml` (`extend`); a contract test bans `select`, `per-file-ignores` and `banned-api` in the overlay |
-| pyrefly | `pyrefly.base.toml` | `pyrefly.toml` (`extends`; **pyrefly does support it**) |
-| pytest | owned `pytest.toml` | `tests/conftest.py` `pytest_configure` |
-| coverage | owned `.coveragerc.toml` | none |
-| deptry | none | `[tool.deptry]` stays in pyproject, **seeded** |
-| typos | `typos.base.toml` (`--config`) | seeded `_typos.toml` |
-| import-linter | `importlinter.base.ini` | `.importlinter` |
+| Tool          | Owned base                     | Project overlay                                                                                           |
+| ------------- | ------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| ruff          | `ruff.base.toml`               | `ruff.toml` (`extend`); a contract test bans `select`, `per-file-ignores` and `banned-api` in the overlay |
+| pyrefly       | `pyrefly.base.toml`            | `pyrefly.toml` (`extends`; **pyrefly does support it**)                                                   |
+| pytest        | owned `pytest.toml`            | `tests/conftest.py` `pytest_configure`                                                                    |
+| coverage      | owned `.coveragerc.toml`       | none                                                                                                      |
+| deptry        | none                           | `[tool.deptry]` stays in pyproject, **seeded**                                                            |
+| typos         | `typos.base.toml` (`--config`) | seeded `_typos.toml`                                                                                      |
+| import-linter | `importlinter.base.ini`        | `.importlinter`                                                                                           |
 
 **Import rules (S11)**
+
 - A **static owned wildcard `importlinter.base.ini`**: layers domain<ports<adapters across
   `modules.*`, a framework-free `*.domain`, and acyclic modules.
 - **`dk deps`** handles sync (the only writer of `depends_on`), the stale check, cross-module "via
@@ -56,6 +59,7 @@ All eleven spikes are done and every one is a GO. Details and reference code are
   (stdlib-validated) and CI cross-checked by check-jsonschema.
 
 **devkit-core (S5, S3)**
+
 - `dk` is pinned by **commit SHA** with a `# vX.Y.Z` comment, so it's fully cached (a tag pin
   re-resolves the remote every run).
 - devkit-core uses a wide `uv_build` range (`>=0.9,<1`).
@@ -70,6 +74,7 @@ All eleven spikes are done and every one is a GO. Details and reference code are
   refuses.
 
 **The db and worker scaffold (S2):** the patterns in spikes.md S2 are binding:
+
 - `MappedAsDataclass`;
 - our own Alembic mako;
 - env.py skips `procrastinate_*` and discovers adapters with pkgutil;
@@ -78,6 +83,7 @@ All eleven spikes are done and every one is a GO. Details and reference code are
 - task logic behind ports.
 
 **Tiers (S8)**
+
 - **single** changes one axis at a time;
 - **all-but-one** gets the full lint;
 - **pairwise** is a **covering array** (about 10 rows) in the fast tier only;
@@ -90,6 +96,7 @@ fast suite. e2e: four parallel CI jobs (python app, python library, python+db, a
 
 **Build deviations (step 2, the foundation; evidence first, DECISIONS D69–D81).** Where building
 it showed the plan wrong or silent:
+
 - **The dev image is the core's and stack-agnostic** (`.devcontainer/Dockerfile`, built from
   `.devcontainer/`): the interpreter is a `PYTHON_VERSION` build arg rendered into `compose.yaml`
   from the answers, not a COPY of `python/.python-version` (a core-only repo and template-core
@@ -102,24 +109,28 @@ it showed the plan wrong or silent:
 - **CI verbs keep plain names** in `python/stack.mk` (`smoke`, `test-on`, `build`, `api-check`,
   `docs-deploy`; `serve`, `module`, `deps`, `deps-sync` as lifecycle verbs): workflows-python calls
   them by name until the per-stack callers. The internal ones are `python-*` (D75).
-- **`workflows_ref` is `v3.0.0`**, the exact tag available: v3 keeps v2's inputs and drops
-  `cacheTo`, which the compose devcontainer needs (S1c) (D81).
+- **`workflows_ref` is an exact tag** (`v3.1.0` now): v3 keeps v2's inputs and drops `cacheTo`,
+  which the compose devcontainer needs (S1c) (D81); v3.1's `devcontainer-run` writes `.env` first
+  (D85).
 - **import-linter:** `--config` is deprecated (positional files), and the project's `.importlinter`
   must carry its own `[importlinter] root_package` and at least one contract; it seeds "modules never
   import the composition root" (D76).
 - **No direct `mcp` dependency:** tool annotations are a dict, and `starlette` is an `mcp`-interface
   dependency (it only serves the `/mcp` route) (D77).
-- **The service and its module's own ports:** domain < ports forbids `domain/service.py` importing
-  its own `ports/`. hello needs only `common`'s Clock, so step 2 holds; the db layer (step 4) must
-  choose: a module's driven `Protocol`s beside the service, or an application layer (D77).
+- **The service and its module's own ports:** domain < ports forbade `domain/service.py` importing
+  its own `ports/`, so the service moved to a fourth layer, `application/` (Q28, D86): it
+  implements `ports/inbound.py` over `ports/outbound.py`, and the db layer's repository port fits.
 - **Seeds of an option turned on later** (`interfaces` + cli, `features` + data, `has_docs`) arrive
   only with `-d reseed=[python]`, like a stack's: seeds are written once (D71).
 - **Library docs** are `python/zensical.toml` + `python/docs/`; root `docs/` is the project's prose.
 - **`remove-stack`** also deletes what copier never rendered in the stack's directory (its lock).
-- **compose variables have defaults, not `:?`**: devcontainers/ci's `devcontainer build` runs
-  `docker compose config` before any initializeCommand, so `${COMPOSE_PROJECT_NAME:?}` failed every
-  CI job. Every `devcontainer up` (CLI, VS Code, CI) still writes .env first; the strict guard can
-  return once workflows-python's action runs `python3 tools/dev.py env` before building.
+- **compose variables are strict `:?` again** (D85): they had defaults while devcontainers/ci's
+  `devcontainer build` read the config before any initializeCommand; workflows-python v3.1's
+  `devcontainer-run` runs `python3 tools/dev.py env` first.
+- **An example is turned off by `make example-off`** (D84), not a bare `make update -d
+python_example=false`, which left the seeded `registry.py` importing hello.
+- **An app's `.devcontainer/devcontainer-lock.json` is owned** (D83): `make up` wrote it untracked,
+  so a fresh checkout was dirty and the stack commands refused.
 - **`stacks: []`** (core only) renders and passes its lint: the mechanism is generic before db/web.
 
 ## 1. Shape
@@ -164,12 +175,12 @@ v2.0.0, and its project-owned work (`src/` engine, `docs/engine.md`, its skill) 
 Every path in a generated repo has exactly one of four owners. A contract test enforces it, and the
 owners are written into each `PURPOSE.md`.
 
-| Owner       | Meaning                                                                  | On `copier update`                                                                                                                                                          | Examples                                                                                                                                                     |
-| ----------- | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **owned**   | the template's; never edit                                               | replaced (3-way merge; edits conflict)                                                                                                                                      | `make/bridge.mk`, `tools/dev.py`, Makefile, compose.yaml, CI callers, rulesets, base tool config, `.claude/skills/template-*`                                |
-| **seeded**  | created by the template, then the project's                              | left alone; a deleted seeded file **does come back** (verified), so seeds are minimal and examples sit behind toggles                                                       | README.md, AGENTS.md, REPO.md, `_typos.toml`, `project.mk`                                                                                                   |
-| **example** | seeded behind a per-layer toggle (Q22)                                   | while on: as seeded. Turned off with `make update ARGS="-d python_example=false"`: removed once, never back. Move what you want out first; copier deletes it even if edited | `modules/hello/`, its tests (later `db_example`, `worker_example`)                                                                                           |
-| **project** | reserved for the project; the template never writes here (contract test) | untouched                                                                                                                                                                   | `src/<pkg>/modules/<anything but hello/common>`, `docs/**` (outside `docs/template/`), `.claude/skills/<not template-*>`, `logs/**`, project config overlays |
+| Owner       | Meaning                                                                  | On `copier update`                                                                                                                                      | Examples                                                                                                                                                     |
+| ----------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **owned**   | the template's; never edit                                               | replaced (3-way merge; edits conflict)                                                                                                                  | `make/bridge.mk`, `tools/dev.py`, Makefile, compose.yaml, CI callers, rulesets, base tool config, `.claude/skills/template-*`                                |
+| **seeded**  | created by the template, then the project's                              | left alone; a deleted seeded file **does come back** (verified), so seeds are minimal and examples sit behind toggles                                   | README.md, AGENTS.md, REPO.md, `_typos.toml`, `project.mk`                                                                                                   |
+| **example** | seeded behind a per-layer toggle (Q22)                                   | while on: as seeded. Turned off with `make example-off` (D84): removed once, never back. Move what you want out first; copier deletes it even if edited | `modules/hello/`, its tests (later `db_example`, `worker_example`)                                                                                           |
+| **project** | reserved for the project; the template never writes here (contract test) | untouched                                                                                                                                               | `src/<pkg>/modules/<anything but hello/common>`, `docs/**` (outside `docs/template/`), `.claude/skills/<not template-*>`, `logs/**`, project config overlays |
 
 - **Project config overlays** answer "projects can't tune `[tool.*]`" (friction #6/#7/#9/#12/#14):
   - The template owns the base (`python/ruff.base.toml`, …).
@@ -211,9 +222,10 @@ src/<pkg>/
   modules/
     common/  MODULE.md  domain/ ports/ adapters/     importable by every module; imports none
                                                      (Clock port + SystemClock live here)
-    hello/   MODULE.md  module.py  domain/ ports/ adapters/        example (python_example)
-      domain/   models.py service.py                 framework-free
-      ports/    inbound.py (use cases) outbound.py (driven ports)
+    hello/   MODULE.md  module.py  domain/ ports/ application/ adapters/   example (python_example)
+      domain/      models.py                         framework-free
+      ports/       inbound.py (use cases) outbound.py (driven ports)
+      application/ service.py (implements inbound over outbound)   framework-free (Q28)
       adapters/ rest.py mcp.py  [db.py tasks.py when db/worker]
   db/ (db stack): base.py engine.py migrations/
 tests/modules/<m>/ … mirrors the package                (exists since D64)
@@ -280,10 +292,12 @@ runs in `make lint` and so in CI.
 
 1. **Module independence:** module X imports only `common` and its `depends_on`, never another
    module's internals.
-2. **Layers within a module:** `domain` imports neither `ports` nor `adapters`; `ports` may import
-   `domain`; `adapters` may import both.
+2. **Layers within a module** (Q28): `domain < ports < application < adapters`. `domain` imports
+   none of the others; `ports` may import `domain`; `application` (the use-case services) may
+   import both; `adapters` may import all three.
 3. **`common` stays generic:** it imports no other module.
-4. **`domain` stays framework-free:** no FastAPI, FastMCP, SQLAlchemy or procrastinate.
+4. **`domain` and `application` stay framework-free:** no FastAPI, FastMCP, SQLAlchemy or
+   procrastinate.
 
 Spike S11 decides between generating explicit contracts per module and import-linter's wildcards.
 Either way, `MODULE.md` is the one source.
@@ -292,12 +306,12 @@ Either way, `MODULE.md` is the one source.
 value changes: it writes each module's `depends_on` from the code's real imports, so every new
 module-to-module dependency shows up as a reviewed diff to `MODULE.md` in the PR.
 
-| Need | Command | What it does |
-|---|---|---|
-| see the graph | `make deps` | each module's declared and actual imports, and any differences |
-| update after any change | `make deps-sync [MODULE=]` | rewrites `depends_on` from the imports and shows the diff (the only writer) |
-| stale record | prek hook + `make lint` (CI) | **fails loudly**: "MODULE.md is stale for `games` (imports `engine`, not declared): run `make deps-sync`" |
-| forbidden import | prek hook + `make lint` (CI) | rules that sync can't fix (a cycle, `common` importing a module, reaching into another module's internals, the domain/ports/adapters layering, a framework in `domain`) fail with the file, the line and the fix ("move it into `common`", "go through its ports") |
+| Need                    | Command                      | What it does                                                                                                                                                                                                                                                                                    |
+| ----------------------- | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| see the graph           | `make deps`                  | each module's declared and actual imports, and any differences                                                                                                                                                                                                                                  |
+| update after any change | `make deps-sync [MODULE=]`   | rewrites `depends_on` from the imports and shows the diff (the only writer)                                                                                                                                                                                                                     |
+| stale record            | prek hook + `make lint` (CI) | **fails loudly**: "MODULE.md is stale for `games` (imports `engine`, not declared): run `make deps-sync`"                                                                                                                                                                                       |
+| forbidden import        | prek hook + `make lint` (CI) | rules that sync can't fix (a cycle, `common` importing a module, reaching into another module's internals, the domain/ports/application/adapters layering, a framework in `domain` or `application`) fail with the file, the line and the fix ("move it into `common`", "go through its ports") |
 
 - **Docs:** AGENTS.md ("never edit `depends_on`; run `make deps-sync`"), the comment block of the
   `MODULE.md` template, and README row L11.
@@ -305,7 +319,6 @@ module-to-module dependency shows up as a reviewed diff to `MODULE.md` in the PR
   `make deps`, then `make deps-sync`, and explains any forbidden import.
 - **Tests (fast suite):** sync is idempotent; the stale check fails with the fix; cycles and forbidden
   imports are caught; the hook runs offline.
-
 
 ## 7. Layers in this lift
 
@@ -409,20 +422,20 @@ also needs a `workflows-ansible` (or ansible-devkit's callers) when it's built.
 
 ## 9. Lifecycles: `lifecycles.toml` (one source; the README rows and skills are cross-checked)
 
-| L   | What                                     | Target (new *)                                                                                                       | Verifies at the end                                                                 | Skill                                                 |
-| --- | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| L1  | create a repo                            | `uvx copier copy gh:…/template-core` (the one accepted raw command, OD-8) + `make bootstrap`*                        | repo-check clean, first CI green                                                    | `new-repo` (cc-marketplace)                           |
-| L2  | add a module                             | `make module NAME= [DESCRIPTION=] [DB=]`                                                                             | MODULE.md valid, registered, check green                                            | `template-module`                                     |
-| L3  | add a stack                              | `make add-stack STACK=`* (refuses a dirty tree) → the next host `make` rebuilds (guard)                              | new dir; others byte-identical except shared and `.copier-answers.yml`; check green | `template-stack`                                      |
-| L4  | take a template release                  | Renovate copier PR / `make update` / `make drift`                                                                    | `_commit` = the tag; no conflicts; check green                                      | `template-update`                                     |
-| L5  | release a tool → downstream              | `make release VERSION=`* in each tool repo                                                                           | PRs in core then the pilot, green                                                   | `release` (in each tool repo)                         |
-| L6  | add or change a layer                    | layer dir + `layer.toml` (scaffold deferred until web)                                                               | contract tests pass                                                                 | `layer` (core)                                        |
-| L7  | change the module template               | `make dogfood`                                                                                                       | hello = the rendered scaffold                                                       | `module-template` (core)                              |
-| L8  | release template-core                    | `make release VERSION=`* (main, clean, green; a removed owned file means a major)                                    | the tag; pilot PRs                                                                  | `release` (core)                                      |
-| L9  | remove a module / stack / example; clean | `make module-remove NAME=`_, `make remove-stack STACK=`_, `make update ARGS="-d python_example=false"`, `make clean` | check green; `assert_cleaned`                                                       | `template-module`, `template-stack`, `template-clean` |
-| L10 | retire template-python-app               | the rename + a checklist (one downstream repo)                                                                       | the pilot regenerated                                                               | —                                                     |
-| L11 | maintain module dependencies             | `make deps-sync` (the only writer), `make deps` (§6) | the graph matches the code; lint green                                              | `template-deps`                                       |
-| L12 | keep the docs valid                      | `make docs-index`; `dk docs check` in lint                                                                           | schemas valid, index fresh                                                          | `template-docs`                                       |
+| L   | What                                     | Target (new *)                                                                                | Verifies at the end                                                                 | Skill                                                 |
+| --- | ---------------------------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| L1  | create a repo                            | `uvx copier copy gh:…/template-core` (the one accepted raw command, OD-8) + `make bootstrap`* | repo-check clean, first CI green                                                    | `new-repo` (cc-marketplace)                           |
+| L2  | add a module                             | `make module NAME= [DESCRIPTION=] [DB=]`                                                      | MODULE.md valid, registered, check green                                            | `template-module`                                     |
+| L3  | add a stack                              | `make add-stack STACK=`* (refuses a dirty tree) → the next host `make` rebuilds (guard)       | new dir; others byte-identical except shared and `.copier-answers.yml`; check green | `template-stack`                                      |
+| L4  | take a template release                  | Renovate copier PR / `make update` / `make drift`                                             | `_commit` = the tag; no conflicts; check green                                      | `template-update`                                     |
+| L5  | release a tool → downstream              | `make release VERSION=`* in each tool repo                                                    | PRs in core then the pilot, green                                                   | `release` (in each tool repo)                         |
+| L6  | add or change a layer                    | layer dir + `layer.toml` (scaffold deferred until web)                                        | contract tests pass                                                                 | `layer` (core)                                        |
+| L7  | change the module template               | `make dogfood`                                                                                | hello = the rendered scaffold                                                       | `module-template` (core)                              |
+| L8  | release template-core                    | `make release VERSION=`* (main, clean, green; a removed owned file means a major)             | the tag; pilot PRs                                                                  | `release` (core)                                      |
+| L9  | remove a module / stack / example; clean | `make module-remove NAME=`_, `make remove-stack STACK=`_, `make example-off`, `make clean`    | check green; `assert_cleaned`                                                       | `template-module`, `template-stack`, `template-clean` |
+| L10 | retire template-python-app               | the rename + a checklist (one downstream repo)                                                | the pilot regenerated                                                               | —                                                     |
+| L11 | maintain module dependencies             | `make deps-sync` (the only writer), `make deps` (§6)                                          | the graph matches the code; lint green                                              | `template-deps`                                       |
+| L12 | keep the docs valid                      | `make docs-index`; `dk docs check` in lint                                                    | schemas valid, index fresh                                                          | `template-docs`                                       |
 
 **Skills** wrap targets and never re-implement them (the marketplace frontmatter; allowed-tools
 `Bash(make <t>:*)`). **`tests/test_lifecycles.py`** cross-checks the table with `make help`, the test
@@ -517,34 +530,50 @@ No intermediate releases. Work happens on the renamed repo's `main` behind a `v2
   - **done in this PR (step 13):** dk v0.1.0 wired in (D82): help, docs check/index, deps, module,
     smoke, api-check, release facts, and repo check/apply on the host at the dev image's pin;
   - a `dk stack add|remove` command, so `tools/stack.py` leaves the template too (AC6);
-  - `dk module new` passing the app's `interfaces` (today the scaffold reads `python/scaffold/app.yml`),
-    and `dk python release notes` reading `<stack>/CHANGELOG.md` if the changelog should live in
-    the stack (today it is the python layer's root-owned `CHANGELOG.md`); `dk` accepting answers
-    without `package_name` (a repo without a python stack);
+  - **done (PR #31 review, D85):** dk v0.1.1 passes the app's `interfaces` (`python/scaffold/app.yml`
+    is gone), reads `python/CHANGELOG.md` (the changelog is back in the stack), and accepts answers
+    without `package_name` (asked only with the python stack);
+  - **done:** dk v0.2.0's `dk module remove`, behind `make example-off` (D84) and `make module-remove` (L9a);
   - `lifecycles.toml`, `tests/test_lifecycles.py` and the `template-*` skills (§9);
   - the db and worker layers (step 4), web (step 5);
   - per-stack CI callers and rulesets (`.github/workflows/python.yml`, `ci-python.json`) on
     workflows-python v3's `target`; until then one `ci.yml` calls `python.yml`;
-  - **workflows-python v3.1** (after this PR):
-    1. compose.yaml uses defaults, not the strict `${COMPOSE_PROJECT_NAME:?…}` / `${CONFIG_HASH:?…}`
-       guards (§0). To make them strict again, `devcontainer-run` must run
-       `python3 tools/dev.py env` before devcontainers/ci, which reads the compose config before
-       any initializeCommand in its build step;
-    2. `build.yml` (library releases) runs `tools/release.py` and uploads `dist/` at the root. In
-       the v2 layout: `dk python release status >> "$GITHUB_OUTPUT"` (prints `version=` and
-       `released=`, needs GH_TOKEN and GITHUB_REPOSITORY), `dk python release notes > dist-notes.md`
-       (the section of the root `CHANGELOG.md` for `python/pyproject.toml`'s version), and the
-       artifact path `python/dist/` (`make build` = `uv --directory python build`). dk is in the
-       devcontainer, so run both through `devcontainer-run`, or on the runner with
-       `uvx --from git+https://github.com/Richard-Lynch/devkit-core@<sha> --python 3.14 dk …`;
+  - **done: workflows-python v3.1.0** (`workflows_ref`, and template-core's own CI): `devcontainer-run`
+    writes `.env` before devcontainers/ci, so compose's guards are strict again (D85);
   - config-renovate's `project.json5` `ignorePaths` are root-anchored (`[D]ockerfile`,
     `.devcontainer/**`, `.github/workflows/**`, `[.]pre-commit-config.yaml`): with the v2 layout the
     owned files also include `python/Dockerfile`, `python/.pre-commit-config.yaml`, `compose.yaml`
     and the `*.base.*` configs (never `python/pyproject.toml` or `uv.lock`, which Renovate owns),
+    and an app's `.devcontainer/devcontainer-lock.json` (template-core's Renovate bumps it, D83),
     so render each repo's `ignorePaths` from its owned files (the contract tests' ownership list)
     instead of a fixed preset list (S3);
   - a history scan for gitleaks in CI (the hook scans what is being committed);
   - the `new-repo` plugin (cc-marketplace, #24).
+
+### Remaining work, by issue, highest priority first (2026-11-30)
+
+The issues were triaged on 2026-11-30, and epic #12 tracks this list as a checklist.
+
+1. **#33 hook bridge bug:** worktree commits skip every hook, and `commit -a` fails on index.lock.
+   It is a silent local-gate failure that a downstream repo (app-any-deck) is hitting, so it is
+   fixed on the v1 line as **v1.2.3**, the one exception to Q27, then merged into v2.
+2. **PR #31, the foundation:** includes Q28's `application/` layer. It closes #18 (gitleaks hooks)
+   and #19 (CODEOWNERS).
+3. **#15 db layer,** with #23's pytest markers merged into it.
+4. **#16 workers.**
+5. **#25 `dk stack`:** `tools/stack.py` moves into devkit-core, the rest of #25 is done.
+6. **#35 per-stack CI callers, rulesets and Renovate `ignorePaths`.**
+7. **#34 web layer** (`web/` + workflows-web).
+8. **#24 lifecycles L1–L12:** `lifecycles.toml`, a skill each, and `new-repo`.
+9. **#27 history scan:** gitleaks over the full history. The `disclose` scan stays backlog.
+10. **#36 release v2.0.0:** regenerate the pilot and run L1–L12 live (AC8).
+11. **#37 adopt app-generic-mcp:** then stable (OD-2).
+12. **workflows-python#13:** delete the floating tags once every caller pins an exact tag.
+
+- **After stable:** #20 (SECURITY.md and a license), #22 (a decision log).
+- **Backlog:** #26 (`conform`, reassess against `dk repo check`), #21 (release automation, reassess
+  against `dk release`), #17 (GHCR images), #2 (ty, watch).
+- **Closed in triage:** #28 (tracked in ansible-mac#77), #23 (merged into #15).
 
 ## 12. Risks
 

@@ -9,12 +9,12 @@ from hypothesis import strategies as st
 from pydantic import ValidationError
 from structlog.testing import capture_logs
 
+from {{ package_name }}.modules.hello.application.service import (
+    HelloService,
+)
 from {{ package_name }}.modules.hello.domain.models import (
     Echo,
     EchoRequest,
-)
-from {{ package_name }}.modules.hello.domain.service import (
-    HelloService,
 )
 from tests.conftest import NOW, FixedClock
 

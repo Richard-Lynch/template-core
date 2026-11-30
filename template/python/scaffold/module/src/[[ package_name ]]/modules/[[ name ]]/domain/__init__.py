@@ -1,1 +1,1 @@
-"""Framework-free core: the schemas and the service that implements the use cases."""
+"""Framework-free core: the schemas every boundary shares."""
