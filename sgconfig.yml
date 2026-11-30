@@ -1,4 +1,4 @@
 # The template's own ast-grep rules, applied to this repo's Python too (and their rule tests run in `make lint`).
-ruleDirs: [template/astgrep/rules]
+ruleDirs: [template/python/astgrep/rules]
 testConfigs:
-  - testDir: template/astgrep/tests
+  - testDir: template/python/astgrep/tests

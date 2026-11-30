@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""git pre-push hook (managed by template-python-app): prek, run in this checkout's devcontainer.
+"""git pre-push hook (managed by template-core): prek, run in this checkout's devcontainer.
 
 Installed by `make setup` (core.hooksPath=.githooks), so a commit or push from the host or from the
 devcontainer runs the same hooks in the same environment (tools/dev.py).
@@ -18,6 +18,6 @@ dev = checkout / "tools" / "dev.py"
 if not dev.is_file():
     sys.exit(f"{Path(__file__).name}: {checkout} has no tools/dev.py to run the hooks with")
 hooks = checkout / ".githooks"
-prek = ["prek", "hook-impl", f"--hook-dir={hooks}", "--script-version=4", "--hook-type=pre-push"]
-prek += ["--config=.pre-commit-config.yaml", "--", *sys.argv[1:]]
+prek = ["prek", "hook-impl", f"--hook-dir={hooks}", "--script-version=4"]
+prek += ["--hook-type=pre-push", "--", *sys.argv[1:]]  # workspace mode: no --config
 os.execv(sys.executable, [sys.executable, str(dev), "run", *prek])

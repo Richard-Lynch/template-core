@@ -66,6 +66,7 @@ def test_findings(tmp_path: Path, files: dict[str, str], finding: str) -> None:
         {"make/bridge.mk": "test:\n\tpytest $(ARGS)\n"},
         {"{% if x %}lib.mk{% endif %}": "build:\n\tuv build\n"},
         {**NESTED, "m/[[ name ]]/a.py.tmpl": "x = [[ name ]]\n", "m/b.py": "plain = 1\n"},
+        {"py/copier.py.yml": 'q:\n  when: "{{ x }}"\n', "py/layer.toml": 'name = "{{"\n'},
     ],
     ids=[
         "valid-template",
@@ -74,6 +75,7 @@ def test_findings(tmp_path: Path, files: dict[str, str], finding: str) -> None:
         "make-variables",
         "conditional-plain-file",
         "valid-nested-template",
+        "layer-declarations",
     ],
 )
 def test_near_misses_are_clean(tmp_path: Path, files: dict[str, str]) -> None:

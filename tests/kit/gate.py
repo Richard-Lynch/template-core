@@ -1,0 +1,97 @@
+"""Gate assertions: run a rendered project's own make targets as its devcontainer does."""
+
+import os
+import re
+import subprocess
+import sys
+from collections.abc import Iterable
+from pathlib import Path
+
+from tests.kit.render import git
+
+# A green gate is a quiet one: any tool's warning line fails (D37).
+WARNING = re.compile(r"^.*\b(warn|warning|deprecat\w*)\b.*$", re.IGNORECASE | re.MULTILINE)
+
+
+def devcontainer_env(out: Path) -> dict[str, str]:
+    """Run as inside the devcontainer, with this repo's tool venv (D43): nothing is installed.
+
+    `uv lock --check` is skipped: there is no lock offline (the e2e checks it). The package is
+    importable from its source, as the project's own venv installs it (import-linter needs it).
+    """
+    env = os.environ | {
+        "IN_DEVCONTAINER": "1",
+        "UV_NO_SYNC": "1",
+        "UV_PROJECT_ENVIRONMENT": sys.prefix,
+        "PREK_HOME": str(out.parent / f".prek-{out.name}"),
+    }
+    if (out / "python").is_dir():
+        env["SKIP"] = "uv-lock"
+        env["PYTHONPATH"] = str(out / "python" / "src")
+    return env
+
+
+def make(out: Path, *argv: str, check: bool = True, env: dict[str, str] | None = None) -> str:
+    """`make <argv>` in ``out``; its combined output. Fails the test on a non-zero exit."""
+    result = subprocess.run(
+        ["make", *argv],
+        cwd=out,
+        env=env or devcontainer_env(out),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    output = result.stdout + result.stderr
+    if check:
+        assert result.returncode == 0, f"make {' '.join(argv)} failed:\n{output}"
+    return output
+
+
+def targets(out: Path) -> set[str]:
+    """The targets `make help` lists."""
+    lines = make(out, "help").splitlines()[2:]
+    return {line.split()[0] for line in lines if line.strip()}
+
+
+def assert_targets(out: Path, want: Iterable[str]) -> None:
+    have, wanted = targets(out), set(want)
+    assert have == wanted, f"missing {sorted(wanted - have)}, unexpected {sorted(have - wanted)}"
+
+
+def assert_warning_free(output: str) -> None:
+    found = [m.group(0) for m in WARNING.finditer(output)]
+    assert not found, "warnings:\n" + "\n".join(found)
+
+
+def assert_lint_clean(out: Path) -> str:
+    """The project's own `make lint` passes with no warning; its output."""
+    if not (out / ".git").exists():
+        git(out, "init", "--quiet")
+    git(out, "add", "-A")
+    output = make(out, "lint")
+    assert_warning_free(output)
+    return output
+
+
+def assert_format_clean(out: Path) -> None:
+    """Ruff would reformat nothing in the python stack."""
+    result = subprocess.run(
+        [sys.executable, "-m", "ruff", "format", "--check", "."],
+        cwd=out / "python",
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def assert_no_diff(out: Path) -> None:
+    """Tracked files are as committed (a formatter or a lock rewrite would hide a failure)."""
+    diff = git(out, "status", "--porcelain", "--untracked-files=no")
+    assert diff == "", f"tracked files changed:\n{diff}"
+
+
+def assert_git_clean(out: Path) -> None:
+    """Nothing changed and nothing new (ignored files aside)."""
+    status = git(out, "status", "--porcelain")
+    assert status == "", f"the tree is not clean:\n{status}"

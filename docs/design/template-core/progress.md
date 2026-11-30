@@ -1,0 +1,154 @@
+# Progress: step 2 (the foundation) and step 13 (devkit-core)
+
+PR #31 (`feat/v2-foundation`). Gate: `make check` 413 passed, 2 skipped (65s, 125s on a loaded
+machine); `make e2e` 4 passed; CI (check, audit, e2e) green. Decisions: DECISIONS.md D69–D82.
+Deviations in detail: plan.md §0 "Build deviations"; TODOs: plan.md §11 "Progress".
+
+## Review fixes (Fable's review of PR #31; D83–D85)
+
+- **`make example-off`** (python apps; D84): `copier update --vcs-ref :current: -d
+  python_example=false` (copier refuses a dirty tree), `dk module remove hello`, then `make check`.
+  The update test now runs the project's own `make check` after the toggle. `make update` runs
+  `dk docs index` before the gate.
+- **The devcontainer lock is owned** (D83): `.devcontainer/devcontainer-lock.json` renders for
+  python apps; the e2e asserts `devcontainer up` adds nothing but `python/uv.lock`; template-core's
+  `renovate.json5` bumps it (a regex manager; contract-tested).
+- **Pins:** dk v0.2.0 (2907537; v0.1.1 fixed the gaps below, v0.2.0 adds `dk module remove`),
+  workflows-python v3.1.0. The gap workarounds are gone; compose's guards are strict again.
+- **`make module-remove NAME=x [ARGS=--keep-code]`** (L9a): `dk module remove`.
+- **Config, not flags:** pytest's `-p no:cacheprovider` is in `pytest.toml` / `[tool.pytest]`
+  (not the image's `PYTEST_ADDOPTS`); `uv audit`'s opt-in is `[tool.uv] preview-features`.
+- **FastMCP** gets `version=__version__` (the e2e checks `serverInfo`); README: reseed for options
+  turned on later, and `gh:` sources for `make update`.
+
+## Step 13: devkit-core `dk` v0.2.0 (29075375ae3803733185975ac602c394b9990a28; was v0.1.0 fe27dc2)
+
+- **Installed in the dev image** (`.devcontainer/Dockerfile`):
+  `uv tool install "git+https://github.com/Richard-Lynch/devkit-core@${DEVKIT_CORE_REF}"`, with
+  `# renovate: datasource=git-tags depName=Richard-Lynch/devkit-core packageName=https://github.com/Richard-Lynch/devkit-core version=v0.2.0`
+  above `ARG DEVKIT_CORE_REF=<sha>`.
+  - **git-tags, not git-refs:** git-tags bumps the tag and its commit together; git-refs only
+    follows one ref's commit.
+  - config-renovate's ARG manager matches only `ARG *_VERSION=`, so template-core's
+    `renovate.json5` has its own regex manager for the `*_REF` digest. The pins contract test
+    names a manager for it.
+- **The make targets now call dk:**
+
+  | Target                                      | Now runs                                                            |
+  | ------------------------------------------- | ------------------------------------------------------------------- |
+  | `help`                                      | `dk help`                                                           |
+  | `lint`                                      | `dk docs check`, after the prek hooks                               |
+  | `docs-index` (new)                          | `dk docs index`                                                     |
+  | `deps`, `deps-sync`, the `module-deps` hook | `dk deps show`, `dk deps sync [--module M]`, `dk deps check`        |
+  | `module`                                    | `dk module new`, then `dk docs index` (the new module's index line) |
+  | `smoke`                                     | `dk python smoke`                                                   |
+  | `api-check`                                 | `dk python api-check`                                               |
+
+- **Host targets** (OD-9): `repo-check` and `repo-apply` run `python3 tools/dev.py dk repo …`, which
+  runs `uvx --from git+…@<sha> --python 3.14 dk`. The SHA is read from the Dockerfile ARG, so the pin
+  has one home. Verified from the host: `make repo-check` printed "matches .github/".
+- **Removed:**
+  - `tools/repo.py`, `tools/deps.py`, `tools/make_help.py`;
+  - `python/tools/{module,smoke,api_check,release}.py`;
+  - their tests, and the local doc schemas (the kit now reads `dk docs schema`).
+- **Still copied into a repo:** `make/bridge.mk`, `tools/dev.py`, and `tools/stack.py` (dk has no
+  stack command yet).
+- **Docs:** every rendered combination passes `dk docs check` (a contract test). REPO.md renders
+  dk's exact index, and values containing `: ` are quoted.
+
+### dk gaps found wiring v0.1.0 (all fixed in v0.1.1; the workarounds are gone)
+
+1. **`dk module new` passed no `interfaces`.** Now it passes the app's answer (`cli` included);
+   `python/scaffold/app.yml` and `_external_data` are gone.
+2. **`dk python release notes` read the root `CHANGELOG.md`.** Now `python/CHANGELOG.md` first: a
+   library's changelog is a python seed in `python/` again (no `root_owned` changelog).
+3. **dk refused answers without `package_name`.** Now `package_name` is asked only with python.
+4. **`dk help` printed a fixed variable list.** Now derived from the recipes.
+
+## Deviations from the plan
+
+- **The dev image is stack-agnostic.**
+  - It is built from `.devcontainer/`, with the interpreter taken from a `PYTHON_VERSION` build
+    arg that `compose.yaml` renders from the answers.
+  - The core's hook tools (gitleaks, typos, zizmor, actionlint, check-jsonschema, hadolint, prek,
+    copier, dk) are baked into it.
+  - The prod image is `python/Dockerfile`, built from `python/`.
+- **compose variables are strict `:?` again** (workflows-python v3.1.0's `devcontainer-run` writes
+  `.env` first; they had defaults before it).
+- **The make aggregates are `STACK_*`:** make predefines `LINT`.
+- **The verbs CI calls keep plain names** (`smoke`, `test-on`, `build`, `api-check`,
+  `docs-deploy`). The stack-internal targets are `python-*`.
+- **`workflows_ref` is `v3.1.0`,** the exact tag, with the copier-constant Renovate manager.
+- **import-linter:**
+  - its config files are positional arguments (`--config` is deprecated);
+  - `.importlinter` needs its own `[importlinter] root_package`;
+  - it seeds one real contract (modules never import the composition root).
+- **No direct `mcp` dependency:** tool annotations are a dict, and `starlette` comes with the `mcp`
+  interface only.
+- **An option turned on later needs a reseed:** turning on `cli`, `data` or `has_docs` brings its
+  seeded files only with `make update ARGS="-d reseed=[python]"` (README). Seeds are written once.
+- **Library docs** are `python/zensical.toml` + `python/docs/`. The root `docs/` is the project's
+  prose.
+- **`remove-stack`** also deletes what copier never rendered in the stack's directory (its lock).
+- **`stacks: []` (core only)** renders and passes `make lint`: the layer mechanism is generic before
+  db and web.
+- **`features` defaults to `[]`,** and an app must serve rest or mcp (a validator).
+- **gitleaks scans what is being committed** (`--pre-commit --staged`). A history scan in CI is a
+  TODO.
+
+## workflows-python v3.1.0 (taken)
+
+`devcontainer-run` runs `python3 tools/dev.py env` before devcontainers/ci, so compose's guards are
+strict again; `build.yml` releases a library from the v2 layout through dk (`python/CHANGELOG.md`,
+`python/pyproject.toml`'s version, `python/dist/`).
+
+## Open TODOs
+
+- **devkit-core:**
+  - a `dk stack add|remove`, so `tools/stack.py` leaves the template (AC6);
+- **config-renovate:** render each repo's `ignorePaths` from its owned files. The v2 owned set adds
+  `python/Dockerfile`, `python/.pre-commit-config.yaml`, `compose.yaml`, the `*.base.*` configs and
+  an app's `.devcontainer/devcontainer-lock.json`;
+  never ignore `python/pyproject.toml` or `uv.lock`, which Renovate owns.
+- **The plan's later steps:**
+  - `lifecycles.toml`, `tests/test_lifecycles.py` and the `template-*` skills (§9);
+  - the db and worker layers (step 4), web (step 5);
+  - per-stack CI callers and rulesets on workflows-python's `target`;
+  - a gitleaks history scan in CI;
+  - the `new-repo` plugin (#24).
+- **Speed:** the fast suite is near or over the ~60s goal on a busy machine. The update tests
+  (about 30s of copier updates) are the first place to trim.
+
+## Q28: modules have an application layer (D86; done, verified by `make check`)
+
+- `domain < ports < application < adapters`. The scaffold's service moved to
+  `application/service.py`; it subclasses the inbound use-case `Protocol` (so it imports its own
+  `ports/`), and `domain/` keeps only the models. `make dogfood` regenerated hello.
+- `importlinter.base.ini`: `(application)` is an optional layer (`common` has none; import-linter
+  fails a container missing a required layer), and the framework-free contract covers
+  `*.application`. dk v0.2.0's `dk deps` already ranks the layer.
+- Docs: the scaffold's MODULE.md, the generated AGENTS.md, `docs/template/python.md`, the prek hook
+  name, README G6, plan §4/§6/§11, spec Q28.
+- Tests: `test_module` checks a new module's four layers and that a framework or an adapter import
+  in `application/` breaks both contracts (near misses); `test_template` expects
+  `hello/application/service.py`.
+- Not done (optional in the original proposal): a `forbidden` contract stopping adapters importing
+  `application`.
+
+## Status (2026-11-30, finishing agent)
+
+`make check` (419 passed) and `make e2e` (4 passed) green and warning-free; the review fixes and
+Q28 are committed and pushed. Fixed on the way: the e2e's serverInfo check (the `.mcp.json` stdio
+proxy reports its own) moved into the project's `test_app.py` over `/mcp`.
+
+- **Flake seen (devkit-core):** `dk python smoke`'s MCP probe got empty stdout from `docker exec`
+  (exit 0, no request reached the server) three times on a heavily loaded host, right after a fresh
+  prod build; it passed on every retry later. A retry (or `docker exec` output check) in dk's
+  `probe_mcp` would harden it.
+
+## Merged main's #33 fix (v1.2.3, D87) (2026-11-30)
+
+The hooks bridge into the committing checkout (cwd) with v2's workspace-mode prek, and
+`tools/dev.py` forwards `GIT_ENV` as `--remote-env`. `test_tools`' hook tests read the template's
+files; the renamed e2e test uses `python/` paths. CHANGELOG.md has an Unreleased v2.0.0 stub.
+`make check`, `make e2e` and PR CI green (merge 32bb3ae).

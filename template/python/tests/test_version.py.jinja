@@ -1,0 +1,12 @@
+"""The version is the distribution's.
+
+Seeded by template-core: yours.
+"""
+
+from importlib.metadata import version
+
+import {{ package_name }}
+
+
+def test_version_matches_the_distribution() -> None:
+    assert {{ package_name }}.__version__ == version("{{ project_name }}")

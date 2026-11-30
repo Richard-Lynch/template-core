@@ -66,11 +66,17 @@ def nested(root: Path) -> dict[Path, Dialect]:
     return found
 
 
+def declaration(path: Path) -> bool:
+    """A declaration (copier.yml, copier.<layer>.yml, layer.toml): read, never rendered."""
+    copier = re.fullmatch(r"copier(\.[\w-]+)?\.yml", path.name)
+    return path.name == "layer.toml" or copier is not None
+
+
 def lint_tree(root: Path, base: Path, spelling: Dialect, skip: set[Path]) -> list[str]:
     """Findings for the files under ``root`` (not under ``skip``) in one dialect."""
     findings: list[str] = []
     for path in sorted(root.rglob("*")):
-        if any(path == s or s in path.parents for s in skip) or path.name == "copier.yml":
+        if any(path == s or s in path.parents for s in skip) or declaration(path):
             continue
         rel = path.relative_to(base)
         if spelling.jinja.search(path.name):

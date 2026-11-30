@@ -1,0 +1,64 @@
+# The python layer's questions and constants, included by copier.yml (template-core).
+# Asked only when `python` is in `stacks`.
+
+# --- fleet-wide constants (D22) ---
+library_pythons:
+  type: yaml
+  default: ["3.13", "3.14", "3.15"] # SPEC 0 window; bump each October (D16)
+  when: false
+library_dev_python:
+  type: str
+  default: "3.14" # .python-version for libraries: the devcontainer interpreter
+  when: false
+coverage_floor:
+  type: int
+  default: 95
+  when: false
+
+# --- per-repo choices ---
+package_name:
+  type: str
+  help: Import name
+  default: "{{ project_name | replace('-', '_') }}"
+  validator: "{% if not (package_name | regex_search('^[a-z][a-z0-9_]+$')) %}lowercase snake_case only{% endif %}"
+  when: "{{ 'python' in stacks }}"
+kind:
+  type: str
+  help: app (FastAPI + FastMCP service, one pinned Python) or library (SPEC 0 window, PyPI release)
+  choices: [app, library]
+  default: app
+  when: "{{ 'python' in stacks }}"
+python_version:
+  type: str
+  help: Python minor for the app (D16)
+  default: "3.14"
+  when: "{{ 'python' in stacks and kind == 'app' }}"
+interfaces:
+  type: str
+  help: How the app is reached; each module serves the ones chosen (cli is the app's own command line)
+  multiselect: true
+  choices:
+    "rest: FastAPI routes under /api/<module>": rest
+    "mcp: FastMCP tools at /mcp": mcp
+    "cli: a Typer command line": cli
+  default: [rest, mcp]
+  validator: "{% if 'rest' not in interfaces and 'mcp' not in interfaces %}an app serves rest, mcp or both{% endif %}"
+  when: "{{ 'python' in stacks and kind == 'app' }}"
+features:
+  type: str
+  help: Optional runtime pieces (each adds dependencies, seed code and its tests)
+  multiselect: true
+  choices:
+    "data: Polars + DuckDB (D20)": data
+  default: []
+  when: "{{ 'python' in stacks }}"
+has_docs:
+  type: bool
+  help: Zensical docs site?
+  default: "{{ kind == 'library' }}"
+  when: "{{ 'python' in stacks }}"
+python_example:
+  type: bool
+  help: The hello example module (owned while on; turn it off with `make example-off`, for good)
+  default: true
+  when: "{{ 'python' in stacks and kind == 'app' }}"

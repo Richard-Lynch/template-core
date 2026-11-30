@@ -1,5 +1,7 @@
-# Same hooks as template/.pre-commit-config.yaml. template/ holds Jinja sources, so the parsers skip it;
-# the fast tests parse every rendered file instead.
+# template-core's own hooks: the core's (template/.pre-commit-config.yaml, the same tools from the dev
+# image) plus a Python project's at the root. template/ holds Jinja sources, so the parsers skip it;
+# the fast tests parse and lint every rendered file instead. .prekignore keeps the template's own
+# prek configs from being discovered as projects of this repo.
 default_install_hook_types: [pre-commit, pre-push]
 exclude: ^docs/design/
 repos:
@@ -8,7 +10,7 @@ repos:
       - id: trailing-whitespace
       - id: end-of-file-fixer
       - id: check-yaml
-        exclude: ^template/
+        exclude: (^template/|^copier\.yml$) # Jinja; copier's `!include` documents (copier parses it in every test)
       - id: check-toml
         exclude: ^template/
       - id: check-json
@@ -18,6 +20,48 @@ repos:
       - id: detect-private-key
   - repo: local
     hooks:
+      - id: gitleaks
+        name: gitleaks (secrets in what is being committed)
+        entry: gitleaks git --pre-commit --staged --redact --no-banner
+        language: system
+        pass_filenames: false
+      - id: typos
+        name: typos
+        entry: typos --config typos.base.toml # merged with the project's _typos.toml
+        language: system
+        pass_filenames: false
+      - id: actionlint
+        name: actionlint
+        entry: actionlint
+        language: system
+        files: ^\.github/workflows/
+        pass_filenames: false
+      - id: zizmor
+        name: zizmor (workflow security)
+        entry: zizmor .github/workflows # online audits when GH_TOKEN is set (CI); offline otherwise
+        language: system
+        files: ^\.github/workflows/
+        pass_filenames: false
+      - id: hadolint
+        name: hadolint
+        entry: hadolint
+        language: system
+        files: (^|/)Dockerfile$
+      - id: check-jsonschema-workflows
+        name: check-jsonschema (GitHub workflows)
+        entry: check-jsonschema --builtin-schema vendor.github-workflows
+        language: system
+        files: ^\.github/workflows/.*\.ya?ml$
+      - id: check-jsonschema-renovate
+        name: check-jsonschema (Renovate)
+        entry: check-jsonschema --builtin-schema vendor.renovate
+        language: system
+        files: (^|/)renovate\.json5?$
+      - id: no-copier-rej
+        name: no leftover copier .rej files
+        entry: found copier rejection files; resolve and delete them
+        language: fail
+        files: \.rej$
       - id: uv-lock
         name: uv lock --check
         entry: uv lock --check
@@ -28,54 +72,20 @@ repos:
         name: ruff format
         entry: uv run ruff format --force-exclude
         language: system
+        exclude: ^template/ # Jinja sources, linted as rendered by the fast tests; their own ruff.toml would apply
         types: [python]
       - id: ruff-check
         name: ruff check
         entry: uv run ruff check --force-exclude --fix --exit-non-zero-on-fix
         language: system
+        exclude: ^template/ # Jinja sources, linted as rendered by the fast tests; their own ruff.toml would apply
         types: [python]
       - id: ast-grep
         name: ast-grep scan (incl. suppression-needs-reason)
         entry: uv run ast-grep scan --error
         language: system
+        exclude: ^template/ # Jinja sources, linted as rendered by the fast tests; their own ruff.toml would apply
         types: [python] # prek passes the files, so the config's excludes apply
-      - id: typos
-        name: typos
-        entry: uv run typos
-        language: system
-        pass_filenames: false
-      - id: actionlint
-        name: actionlint
-        entry: uv run actionlint
-        language: system
-        files: ^\.github/workflows/
-        pass_filenames: false
-      - id: zizmor
-        name: zizmor (workflow security)
-        entry: uv run zizmor .github/workflows # online audits when GH_TOKEN is set (CI); offline otherwise
-        language: system
-        files: ^\.github/workflows/
-        pass_filenames: false
-      - id: hadolint
-        name: hadolint
-        entry: hadolint --config .hadolint.yaml
-        language: system
-        files: (^|/)Dockerfile$
-      - id: check-jsonschema-workflows
-        name: check-jsonschema (GitHub workflows)
-        entry: uv run check-jsonschema --builtin-schema vendor.github-workflows
-        language: system
-        files: ^\.github/workflows/.*\.ya?ml$
-      - id: check-jsonschema-renovate
-        name: check-jsonschema (Renovate)
-        entry: uv run check-jsonschema --builtin-schema vendor.renovate
-        language: system
-        files: (^|/)renovate\.json5?$
-      - id: no-copier-rej
-        name: no leftover copier .rej files
-        entry: found copier rejection files; resolve and delete them
-        language: fail
-        files: \.rej$
       - id: pyrefly
         name: pyrefly
         entry: uv run pyrefly check

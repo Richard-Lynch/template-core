@@ -1,0 +1,360 @@
+"""Layer contracts: every layer, every combination, automatically (plan §3, §10).
+
+- ownership: each rendered path is owned, seeded or example; seeds are written once and carry the
+  seeded header, owned config carries the managed header, and the template never writes a project
+  path;
+- a layer changes only its own directory and its declared `shared` paths;
+- each layer has its CODEOWNERS line; every top-level directory a valid PURPOSE.md; every module a
+  valid MODULE.md; REPO.md matches the answers;
+- every pin has a Renovate manager; the config overlays never replace the base's lists.
+"""
+
+import fnmatch
+import json
+import re
+import subprocess
+import tomllib
+from pathlib import Path
+
+import pathspec
+import pytest
+import yaml
+
+from tests.conftest import Project, params
+from tests.kit.answers import answers
+from tests.kit.docs import assert_docs_check, assert_frontmatter
+from tests.kit.files import load
+from tests.kit.render import TEMPLATE, git, render
+from tests.kit.tiers import layers
+
+ALL = params()
+SEEDED_HEADER = re.compile(r"seeded by template-core", re.IGNORECASE)
+MANAGED_HEADER = "managed by template-core"
+# Owned files that can't carry a header (no comment syntax) or are data rather than config.
+HEADERLESS = {
+    ".claude/settings.json",
+    ".copier-answers.yml",  # copier's own header
+    ".devcontainer/devcontainer-lock.json",  # the devcontainer CLI's format (D83)
+    ".mcp.json",
+    ".github/repo-settings.json",
+    ".github/rulesets/main.json",
+    ".github/rulesets/tags.json",
+    "python/.python-version",
+    "python/sgconfig.yml",
+}
+HEADERLESS_GLOBS = ["python/src/*", "python/tests/*", "python/scaffold/*", "python/astgrep/*"]
+HEADERLESS_GLOBS += [
+    "*/PURPOSE.md"
+]  # the header is a comment inside the frontmatter, checked there
+
+
+class CopierLoader(yaml.SafeLoader):
+    """Reads copier.yml, whose later documents are `!include` lines."""
+
+
+CopierLoader.add_constructor("!include", lambda loader, node: None)
+
+
+def copier_settings() -> dict[str, object]:
+    (settings, *_) = yaml.load_all((TEMPLATE / "copier.yml").read_text(), Loader=CopierLoader)
+    assert isinstance(settings, dict)
+    return settings
+
+
+def rendered_patterns(key: str, project: Project) -> list[str]:
+    patterns = copier_settings()[key]
+    assert isinstance(patterns, list)
+    return [str(p).replace("{{ package_name }}", project.package) for p in patterns]
+
+
+def files(out: Path) -> list[str]:
+    """What the render wrote: the index as it was staged after rendering, else the tree."""
+    if (out / ".git").exists():
+        return sorted(git(out, "ls-files").splitlines())
+    return sorted(
+        str(p.relative_to(out))
+        for p in out.rglob("*")
+        if p.is_file() and ".git" not in p.relative_to(out).parts
+    )
+
+
+def test_seeds_are_written_once() -> None:
+    """S9: each `_skip_if_exists` seed is also excluded on update unless its layer is reseeded."""
+    settings = copier_settings()
+    seeds = settings["_skip_if_exists"]
+    excludes = settings["_exclude"]
+    assert isinstance(seeds, list)
+    assert isinstance(excludes, list)
+    reseed = re.compile(
+        r"\{% if _copier_operation == 'update' and '(\w+)' not in reseed %\}(.+)\{% endif %\}"
+    )
+    guarded = {m[2]: m[1] for e in excludes if (m := reseed.fullmatch(str(e)))}
+    assert set(seeds) == set(guarded), "keep _skip_if_exists and the reseed excludes in step"
+    root_owned: dict[str, str] = {}
+    for name, declared in layers().items():
+        paths = declared.get("root_owned", [])
+        assert isinstance(paths, list)
+        root_owned |= {f"/{path}": name for path in paths}
+    for seed, layer in guarded.items():
+        owner = seed.split("/")[1] if seed.count("/") > 1 else root_owned.get(seed, "core")
+        assert layer == owner, seed
+
+
+def test_every_pattern_is_anchored() -> None:
+    """An unanchored pattern matches at any depth (`README.md` would hit every README)."""
+    settings = copier_settings()
+    for key in ("_exclude", "_skip_if_exists"):
+        patterns = settings[key]
+        assert isinstance(patterns, list)
+        for pattern in patterns:
+            bare = re.sub(r"\{%.*?%\}", "", str(pattern))
+            assert not bare or bare.startswith("/"), f"{key}: {pattern}"
+
+
+def header_problems(project: Project, path: str, seeded: pathspec.PathSpec) -> list[str]:
+    """What is wrong with ``path``'s owner header: examples aren't seeds, seeds and owned say so."""
+    head = "\n".join((project.path / path).read_text().splitlines()[:8])
+    example = (f"python/src/{project.package}/modules/hello/", "python/tests/modules/hello/")
+    seed_files = {s.lstrip("/") for s in rendered_patterns("_skip_if_exists", project)}
+    headerless = path in HEADERLESS or any(fnmatch.fnmatch(path, g) for g in HEADERLESS_GLOBS)
+    if path.startswith(example):
+        return (
+            [f"an example is owned while on, never seeded (S9): {path}"]
+            if seeded.match_file(path)
+            else []
+        )
+    if seeded.match_file(path):
+        named = path in seed_files and Path(path).name != "__init__.py"
+        return (
+            [f"seeded without the seeded header: {path}"]
+            if named and not SEEDED_HEADER.search(head)
+            else []
+        )
+    if not headerless and MANAGED_HEADER not in head:
+        return [f"owned without the managed header: {path}"]
+    return []
+
+
+def project_path_problems(project: Project, path: str) -> list[str]:
+    """The template never writes a project path (plan §3)."""
+    module = re.match(rf"python/src/{re.escape(project.package)}/modules/([^/]+)/", path)
+    found = (
+        [f"writes a project module: {path}"]
+        if module and module[1] not in {"hello", "common"}
+        else []
+    )
+    if path.startswith(("logs/", "data/")) and not path.endswith("/PURPOSE.md"):
+        found.append(f"writes local-only data: {path}")
+    if (
+        path.startswith("docs/")
+        and path != "docs/PURPOSE.md"
+        and not path.startswith("docs/template/")
+    ):
+        found.append(f"writes the project's docs: {path}")
+    if path.startswith(".claude/skills/") and not path.startswith(".claude/skills/template-"):
+        found.append(f"writes a project skill: {path}")
+    return found
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
+def test_ownership(project: Project) -> None:
+    """Every path is owned, seeded or example; headers say which; no project path is written."""
+    seeded = pathspec.GitIgnoreSpec.from_lines(rendered_patterns("_skip_if_exists", project))
+    wrong = [
+        problem
+        for path in files(project.path)
+        for problem in header_problems(project, path, seeded) + project_path_problems(project, path)
+    ]
+    assert not wrong, "\n".join(wrong)
+
+
+def answer_sets() -> list[pytest.ParameterSet]:
+    return [pytest.param(name, id=name) for name in layers()]
+
+
+@pytest.mark.parametrize("layer", answer_sets())
+def test_a_layer_touches_only_its_directory_and_shared(tmp_path: Path, layer: str) -> None:
+    declared = layers()[layer]
+    shared = declared["shared"]
+    assert isinstance(shared, list)
+    every = list(layers())
+    with_layer = render(tmp_path / "on" / "demo-proj", stacks=every)
+    without = render(tmp_path / "off" / "demo-proj", stacks=[s for s in every if s != layer])
+    on, off = set(files(with_layer)), set(files(without))
+    differing = {p for p in on | off if p not in on or p not in off}
+    differing |= {
+        p for p in on & off if (with_layer / p).read_bytes() != (without / p).read_bytes()
+    }
+    allowed = [f"{layer}/*", ".copier-answers.yml", *map(str, shared)]
+    stray = sorted(p for p in differing if not any(fnmatch.fnmatch(p, g) for g in allowed))
+    assert not stray, f"{layer} changes paths it doesn't declare in layer.toml `shared`: {stray}"
+    # A root file the layer owns is declared shared too (it is outside the layer's directory).
+    root_owned = declared.get("root_owned", [])
+    assert isinstance(root_owned, list)
+    assert set(map(str, root_owned)) <= set(map(str, shared))
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
+def test_codeowners_has_a_line_per_layer(project: Project) -> None:
+    lines = (project.path / ".github" / "CODEOWNERS").read_text().splitlines()
+    assert "* @Richard-Lynch" in lines
+    stacks = answers(project.path)["stacks"]
+    assert isinstance(stacks, list)
+    for name, declared in layers().items():
+        assert (f"/{name}/ {declared['owner']}" in lines) is (name in stacks), name
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
+def test_self_describing_docs(project: Project) -> None:
+    """REPO.md, a PURPOSE.md in every top-level directory and a MODULE.md in every module."""
+    out = project.path
+    assert_docs_check(out)  # devkit-core's own check, as `make lint` runs it
+    repo = assert_frontmatter(out / "REPO.md", "repo")
+    assert repo["stacks"] == answers(out)["stacks"]
+    assert_text_markers(out / "REPO.md")
+    for directory in sorted(p for p in out.iterdir() if p.is_dir() and not p.name.startswith(".")):
+        purpose = assert_frontmatter(directory / "PURPOSE.md", "purpose")
+        assert purpose["name"] == directory.name
+        if purpose["committed"] is False:
+            assert ignored(out, f"{directory.name}/anything"), directory.name
+            assert not ignored(out, f"{directory.name}/PURPOSE.md"), directory.name
+    for module in sorted(out.glob("python/src/*/modules/*/")):
+        meta = assert_frontmatter(module / "MODULE.md", "module")
+        assert meta["name"] == module.name
+        served = {p.stem for p in (module / "adapters").glob("*.py")} & {"rest", "mcp"}
+        interfaces = meta["interfaces"]
+        assert isinstance(interfaces, list)
+        assert set(interfaces) == served, module.name
+
+
+def assert_text_markers(path: Path) -> None:
+    text = path.read_text()
+    start, end = text.index("<!-- dk:index:start -->"), text.index("<!-- dk:index:end -->")
+    assert start < end
+
+
+def ignored(out: Path, path: str) -> bool:
+    """Whether git ignores ``path`` in ``out`` (it needn't exist)."""
+    check = ["git", "check-ignore", "--no-index", "-q", path]
+    return subprocess.run(check, cwd=out, check=False).returncode == 0
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
+def test_config_overlays_extend_the_base(project: Project) -> None:
+    """S10: the seeded overlays extend the owned bases and never replace their lists."""
+    if not project.python:
+        pytest.skip("no python stack")
+    python = project.path / "python"
+    ruff = tomllib.loads((python / "ruff.toml").read_text())
+    assert ruff["extend"] == "ruff.base.toml"
+    lint = ruff.get("lint", {})
+    banned = {"select", "per-file-ignores"} & (set(ruff) | set(lint))
+    banned |= {"banned-api"} & set(lint.get("flake8-tidy-imports", {}))
+    assert not banned, (
+        f"ruff.toml replaces the base's {banned}: use extend-select, extend-per-file-ignores"
+    )
+    assert tomllib.loads((python / "pyrefly.toml").read_text())["extends"] == "pyrefly.base.toml"
+    deptry = tomllib.loads((python / "pyproject.toml").read_text())["tool"]["deptry"]
+    assert deptry["known_first_party"] == [project.package]
+    base = tomllib.loads((python / "ruff.base.toml").read_text())
+    decorators = base["lint"]["pep8-naming"]["classmethod-decorators"]
+    assert "pydantic.model_validator" not in decorators  # friction #7
+
+
+def pinned_lines(root: Path, paths: list[str]) -> list[tuple[str, int, str]]:
+    found = []
+    for rel in paths:
+        path = root / rel
+        # Lock files and Renovate's own config only name pins; docs only describe them.
+        if (
+            not path.is_file()
+            or path.suffix in {".lock", ".md"}
+            or path.name.endswith("-lock.json")
+        ):
+            continue
+        if path.name == "renovate.json5":
+            continue
+        lines = path.read_text(errors="replace").splitlines()
+        for number, line in enumerate(lines):
+            if "@sha256:" in line or re.search(r"@[0-9a-f]{40}\b", line) or "# renovate:" in line:
+                following = lines[number + 1] if number + 1 < len(lines) else ""
+                found.append((rel, number + 1, line + "\n" + following))
+    return found
+
+
+def manager(rel: str, lines: str) -> str | None:
+    """Which Renovate manager keeps this pin current, or None."""
+    line, following = lines.split("\n", 1)
+    name = Path(rel).name
+    docker, renovate = name.startswith("Dockerfile"), "# renovate:" in line
+    managers = {
+        "dockerfile": docker and "@sha256:" in line and line.startswith("FROM "),
+        "github-actions": "workflows" in rel and re.search(r"uses: \S+@[0-9a-f]{40}", line),
+        "pep621 (a git dependency, locked in uv.lock)": name.startswith("pyproject.toml")
+        and re.search(r"@ git\+https://\S+@[0-9a-f]{40}", line),
+        "config-renovate ARG manager": docker
+        and renovate
+        and re.match(r"ARG \w+_VERSION=", following),
+        "git-tags digest (renovate.json5)": docker
+        and renovate
+        and "datasource=git-tags" in line
+        and re.match(r"ARG \w+_REF=[0-9a-f]{40}$", following),
+        "copier constant (renovate.json5)": renovate
+        and "default:" in line
+        and re.match(r"copier(\.[\w-]+)?\.ya?ml$", name),
+    }
+    return next((found for found, matches in managers.items() if matches), None)
+
+
+def test_every_pin_has_a_renovate_manager(tmp_path: Path) -> None:
+    """Every digest, SHA or `# renovate:` pin in this repo and in an all-on render has a manager."""
+    tracked = [
+        p
+        for p in git(TEMPLATE, "ls-files").split("\n")
+        if p and not p.startswith(("docs/design/", "tests/"))  # tests only describe pins
+    ]
+    out = render(tmp_path / "demo-proj", interfaces=["rest", "mcp", "cli"], has_docs=True)
+    pins = [*pinned_lines(TEMPLATE, tracked), *pinned_lines(out, files(out))]
+    assert pins
+    unmanaged = [f"{rel}:{number}" for rel, number, lines in pins if manager(rel, lines) is None]
+    assert not unmanaged, f"pins no Renovate manager updates: {unmanaged}"
+    config = load(TEMPLATE / "renovate.json5")
+    assert isinstance(config, dict)
+    patterns = config["github-actions"]["managerFilePatterns"]
+    workflow = "template/.github/workflows/{% if x %}docs.yml{% endif %}.jinja"
+    assert any(re.search(p.strip("/"), workflow) for p in patterns)
+    managed = {p for m in config["customManagers"] for p in m["managerFilePatterns"]}
+    for path in (
+        "template/python/copier.python.yml",
+        "template/copier.core.yml",
+        ".devcontainer/Dockerfile",
+        "template/.devcontainer/Dockerfile",
+    ):
+        assert any(re.search(p.strip("/"), path) for p in managed), path
+
+
+def test_the_devcontainer_lock_has_a_renovate_manager() -> None:
+    """The committed feature lock (D83) is matched whole: Renovate rewrites version, digest and
+    integrity together, and with nothing new its rewrite is the file's own text."""
+    config = load(TEMPLATE / "renovate.json5")
+    assert isinstance(config, dict)
+    lock_manager = next(m for m in config["customManagers"] if "lock" in m["description"])
+    pattern = re.compile(lock_manager["matchStrings"][0].replace("(?<", "(?P<"))
+    locks = (
+        ".devcontainer/devcontainer-lock.json",
+        "template/.devcontainer/devcontainer-lock.json",
+    )
+    for rel in locks:
+        assert any(re.search(p.strip("/"), rel) for p in lock_manager["managerFilePatterns"]), rel
+        text = (TEMPLATE / rel).read_text()
+        found = list(pattern.finditer(text))
+        assert len(found) == len(json.loads(text)["features"]), rel
+        for match in found:
+            pin = match.groupdict()
+            rewrite = (
+                lock_manager["autoReplaceStringTemplate"]
+                .replace("{{{newValue}}}", pin["currentValue"])
+                .replace("{{{depName}}}", pin["depName"])
+                .replace("{{{newDigest}}}", pin["currentDigest"])
+            )
+            assert rewrite == match.group(0), rel

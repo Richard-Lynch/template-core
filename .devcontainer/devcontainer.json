@@ -1,21 +1,18 @@
-// Same image as every generated repo: the Dockerfile's `dev` stage (kept identical by tests/test_repo.py),
-// plus the host's docker daemon for `make e2e` (node, for the devcontainer CLI, comes from uv.lock), which builds the rendered projects' devcontainers.
-// The checkout is mounted at its host path, and the e2e renders inside it, so the nested devcontainers'
-// bind mounts name paths the host daemon can see.
+// template-core's own devcontainer: the dev service of compose.yaml, the same image as every generated
+// repo (.devcontainer/Dockerfile, kept identical by tests/test_repo.py), plus the host's docker daemon
+// for `make e2e`, which builds the rendered projects' devcontainers (node, for the devcontainer CLI,
+// comes from uv.lock).
 {
-  "name": "template-python-app",
-  "build": { "dockerfile": "../Dockerfile", "context": "..", "target": "dev" },
-  "workspaceMount": "source=${localWorkspaceFolder},target=${localWorkspaceFolder},type=bind",
+  "name": "template-core",
+  "dockerComposeFile": ["../compose.yaml"],
+  "service": "dev",
   "workspaceFolder": "${localWorkspaceFolder}",
+  "initializeCommand": "python3 tools/dev.py env",
+  "shutdownAction": "stopCompose",
   "remoteUser": "dev",
   "features": {
     "ghcr.io/devcontainers/features/docker-outside-of-docker:1": { "moby": false }
   },
-  "mounts": [
-    "source=venv-${devcontainerId},target=/opt/venv,type=volume",
-    "source=uv-cache,target=/cache/uv,type=volume"
-  ],
-  "containerEnv": { "CHECKOUT_ID": "${devcontainerId}" },
   "postCreateCommand": "make setup",
   "customizations": {
     "vscode": {

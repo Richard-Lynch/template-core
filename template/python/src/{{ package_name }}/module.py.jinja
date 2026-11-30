@@ -1,0 +1,44 @@
+"""What a module hands the composition root: its interfaces over one use-case port (D64).
+
+managed by template-core.
+"""
+
+import re
+from dataclasses import dataclass
+
+{% if 'rest' in interfaces %}from fastapi import APIRouter
+{% endif %}{% if 'mcp' in interfaces %}from fastmcp import FastMCP
+{% endif %}
+NAME = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*")
+
+
+@dataclass(frozen=True)
+class Module:
+    """One group of related capabilities, served over each of the app's interfaces.
+{% if 'rest' in interfaces %}
+    ``main.py`` serves ``router`` under ``/api/<name>``.
+{%- endif %}
+{%- if 'mcp' in interfaces %}
+    ``main.py`` mounts ``mcp`` under the namespace ``<name>``: a tool ``t`` is ``<name>_t``.
+{%- endif %}
+{%- if 'rest' in interfaces and 'mcp' in interfaces %}
+    Each route and its tool share a function name (``tests/test_app.py`` checks the pairing).
+{%- endif %}
+    """
+
+    name: str
+    """snake_case: the URL segment and the MCP tool prefix."""
+    description: str
+    """One sentence for clients: what this module is for."""
+{%- if 'rest' in interfaces %}
+    router: APIRouter
+{%- endif %}
+{%- if 'mcp' in interfaces %}
+    mcp: FastMCP
+{%- endif %}
+
+    def __post_init__(self) -> None:
+        """Reject a name that is not valid everywhere it is used."""
+        if NAME.fullmatch(self.name) is None:
+            msg = f"module name {self.name!r} must be snake_case: {NAME.pattern}"
+            raise ValueError(msg)

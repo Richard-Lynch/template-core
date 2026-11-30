@@ -1,0 +1,32 @@
+"""Outbound HTTP: every client is built here, so each gets a timeout and the same headers (D17)."""
+
+import httpx2
+
+from {{ package_name }} import __version__
+
+DEFAULT_TIMEOUT = httpx2.Timeout(10.0, connect=5.0)
+USER_AGENT = f"{{ project_name }}/{__version__}"
+
+
+def make_client(
+    base_url: str,
+    *,
+    timeout: httpx2.Timeout = DEFAULT_TIMEOUT,
+    transport: httpx2.AsyncBaseTransport | None = None,
+) -> httpx2.AsyncClient:
+    """Return an async client for ``base_url`` with an explicit timeout and this app's User-Agent.
+
+    Args:
+        base_url: Prefix for every request path.
+        timeout: Connect/read/write/pool timeouts; never unbounded.
+        transport: Override the transport, e.g. ``httpx2.MockTransport`` in tests.
+
+    Returns:
+        A client; use it as an async context manager so connections are closed.
+    """
+    return httpx2.AsyncClient(
+        base_url=base_url,
+        timeout=timeout,
+        transport=transport,
+        headers={"User-Agent": USER_AGENT},
+    )

@@ -1,0 +1,37 @@
+# The python layer's declaration: only what copier and a render can't tell (plan.md §4).
+# Owned, seeded and example files come from copier.yml; targets from `make help`. The tests
+# (tests/kit/tiers.py) combine `axes` into the single, all-but-one, pairwise and all tiers.
+name = "python"
+owner = "@Richard-Lynch"
+requires = []
+# Paths outside python/ this layer may write (contract-tested: nothing else outside python/ changes
+# when the layer is switched on).
+shared = [
+  ".claude/settings.json",
+  ".devcontainer/devcontainer-lock.json",
+  ".devcontainer/devcontainer.json",
+  ".github/CODEOWNERS",
+  ".github/repo-settings.json",
+  ".github/rulesets/main.json",
+  ".github/workflows/ci.yml",
+  ".github/workflows/docs.yml",
+  ".github/workflows/release.yml",
+  ".mcp.json",
+  "AGENTS.md",
+  "README.md",
+  "REPO.md",
+  "compose.yaml",
+  "docs/template/python.md",
+  "renovate.json5",
+]
+# Root files that belong to this layer (seeded or owned by it, not by the core).
+root_owned = [".devcontainer/devcontainer-lock.json"] # an app's docker-outside-of-docker pin
+
+# The values the tiers combine. A multiselect question lists its flags (each one on or off); any
+# other question lists its values.
+[axes]
+kind = ["app", "library"]
+interfaces = ["rest", "mcp", "cli"]
+features = ["data"]
+has_docs = [true, false]
+python_example = [true, false]

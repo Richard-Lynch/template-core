@@ -4,6 +4,18 @@ The template's releases: `v*` tags on main. Generated repos move to one with
 `make update VERSION=vX.Y.Z`. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by their tags' commits.
 
+## [Unreleased]
+
+v2.0.0, a breaking release (Q27: one major bump, no v1.x steps). Its notes are written when it
+is cut; until then the design is [docs/design/template-core/](docs/design/template-core/) and
+[DECISIONS.md](DECISIONS.md) (D69 onwards). Generated repos regenerate or take it with
+`make update VERSION=v2.0.0`.
+
+- **Layered stacks:** the core at the root, each stack in its own directory (`python/`).
+- **Behaviour from devkit-core's `dk`**, pinned by commit in the dev image.
+- **Hex modules** with an `application/` layer: domain < ports < application < adapters (Q28).
+- **The #33 hook fix** (v1.2.3) carries over: hooks bridge into the committing checkout.
+
 ## [1.2.3] - 2026-11-30
 
 ### Fixed

@@ -1,0 +1,4 @@
+# The template's sources hold the generated repos' own prek configs: not projects of this repo.
+template/
+.render/
+.e2e/

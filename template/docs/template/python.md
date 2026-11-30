@@ -1,0 +1,107 @@
+# Python patterns (template-core)
+
+<!-- managed by template-core: updated with the template; put your own notes elsewhere in docs/. -->
+
+Patterns the python stack's strict config (Ruff `ALL`, Pyrefly, pytest `filterwarnings = error`)
+leads to, with the fix that passes the gate. Each comes from a real project's friction log.
+
+## Tuning the tool config
+
+Every tool has a template-owned base and a project-owned overlay in `python/`:
+
+| Tool          | Base (template)          | Yours                                                                                      |
+| ------------- | ------------------------ | ------------------------------------------------------------------------------------------ |
+| Ruff          | `ruff.base.toml`         | `ruff.toml` (`extend`): `[lint] extend-select`, `ignore`, `[lint.extend-per-file-ignores]` |
+| Pyrefly       | `pyrefly.base.toml`      | `pyrefly.toml` (`extends`): `[errors]` merges key by key, `[[sub-config]]` per path        |
+| pytest        | `pytest.toml`            | `tests/conftest.py` `pytest_configure`: markers and warning filters                        |
+| coverage      | `.coveragerc.toml`       | none: the floor is the template's                                                          |
+| deptry        | none                     | `[tool.deptry]` in `pyproject.toml`                                                        |
+| typos         | `typos.base.toml` (root) | `_typos.toml` (root)                                                                       |
+| import-linter | `importlinter.base.ini`  | `.importlinter`                                                                            |
+
+Never put `select`, `per-file-ignores` or `banned-api` in `ruff.toml`: they replace the base's lists
+instead of adding to them (template-core's tests keep the seeded file free of them).
+
+## Runtime imports and `TYPE_CHECKING` (D25)
+
+Ruff's `TC` rules are off. FastAPI, FastMCP and pydantic read annotations at runtime, and on Python
+3.14 (lazy annotations) `TC` would move their imports under `if TYPE_CHECKING:` and break them. Use
+`TYPE_CHECKING` only for an import that is truly annotation-only _and_ never read at runtime (a
+type used only in a plain function's signature), and only to break an import cycle:
+
+```python
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from mypackage.modules.notes.domain.models import Note  # cycle: models imports this module
+
+
+def title(note: "Note") -> str:
+    return note.title
+```
+
+Never for a pydantic field type, a FastAPI parameter or a FastMCP tool argument.
+
+## Mutable defaults on pydantic models (RUF012)
+
+RUF012 flags a mutable class attribute without `ClassVar`. A _direct_ `BaseModel` subclass is exempt,
+but a model that inherits through your own base class is not, and the rule fires on its list or
+dict defaults. Use `Field(default_factory=...)` (or `Field(default=...)` for an immutable tuple):
+
+```python
+class Tagged(MyBase):
+    tags: list[str] = Field(default_factory=list)
+    roles: tuple[str, ...] = Field(default=())
+```
+
+`ClassVar` would be wrong here: it removes the field from the model.
+
+## Generic pydantic models: keep them static
+
+Parametrize generic models with concrete types at module level (`Page[Note]`), not inside
+functions or from runtime values. Pyrefly checks the static form, pydantic caches one class per
+parametrization, and the OpenAPI schema names stay stable. A dynamic `Page[type(x)]` defeats all
+three.
+
+## Pyrefly and pydantic: the known limits
+
+- Pyrefly understands `BaseModel` fields, `Field(...)`, validators and `model_validate`.
+- It cannot see fields a `model_validator(mode="before")` invents: validate the input type instead.
+- `Annotated` constraints (`Field(min_length=1)`) are runtime-only: tests prove them (hypothesis).
+- A false positive is suppressed with the rule name and a reason, never blanket:
+  `# pyrefly: ignore[bad-argument-type] pydantic coerces str to datetime here`.
+
+Track upstream before suppressing: `make upgrade` often fixes it. ty replaces Pyrefly when it is
+stable (D8).
+
+## Validators: `field_validator` is a classmethod, `model_validator` may not be
+
+Ruff's `classmethod-decorators` lists only `pydantic.field_validator` (#7): a
+`model_validator(mode="after")` takes `self`, so naming its first argument `cls` would be wrong.
+
+## Hypothesis profiles
+
+`tests/conftest.py` registers three: `standard` (the default, 100 examples), `quick` (10) and
+`thorough` (1000), all without a deadline. Choose one on the command line, never from the
+environment (tests can't read `os.environ`):
+
+```bash
+make test ARGS="--hypothesis-profile=thorough"
+```
+
+## When `make test` fails
+
+pytest prints its short summary (`-ra`, short tracebacks) last, after a coverage table that lists
+only the files missing lines. Under xdist with pytest-randomly, a test that depends on another's
+side effect (a registry filled at import, structlog configured by an earlier test) fails only in
+some orders: rerun serially with the seed it printed (`ARGS="-n0 --randomly-seed=<n>"`) and
+reset the shared state in a fixture, as `fresh_structlog` does.
+
+## Module boundaries
+
+Each module is `domain/` (the models), `ports/` (`inbound.py`, the async use cases;
+`outbound.py`, the driven ports), `application/` (the service: it implements `inbound.py` over
+`outbound.py`) and `adapters/` (the interfaces over the inbound port, and the real driven ports).
+import-linter enforces domain < ports < application < adapters and a framework-free domain and
+application; `make deps` enforces `depends_on` and "through ports". Adapters take the inbound
+port, never the service: `module.py` wires the service to them.

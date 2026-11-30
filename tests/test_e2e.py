@@ -1,8 +1,9 @@
-"""Render a project, build its devcontainer and run its gate exactly as CI does.
+"""Render a project, build its compose devcontainer and run its gate exactly as CI does.
 
 Slow (image builds + dependency installs). Needs a docker daemon and node: `make e2e` in this
-repo's devcontainer has both. Renders under the pytest basetemp (`.e2e/` in the checkout; see the
-justfile).
+repo's devcontainer has both. Renders under the pytest basetemp (`.e2e/` in the checkout, so the
+nested devcontainers' bind mounts name paths the host daemon can see). Every rendered checkout is
+taken down with `make clean`, and nothing it made may be left in Docker.
 """
 
 import json
@@ -16,64 +17,16 @@ from pathlib import Path
 
 import pytest
 
-from tests.conftest import git, render
+from tests.kit.docker import CI_ENV, Devcontainer, assert_cleaned, host, host_env
+from tests.kit.gate import WARNING, assert_no_diff
+from tests.kit.render import TemplateRepo, commit, git, render, update
 
 pytestmark = pytest.mark.e2e
 
-DEVCONTAINER_CLI = ["npx", "--yes", "@devcontainers/cli@0.91.0"]
-CI_ENV = ["--remote-env", "CI=true", "--remote-env", "UV_LOCKED=1"]
-# A green gate must also be a quiet one: any tool's warning line fails the e2e.
-WARNING = re.compile(r"^.*\b(warn|warning|deprecat\w*)\b.*$", re.IGNORECASE | re.MULTILINE)
-
-
-class Devcontainer:
-    """Drives one project's devcontainer through the devcontainer CLI, as devcontainers/ci does."""
-
-    def __init__(self, workspace: Path) -> None:
-        self.workspace = workspace
-        self.container_ids: set[str] = set()
-
-    def up(self, *extra: str) -> None:
-        out = self._cli(
-            "up",
-            "--workspace-folder",
-            str(self.workspace),
-            "--remove-existing-container",
-            *extra,
-        )
-        # The image build and postCreate (`make setup`) are held to the gate's no-warnings bar.
-        found = [m.group(0) for m in WARNING.finditer(out)]
-        assert not found, "devcontainer up:\n" + "\n".join(found)
-        outcome = next(line for line in reversed(out.splitlines()) if line.startswith("{"))
-        self.container_ids.add(json.loads(outcome)["containerId"])
-
-    def exec(self, *command: str) -> str:
-        return self._cli("exec", "--workspace-folder", str(self.workspace), *CI_ENV, *command)
-
-    def remove(self) -> None:
-        """`make clean` on the host, as a person would: nothing this checkout made may remain."""
-        host(self.workspace, "make", "clean")
-        assert_cleaned(self.workspace)
-
-    @staticmethod
-    def _cli(*args: str) -> str:
-        # stdin stays open (a pipe nobody writes) until the command ends. Under
-        # docker-outside-of-docker with a root-owned socket (Docker Desktop), the feature proxies it
-        # through socat, which closes the exec stream soon after stdin hits EOF: output is cut and
-        # the command keeps running.
-        with subprocess.Popen(
-            [*DEVCONTAINER_CLI, *args],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-        ) as proc:
-            assert proc.stdout is not None
-            output = proc.stdout.read()
-            returncode = proc.wait()
-        if returncode != 0:
-            pytest.fail(f"devcontainer {args[0]} failed:\n{output[-12000:]}")
-        return output
+ANSWERS: dict[str, dict[str, object]] = {
+    "app": {"kind": "app", "interfaces": ["rest", "mcp", "cli"]},
+    "library": {"kind": "library", "features": ["data"]},
+}
 
 
 @pytest.fixture
@@ -83,28 +36,26 @@ def workspace(
     """A rendered project, committed, with its lock created by the developer flow."""
     kind = request.param
     name = f"e2e-{kind}"
-    out = render(tmp_path_factory.mktemp(kind) / name, project_name=name, kind=kind)
-    git(out, "init", "--quiet")
-    git(out, "add", "-A")
-    git(out, "commit", "--quiet", "-m", "copier copy")
+    # From a released template repo, as a real project is, so the app can take a copier update.
+    template = TemplateRepo.snapshot(tmp_path_factory.mktemp("template") / "template-core")
+    out = render(
+        tmp_path_factory.mktemp(kind) / name,
+        ANSWERS[kind],
+        template=template.path,
+        vcs_ref="v1.0.0",
+        project_name=name,
+    )
+    commit(out, "copier copy")
     dc = Devcontainer(out)
     try:
-        dc.up()  # developer flow: postCreate `make setup` creates uv.lock
-        assert (out / "uv.lock").is_file()
+        dc.up()  # developer flow: postCreate `make setup` creates python/uv.lock
+        # ...and nothing else: the committed devcontainer-lock.json is left as it is (D83).
+        assert git(out, "status", "--porcelain") == "?? python/uv.lock\n"
         # `make setup` installed the hooks, which run inside the container: commit from there.
         dc.exec("git", "add", "-A")
-        dc.exec(
-            "git",
-            "-c",
-            "user.name=t",
-            "-c",
-            "user.email=t@example.com",
-            "commit",
-            "--quiet",
-            "-m",
-            "lock",
-        )
-        dc.up(*CI_ENV)  # CI flow: postCreate under UV_LOCKED=1
+        identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
+        dc.exec("git", *identity, "commit", "--quiet", "-m", "lock")
+        dc.up("--remove-existing-container", *CI_ENV)  # CI flow: postCreate under UV_LOCKED=1
         yield out
     finally:
         dc.remove()
@@ -116,60 +67,13 @@ def gate(dc: Devcontainer) -> None:
         output = dc.exec("make", target)
         found = [m.group(0) for m in WARNING.finditer(output)]
         assert not found, f"make {target}:\n" + "\n".join(found)
-    assert_clean(dc.workspace)
-
-
-def assert_clean(out: Path) -> None:
-    """The gate must not rewrite tracked files (a formatter or lock change would hide a failure)."""
-    assert git(out, "status", "--porcelain", "--untracked-files=no") == ""
-
-
-def assert_cleaned(folder: Path) -> None:
-    """No container, image or venv volume made for ``folder`` is left in Docker."""
-
-    def docker(*argv: str) -> list[str]:
-        return subprocess.run(
-            ["docker", *argv], capture_output=True, text=True, check=True
-        ).stdout.split()
-
-    assert (
-        docker("ps", "--all", "--quiet", "--filter", f"label=devcontainer.local_folder={folder}")
-        == []
-    )
-    assert (
-        docker("images", "--quiet", "--filter", f"label=template-python-app.checkout={folder}")
-        == []
-    )
-
-
-def host_env() -> dict[str, str]:
-    """A host shell's environment: outside any devcontainer, so tools/dev.py bridges into one."""
-    return {k: v for k, v in os.environ.items() if k != "IN_DEVCONTAINER"}
-
-
-def host(workspace: Path, *argv: str, ok: bool = True) -> str:
-    """Run a command as on the host; it must succeed (or, with ``ok=False``, fail). stdin stays
-    open (see Devcontainer._cli)."""
-    with subprocess.Popen(
-        argv,
-        cwd=workspace,
-        env=host_env(),
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-    ) as proc:
-        assert proc.stdout is not None
-        output = proc.stdout.read()
-        returncode = proc.wait()
-    assert (returncode == 0) is ok, f"{argv} exited {returncode}:\n{output[-8000:]}"
-    return output
+    assert_no_diff(dc.workspace)
 
 
 IDENTITY = ("-c", "user.name=t", "-c", "user.email=t@example.com")
 CLEAN = '"""Scratch."""\n\nX = 1\n'
 UNUSED_IMPORT = '"""Scratch."""\n\nimport os\n\nX = 1\n'
-RUFF_FAILED = re.compile(r"^ruff check\.+Failed$", re.MULTILINE)
+RUFF_FAILED = re.compile(r"^\s*ruff check\.+Failed$", re.MULTILINE)  # indented under its project
 
 
 def assert_hooks_rejected(output: str) -> None:
@@ -212,18 +116,8 @@ def mcp_session(
     return replies
 
 
-@pytest.mark.parametrize("workspace", ["app"], indirect=True)
-def test_app(workspace: Path) -> None:
-    dc = Devcontainer(workspace)
-    gate(dc)
-
-    # CI's smoke job: docker-outside-of-docker builds the prod image and probes it.
-    smoke = dc.exec("make", "smoke")
-    assert "healthz: healthy" in smoke
-    assert "mcp: {" in smoke
-
-    # Claude Code's view (O16): the committed stdio bridge starts this checkout's server and proxies
-    # MCP over stdin/stdout, with no host port involved.
+def check_mcp_bridge(workspace: Path) -> None:
+    """Claude Code's view (O16): `.mcp.json` starts this checkout's server and proxies stdio."""
     initialize = {
         "jsonrpc": "2.0",
         "id": 1,
@@ -247,10 +141,25 @@ def test_app(workspace: Path) -> None:
     )
     server = replies[1]["result"]
     assert isinstance(server, dict)
+    # serverInfo is the stdio proxy's (`fastmcp run`); the app's own name and version are checked by
+    # the project's test_app.py over /mcp.
     assert "- hello_*: " in server["instructions"]  # the app's module list, through the proxy
     result = replies[2]["result"]
     assert isinstance(result, dict)
     assert result["structuredContent"]["text"] == "Ada"
+
+
+@pytest.mark.parametrize("workspace", ["app"], indirect=True)
+def test_app(workspace: Path) -> None:
+    dc = Devcontainer(workspace)
+    gate(dc)
+
+    # CI's smoke job: docker-outside-of-docker builds the prod image (python/Dockerfile).
+    smoke = dc.exec("make", "smoke")
+    assert "healthz: healthy" in smoke
+    assert "mcp: {" in smoke
+
+    check_mcp_bridge(workspace)
 
     # `make` on the host runs the target in the devcontainer; `make urls` finds the published ports.
     assert "the gate: everything CI checks" in host(workspace, "make")  # `make` alone = help
@@ -259,18 +168,44 @@ def test_app(workspace: Path) -> None:
     # `make module` on the host (D64): the bridge carries NAME and DESCRIPTION verbatim into the
     # devcontainer, copier renders the module, and the gate still passes with no warnings.
     host(workspace, "make", "module", "NAME=probe_notes", "DESCRIPTION=It's $0: free.")
-    module = workspace / "src" / "e2e_app" / "modules" / "probe_notes" / "module.py"
+    module = workspace / "python" / "src" / "e2e_app" / "modules" / "probe_notes" / "module.py"
     assert 'DESCRIPTION = "It\'s $0: free."' in module.read_text()
     git(workspace, "add", "-A")
     git(workspace, "commit", "--quiet", "--no-verify", "-m", "add probe_notes")
     gate(dc)
+
+    # `make example-off`'s steps (D84), then the whole gate: nothing may still import hello. copier
+    # runs here, not in the app's devcontainer, which doesn't mount the template repo.
+    update(workspace, {"python_example": False}, vcs_ref="v1.0.0")
+    dc.exec("dk", "module", "remove", "hello")
+    assert not (workspace / "python" / "src" / "e2e_app" / "modules" / "hello").exists()
+    commit(workspace, "example off")
+    gate(dc)
+
+
+@pytest.mark.parametrize("workspace", ["app"], indirect=True)
+def test_a_changed_config_rebuilds_the_dev_container(workspace: Path) -> None:
+    """The staleness guard (S1b): after an update changes compose.yaml, the next host `make`
+    recreates the dev container from the new config, with no `make up` in between."""
+    dc = Devcontainer(workspace)
+    before = dc.label("config_hash")
+    compose = workspace / "compose.yaml"
+    compose.write_text(compose.read_text() + "# a template update\n")
+    commit(workspace, "a template update")
+
+    output = host(workspace, "make", "help")
+
+    assert "recreating the dev container (its config changed)" in output
+    after = dc.label("config_hash")
+    assert after != before
+    assert after in (workspace / ".env").read_text()
 
 
 @pytest.mark.parametrize("workspace", ["app"], indirect=True)
 def test_host_commits_and_worktrees_run_their_own_checkouts_hooks(workspace: Path) -> None:
     # A commit on the host runs the hooks in the devcontainer against what is being committed: the
     # index git stages into for `commit -a` (index.lock) and `commit <paths>` (a temporary one).
-    scratch = workspace / "src" / "e2e_app" / "scratch.py"
+    scratch = workspace / "python" / "src" / "e2e_app" / "scratch.py"
     scratch.write_text(CLEAN)
     host(workspace, "git", "add", str(scratch))
     host(workspace, "git", *IDENTITY, "commit", "--quiet", "-m", "scratch")
@@ -280,13 +215,14 @@ def test_host_commits_and_worktrees_run_their_own_checkouts_hooks(workspace: Pat
     host(workspace, "git", *IDENTITY, "commit", "--quiet", "-am", "commit -a")
     scratch.write_text(CLEAN + "Y = 3\n")
     host(workspace, "git", *IDENTITY, "commit", "--quiet", "-m", "commit <paths>", str(scratch))
-    assert_clean(workspace)
+    assert_no_diff(workspace)
 
     # Each worktree gets its own devcontainer, with working git and its own hooks.
     worktree = workspace.parent / "e2e-app-worktree"
     git(workspace, "worktree", "add", "--quiet", "-b", "feature", str(worktree))
     try:
-        branch = host(worktree, "python3", "tools/dev.py", "run", "git", "branch", "--show-current")
+        argv = ["python3", "tools/dev.py", "run", "git", "branch", "--show-current"]
+        branch = host(worktree, *argv)
         assert branch.strip().splitlines()[-1] == "feature"  # after `devcontainer up` progress
         ids = {
             folder: subprocess.run(
@@ -309,14 +245,14 @@ def test_host_commits_and_worktrees_run_their_own_checkouts_hooks(workspace: Pat
         # Claude Code points the *shared* core.hooksPath at the main checkout's hooks when it makes
         # a worktree: they must still check the worktree's own staged changes, in its container.
         git(workspace, "config", "core.hooksPath", str(workspace / ".githooks"))
-        scratch = worktree / "src" / "e2e_app" / "scratch.py"
+        scratch = worktree / "python" / "src" / "e2e_app" / "scratch.py"
         scratch.write_text(UNUSED_IMPORT)
         host(worktree, "git", "add", str(scratch))
         assert_hooks_rejected(host(worktree, "git", *IDENTITY, "commit", "-m", "bad", ok=False))
         scratch.write_text(CLEAN)
         host(worktree, "git", "add", str(scratch))
         host(worktree, "git", *IDENTITY, "commit", "--quiet", "-m", "clean")
-        assert_clean(workspace)  # the main checkout's files were never touched
+        assert_no_diff(workspace)  # the main checkout's files were never touched
     finally:
         host(worktree, "make", "clean")
         assert_cleaned(worktree)
@@ -328,9 +264,10 @@ def test_library(workspace: Path) -> None:
     gate(dc)
     dc.exec("make", "test-on", "PYTHON=3.13")
     dc.exec("make", "build")
-    built = sorted(p.suffix for p in (workspace / "dist").iterdir() if p.name != ".gitignore")
+    dist = workspace / "python" / "dist"
+    built = sorted(p.suffix for p in dist.iterdir() if p.name != ".gitignore")
     assert built == [".gz", ".whl"]
-    assert "First release of e2e-library" in dc.exec("python3", "tools/release.py", "notes")
+    assert "First release of e2e-library" in dc.exec("dk", "python", "release", "notes")
 
     # Versioned docs, as CI's docs job builds them (it pushes gh-pages; here it stays local).
     identity = [
@@ -345,7 +282,7 @@ def test_library(workspace: Path) -> None:
     # The API-break check: nothing to compare before a release, a breaking change after one.
     assert "no release tag yet" in dc.exec("make", "api-check")
     git(workspace, "tag", "v0.1.0")
-    data = workspace / "src" / "e2e_library" / "data.py"
+    data = workspace / "python" / "src" / "e2e_library" / "data.py"
     data.write_text(
         data.read_text().replace(
             "**frames: pl.DataFrame", "*, strict: bool, **frames: pl.DataFrame"

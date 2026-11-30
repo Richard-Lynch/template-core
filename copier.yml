@@ -1,91 +1,132 @@
-_min_copier_version: "9.19" # = the devcontainer image's copier; scaffold/module needs the same
-_subdirectory: template
+# template-core: one copier template for every repo, a core plus stacks (docs/design/template-core/).
+# The template's tree (template/) mirrors the generated repo: the core at its root, each stack in a
+# plain directory, switched on or off by the Jinja-rendered `_exclude` below. Questions live with
+# their layer and are included, core first.
 # Keep the template free of _tasks, _migrations and _jinja_extensions (D23): the Mend-hosted
 # Renovate app can then run `copier update` without --trust.
+_min_copier_version: "9.19" # = the devcontainer image's copier; python/scaffold/module needs the same
+_subdirectory: template
 
-# --- fleet-wide constants: not asked, not stored, change with the template (D22) ---
-github_owner:
-  type: str
-  default: Richard-Lynch
-  when: false
-workflows_repo:
-  type: str
-  default: workflows-python # reusable workflows, called by tag
-  when: false
-workflows_ref:
-  type: str
-  default: v2 # their major tag
-  when: false
-renovate_repo:
-  type: str
-  default: config-renovate # shared Renovate presets
-  when: false
-cooldown_days:
-  type: int
-  default: 7 # uv exclude-newer AND renovate minimumReleaseAge (D2)
-  when: false
-library_pythons:
-  type: yaml
-  default: ["3.13", "3.14", "3.15"] # SPEC 0 window; bump each October (D16)
-  when: false
-library_dev_python:
-  type: str
-  default: "3.14" # .python-version for libraries: the devcontainer interpreter
-  when: false
-coverage_floor:
-  type: int
-  default: 95
-  when: false
+# Every pattern is anchored with `/` (gitignore matching: an unanchored `README.md` would hit every
+# README). With `_exclude` set, copier's own defaults no longer apply, so they come first.
+_exclude:
+  # copier's defaults, and the layers' declarations (never rendered)
+  - /.git
+  - /**/.DS_Store
+  - /**/.svn
+  - /**/__pycache__
+  - /**/*.py[co]
+  - /**/~*
+  - /copier.*.yml
+  - /*/copier.*.yml
+  - /*/layer.toml
+  # stacks: a stack's directory exists if and only if it is chosen
+  - "{% if 'python' not in stacks %}/python{% endif %}"
+  - "{% if 'python' not in stacks %}/docs/template/python.md{% endif %}"
+  # python: app or library
+  - "{% if kind != 'app' %}/python/src/{{ package_name }}/main.py{% endif %}"
+  - "{% if kind != 'app' %}/python/src/{{ package_name }}/module.py{% endif %}"
+  - "{% if kind != 'app' %}/python/src/{{ package_name }}/modules{% endif %}"
+  - "{% if kind != 'app' %}/python/src/{{ package_name }}/observability.py{% endif %}"
+  - "{% if kind != 'app' %}/python/src/{{ package_name }}/registry.py{% endif %}"
+  - "{% if kind != 'app' %}/python/src/{{ package_name }}/settings.py{% endif %}"
+  - "{% if kind != 'app' %}/python/tests/modules{% endif %}"
+  - "{% if kind != 'app' %}/python/tests/test_app.py{% endif %}"
+  - "{% if kind != 'app' %}/python/scaffold{% endif %}"
+  - "{% if kind != 'app' %}/python/Dockerfile{% endif %}"
+  - "{% if kind != 'app' %}/python/.dockerignore{% endif %}"
+  - "{% if kind != 'app' %}/python/importlinter.base.ini{% endif %}"
+  - "{% if kind != 'app' %}/python/.importlinter{% endif %}"
+  - "{% if kind != 'library' %}/python/CHANGELOG.md{% endif %}"
+  - "{% if kind != 'library' %}/python/tests/test_version.py{% endif %}"
+  - "{% if 'python' not in stacks or kind != 'library' %}/.github/workflows/release.yml{% endif %}"
+  # python: interfaces, features, docs
+  - "{% if 'python' not in stacks or kind != 'app' or 'mcp' not in interfaces %}/.mcp.json{% endif %}"
+  - "{% if 'python' not in stacks or kind != 'app' %}/.devcontainer/devcontainer-lock.json{% endif %}" # docker-outside-of-docker's pin
+  - "{% if 'cli' not in interfaces or kind != 'app' %}/python/src/{{ package_name }}/cli.py{% endif %}"
+  - "{% if 'cli' not in interfaces or kind != 'app' %}/python/tests/test_cli.py{% endif %}"
+  - "{% if 'data' not in features %}/python/src/{{ package_name }}/data.py{% endif %}"
+  - "{% if 'data' not in features %}/python/tests/test_data.py{% endif %}"
+  - "{% if not has_docs %}/python/zensical.toml{% endif %}"
+  - "{% if not has_docs %}/python/docs{% endif %}"
+  - "{% if 'python' not in stacks or not has_docs %}/.github/workflows/docs.yml{% endif %}"
+  # python: the hello example, owned while python_example is on (S9); its interface files follow
+  # the module template's own `_exclude` (python/scaffold/module/copier.yml)
+  - "{% if not python_example %}/python/src/{{ package_name }}/modules/hello{% endif %}"
+  - "{% if not python_example %}/python/tests/modules/hello{% endif %}"
+  - "{% if 'rest' not in interfaces %}/python/src/{{ package_name }}/modules/hello/adapters/rest.py{% endif %}"
+  - "{% if 'rest' not in interfaces %}/python/tests/modules/hello/test_rest.py{% endif %}"
+  - "{% if 'mcp' not in interfaces %}/python/src/{{ package_name }}/modules/hello/adapters/mcp.py{% endif %}"
+  - "{% if 'mcp' not in interfaces %}/python/tests/modules/hello/test_mcp.py{% endif %}"
+  # seeds: written on copy, and on update only for a stack in `reseed` (S9; `make add-stack`).
+  # Keep this list and `_skip_if_exists` in step (tests/test_contracts.py checks it).
+  - "{% if _copier_operation == 'update' and 'core' not in reseed %}/AGENTS.md{% endif %}"
+  - "{% if _copier_operation == 'update' and 'core' not in reseed %}/CLAUDE.md{% endif %}"
+  - "{% if _copier_operation == 'update' and 'core' not in reseed %}/README.md{% endif %}"
+  - "{% if _copier_operation == 'update' and 'core' not in reseed %}/REPO.md{% endif %}"
+  - "{% if _copier_operation == 'update' and 'core' not in reseed %}/_typos.toml{% endif %}"
+  - "{% if _copier_operation == 'update' and 'core' not in reseed %}/project.mk{% endif %}"
+  - "{% if _copier_operation == 'update' and 'python' not in reseed %}/python/README.md{% endif %}"
+  - "{% if _copier_operation == 'update' and 'python' not in reseed %}/python/CHANGELOG.md{% endif %}"
+  - "{% if _copier_operation == 'update' and 'python' not in reseed %}/python/ruff.toml{% endif %}"
+  - "{% if _copier_operation == 'update' and 'python' not in reseed %}/python/pyrefly.toml{% endif %}"
+  - "{% if _copier_operation == 'update' and 'python' not in reseed %}/python/.importlinter{% endif %}"
+  - "{% if _copier_operation == 'update' and 'python' not in reseed %}/python/docs/index.md{% endif %}"
+  - "{% if _copier_operation == 'update' and 'python' not in reseed %}/python/src/{{ package_name }}/__init__.py{% endif %}"
+  - "{% if _copier_operation == 'update' and 'python' not in reseed %}/python/src/{{ package_name }}/cli.py{% endif %}"
+  - "{% if _copier_operation == 'update' and 'python' not in reseed %}/python/src/{{ package_name }}/data.py{% endif %}"
+  - "{% if _copier_operation == 'update' and 'python' not in reseed %}/python/src/{{ package_name }}/main.py{% endif %}"
+  - "{% if _copier_operation == 'update' and 'python' not in reseed %}/python/src/{{ package_name }}/registry.py{% endif %}"
+  - "{% if _copier_operation == 'update' and 'python' not in reseed %}/python/src/{{ package_name }}/settings.py{% endif %}"
+  - "{% if _copier_operation == 'update' and 'python' not in reseed %}/python/src/{{ package_name }}/modules/__init__.py{% endif %}"
+  - "{% if _copier_operation == 'update' and 'python' not in reseed %}/python/src/{{ package_name }}/modules/common{% endif %}"
+  - "{% if _copier_operation == 'update' and 'python' not in reseed %}/python/tests/__init__.py{% endif %}"
+  - "{% if _copier_operation == 'update' and 'python' not in reseed %}/python/tests/conftest.py{% endif %}"
+  - "{% if _copier_operation == 'update' and 'python' not in reseed %}/python/tests/test_app.py{% endif %}"
+  - "{% if _copier_operation == 'update' and 'python' not in reseed %}/python/tests/test_cli.py{% endif %}"
+  - "{% if _copier_operation == 'update' and 'python' not in reseed %}/python/tests/test_data.py{% endif %}"
+  - "{% if _copier_operation == 'update' and 'python' not in reseed %}/python/tests/test_version.py{% endif %}"
+  - "{% if _copier_operation == 'update' and 'python' not in reseed %}/python/tests/modules/__init__.py{% endif %}"
+  - "{% if _copier_operation == 'update' and 'python' not in reseed %}/python/tests/modules/common{% endif %}"
 
-# --- per-repo choices: asked once, remembered ---
-project_name:
-  type: str
-  help: Project name (kebab-case)
-  validator: "{% if not (project_name | regex_search('^[a-z][a-z0-9-]+$')) %}lowercase kebab-case only{% endif %}"
-package_name:
-  type: str
-  help: Import name
-  default: "{{ project_name | replace('-', '_') }}"
-  validator: "{% if not (package_name | regex_search('^[a-z][a-z0-9_]+$')) %}lowercase snake_case only{% endif %}"
-description:
-  type: str
-  help: One-line description
-  default: "{{ project_name }}"
-kind:
-  type: str
-  help: app (FastAPI + FastMCP service, one pinned Python) or library (SPEC 0 window, PyPI release)
-  choices: [app, library]
-  default: app
-python_version:
-  type: str
-  help: Python minor for the app (D16)
-  default: "3.14"
-  when: "{{ kind == 'app' }}"
-features:
-  type: str
-  help: Runtime pieces to seed (each adds dependencies, a module and its tests)
-  multiselect: true
-  choices:
-    "http: httpx2 client factory (D17)": http
-    "cli: Typer command line (D18)": cli
-    "data: Polars + DuckDB (D20)": data
-  default: [http, cli, data]
-has_docs:
-  type: bool
-  help: Zensical docs site?
-  default: "{{ kind == 'library' }}"
-
+# Seeded files: the project's from the first commit; a reseed never overwrites one that exists.
 _skip_if_exists:
-  - README.md
-  - AGENTS.md
-  - CLAUDE.md
-  - _typos.toml
-  - project.mk
-  - docs/index.md
-  - "src/{{ package_name }}/**"
-  - "!src/{{ package_name }}/observability.py"
-  - tests/**
+  - /AGENTS.md
+  - /CLAUDE.md
+  - /README.md
+  - /REPO.md
+  - /_typos.toml
+  - /project.mk
+  - /python/README.md
+  - /python/CHANGELOG.md
+  - /python/ruff.toml
+  - /python/pyrefly.toml
+  - /python/.importlinter
+  - /python/docs/index.md
+  - "/python/src/{{ package_name }}/__init__.py"
+  - "/python/src/{{ package_name }}/cli.py"
+  - "/python/src/{{ package_name }}/data.py"
+  - "/python/src/{{ package_name }}/main.py"
+  - "/python/src/{{ package_name }}/registry.py"
+  - "/python/src/{{ package_name }}/settings.py"
+  - "/python/src/{{ package_name }}/modules/__init__.py"
+  - "/python/src/{{ package_name }}/modules/common"
+  - /python/tests/__init__.py
+  - /python/tests/conftest.py
+  - /python/tests/test_app.py
+  - /python/tests/test_cli.py
+  - /python/tests/test_data.py
+  - /python/tests/test_version.py
+  - /python/tests/modules/__init__.py
+  - /python/tests/modules/common
 
 _message_after_copy: |
   Next, in {{ project_name }}: git init, then `make up` (builds the devcontainer; postCreate runs
-  `make setup`) and commit uv.lock. `make` lists every target.
+  `make setup`) and commit {% if 'python' in stacks %}python/uv.lock{% else %}the result{% endif %}. `make` lists every target.
+
+
+# Questions: core first, then each layer's.
+---
+!include template/copier.core.yml
+---
+!include template/python/copier.python.yml

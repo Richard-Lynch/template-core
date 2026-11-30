@@ -11,10 +11,10 @@
     "squash_merge_commit_title": "PR_TITLE"
   },
   "environments": {
-{%- if kind == 'library' %}
+{%- if 'python' in stacks and kind == 'library' %}
     "testpypi": { "branches": ["main"] },
     "pypi": { "branches": ["main"] }
 {%- endif %}
   },
-  "pages": {{ '{ "branch": "gh-pages", "path": "/" }' if has_docs else 'null' }}
+  "pages": {{ '{ "branch": "gh-pages", "path": "/" }' if 'python' in stacks and has_docs else 'null' }}
 }

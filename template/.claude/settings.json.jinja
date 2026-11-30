@@ -13,7 +13,7 @@
       "Bash(git log:*)",
       "Bash(git show:*)"
     ],
-    "deny": ["Read(./.env)", "Read(./.env.*)"]
-  }{% if kind == 'app' %},
+    "deny": ["Read(./.env)", "Read(./.env.*)", "Read(./**/.env)"]
+  }{% if 'python' in stacks and kind == 'app' and 'mcp' in interfaces %},
   "enabledMcpjsonServers": ["{{ project_name }}"]{% endif %}
 }

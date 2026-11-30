@@ -2,7 +2,7 @@
 
 The working record for issue #12: decomposing the template into layers that compose into one template,
 `template-core`. Everything decided or found goes here as it happens, so nothing lives only in a
-conversation. Status: **plan approved; spikes done (all GO, see spikes.md); build next.**
+conversation. Status: **plan approved; spikes done (all GO, see spikes.md); step 2, the foundation, built (PR #31; plan.md §0 build deviations, §11 progress).**
 
 | File                         | What it holds                                                                                            |
 | ---------------------------- | -------------------------------------------------------------------------------------------------------- |

@@ -1,42 +1,33 @@
 """`make module` (D64): the copier module template, the registry edit, and their agreement."""
 
 import keyword
-import os
 import re
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 import yaml
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from tests.conftest import TEMPLATE, git, render
+from tests.kit.gate import assert_lint_clean, devcontainer_env
+from tests.kit.render import TEMPLATE, commit, git, render
 from tools.lint_jinja import dialect
 
-SCAFFOLD = TEMPLATE / "template" / "{% if kind == 'app' %}scaffold{% endif %}" / "module"
-CONTRACT = (
-    TEMPLATE
-    / "template"
-    / "src"
-    / "{{ package_name }}"
-    / "{% if kind == 'app' %}module.py{% endif %}"
-)
+SCAFFOLD = TEMPLATE / "template" / "python" / "scaffold" / "module"
+CONTRACT = TEMPLATE / "template" / "python" / "src" / "{{ package_name }}" / "module.py.jinja"
 PACKAGE = "demo_proj"
 
 
 def make(out: Path, *argv: str) -> subprocess.CompletedProcess[str]:
     """Run make in a rendered project as the devcontainer does, tools from this repo's venv."""
-    env = os.environ | {
-        "IN_DEVCONTAINER": "1",
-        "UV_NO_SYNC": "1",
-        "UV_PROJECT_ENVIRONMENT": sys.prefix,
-        "SKIP": "uv-lock",
-        "PREK_HOME": str(out.parent / "prek"),
-    }
     return subprocess.run(
-        ["make", *argv], cwd=out, env=env, capture_output=True, text=True, check=False
+        ["make", *argv],
+        cwd=out,
+        env=devcontainer_env(out),
+        capture_output=True,
+        text=True,
+        check=False,
     )
 
 
@@ -44,9 +35,7 @@ def make(out: Path, *argv: str) -> subprocess.CompletedProcess[str]:
 def app(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """A rendered app, committed, so each test can see exactly what it wrote."""
     out = render(tmp_path_factory.mktemp("app") / "demo-proj", kind="app")
-    git(out, "init", "--quiet")
-    git(out, "add", "-A")
-    git(out, "commit", "--quiet", "--no-verify", "-m", "rendered")
+    commit(out, "rendered")
     git(out, "tag", "rendered")
     return out
 
@@ -63,28 +52,75 @@ def test_adds_a_registered_module_that_passes_lint(clean: Path) -> None:
     """Description verbatim through make, the bridge's quoting and copier; then the real lint."""
     added = make(clean, "module", "NAME=probe_notes", "DESCRIPTION=It's $0: free.")
     assert added.returncode == 0, added.stdout + added.stderr
-    module = clean / "src" / PACKAGE / "modules" / "probe_notes" / "module.py"
+    module = clean / "python" / "src" / PACKAGE / "modules" / "probe_notes" / "module.py"
     assert 'DESCRIPTION = "It\'s $0: free."' in module.read_text()
-    assert (clean / "tests" / "modules" / "probe_notes" / "test_mcp.py").is_file()
-    registry = (clean / "src" / PACKAGE / "registry.py").read_text()
+    assert (clean / "python" / "tests" / "modules" / "probe_notes" / "test_mcp.py").is_file()
+    registry = (clean / "python" / "src" / PACKAGE / "registry.py").read_text()
     assert "build_probe_notes()," in registry
     assert (
         f"from {PACKAGE}.modules.probe_notes.module import build_module as build_probe_notes"
         in registry
     )
+    assert (clean / "python" / "src" / PACKAGE / "modules" / "probe_notes" / "MODULE.md").is_file()
+    assert_lint_clean(clean)
+
+
+def test_a_module_is_layered_domain_ports_application_adapters(clean: Path) -> None:
+    """Q28: the service is application/, and lint holds a module to its layers (near misses)."""
+    added = make(clean, "module", "NAME=probe_notes")
+    assert added.returncode == 0, added.stdout + added.stderr
+    module = clean / "python" / "src" / PACKAGE / "modules" / "probe_notes"
+    layers = {p.name for p in module.iterdir() if p.is_dir() and p.name != "__pycache__"}
+    assert layers == {"domain", "ports", "application", "adapters"}
+    assert (module / "application" / "service.py").is_file()
+    assert not (module / "domain" / "service.py").exists()
+    (module / "application" / "leak.py").write_text(
+        '"""A use case reaching for a framework and an adapter."""\n\n'
+        "from fastapi import APIRouter\n\n"
+        f"from {PACKAGE}.modules.probe_notes.adapters.rest import build_router\n\n"
+        '__all__ = ["APIRouter", "build_router"]\n'
+    )
     git(clean, "add", "-A")
     linted = make(clean, "lint")
     output = linted.stdout + linted.stderr
-    assert linted.returncode == 0, output
-    assert not re.search(r"\bwarn(ing)?\b", output, re.IGNORECASE), output
+    assert linted.returncode != 0
+    assert "domain < ports < application < adapters in every module BROKEN" in output
+    assert "domain and application are framework-free BROKEN" in output
 
 
 def test_without_a_description_the_module_gets_its_own_default(clean: Path) -> None:
     """Not the app's: copier must not read the repo's .copier-answers.yml as this template's."""
     added = make(clean, "module", "NAME=probe_notes")
     assert added.returncode == 0, added.stdout + added.stderr
-    module = clean / "src" / PACKAGE / "modules" / "probe_notes" / "module.py"
+    module = clean / "python" / "src" / PACKAGE / "modules" / "probe_notes" / "module.py"
     assert 'DESCRIPTION = "Probe Notes tools."' in module.read_text()
+
+
+def test_module_remove_undoes_make_module(clean: Path) -> None:
+    """L9a: `make module-remove` undoes `make module`: code, tests, registry, index."""
+    added = make(clean, "module", "NAME=probe_notes")
+    assert added.returncode == 0, added.stdout + added.stderr
+    commit(clean, "add probe_notes")
+    removed = make(clean, "module-remove", "NAME=probe_notes")
+    assert removed.returncode == 0, removed.stdout + removed.stderr
+    assert git(clean, "diff", "rendered") == ""  # tracked files as rendered
+    assert "??" not in git(clean, "status", "--porcelain")  # and nothing left behind
+    refused = make(clean, "module-remove", "NAME=common")
+    assert refused.returncode != 0
+    assert "common" in refused.stderr
+
+
+def test_a_module_serves_the_apps_interfaces(tmp_path: Path) -> None:
+    """dk passes the app's `interfaces` (cli included): a rest-only app gets no MCP adapter."""
+    out = render(tmp_path / "demo-proj", kind="app", interfaces=["rest", "cli"])
+    commit(out, "rendered")
+    added = make(out, "module", "NAME=probe_notes")
+    assert added.returncode == 0, added.stdout + added.stderr
+    module = out / "python" / "src" / PACKAGE / "modules" / "probe_notes"
+    assert (module / "adapters" / "rest.py").is_file()
+    assert not (module / "adapters" / "mcp.py").exists()
+    assert "interfaces: [rest]" in (module / "MODULE.md").read_text()
+    assert_lint_clean(out)
 
 
 @pytest.mark.parametrize(
@@ -109,17 +145,17 @@ def test_a_bad_request_says_why_and_writes_nothing(
 
 
 def test_a_registry_without_its_markers_writes_nothing(clean: Path) -> None:
-    registry = clean / "src" / PACKAGE / "registry.py"
+    registry = clean / "python" / "src" / PACKAGE / "registry.py"
     registry.write_text(registry.read_text().replace("# module:modules", "# gone"))
     result = make(clean, "module", "NAME=notes")
     assert "must contain '# module:modules' exactly once" in result.stderr
-    assert git(clean, "status", "--porcelain") == f" M src/{PACKAGE}/registry.py\n"  # only our edit
+    assert git(clean, "status", "--porcelain") == f" M python/src/{PACKAGE}/registry.py\n"
 
 
 @pytest.mark.parametrize("change", ["no-registry", "main-ignores-registry"])
 def test_an_app_from_before_modules_is_told_so(clean: Path, change: str) -> None:
     """Also after `copier update` from v1.1: registry.py arrives, the seeded main.py stays old."""
-    src = clean / "src" / PACKAGE
+    src = clean / "python" / "src" / PACKAGE
     if change == "no-registry":
         (src / "registry.py").unlink()
     else:
@@ -145,6 +181,7 @@ assert CONTRACT_PATTERN, "the module contract defines NAME"
 CONTRACT_NAME = re.compile(CONTRACT_PATTERN[1])
 
 
+@settings(deadline=None)  # each example renders a Jinja template: slow on a busy machine
 @given(st.from_regex(r"[a-zA-Z0-9_ -]{0,12}", fullmatch=True) | st.sampled_from(keyword.kwlist))
 def test_copier_accepts_exactly_the_names_the_app_contract_does(name: str) -> None:
     """The question and ``Module`` agree, bar names that would not import (keywords) or clash."""

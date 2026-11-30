@@ -1,0 +1,50 @@
+# The core layer's questions and fleet constants, included by copier.yml (template-core).
+# Fleet-wide values are `when: false` constants: never asked, never stored, so a change reaches every
+# repo on its next update (D22). Per-repo variation is a question.
+
+# --- fleet-wide constants ---
+github_owner:
+  type: str
+  default: Richard-Lynch
+  when: false
+workflows_repo:
+  type: str
+  default: workflows-python # reusable workflows, called by exact tag (OD-6)
+  when: false
+workflows_ref:
+  type: str
+  default: v3.1.0 # renovate: datasource=github-tags depName=Richard-Lynch/workflows-python
+  when: false
+renovate_repo:
+  type: str
+  default: config-renovate # shared Renovate presets
+  when: false
+cooldown_days:
+  type: int
+  default: 7 # uv exclude-newer AND renovate minimumReleaseAge (D2)
+  when: false
+
+# --- per-repo choices: asked once, remembered ---
+project_name:
+  type: str
+  help: Project name (kebab-case)
+  validator: "{% if not (project_name | regex_search('^[a-z][a-z0-9-]+$')) %}lowercase kebab-case only{% endif %}"
+description:
+  type: str
+  help: One-line description
+  default: "{{ project_name }}"
+stacks:
+  type: str
+  help: Stacks on top of the core, each in its own directory (add one later with `make add-stack`)
+  multiselect: true
+  choices:
+    "python: a Python app or library in python/": python
+  default: [python]
+
+# Hidden and never stored: the stacks whose seeded files this run writes again (S9). Seeds are
+# written on copy only; `make add-stack STACK=x` passes `-d reseed=[x]` so the new stack's seeds
+# arrive, and `make update ARGS="-d reseed=[core]"` restores a deleted core seed.
+reseed:
+  type: yaml
+  default: []
+  when: false
