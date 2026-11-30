@@ -137,7 +137,11 @@ strict again; `build.yml` releases a library from the v2 layout through dk (`pyt
 
 ## Status (2026-11-30, finishing agent)
 
-Review fixes verified; Q28 implemented; `make check` green (419 passed, warning-free). `make e2e`:
-3/4 pass; `test_app` failed on the new serverInfo assertion: `.mcp.json` goes through a FastMCP
-stdio proxy, so serverInfo is the proxy's. Fixing it (check the version over HTTP `/mcp`), then
-commit, push and watch CI.
+`make check` (419 passed) and `make e2e` (4 passed) green and warning-free; the review fixes and
+Q28 are committed and pushed. Fixed on the way: the e2e's serverInfo check (the `.mcp.json` stdio
+proxy reports its own) moved into the project's `test_app.py` over `/mcp`.
+
+- **Flake seen (devkit-core):** `dk python smoke`'s MCP probe got empty stdout from `docker exec`
+  (exit 0, no request reached the server) three times on a heavily loaded host, right after a fresh
+  prod build; it passed on every retry later. A retry (or `docker exec` output check) in dk's
+  `probe_mcp` would harden it.
