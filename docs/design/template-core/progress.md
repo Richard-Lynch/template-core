@@ -145,3 +145,10 @@ proxy reports its own) moved into the project's `test_app.py` over `/mcp`.
   (exit 0, no request reached the server) three times on a heavily loaded host, right after a fresh
   prod build; it passed on every retry later. A retry (or `docker exec` output check) in dk's
   `probe_mcp` would harden it.
+
+## Merged main's #33 fix (v1.2.3, D87) (2026-11-30)
+
+The hooks bridge into the committing checkout (cwd) with v2's workspace-mode prek, and
+`tools/dev.py` forwards `GIT_ENV` as `--remote-env`. `test_tools`' hook tests read the template's
+files; the renamed e2e test uses `python/` paths. CHANGELOG.md has an Unreleased v2.0.0 stub.
+`make check`, `make e2e` and PR CI green (merge 32bb3ae).
