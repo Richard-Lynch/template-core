@@ -115,7 +115,8 @@ directly, and CI runs the same targets.
 
 Every operation in a repo's life, for generated repos and template-core alike, is a `make` target
 with a test and a Claude Code skill that drives it (spec R10). [`lifecycles.toml`](lifecycles.toml)
-and each layer's `template/<layer>/lifecycles.toml` are the one source: `make dogfood` writes this
+and each layer's `template/<layer>/lifecycles.toml`, plus the fleet's workflows F1–F9 in
+[`fleet.toml`](fleet.toml) (with the list of fleet repos), are the one source: `make dogfood` writes this
 table and the generated repos' `docs/template/lifecycles.md`, and `tests/test_lifecycles.py` checks
 every row's targets, skill and tests. Generated repos' skills are owned
 (`.claude/skills/template-*`); template-core's are in `.claude/skills/`; L1's is the `new-repo`

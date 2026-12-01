@@ -1,5 +1,5 @@
 ---
-# managed by template-core: updated with the template (lifecycle L4). Your own skills go beside it.
+# managed by template-core: updated with the template (lifecycles L4, F4). Your own skills go beside it.
 name: template-update
 description: Take a newer template-core release into this repo, or check whether one is waiting. Use when the user asks to update the template, sync with template-core, review or fix a Renovate copier PR, or whether the repo is behind.
 user-invocable: true
@@ -7,6 +7,7 @@ disable-model-invocation: false
 allowed-tools:
   - Bash(make drift:*)
   - Bash(make update:*)
+  - Bash(make regenerate:*)
   - Bash(make check:*)
   - Bash(git status:*)
   - Bash(git diff:*)
@@ -27,3 +28,11 @@ Renovate opens a PR for every template-core tag; its CI decides. To do it locall
 An option turned on later (a new interface, `has_docs`) brings its seeded files only with
 `make update ARGS="-d reseed=[<stack>]"`. To turn an example off use `make example-off`, never a
 bare `make update ARGS="-d python_example=false"`.
+
+## Regenerate (F4)
+
+When the repo has drifted far from the template (owned files edited by hand, an old layout, a
+release that breaks pre-stable, D67), on a clean tree: `make regenerate` (or
+`make regenerate VERSION=vX.Y.Z`) re-applies the template with the stored answers. Owned files
+become the template's again; seeded files and project code are kept (a seed you deleted comes
+back: delete it again). Review `git diff` with the user before committing.

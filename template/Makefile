@@ -13,7 +13,7 @@ include make/bridge.mk
 
 ifeq ($(IN_DEVCONTAINER),1)
 .PHONY: setup setup-core check check-core lint lint-core fix test audit upgrade drift update docs-index
-.PHONY: add-stack remove-stack template-why
+.PHONY: add-stack remove-stack template-why regenerate
 
 setup: setup-core $(STACK_SETUP) ## install every stack's dependencies and the git hooks (postCreate)
 
@@ -53,6 +53,13 @@ drift: ## fail if a newer template-core version exists (`make update` takes it)
 
 update: ## take a template-core version, refresh REPO.md's index, then the gate: [VERSION=v2.0.0] [ARGS="-d reseed=[python]"]
 	copier update --defaults $(if $(VERSION),--vcs-ref $(VERSION)) $(ARGS)
+	$(MAKE) setup
+	dk docs index
+	$(MAKE) check
+
+regenerate: ## re-apply the template with the stored answers: owned files are the template's again, seeds and your code stay (clean tree only): [VERSION=v2.0.0]
+	@git diff --quiet HEAD || { echo "regenerate: commit or stash your changes first" >&2; exit 1; }
+	copier recopy --defaults --overwrite $(if $(VERSION),--vcs-ref $(VERSION))
 	$(MAKE) setup
 	dk docs index
 	$(MAKE) check

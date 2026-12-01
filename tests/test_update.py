@@ -100,6 +100,25 @@ def test_owned_files_follow_and_seeded_files_stay(
     assert_answers(out, _commit="v1.1.0")
 
 
+def test_regenerate_restores_owned_files_and_keeps_project_code(
+    template_repo: TemplateRepo, tmp_path: Path
+) -> None:
+    """F4: `make regenerate` re-applies the template; seeds and project code stay (clean tree)."""
+    out = released_project(template_repo, tmp_path / "p", stacks=[])
+    owned = (out / "Makefile").read_text()
+    (out / "Makefile").write_text(owned + "# a hand edit\n")
+    (out / "README.md").write_text("# mine\n")
+    (out / "docs" / "notes.md").write_text("# notes\n")
+    output = make(out, "regenerate", check=False)
+    assert "commit or stash" in output
+    commit(out, "drifted")
+    make(out, "regenerate")
+    assert (out / "Makefile").read_text() == owned
+    assert (out / "README.md").read_text() == "# mine\n"
+    assert (out / "docs" / "notes.md").read_text() == "# notes\n"
+    assert_answers(out, _commit="v1.0.0")
+
+
 def test_drift_fails_until_the_newest_release_is_taken(
     template_repo: TemplateRepo, tmp_path: Path
 ) -> None:
