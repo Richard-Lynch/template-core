@@ -82,7 +82,7 @@ Owned files say `managed by template-core`; seeded ones say `Seeded by template-
 | G1  | `compose.yaml`, `.devcontainer/{devcontainer.json,Dockerfile}`, `tools/dev.py`     | One compose project per checkout; the dev image (uv, prek, copier and the core's hook tools)             |
 | G2  | `Makefile`, `make/bridge.mk`, `<stack>/stack.mk`, `project.mk` (seeded)            | **The one entrypoint** (D63): each stack's targets feed the root aggregates (`check`, `lint`, ...)       |
 | G3  | `.pre-commit-config.yaml`, `<stack>/.pre-commit-config.yaml`, `.githooks/`         | prek workspace: gitleaks, typos, actionlint, zizmor, hadolint, check-jsonschema; each stack's own        |
-| G4  | `.github/` (workflows, rulesets, `repo-settings.json`, `CODEOWNERS`)               | CI callers of `workflows-python`; settings as code (`make repo-check`/`repo-apply`); a line per layer    |
+| G4  | `.github/` (workflows, rulesets, `repo-settings.json`, `CODEOWNERS`)               | a CI caller and a ruleset per stack; settings as code (`make repo-check`/`repo-apply`); a line per layer |
 | G5  | `REPO.md`, `*/PURPOSE.md`, `MODULE.md`                                             | The repo describes itself: validated frontmatter; navigate REPO.md → PURPOSE.md → MODULE.md              |
 | G6  | `python/` (`pyproject.toml`, `*.base.*` + overlays, `src/`, `tests/`, `scaffold/`) | The Python stack: modules of `domain/ports/application/adapters`, `make module`, `make deps`/`deps-sync` |
 | G7  | `docs/` (committed), `logs/` and `data/` (only `PURPOSE.md` tracked)               | The project's docs; agent output; local datasets                                                         |
@@ -99,7 +99,7 @@ directly, and CI runs the same targets.
 | A2  | Start the environment | person, editor             | host → devcontainer      | `make up`, or "Reopen in Container"                    | One compose project per checkout, worktrees included                  |
 | A3  | Run any target        | person, Claude Code        | devcontainer             | `make <target>`, the same on the host and inside       | The tools and versions CI uses (RULE-0077)                            |
 | A4  | Commit, push          | person, Claude Code        | host                     | `git commit`, `git push`                               | The hooks run prek in the devcontainer                                |
-| A5  | Gate, smoke, audit    | GitHub Actions             | runner → devcontainer    | `ci.yml` → `workflows-python@vX.Y.Z`                   | Read-only tokens for PR code (STD-021)                                |
+| A5  | Gate, smoke, audit    | GitHub Actions             | runner → devcontainer    | `core.yml`, `<stack>.yml` → `workflows-python@vX.Y.Z` | Read-only tokens for PR code (STD-021)                                |
 | A6  | Dependency updates    | Renovate                   | GitHub                   | `renovate.json5` → `config-renovate`                   | Automatic; minor/patch dev deps automerge on green CI                 |
 | A7  | Template updates      | Renovate, person           | GitHub, devcontainer     | copier manager PR, `make update`, `make drift`         | A PR per template tag; CI decides                                     |
 | A8  | Add / remove a stack  | person, Claude Code        | devcontainer, then host  | `make add-stack STACK=`, `make remove-stack STACK=`    | A clean tree, one diff; the next host `make` rebuilds                 |
@@ -134,7 +134,7 @@ directly, and CI runs the same targets.
 | H4  | A dependency floor                      | At least `cooldown_days` old (D35)                                                                                                                    |
 | H5  | Remove/rename an owned file             | Copier deletes files the template drops; tag a major and say so in the tag message                                                                    |
 | H6  | A new layer                             | `template/<layer>/` with `layer.toml`, `copier.<layer>.yml`, `PURPOSE.md`, `stack.mk`; include it in `copier.yml`; the tiers and contracts pick it up |
-| H7  | Required checks                         | Job names in `workflows-python` and `template/.github/rulesets/main.json.jinja` move together                                                         |
+| H7  | Required checks                         | Job names in `workflows-python` and the rulesets (`main.json`: the core's; `ci-<stack>.json`: a stack's) move together                             |
 
 Keep the template free of `_tasks`, `_migrations` and Jinja extensions (D23).
 

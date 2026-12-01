@@ -26,11 +26,12 @@ PYTHON_SHARED = [
     ".devcontainer/devcontainer.json",
     ".github/CODEOWNERS",
     ".github/repo-settings.json",
-    ".github/rulesets/main.json",
-    ".github/workflows/ci.yml",
+    ".github/rulesets/ci-python.json",
+    ".github/workflows/python.yml",
     ".mcp.json",
     "compose.yaml",
     "docs/template/python.md",
+    "renovate.json5",  # its ignorePaths gain the stack's owned files (#35)
 ]
 
 

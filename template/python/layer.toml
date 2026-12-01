@@ -12,9 +12,9 @@ shared = [
   ".devcontainer/devcontainer.json",
   ".github/CODEOWNERS",
   ".github/repo-settings.json",
-  ".github/rulesets/main.json",
-  ".github/workflows/ci.yml",
+  ".github/rulesets/ci-python.json",
   ".github/workflows/docs.yml",
+  ".github/workflows/python.yml",
   ".github/workflows/release.yml",
   ".mcp.json",
   "AGENTS.md",
@@ -25,7 +25,11 @@ shared = [
   "renovate.json5",
 ]
 # Root files that belong to this layer (seeded or owned by it, not by the core).
-root_owned = [".devcontainer/devcontainer-lock.json"] # an app's docker-outside-of-docker pin
+root_owned = [
+  ".devcontainer/devcontainer-lock.json", # an app's docker-outside-of-docker pin
+  ".github/rulesets/ci-python.json", # the python job's required checks
+  ".github/workflows/python.yml", # the python job (its CI caller)
+]
 
 # The values the tiers combine. A multiselect question lists its flags (each one on or off); any
 # other question lists its values.

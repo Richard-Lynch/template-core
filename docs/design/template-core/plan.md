@@ -536,8 +536,8 @@ No intermediate releases. Work happens on the renamed repo's `main` behind a `v2
   - **done:** dk v0.2.0's `dk module remove`, behind `make example-off` (D84) and `make module-remove` (L9a);
   - `lifecycles.toml`, `tests/test_lifecycles.py` and the `template-*` skills (§9);
   - the db and worker layers (step 4), web (step 5);
-  - per-stack CI callers and rulesets (`.github/workflows/python.yml`, `ci-python.json`) on
-    workflows-python v3's `target`; until then one `ci.yml` calls `python.yml`;
+  - **done (#35, D92):** per-stack CI callers and rulesets (`core.yml` + `main.json`,
+    `python.yml` + `ci-python.json`) on workflows-python v3.2's `target`, `audit` and `image`;
   - **done: workflows-python v3.1.0** (`workflows_ref`, and template-core's own CI): `devcontainer-run`
     writes `.env` before devcontainers/ci, so compose's guards are strict again (D85);
   - config-renovate's `project.json5` `ignorePaths` are root-anchored (`[D]ockerfile`,
@@ -546,8 +546,9 @@ No intermediate releases. Work happens on the renamed repo's `main` behind a `v2
     and the `*.base.*` configs (never `python/pyproject.toml` or `uv.lock`, which Renovate owns),
     and an app's `.devcontainer/devcontainer-lock.json` (template-core's Renovate bumps it, D83),
     so render each repo's `ignorePaths` from its owned files (the contract tests' ownership list)
-    instead of a fixed preset list (S3);
-  - a history scan for gitleaks in CI (the hook scans what is being committed);
+    instead of a fixed preset list (S3); **done (#35, D93)**;
+  - **done (#35, D92):** a history scan for gitleaks in CI (`make check-core`; the hook scans what
+    is being committed);
   - the `new-repo` plugin (cc-marketplace, #24).
 
 ### Remaining work, by issue, highest priority first (2026-11-30)

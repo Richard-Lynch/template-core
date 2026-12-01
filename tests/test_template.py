@@ -82,6 +82,10 @@ def test_expected_files(project: Project) -> None:
         "data/PURPOSE.md": True,
         ".github/CODEOWNERS": True,
         ".github/rulesets/main.json": True,
+        ".github/rulesets/ci-python.json": project.python,
+        ".github/workflows/core.yml": True,
+        ".github/workflows/ci.yml": False,  # one caller per stack (#35)
+        ".github/workflows/python.yml": project.python,
         "typos.base.toml": True,
         "_typos.toml": True,
         # python
@@ -184,9 +188,10 @@ def test_renovate_presets_name_their_json5_file(project: Project) -> None:
 def expected_targets(project: Project) -> set[str]:
     want = {"up", "down", "clean", "urls", "repo-check", "repo-apply", "help", "setup", "check"}
     want |= {"lint", "fix", "test", "audit", "upgrade", "drift", "update", "docs-index"}
-    want |= {"add-stack", "remove-stack"}
+    want |= {"add-stack", "remove-stack", "check-core"}
     if project.python:
-        want |= {"python-setup", "python-lint", "python-types", "python-test", "python-fix"}
+        want |= {"python-check", "python-setup", "python-lint", "python-types", "python-test"}
+        want |= {"python-fix"}
         want |= {"python-audit", "python-upgrade", "python-add", "test-on"}
     if project.app:
         want |= {"serve", "smoke", "module", "deps", "deps-sync", "example-off"}
@@ -205,6 +210,9 @@ def test_make_is_the_one_entrypoint(project: Project) -> None:
     dry_run = make(project.path, "--dry-run", "check")
     assert "prek run --all-files" in dry_run
     assert "dk docs check" in dry_run
+    assert "gitleaks git" in dry_run  # the whole history, not only what is being committed
+    assert ("prek run --all-files --skip python/" in dry_run) is project.python
+    assert ("prek run --all-files python/" in dry_run) is project.python
     for command, wanted in (
         ("pyrefly check", project.python),
         ("pytest", project.python),
@@ -215,34 +223,62 @@ def test_make_is_the_one_entrypoint(project: Project) -> None:
         assert (command in dry_run) is wanted, command
 
 
-@pytest.mark.parametrize("project", ALL, indirect=True)
-def test_workflows_and_required_checks(project: Project) -> None:
-    ci = load(project.path / ".github" / "workflows" / "ci.yml")
-    assert isinstance(ci, dict)
-    (job_name,) = ci["jobs"]
-    job = ci["jobs"][job_name]
+def caller(project: Project, name: str) -> dict[str, object]:
+    """The one job of ``.github/workflows/<name>.yml``: workflows-python, by exact tag."""
+    workflow = load(project.path / ".github" / "workflows" / f"{name}.yml")
+    assert isinstance(workflow, dict)
+    assert list(workflow["jobs"]) == [name]
+    job = workflow["jobs"][name]
     owner, repo, ref = const("github_owner"), const("workflows_repo"), const("workflows_ref")
     assert re.fullmatch(r"v\d+\.\d+\.\d+", str(ref)), "workflows are called by exact tag (OD-6)"
     assert job["uses"] == f"{owner}/{repo}/.github/workflows/python.yml@{ref}"
     assert job["permissions"] == {"contents": "read", "packages": "write"}
-    want = [f"{job_name} / make check (devcontainer)", f"{job_name} / make audit (devcontainer)"]
-    if project.app:
-        assert job["with"] == {"smoke": True}
-        want.append("python / make smoke (devcontainer)")
-    elif project.library:
-        pythons = const("library_pythons")
-        assert isinstance(pythons, list)
-        assert json5.loads(job["with"]["python-versions"]) == pythons
-        assert job["with"]["fetch-depth"] == 0
-        want += [f"python / make test-on {v} (devcontainer)" for v in pythons]
-    else:
-        assert "with" not in job
-    rules = read_json5(project.path / ".github" / "rulesets" / "main.json")["rules"]
+    return job
+
+
+def required_checks(project: Project, ruleset: str) -> list[str]:
+    declared = read_json5(project.path / ".github" / "rulesets" / f"{ruleset}.json")
+    assert declared["name"] == ruleset
+    rules = declared["rules"]
     assert isinstance(rules, list)
-    by_type = {rule["type"]: rule for rule in rules}
-    checks = by_type["required_status_checks"]["parameters"]["required_status_checks"]
-    assert [c["context"] for c in checks] == want
-    assert by_type["pull_request"]["parameters"]["allowed_merge_methods"] == ["squash"]
+    (checks,) = [r for r in rules if r["type"] == "required_status_checks"]
+    return [c["context"] for c in checks["parameters"]["required_status_checks"]]
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
+def test_a_ci_caller_and_required_checks_per_stack(project: Project) -> None:
+    """#35: the core and each stack present have their own caller and ruleset, nothing else."""
+    workflows = {p.stem for p in (project.path / ".github" / "workflows").glob("*.yml")}
+    rulesets = {p.stem for p in (project.path / ".github" / "rulesets").glob("*.json")}
+    stacks = answers(project.path)["stacks"]
+    assert isinstance(stacks, list)
+    assert workflows - {"docs", "drift", "release"} == {"core", *stacks}
+    assert rulesets == {"main", "tags", *(f"ci-{s}" for s in stacks)}
+
+    core = caller(project, "core")
+    assert core["with"] == {"target": "check-core", "audit": "", "fetch-depth": 0}
+    assert required_checks(project, "main") == ["core / make check-core (devcontainer)"]
+    main = read_json5(project.path / ".github" / "rulesets" / "main.json")["rules"]
+    assert isinstance(main, list)
+    (pull_request,) = [r for r in main if r["type"] == "pull_request"]
+    assert pull_request["parameters"]["allowed_merge_methods"] == ["squash"]
+
+    if project.python:
+        python = caller(project, "python")
+        common = {"target": "python-check", "audit": "python-audit", "image": False}
+        want = [f"python / make {t} (devcontainer)" for t in ("python-check", "python-audit")]
+        if project.app:
+            assert python["with"] == common | {"smoke": True}
+            want.append("python / make smoke (devcontainer)")
+        else:
+            pythons = const("library_pythons")
+            assert isinstance(pythons, list)
+            with_ = python["with"]
+            assert isinstance(with_, dict)
+            assert json5.loads(with_.pop("python-versions")) == pythons
+            assert with_ == common | {"fetch-depth": 0}
+            want += [f"python / make test-on {v} (devcontainer)" for v in pythons]
+        assert required_checks(project, "ci-python") == want
     environments = read_json5(project.path / ".github" / "repo-settings.json")["environments"]
     publish = {"testpypi": {"branches": ["main"]}, "pypi": {"branches": ["main"]}}
     assert environments == (publish if project.library else {})

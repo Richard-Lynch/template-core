@@ -25,13 +25,7 @@
         "do_not_enforce_on_create": false,
         "strict_required_status_checks_policy": false,
         "required_status_checks": [
-{%- set job = 'python' if 'python' in stacks else 'core' %}
-{%- set ns = namespace(checks=[job ~ " / make check (devcontainer)", job ~ " / make audit (devcontainer)"]) %}
-{%- if 'python' in stacks and kind == 'app' %}{% set ns.checks = ns.checks + ["python / make smoke (devcontainer)"] %}{% endif %}
-{%- if 'python' in stacks and kind == 'library' %}{% for v in library_pythons %}{% set ns.checks = ns.checks + ["python / make test-on " ~ v ~ " (devcontainer)"] %}{% endfor %}{% endif %}
-{%- for check in ns.checks %}
-          { "context": "{{ check }}", "integration_id": 15368 }{% if not loop.last %},{% endif %}
-{%- endfor %}
+          { "context": "core / make check-core (devcontainer)", "integration_id": 15368 }
         ]
       }
     }

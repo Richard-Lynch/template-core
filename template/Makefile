@@ -1,13 +1,15 @@
 # managed by template-core: `make` lists targets; `make check` is the gate (D63).
 # The core's targets are here; each stack adds its own in <stack>/stack.mk and feeds the aggregates
 # through STACK_SETUP, STACK_LINT, STACK_CHECK, STACK_FIX, STACK_TEST, STACK_AUDIT and STACK_UPGRADE
-# (not LINT etc.: make predefines some of those). This project's own targets go in project.mk
-# (seeded; yours), never here.
+# (not LINT etc.: make predefines some of those). A stack's STACK_CHECK entry is its whole gate,
+# `<stack>-check`, which its CI caller runs (.github/workflows/<stack>.yml); a stack with its own
+# prek project adds it to STACK_PREK (`python/`), and the core's hooks skip it. This project's own
+# targets go in project.mk (seeded; yours), never here.
 include $(sort $(wildcard */stack.mk))
 include make/bridge.mk
 
 ifeq ($(IN_DEVCONTAINER),1)
-.PHONY: setup setup-core check lint lint-core fix test audit upgrade drift update docs-index
+.PHONY: setup setup-core check check-core lint lint-core fix test audit upgrade drift update docs-index
 .PHONY: add-stack remove-stack
 
 setup: setup-core $(STACK_SETUP) ## install every stack's dependencies and the git hooks (postCreate)
@@ -15,12 +17,16 @@ setup: setup-core $(STACK_SETUP) ## install every stack's dependencies and the g
 setup-core:
 	git config core.hooksPath .githooks
 
-check: lint $(STACK_CHECK) ## the gate: everything CI checks
+check: check-core $(STACK_CHECK) ## the gate: everything CI checks (the core's and each stack's)
+
+check-core: lint-core ## the core's gate (CI's core job): its lint, then gitleaks over every commit
+	gitleaks git --redact --no-banner
 
 lint: lint-core $(STACK_LINT) ## every prek hook over every file (each stack's too), then each stack's lint
 
+# The core's prek hooks over every file (each stack's prek project runs in its own lint).
 lint-core:
-	prek run --all-files
+	prek run --all-files $(addprefix --skip ,$(STACK_PREK))
 	dk docs check
 
 docs-index: ## rewrite REPO.md's index from every PURPOSE.md and MODULE.md (`make lint` fails if stale)

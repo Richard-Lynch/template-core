@@ -1,0 +1,25 @@
+# managed by template-core: the core's gate. Each stack has its own caller (.github/workflows/<stack>.yml)
+# and its own required checks (.github/rulesets/ci-<stack>.json); the logic lives in
+# {{ github_owner }}/{{ workflows_repo }}, called by exact tag (OD-6).
+name: core
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: {% raw %}${{ github.workflow }}-${{ github.ref }}{% endraw %}
+  cancel-in-progress: true
+jobs:
+  core:
+    uses: {{ github_owner }}/{{ workflows_repo }}/.github/workflows/python.yml@{{ workflows_ref }}
+    # The ceiling for the called jobs: each keeps only what it needs, and only the image-cache job
+    # (pushes to main; the core's caller owns it) writes packages.
+    permissions:
+      contents: read
+      packages: write
+    with:
+      target: check-core
+      audit: "" # the core locks no dependencies; each stack audits its own
+      fetch-depth: 0 # gitleaks scans every commit, not only what is being committed

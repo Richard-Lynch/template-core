@@ -3,4 +3,34 @@
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
   extends: ["github>{{ github_owner }}/{{ renovate_repo }}:project.json5"],
   minimumReleaseAge: "{{ cooldown_days }} days", // equals python/pyproject.toml [tool.uv] exclude-newer (D2)
+  // The template-owned files Renovate could update: they change only through the copier PR (AU1), never
+  // a Renovate PR the next update would conflict with. One entry per owned file of the stacks present,
+  // so the project's own files (workflows, Dockerfiles) still get their pins bumped; it replaces the
+  // preset's list (ignorePaths is not mergeable). Renovate also matches by substring: "[.]github/..."
+  // is never a substring of another path, which leaves only the exact match.
+  ignorePaths: [
+    "[.]devcontainer/Dockerfile",
+    "[.]devcontainer/devcontainer.json",
+    "[.]github/workflows/core.yml",
+    "[.]github/workflows/drift.yml",
+    "[.]pre-commit-config.yaml",
+    "[c]ompose.yaml",
+{%- if 'python' in stacks %}
+{%- if kind == 'app' %}
+    "[.]devcontainer/devcontainer-lock.json",
+{%- endif %}
+{%- if has_docs %}
+    "[.]github/workflows/docs.yml",
+{%- endif %}
+    "[.]github/workflows/python.yml",
+{%- if kind == 'library' %}
+    "[.]github/workflows/release.yml",
+{%- endif %}
+    "[p]ython/.pre-commit-config.yaml",
+    "[p]ython/.python-version",
+{%- if kind == 'app' %}
+    "[p]ython/Dockerfile",
+{%- endif %}
+{%- endif %}
+  ],
 }
