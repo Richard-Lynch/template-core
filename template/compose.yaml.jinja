@@ -6,6 +6,10 @@
 # No defaults: every `devcontainer up` (CLI, editor, CI's devcontainer-run, which runs `dev.py env`
 # before devcontainers/ci reads the config) writes .env first.
 name: ${COMPOSE_PROJECT_NAME:?run python3 tools/dev.py env}
+{%- if 'db' in stacks %}
+include:
+  - db/services.yaml
+{%- endif %}
 services:
   dev:
     build:
@@ -26,6 +30,15 @@ services:
       CHECKOUT_ID: ${COMPOSE_PROJECT_NAME:?run python3 tools/dev.py env}
 {%- if 'python' in stacks and kind == 'app' %}
       DOCKER_HOST: unix:///var/run/docker-host.sock
+{%- endif %}
+{%- if 'db' in stacks %}
+      DATABASE_URL: postgresql://app:app@db:5432/app # db/services.yaml's; db/.env.example
+{%- endif %}
+{%- if 'db' in stacks %}
+    # An included file can't extend `dev`, so each stack's wait is here (S1).
+    depends_on:
+      db:
+        condition: service_healthy
 {%- endif %}
     volumes:
       # The checkout at its host path, and for a worktree its main checkout's git directory.

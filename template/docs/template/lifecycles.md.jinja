@@ -26,3 +26,6 @@ the target, never the tools underneath it.
 | L11 | Maintain module dependencies | `make deps` `make deps-sync` | `make deps` shows declared and actual imports; `make deps-sync [MODULE=]` is the only writer of depends_on | each MODULE.md's depends_on matches its imports; the import rules pass | `template-deps` |
 {%- endif %}
 | L12 | Keep the docs valid | `make docs-index` `make lint` | edit the frontmatter, `make docs-index`; `make lint` runs `dk docs check` | REPO.md, every PURPOSE.md and MODULE.md match their schemas; REPO.md's index is fresh | `template-docs` |
+{%- if 'db' in stacks and ('python' in stacks and kind == 'app') %}
+| L13 | Change the database schema | `make db-revision` `make db-migrate` `make db-downgrade` `make db-reset` | change the rows, `make db-revision MSG=...`, read it, commit; `make db-migrate` applies every head | a revision on the project's branch for the rows' changes; `alembic check` and the migrations' round trip pass in the gate | `template-db` |
+{%- endif %}

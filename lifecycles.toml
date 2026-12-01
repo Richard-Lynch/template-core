@@ -46,6 +46,7 @@ how = "`make add-stack STACK=<stack>` on a clean tree, commit; the next host `ma
 tests = [
   "tests/test_update.py::test_add_stack_then_remove_stack",
   "tests/test_update.py::test_a_stack_change_refuses_a_dirty_tree",
+  "tests/test_update.py::test_add_db_to_a_python_app_then_remove_it",
 ]
 
 [[lifecycle]]
@@ -116,7 +117,10 @@ targets = ["remove-stack"]
 verifies = "the stack's directory and wiring are gone; the gate passes"
 skill = "template-stack"
 how = "`make remove-stack STACK=<stack>` on a clean tree, commit"
-tests = ["tests/test_update.py::test_add_stack_then_remove_stack"]
+tests = [
+  "tests/test_update.py::test_add_stack_then_remove_stack",
+  "tests/test_update.py::test_add_db_to_a_python_app_then_remove_it",
+]
 
 [[lifecycle]]
 id = "L9d"
