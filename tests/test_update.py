@@ -55,7 +55,7 @@ DB_SHARED = [
     "compose.yaml",
     "docs/template/db.md",
     "docs/template/lifecycles.md",
-    ".claude/skills/template-db/SKILL.md",
+    ".claude/skills/template-db-migrations/SKILL.md",
     "renovate.json5",
 ]
 DB_FILES = (
