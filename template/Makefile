@@ -55,10 +55,10 @@ update: ## take a template-core version, refresh REPO.md's index, then the gate:
 	$(MAKE) check
 
 add-stack: ## add a stack and its seeds (clean tree only); the next host `make` rebuilds: STACK=python
-	python3 tools/stack.py add $(STACK)
+	dk stack add $(STACK)
 
 remove-stack: ## remove a stack's directory and wiring (clean tree only): STACK=python
-	python3 tools/stack.py remove $(STACK)
+	dk stack remove $(STACK)
 
 -include project.mk
 endif

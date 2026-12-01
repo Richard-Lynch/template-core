@@ -73,7 +73,7 @@ def test_expected_files(project: Project) -> None:
         ".devcontainer/Dockerfile": True,
         ".devcontainer/devcontainer.json": True,
         "tools/dev.py": True,
-        "tools/stack.py": True,
+        "tools/stack.py": False,  # `dk stack` (#25)
         "tools/repo.py": False,  # behaviour is devkit-core's `dk` (AC6)
         "tools/make_help.py": False,
         "REPO.md": True,

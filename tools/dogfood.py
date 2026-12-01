@@ -30,7 +30,6 @@ SHARED = (
     ".hadolint.yaml",
     "make/bridge.mk",
     "tools/dev.py",
-    "tools/stack.py",
     "typos.base.toml",
     "zizmor.yml",
 )
