@@ -36,6 +36,7 @@ PYTHON_SHARED = [
     ".github/rulesets/ci-python.json",
     ".github/workflows/python.yml",
     ".mcp.json",
+    "REPO.md",  # a seed: `dk stack` sets its stacks and index
     "compose.yaml",
     "docs/template/python.md",
     "renovate.json5",  # its ignorePaths gain the stack's owned files (#35)
