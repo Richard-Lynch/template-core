@@ -19,5 +19,11 @@ addopts = [
   "--maxprocesses=8",
   "--cov",
   "--cov-report=term-missing:skip-covered",
+  # `live` tests talk to real systems: `make test-live` runs them (a later -m replaces this one).
+  "-m",
+  "not live",
 ]
 filterwarnings = ["error"]
+markers = [
+  "live: talks to a real external system with a real credential (`make test-live`; deselected by default)",
+]

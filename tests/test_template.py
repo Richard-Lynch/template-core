@@ -114,7 +114,12 @@ def test_expected_files(project: Project) -> None:
         f"{pkg}/registry.py": app,
         f"{pkg}/observability.py": app,
         f"{pkg}/modules/common/MODULE.md": app,
-        f"{pkg}/modules/common/adapters/http.py": app,
+        f"{pkg}/modules/common/adapters/http.py": False,  # the owned outbound/http.py (D100)
+        f"{pkg}/outbound/errors.py": app,
+        f"{pkg}/outbound/http.py": app,
+        "python/tests/outbound.py": app,
+        "python/tests/test_outbound.py": app,
+        "python/scaffold/integration/copier.yml": app,
         f"{pkg}/modules/hello/MODULE.md": project.example,
         f"{pkg}/modules/hello/application/service.py": project.example,  # Q28
         f"{pkg}/modules/hello/domain/service.py": False,
@@ -195,7 +200,7 @@ def expected_targets(project: Project) -> set[str]:
         want |= {"python-audit", "python-upgrade", "python-add", "test-on"}
     if project.app:
         want |= {"serve", "smoke", "module", "deps", "deps-sync", "example-off"}
-        want |= {"module-remove"}
+        want |= {"module-remove", "test-live"}
     if project.library:
         want |= {"build", "api-check"}
     if project.docs:

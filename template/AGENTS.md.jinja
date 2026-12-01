@@ -38,6 +38,10 @@ frontmatter (a flat subset: `key: value` or `key: [a, b]`, one per line):
   Remove the `hello` example with `make example-off` (never by hand, never by `make update`): it
   turns `python_example` off and drops hello's registry lines and index entry.
 {%- endif %}
+- **Integrations:** talking to another system is an integration module (`make module
+  KIND=integration NAME=<system>`): a port, its errors, an httpx2 adapter and a contract suite that
+  the fake and every adapter run (`docs/template/python.md`). Fakes are for tests only: the app
+  never falls back to one, and a missing credential fails startup.
 - **Module dependencies:** a module imports `common` freely and another module only through its
   `ports`, and only if its MODULE.md lists it in `depends_on`. **Never edit `depends_on`: run
   `make deps-sync`**, which writes it from the imports (`make deps` shows the graph). A forbidden

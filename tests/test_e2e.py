@@ -19,7 +19,7 @@ import pytest
 
 from tests.kit.docker import CI_ENV, Devcontainer, assert_cleaned, host, host_env
 from tests.kit.gate import WARNING, assert_no_diff
-from tests.kit.render import TemplateRepo, commit, git, render, update
+from tests.kit.render import TemplateRepo, add_module, commit, git, render, update
 
 pytestmark = pytest.mark.e2e
 
@@ -173,6 +173,18 @@ def test_app(workspace: Path) -> None:
     git(workspace, "add", "-A")
     git(workspace, "commit", "--quiet", "--no-verify", "-m", "add probe_notes")
     gate(dc)
+
+    # An integration (#43), rendered as `dk module new --kind integration` does: the whole gate
+    # (its contract suite against the fake and the adapter, pyrefly, coverage) passes as rendered,
+    # and `make test-live` runs only the live tests, which skip saying what to set.
+    add_module(workspace, "probe_api", "integration")
+    dc.exec("make", "docs-index")
+    commit(workspace, "add probe_api")
+    gate(dc)
+    live = dc.exec("make", "test-live")
+    assert "SKIPPED" in live
+    assert "live: set E2E_APP_PROBE_API_API_KEY to run it" in live
+    assert "1 skipped" in live
 
     # `make example-off`'s steps (D84), then the whole gate: nothing may still import hello. copier
     # runs here, not in the app's devcontainer, which doesn't mount the template repo.
