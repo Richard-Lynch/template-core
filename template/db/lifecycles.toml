@@ -4,12 +4,12 @@
 
 [[lifecycle]]
 id = "L13"
-name = "Change the database schema"
+name = "Database migrations"
 runs = "generated"
 when = "'python' in stacks and kind == 'app'"
 targets = ["db-revision", "db-migrate", "db-downgrade", "db-reset"]
 verifies = "a revision on the project's branch for the rows' changes; `alembic check` and the migrations' round trip pass in the gate"
-skill = "template-db"
+skill = "template-db-migrations"
 how = "change the rows, `make db-revision MSG=...`, read it, commit; `make db-migrate` applies every head"
 tests = [
   "tests/test_e2e.py::test_app",

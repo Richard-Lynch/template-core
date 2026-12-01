@@ -20,6 +20,8 @@ is cut; until then the design is [docs/design/template-core/](docs/design/templa
   `common/adapters/http.py` and `tests/modules/common/test_http.py`; they still pass the gate beside
   the owned copy (tested). Nothing to do. To keep one copy, switch your imports to
   `<package>.outbound.http` and delete those two files.
+- **Host targets in project.mk** (D119): `HOST_TARGETS += x` there now runs `x` on the host; keep
+  the devcontainer targets inside project.mk's `ifeq ($(IN_DEVCONTAINER),1)`.
 
 ## [1.2.3] - 2026-11-30
 

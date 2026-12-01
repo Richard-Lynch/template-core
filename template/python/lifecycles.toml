@@ -35,6 +35,7 @@ how = "`make example-off` on a clean tree (move what you want out of hello first
 tests = [
   "tests/test_update.py::test_an_example_turned_off_never_returns",
   "tests/test_update.py::test_example_off_refuses_a_dirty_tree",
+  "tests/test_e2e.py::test_app",  # with the db stack: hello's table migrated away first
 ]
 
 [[lifecycle]]
