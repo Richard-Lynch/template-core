@@ -1,0 +1,20 @@
+# The db layer's declaration: only what copier and a render can't tell (plan.md §4).
+# Postgres for every stack in compose; with a python app, also SQLAlchemy + Alembic in python/.
+# No questions of its own: the `stacks` flag is the axis the tiers combine.
+name = "db"
+owner = "@Richard-Lynch"
+requires = []
+# Paths outside db/ this layer may write (contract-tested): the compose wiring, the docs, and the
+# python integration when the python stack is an app.
+shared = [
+  ".github/CODEOWNERS",
+  "AGENTS.md",
+  "README.md",
+  "REPO.md",
+  "compose.yaml",
+  "docs/template/db.md",
+  "python/*",
+]
+root_owned = []
+
+[axes]

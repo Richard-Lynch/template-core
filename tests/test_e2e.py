@@ -30,7 +30,7 @@ IDENTITY_ENV = {
 }
 
 ANSWERS: dict[str, dict[str, object]] = {
-    "app": {"kind": "app", "interfaces": ["rest", "mcp", "cli"]},
+    "app": {"kind": "app", "interfaces": ["rest", "mcp", "cli"], "stacks": ["python", "db"]},
     "library": {"kind": "library", "features": ["data"]},
 }
 
@@ -176,14 +176,27 @@ def test_app(workspace: Path) -> None:
     host(workspace, "make", "module", "NAME=probe_notes", "DESCRIPTION=It's $0: free.")
     module = workspace / "python" / "src" / "e2e_app" / "modules" / "probe_notes" / "module.py"
     assert 'DESCRIPTION = "It\'s $0: free."' in module.read_text()
+    # With the db stack the module has a repository, whose table needs its first revision: on the
+    # project's own branch, apart from hello's. Then down and up again on this checkout's database.
+    assert (module.parent / "adapters" / "db.py").is_file()
+    host(workspace, "make", "db-revision", "MSG=probe notes")
+    versions = workspace / "python" / "src" / "e2e_app" / "migrations" / "versions"
+    (revision,) = versions.glob("*_probe_notes.py")
+    assert 'branch_labels: str | Sequence[str] | None = ("e2e_app",)' in revision.read_text()
+    assert "probe_notes_echoes" in revision.read_text()
+    dc.exec("make", "db-downgrade", "REV=e2e_app@base")
+    dc.exec("make", "db-migrate")
     git(workspace, "add", "-A")
     git(workspace, "commit", "--quiet", "--no-verify", "-m", "add probe_notes")
     gate(dc)
 
     # `make example-off`'s steps (D84), then the whole gate: nothing may still import hello. copier
     # runs here, not in the app's devcontainer, which doesn't mount the template repo.
+    hello_off = ["uv", "--directory", "python", "run", "alembic", "downgrade", "hello@base"]
+    dc.exec(*hello_off)  # example-off migrates hello's table away first (db stack)
     update(workspace, {"python_example": False}, vcs_ref="v1.0.0")
     dc.exec("dk", "module", "remove", "hello")
+    assert not list(versions.glob("hello_*"))
     assert not (workspace / "python" / "src" / "e2e_app" / "modules" / "hello").exists()
     commit(workspace, "example off")
     gate(dc)

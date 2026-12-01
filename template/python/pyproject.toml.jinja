@@ -5,7 +5,9 @@
 {%- set app_deps = ["fastapi>=0.165", "httpx2>=2.16", "logfire>=6.0", "pydantic>=2.14", "pydantic-settings>=2.16", "structlog>=26.1", "uvicorn>=0.54"] %}
 {%- set interface_deps = {"rest": [], "mcp": ["fastmcp>=4.2", "starlette>=1.10"], "cli": ["typer>=0.29"]} %}
 {%- set feature_deps = {"data": ["duckdb>=2.0", "polars>=2.1", "pyarrow>=26.0"]} %}
-{%- set ns = namespace(deps=(app_deps if kind == 'app' else [])) %}
+{%- set db_deps = ["alembic>=1.20", "psycopg[binary]>=3.3", "sqlalchemy[asyncio]>=2.1"] %}
+{%- set db = 'db' in stacks and kind == 'app' %}
+{%- set ns = namespace(deps=(app_deps if kind == 'app' else []) + (db_deps if db else [])) %}
 {%- if kind == 'app' %}{% for interface in interfaces %}{% set ns.deps = ns.deps + interface_deps[interface] %}{% endfor %}{% endif %}
 {%- for feature in features %}{% set ns.deps = ns.deps + feature_deps[feature] %}{% endfor %}
 [project]
@@ -80,6 +82,28 @@ default-groups = ["dev", "docs"]
 
 [tool.uv.build-backend]
 module-name = "{{ package_name }}"
+{%- if db %}
+
+[tool.alembic]
+# Alembic's config (no alembic.ini; S2). Migrations live in the package; the project's revisions are
+# on the branch named after it (`make db-revision`), the template's example on its own.
+script_location = "%(here)s/src/{{ package_name }}/migrations"
+version_locations = ["%(here)s/src/{{ package_name }}/migrations/versions"]
+path_separator = "os"
+
+# A generated revision passes the gate as written.
+[[tool.alembic.post_write_hooks]]
+name = "ruff_format"
+type = "module"
+module = "ruff"
+options = "format REVISION_SCRIPT_FILENAME"
+
+[[tool.alembic.post_write_hooks]]
+name = "ruff_check"
+type = "module"
+module = "ruff"
+options = "check --fix REVISION_SCRIPT_FILENAME"
+{%- endif %}
 
 [tool.inline-snapshot]
 # `--inline-snapshot=fix|create` writes code Ruff already accepts.
@@ -88,9 +112,9 @@ format-command = "ruff format --stdin-filename {filename}"
 # Yours (seeded content): what deptry may treat as first-party or ignore.
 [tool.deptry]
 known_first_party = ["{{ package_name }}"]
-{%- set unimported = (["uvicorn"] if kind == 'app' and 'cli' not in interfaces else []) + (["pyarrow"] if 'data' in features else []) %}
+{%- set unimported = (["psycopg"] if db else []) + (["uvicorn"] if kind == 'app' and 'cli' not in interfaces else []) + (["pyarrow"] if 'data' in features else []) %}
 {%- if unimported %}
 
 [tool.deptry.per_rule_ignores]
-DEP002 = {{ unimported | tojson }} # used at runtime, never imported: uvicorn runs the app, DuckDB loads pyarrow
+DEP002 = {{ unimported | tojson }} # used at runtime, never imported: SQLAlchemy loads psycopg, uvicorn runs the app, DuckDB loads pyarrow
 {%- endif %}

@@ -17,5 +17,10 @@ other module (`make deps` checks it), so anything specific to one module belongs
 - `adapters/clock.py`: `SystemClock`, the real clock (UTC).
 - `adapters/http.py`: `make_client`, the only way to build an outbound HTTP client (an explicit
   timeout and this app's User-Agent on every client; ast-grep checks the timeout).
+{%- if 'db' in stacks %}
+- `adapters/db.py`: Postgres through SQLAlchemy: `Base` for every module's rows, `sessions()` (the
+  app's session factory, from `DATABASE_URL`) and `transaction()`. A module's repository takes a
+  session factory; tests pass `db_sessions` (python/conftest.py), rolled back after each test.
+{%- endif %}
 
 Seeded by template-core: yours from the first commit, like any module.

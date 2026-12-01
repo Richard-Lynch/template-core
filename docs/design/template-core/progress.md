@@ -197,3 +197,37 @@ files; the renamed e2e test uses `python/` paths. CHANGELOG.md has an Unreleased
 - **Elsewhere:** the `new-repo` plugin (cc-marketplace PR); L5's `make release` + skill in each tool
   repo (devkit-core: dk-lead; workflows-python, config-renovate: open).
 - **Next:** run every lifecycle for real on a throwaway render (drift), `make e2e`, PR.
+
+## Step 4a: the db layer (#15, branch `feat/db-layer`, worktree `~/code/template-core-db`)
+
+Design (DECISIONS D88+; a restart resumes from the checklist below):
+
+- **`db` is a stack** (`stacks` choice, `template/db/`): `layer.toml` (requires nothing; no axes of
+  its own: the stack flag is the tiers' factor), `PURPOSE.md`, `services.yaml` (Postgres
+  `18-trixie` by digest, healthcheck, the `pgdata` volume that `make clean`'s `down --volumes`
+  removes), `.env.example` (what the app reads: `DATABASE_URL`). No questions, so no
+  `copier.db.yml`. The root `compose.yaml` includes `db/services.yaml` and gives `dev` its
+  `depends_on` (healthy) and `DATABASE_URL`.
+- **Python integration** (python app + db; files in `python/`, the db layer's `shared`):
+  - `pyproject.toml`: `sqlalchemy[asyncio]`, `psycopg[binary]`, `alembic`; `[tool.alembic]` (S2;
+    no alembic.ini); deptry DEP002 psycopg.
+  - `modules/common/adapters/db.py` (seeded with common; a db seed inside python's seeded
+    `common`, re-included by `!` when `db` is reseeded): `Base` (MappedAsDataclass), the
+    `DATABASE_URL` settings, engine, session factory, `transaction()`.
+  - `src/<pkg>/migrations/` (owned: env.py, script.py.mako); `versions/` holds the project's
+    revisions on branch `<pkg>`, and the example's on its own branch `hello`.
+  - `python/conftest.py` (owned): per-xdist-worker test databases migrated with alembic, a
+    savepoint-rolled-back session factory per test. `tests/test_migrations.py` (owned): upgrade,
+    `alembic check`, downgrade to base, upgrade (this is "db-check": part of `make test`).
+  - pytest markers `slow` and `integration` in the owned `pytest.toml` (#23).
+  - `python/stack.mk`: `db-migrate` (also in `make setup`), `db-revision MSG=`, `db-downgrade
+    [REV=]`, `db-reset`; `make module` passes `--db`; `example-off` downgrades hello's branch first.
+- **Scaffold `db` option** (dk's `--db`): a driven repository port in `ports/outbound.py`, its
+  SQLAlchemy adapter `adapters/db.py`, the service records through it, an in-memory fake, an
+  integration test. hello is generated from it with its `db` tags passed through as
+  `'db' in stacks` (tools/dogfood.py): **the db example is hello's repository**, behind
+  `python_example`, removed by `make example-off`; its migration is an owned example file.
+
+Checklist: [ ] layer files + compose [ ] python integration [ ] scaffold + dogfood [ ] contracts and
+tiers [ ] update/add-stack tests [ ] e2e app with db [ ] docs (README, AGENTS, PURPOSE, docs/template)
+[ ] DECISIONS rows [ ] make check [ ] make e2e [ ] PR + CI

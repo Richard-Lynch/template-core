@@ -21,3 +21,9 @@ addopts = [
   "--cov-report=term-missing:skip-covered",
 ]
 filterwarnings = ["error"]
+# The standard markers (#23); add your own in tests/conftest.py. `make test ARGS="-m 'not slow'"`
+# skips the slow ones; `integration` tests need this checkout's services (the db stack's Postgres).
+markers = [
+  "integration: needs a service of this checkout's compose project (Postgres, say)",
+  "slow: takes seconds, not milliseconds",
+]

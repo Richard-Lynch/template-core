@@ -24,6 +24,9 @@ _exclude:
   - "[% if 'rest' not in interfaces %]tests/modules/*/test_rest.py[% endif %]"
   - "[% if 'mcp' not in interfaces %]src/*/modules/*/adapters/mcp.py[% endif %]"
   - "[% if 'mcp' not in interfaces %]tests/modules/*/test_mcp.py[% endif %]"
+  # A repository (`dk module new --db`, which `make module` passes with the db stack on).
+  - "[% if not db %]src/*/modules/*/adapters/db.py[% endif %]"
+  - "[% if not db %]tests/modules/*/test_db.py[% endif %]"
 
 name:
   type: str
@@ -64,6 +67,10 @@ interfaces:
   validator: >-
     [% if 'rest' not in interfaces and 'mcp' not in interfaces %]an app serves rest, mcp or
     both[% endif %]
+db:
+  type: bool
+  help: With a repository on the db stack's Postgres (`make module` passes it when db is a stack)
+  default: false
 owner:
   type: str
   help: MODULE.md owner (template only for the template's own example)

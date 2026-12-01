@@ -3,8 +3,9 @@
 - The files this repo shares with every generated repo, copied from a fresh render (D38).
 - The `hello` example of template/python/, which is python/scaffold/module rendered as `make module
   NAME=hello` would (D64): the module template is the one source, exercised by every render. Its
-  `interfaces` conditionals pass through unrendered, as the repo template's own Jinja, so hello
-  follows each repo's `interfaces` answer exactly as a module made by `make module` does.
+  `interfaces` and `db` conditionals pass through unrendered, as the repo template's own Jinja (`db`
+  as `'db' in stacks`), so hello follows each repo's answers exactly as a module made by `make
+  module` does: with the db stack, its repository is the db example.
 
 - The lifecycle docs (README.md's table, the generated repos' docs/template/lifecycles.md), from
   lifecycles.toml and each layer's (tools/lifecycles.py).
@@ -55,8 +56,10 @@ HELLO_DIRS = {
     f"src/{PACKAGE}/modules/hello": "template/python/src/{{ package_name }}/modules/hello",
     "tests/modules/hello": "template/python/tests/modules/hello",
 }
-# A scaffold tag (a block or an expression): kept for the repo template when it reads `interfaces`.
+# A scaffold tag (a block or an expression): kept for the repo template when it reads `interfaces`
+# or `db`; the scaffold's `db` (`make module` passes it with the db stack) is the repo's stack.
 TAG = re.compile(r"\[%(-?)(.*?)(-?)%\]|\[\[(.*?)\]\]", re.DOTALL)
+DB = re.compile(r"\bdb\b")
 
 
 def render(dst: Path) -> Path:
@@ -74,7 +77,9 @@ def passthrough(text: str) -> str:
     def tag(match: re.Match[str]) -> str:
         left, block, right, expression = match.groups()
         words = (block or "").split()
-        keep = "interfaces" in (block or expression or "")
+        read = block or expression or ""
+        keep = "interfaces" in read or DB.search(read) is not None
+        block = DB.sub("'db' in stacks", block) if block else block
         if words and words[0] == "if":
             kept.append(keep)
         elif words and words[0] in {"elif", "else"}:
@@ -90,7 +95,12 @@ def passthrough(text: str) -> str:
 
 
 def render_scaffold(
-    dst: Path, data: dict[str, object], interfaces: list[str], *, keep_interfaces: bool
+    dst: Path,
+    data: dict[str, object],
+    interfaces: list[str],
+    *,
+    keep_interfaces: bool,
+    db: bool = True,
 ) -> Path:
     """The module template rendered into ``dst`` for an app serving ``interfaces``.
 
@@ -105,7 +115,11 @@ def render_scaffold(
             for path in source.rglob("*.tmpl"):
                 path.write_text(passthrough(path.read_text()))
         run_copy(
-            str(source), dst, data={**data, "interfaces": interfaces}, defaults=True, quiet=True
+            str(source),
+            dst,
+            data={**data, "interfaces": interfaces, "db": db},
+            defaults=True,
+            quiet=True,
         )
     return dst
 

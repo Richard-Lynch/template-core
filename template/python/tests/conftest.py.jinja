@@ -33,9 +33,12 @@ settings.load_profile("standard")
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    """This project's markers and warning filters, added to the template's pytest.toml."""
-    config.addinivalue_line("markers", "slow: a test that takes seconds, not milliseconds")
-    # A dependency's warning you accept goes here too, as a "filterwarnings" line naming its module.
+    """This project's markers and warning filters, added to the template's pytest.toml.
+
+    pytest.toml registers `slow` and `integration`. Add a marker with
+    ``config.addinivalue_line("markers", "name: what it means")``, and a dependency's warning you
+    accept as a "filterwarnings" line naming its module.
+    """
 {%- if kind == 'app' %}
 
 

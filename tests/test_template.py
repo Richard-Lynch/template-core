@@ -28,6 +28,7 @@ APP_DEPS = {"fastapi", "httpx2", "logfire", "pydantic", "pydantic-settings"}
 APP_DEPS |= {"structlog", "uvicorn"}
 INTERFACE_DEPS = {"rest": set(), "mcp": {"fastmcp", "starlette"}, "cli": {"typer"}}
 FEATURE_DEPS = {"data": {"duckdb", "polars", "pyarrow"}}
+DB_DEPS = {"alembic", "psycopg", "sqlalchemy"}
 
 
 def const(name: str) -> object:
@@ -128,6 +129,21 @@ def test_expected_files(project: Project) -> None:
         f"{pkg}/data.py": "data" in project.features,
         "python/tests/test_data.py": "data" in project.features,
         "python/tests/test_version.py": library,
+        # db, and its python integration (apps)
+        "db/services.yaml": project.db,
+        "db/PURPOSE.md": project.db,
+        "db/.env.example": project.db,
+        "docs/template/db.md": project.db,
+        "python/conftest.py": project.app_db,
+        "python/tests/test_migrations.py": project.app_db,
+        f"{pkg}/migrations/env.py": project.app_db,
+        f"{pkg}/migrations/script.py.mako": project.app_db,
+        f"{pkg}/migrations/versions/__init__.py": project.app_db,
+        f"{pkg}/migrations/versions/hello_0001_echoes.py": project.app_db and project.example,
+        f"{pkg}/modules/common/adapters/db.py": project.app_db,
+        "python/tests/modules/common/test_db.py": project.app_db,
+        f"{pkg}/modules/hello/adapters/db.py": project.app_db and project.example,
+        "python/tests/modules/hello/test_db.py": project.app_db and project.example,
     }
     wrong = {p: want for p, want in expected.items() if (project.path / p).exists() is not want}
     assert not wrong, f"exists != expected for {wrong}"
@@ -141,10 +157,11 @@ def test_pyproject(project: Project) -> None:
     pythons = const("library_pythons")
     assert isinstance(pythons, list)
     assert cfg["tool"]["uv"]["build-backend"]["module-name"] == project.package
-    deps = {re.split(r"[<>=@ ]", dep)[0] for dep in cfg["project"]["dependencies"]}
+    deps = {re.split(r"[<>=@ \[]", dep)[0] for dep in cfg["project"]["dependencies"]}
     expected = (APP_DEPS if project.app else set()).union(
         *(INTERFACE_DEPS[i] for i in project.interfaces),
         *(FEATURE_DEPS[f] for f in project.features),
+        DB_DEPS if project.app_db else set(),
     )
     assert deps == expected
     assert cfg["project"]["dependencies"] == sorted(cfg["project"]["dependencies"])
@@ -159,7 +176,13 @@ def test_pyproject(project: Project) -> None:
         assert cfg["project"]["requires-python"] == f">={pythons[0]}"
         assert version == const("library_dev_python")
     assert ("docs" in cfg["dependency-groups"]) is project.docs
-    assert not set(cfg["tool"]) - {"uv", "inline-snapshot", "deptry"}, "tool config has its files"
+    tools = {"uv", "inline-snapshot", "deptry"} | ({"alembic"} if project.app_db else set())
+    assert set(cfg["tool"]) == tools, "tool config has its files (Alembic has none: S2)"
+    if project.app_db:
+        alembic = cfg["tool"]["alembic"]
+        assert alembic["script_location"] == f"%(here)s/src/{project.package}/migrations"
+        ignored = cfg["tool"]["deptry"]["per_rule_ignores"]["DEP002"]
+        assert "psycopg" in ignored
 
 
 @pytest.mark.parametrize("project", ALL, indirect=True)
@@ -197,6 +220,8 @@ def expected_targets(project: Project) -> set[str]:
     if project.app:
         want |= {"serve", "smoke", "module", "deps", "deps-sync", "example-off"}
         want |= {"module-remove"}
+    if project.app_db:
+        want |= {"db-migrate", "db-revision", "db-downgrade", "db-reset"}
     if project.library:
         want |= {"build", "api-check"}
     if project.docs:
@@ -222,6 +247,8 @@ def test_make_is_the_one_entrypoint(project: Project) -> None:
         ("dk python api-check", project.library),
     ):
         assert (command in dry_run) is wanted, command
+    # `make setup` (postCreate) migrates this checkout's database; the gate migrates its own.
+    assert ("alembic upgrade heads" in make(project.path, "--dry-run", "setup")) is project.app_db
 
 
 def caller(project: Project, name: str) -> dict[str, object]:
@@ -319,6 +346,25 @@ def test_compose_devcontainer(project: Project) -> None:
     assert (dev.get("group_add") == ["0"]) is project.app
     socket = dev["environment"].get("DOCKER_HOST")
     assert socket == ("unix:///var/run/docker-host.sock" if project.app else None)
+    url = "postgresql://app:app@db:5432/app"
+    if project.db:
+        assert compose["include"] == ["db/services.yaml"]
+        assert dev["depends_on"] == {"db": {"condition": "service_healthy"}}
+        assert dev["environment"]["DATABASE_URL"] == url
+        db = load(project.path / "db" / "services.yaml")
+        assert isinstance(db, dict)
+        postgres = db["services"]["db"]
+        assert re.fullmatch(r"postgres:18-trixie@sha256:[0-9a-f]{64}", postgres["image"])
+        user, password, name = (
+            postgres["environment"][f"POSTGRES_{k}"] for k in ("USER", "PASSWORD", "DB")
+        )
+        assert url == f"postgresql://{user}:{password}@db:5432/{name}"
+        assert f"DATABASE_URL={url}" in (project.path / "db" / ".env.example").read_text()
+        assert db["volumes"] == {"pgdata": None}  # this checkout's: `make clean` removes it
+    else:
+        assert "include" not in compose
+        assert "depends_on" not in dev
+        assert "DATABASE_URL" not in dev["environment"]
     ports = ([8000] if project.app else []) + ([8001] if project.docs else [])
     published = [int(p.removeprefix("127.0.0.1::")) for p in dev.get("ports", [])]
     assert published == ports

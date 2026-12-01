@@ -17,6 +17,9 @@ from [[ package_name ]].modules.[[ name ]].domain.models import (
     EchoRequest,
 )
 from tests.conftest import NOW, FixedClock
+[%- if db %]
+from tests.modules.[[ name ]].fakes import InMemoryEchoLog
+[%- endif %]
 
 texts = st.text(min_size=1, max_size=100)
 aware_datetimes = st.datetimes(timezones=st.just(UTC))
@@ -29,7 +32,8 @@ async def test_echoes_hello_by_default(service: [[ Name ]]Service) -> None:
 
 @given(text=texts, at=aware_datetimes)
 def test_echoes_any_valid_text_at_the_clocks_time(text: str, at: datetime) -> None:
-    echo = anyio.run([[ Name ]]Service(clock=FixedClock(at)).echo, EchoRequest(text=text))
+    service = [[ Name ]]Service(clock=FixedClock(at)[% if db %], log=InMemoryEchoLog()[% endif %])
+    echo = anyio.run(service.echo, EchoRequest(text=text))
     assert echo == Echo(text=text, received_at=at)
 
 
@@ -64,3 +68,12 @@ async def test_each_echo_is_logged(service: [[ Name ]]Service) -> None:
     with capture_logs() as logs:
         await service.echo(EchoRequest(text="Ada"))
     assert logs == [{"event": "echoed", "text": "Ada", "log_level": "info"}]
+[%- if db %]
+
+
+@pytest.mark.anyio
+async def test_each_echo_is_recorded(service: [[ Name ]]Service, log: InMemoryEchoLog) -> None:
+    first = await service.echo(EchoRequest(text="Ada"))
+    second = await service.echo(EchoRequest(text="Grace"))
+    assert await log.recent(10) == [second, first]
+[%- endif %]

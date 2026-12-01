@@ -39,6 +39,7 @@ stacks:
   multiselect: true
   choices:
     "python: a Python app or library in python/": python
+    "db: Postgres in db/ (with a python app: SQLAlchemy, Alembic, a repository port)": db
   default: [python]
 
 # Hidden and never stored: the stacks whose seeded files this run writes again (S9). Seeds are
