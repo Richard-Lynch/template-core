@@ -28,6 +28,11 @@ services:
 {%- endif %}
     environment:
       CHECKOUT_ID: ${COMPOSE_PROJECT_NAME:?run python3 tools/dev.py env}
+      # Only this checkout and the common git dir are mounted, so every other worktree looks
+      # missing: git's own gc must never prune their records (#59). Pruning is a host lifecycle.
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: gc.worktreePruneExpire
+      GIT_CONFIG_VALUE_0: never
 {%- if 'python' in stacks and kind == 'app' %}
       DOCKER_HOST: unix:///var/run/docker-host.sock
 {%- endif %}

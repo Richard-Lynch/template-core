@@ -12,6 +12,7 @@ import re
 import signal
 import subprocess
 import threading
+import time
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 
@@ -286,6 +287,15 @@ def test_host_commits_and_worktrees_run_their_own_checkouts_hooks(workspace: Pat
         host(worktree, "git", "add", str(scratch))
         host(worktree, "git", *IDENTITY, "commit", "--quiet", "-m", "clean")
         assert_no_diff(workspace)  # the main checkout's files were never touched
+
+        # #59: the main checkout's devcontainer mounts only it and the common git dir, so this
+        # worktree looks missing there; git's gc must not prune its record. Aged past gc's default
+        # 3-month expiry, as a long-lived worktree's is (not to 0: `never` is that timestamp).
+        year_ago = time.time() - 365 * 24 * 3600
+        for record in (workspace / ".git" / "worktrees" / worktree.name).iterdir():
+            os.utime(record, (year_ago, year_ago))
+        host(workspace, "python3", "tools/dev.py", "run", "git", "gc", "--quiet")
+        assert str(worktree) in git(workspace, "worktree", "list")
     finally:
         host(worktree, "make", "clean")
         assert_cleaned(worktree)

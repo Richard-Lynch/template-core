@@ -7,6 +7,7 @@ devcontainer runs the same hooks in the same environment (tools/dev.py).
 
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 # git runs a hook at the top of the committing (or pushing) checkout's work tree: bridge into
@@ -20,4 +21,15 @@ if not dev.is_file():
 hooks = checkout / ".githooks"
 prek = ["prek", "hook-impl", f"--hook-dir={hooks}", "--script-version=4"]
 prek += ["--hook-type=pre-push", "--", *sys.argv[1:]]  # workspace mode: no --config
+
+# git hands the hook one `<local ref> <local sha> <remote ref> <remote sha>` line per pushed ref. A
+# delete-only push (`git push --delete`) has nothing to check: don't start the devcontainer for it.
+refs = sys.stdin.buffer.read()
+if all(set(line.split()[1]) == {ord("0")} for line in refs.splitlines() if line.strip()):
+    sys.exit(0)
+# prek reads the same lines: hand them on as the bridged command's stdin.
+with tempfile.TemporaryFile() as stdin:
+    stdin.write(refs)
+    stdin.seek(0)
+    os.dup2(stdin.fileno(), sys.stdin.fileno())
 os.execv(sys.executable, [sys.executable, str(dev), "run", *prek])

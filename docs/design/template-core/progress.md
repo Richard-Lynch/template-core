@@ -289,3 +289,11 @@ hook, `make lint`). For each module M (a directory with MODULE.md under `src/<pk
 
 A module with no declared implementation (hello, a feature without `db`) passes untouched. The db
 layer's repository adapters come under it once they subclass their port (then they get a suite).
+
+## #59 + #62: devcontainer git and delete-only pushes (hooks-fix, 2026-12-01; branch `fix/hooks-59-62`, worktree `~/code/template-core-hooksfix`)
+
+- #59 (D127): compose `environment` sets `gc.worktreePruneExpire=never` for the dev service (both
+  compose files); e2e: the worktree test ages the worktree's record and runs `git gc` in the main
+  checkout's devcontainer, and the worktree must still be listed on the host.
+- #62 (D128): `pre-push` exits 0 for a delete-only push without bridging; mixed pushes bridge with
+  the refs on stdin. Unit tests in `tests/test_tools.py`.
