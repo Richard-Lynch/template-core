@@ -16,8 +16,17 @@ services:
     labels:
       # Rebuilt when .devcontainer/**, compose.yaml or a stack's services.yaml changes (dev.py env).
       config_hash: ${CONFIG_HASH:?run python3 tools/dev.py env}
+{%- if 'python' in stacks and kind == 'app' %}
+    # docker-outside-of-docker: talk to the host's socket directly. Docker Desktop's is root-owned,
+    # so the feature would otherwise proxy it through socat, which cuts an exec's output soon after
+    # its stdin closes (a git hook's always is) while `devcontainer exec` still exits 0.
+    group_add: ["0"]
+{%- endif %}
     environment:
       CHECKOUT_ID: ${COMPOSE_PROJECT_NAME:?run python3 tools/dev.py env}
+{%- if 'python' in stacks and kind == 'app' %}
+      DOCKER_HOST: unix:///var/run/docker-host.sock
+{%- endif %}
     volumes:
       # The checkout at its host path, and for a worktree its main checkout's git directory.
       - ${DEV_WORKSPACE:?run python3 tools/dev.py env}:${DEV_WORKSPACE}
