@@ -7,6 +7,7 @@ there.
 
 import importlib.util
 import json
+import os
 import re
 import subprocess
 import sys
@@ -344,6 +345,63 @@ def test_a_hook_outside_a_checkout_fails_loudly(tmp_path: Path) -> None:
     )
     assert result.returncode != 0
     assert "has no tools/dev.py" in result.stderr
+
+
+# The real tools/dev.py with only the container plumbing replaced: no container is started, and the
+# devcontainer CLI is FAKE_CLI.
+SHIM_DEV = """\
+import importlib.util, sys
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("dev", {dev!r})
+dev = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(dev)
+dev.ROOT = Path(__file__).resolve().parents[1]
+dev.up = lambda: None
+dev.cli = lambda: [sys.executable, {cli!r}]
+dev.git_common_dir = lambda: dev.ROOT
+try:
+    sys.exit(dev.main(sys.argv[1:]))
+except dev.DevError as error:
+    sys.exit(f"dev.py: {{error}}")
+"""
+# prek in the "devcontainer": echoes the hook's stdin (pre-push's refs) and fails.
+FAKE_PREK = "#!/bin/sh\ncat\nexit 5\n"
+
+
+@pytest.mark.parametrize("hook", ["pre-commit", "pre-push"])
+@pytest.mark.parametrize("mode", ["", "cut"])
+def test_a_hook_fails_when_its_bridged_status_is_lost(tmp_path: Path, hook: str, mode: str) -> None:
+    """#50: git hands pre-commit /dev/null and pre-push its refs, then EOF; through socat the
+    stream is cut and `devcontainer exec` exits 0. The hook must fail, not pass unchecked; and when
+    the stream is whole, prek's own status and pre-push's refs go through."""
+    checkout, bin_dir = tmp_path / "checkout", tmp_path / "bin"
+    (checkout / "tools").mkdir(parents=True)
+    bin_dir.mkdir()
+    (tmp_path / "devcontainer.py").write_text(FAKE_CLI)
+    dev = TEMPLATE / "template" / "tools" / "dev.py"
+    shim = SHIM_DEV.format(dev=str(dev), cli=str(tmp_path / "devcontainer.py"))
+    (checkout / "tools" / "dev.py").write_text(shim)
+    (bin_dir / "prek").write_text(FAKE_PREK)
+    (bin_dir / "prek").chmod(0o755)
+    env = {k: v for k, v in os.environ.items() if k != "IN_DEVCONTAINER"}
+    env |= {"FAKE_CLI_MODE": mode, "PATH": f"{bin_dir}:{env['PATH']}"}
+    refs = "refs/heads/main abc refs/heads/main def\n" if hook == "pre-push" else None
+    result = subprocess.run(
+        [sys.executable, str(TEMPLATE / "template" / ".githooks" / hook), "origin"],
+        cwd=checkout,
+        input=refs,
+        stdin=None if refs else subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    if mode == "cut":
+        assert result.returncode != 0
+        assert "never reported its exit status" in result.stderr
+    else:
+        assert result.returncode == 5, result.stderr
+        assert result.stdout == (refs or "")
 
 
 def test_dk_on_the_host_runs_the_dev_images_pin(
