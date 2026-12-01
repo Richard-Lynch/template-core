@@ -40,6 +40,7 @@ stacks:
   choices:
     "python: a Python app or library in python/": python
     "db: Postgres in db/ (with a python app: SQLAlchemy, Alembic, a repository port)": db
+    "web: a React + TypeScript + Vite app in web/": web
   default: [python]
 
 # Hidden and never stored: the stacks whose seeded files this run writes again (S9). Seeds are

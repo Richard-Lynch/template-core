@@ -71,6 +71,37 @@ DB_SEEDS = (
     "python/tests/modules/common/test_db.py",
 )
 
+WEB_HELLO = ("web/src/modules/hello",)
+WEB_HELLO_FILE = "web/src/modules/hello/ui/HelloPage.tsx"
+# The web layer's files outside web/ (template/web/layer.toml `shared`), plus the answers.
+WEB_SHARED = [
+    "web/*",
+    ".copier-answers.yml",
+    ".claude/skills/template-web/SKILL.md",
+    "REPO.md",
+    "docs/template/lifecycles.md",
+    ".devcontainer/devcontainer.json",
+    ".github/CODEOWNERS",
+    ".github/rulesets/ci-web.json",
+    ".github/workflows/web.yml",
+    "compose.yaml",
+    "docs/template/web.md",
+    "renovate.json5",
+]
+# Per stack: a seed and an owned file that must arrive with it, and what it may change.
+STACKS = {
+    "python": (
+        (
+            "python/ruff.toml",
+            "python/src/demo_proj/main.py",
+            "python/stack.mk",
+            "python/src/demo_proj/modules/hello/MODULE.md",
+        ),
+        PYTHON_SHARED,
+    ),
+    "web": (("web/eslint.config.js", "web/src/App.tsx", "web/stack.mk"), WEB_SHARED),
+}
+
 
 def released_project(repo: TemplateRepo, dst: Path, **answers: object) -> Path:
     """A project rendered from v1.0.0 of ``repo`` and committed, as after `copier copy`."""
@@ -203,32 +234,60 @@ def test_a_stack_added_by_a_plain_update_lacks_its_seeds(
     assert_absent(out, "python/ruff.toml", "python/src/demo_proj/main.py")
 
 
-def test_add_stack_then_remove_stack(template_repo: TemplateRepo, tmp_path: Path) -> None:
+@pytest.mark.parametrize("stack", sorted(STACKS))
+def test_add_stack_then_remove_stack(
+    template_repo: TemplateRepo, tmp_path: Path, stack: str
+) -> None:
     """L3 and L9: the stack arrives with its seeds and touches only its directory and `shared`."""
     out = released_project(template_repo, tmp_path / "p", stacks=[])
     core_only = sorted(git(out, "ls-files").split())
+    arrives, shared = STACKS[stack]
 
-    output = make(out, "add-stack", "STACK=python")
+    output = make(out, "add-stack", f"STACK={stack}")
 
-    assert "stack python: added" in output
-    assert_exists(out, "python/ruff.toml", "python/src/demo_proj/main.py", "python/stack.mk")
-    assert_exists(out, "python/src/demo_proj/modules/hello/MODULE.md")
-    assert_answers(out, stacks=["python"])
-    assert_line(out / "REPO.md", "stacks: [python]")  # dk keeps the seed in step
+    assert f"stack {stack}: added" in output
+    assert_exists(out, *arrives)
+    assert_answers(out, stacks=[stack])
+    assert_line(out / "REPO.md", f"stacks: [{stack}]")  # dk keeps the seed in step
     assert_docs_check(out)  # so `make lint` passes as left
-    assert_changed_only(out, PYTHON_SHARED)
+    assert_changed_only(out, shared)
     assert_no_conflicts(out)
-    commit(out, "add python")
+    commit(out, f"add {stack}")
 
-    refused = make(out, "add-stack", "STACK=python", check=False)
+    refused = make(out, "add-stack", f"STACK={stack}", check=False)
     assert "already a stack here" in refused
 
-    make(out, "remove-stack", "STACK=python")
-    assert_absent(out, "python")
+    make(out, "remove-stack", f"STACK={stack}")
+    assert_absent(out, stack)
     assert_line(out / "REPO.md", "stacks: []")
     assert_docs_check(out)
-    commit(out, "remove python")
+    commit(out, f"remove {stack}")
     assert sorted(git(out, "ls-files").split()) == core_only
+
+
+def test_the_web_example_turned_off_never_returns(
+    template_repo: TemplateRepo, tmp_path: Path
+) -> None:
+    """S9 (a) for web: `make web-example-off` removes hello for good; App.tsx finds modules by
+    glob, so nothing else names it. Its last step, `make check`, is swapped for `make lint` (the
+    e2e runs the whole gate)."""
+    out = released_project(template_repo, tmp_path / "p", stacks=["web"])
+    assert_exists(out, *WEB_HELLO)
+
+    output = make(out, "web-example-off", "MAKE=true")
+
+    assert_warning_free(output)
+    assert_lint_clean(out)
+    assert_absent(out, *WEB_HELLO)
+    assert_answers(out, web_example=False, _commit="v1.0.0")
+    commit(out, "example off")
+    changed = template_repo.read(WEB_HELLO_FILE).replace("'hello'", "'hi'")
+    template_repo.release("v1.1.0", {WEB_HELLO_FILE: changed})
+
+    update(out)
+
+    assert_absent(out, *WEB_HELLO)
+    assert_answers(out, web_example=False, _commit="v1.1.0")
 
 
 def test_example_off_refuses_a_dirty_tree(template_repo: TemplateRepo, tmp_path: Path) -> None:

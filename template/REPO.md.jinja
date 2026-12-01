@@ -4,7 +4,7 @@ name: {{ project_name }}
 summary: {{ description | tojson }}
 owner: "@{{ github_owner }}"
 stacks: [{{ stacks | join(', ') }}]
-entrypoints: [make{% if 'python' in stacks and kind == 'app' %}, python/src/{{ package_name }}/main.py{% if 'cli' in interfaces %}, python/src/{{ package_name }}/cli.py{% endif %}{% endif %}]
+entrypoints: [make{% if 'python' in stacks and kind == 'app' %}, python/src/{{ package_name }}/main.py{% if 'cli' in interfaces %}, python/src/{{ package_name }}/cli.py{% endif %}{% endif %}{% if 'web' in stacks %}, web/src/main.tsx{% endif %}]
 ---
 
 # {{ project_name }}
@@ -33,6 +33,9 @@ PURPOSE.md, then a module's MODULE.md (AGENTS.md says more). The index below is 
 - [`python/`](python/PURPOSE.md): The python stack - the package, its tests, its tool config and its make targets.
 {%- endif %}
 - [`tools/`](tools/PURPOSE.md): The host bootstrap (dev.py), the one piece of behaviour copied into every repo.
+{%- if 'web' in stacks %}
+- [`web/`](web/PURPOSE.md): The web stack - the React app, its tests, its tool config and its make targets.
+{%- endif %}
 {%- if 'python' in stacks and kind == 'app' %}
 
 **Modules** (depends on: from `make deps-sync`; `common` is implicit)

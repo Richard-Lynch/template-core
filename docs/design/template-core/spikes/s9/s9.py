@@ -68,7 +68,6 @@ VARIANTS = {
     "plan": ("", '  - "python/src/pkg/modules/hello/**"\n'),
     # hello is template-owned behind the toggle (not skip_if_exists)
     "owned_hello": ("", ""),
-
     "reseed": (RS_EXTRA, "", True),
     "naive": (NF_EXTRA, '  - "python/src/pkg/modules/hello/**"\n'),
 }
@@ -92,9 +91,7 @@ def build_template(name):
     shutil.rmtree(t, ignore_errors=True)
     (t / "template").mkdir(parents=True)
     git(t, "init", "-q", "-b", "main")
-    yml = BASE_YML.replace("__EXTRA_EXCLUDE__\n", extra_ex).replace(
-        "__EXTRA_SKIP__\n", extra_skip
-    )
+    yml = BASE_YML.replace("__EXTRA_EXCLUDE__\n", extra_ex).replace("__EXTRA_SKIP__\n", extra_skip)
     if rs:
         yml += RESEED_Q
     (t / "copier.yml").write_text(yml)
@@ -148,15 +145,9 @@ def commit(dst, msg):
 
 def update(dst, ref, *data):
     args = [x for d in data for x in ("-d", d)]
-    r = run(
-        [*COPIER, "update", "--defaults", "--vcs-ref", ref, *args], dst, check=False
-    )
+    r = run([*COPIER, "update", "--defaults", "--vcs-ref", ref, *args], dst, check=False)
     note = "" if r.returncode == 0 else f" rc={r.returncode} {r.stderr.strip()[-200:]}"
-    warn = (
-        " WARN:" + r.stderr.strip().replace("\n", " | ")[-160:]
-        if "arn" in r.stderr
-        else ""
-    )
+    warn = " WARN:" + r.stderr.strip().replace("\n", " | ")[-160:] if "arn" in r.stderr else ""
     commit(dst, f"update {ref}")
     return note + warn
 
@@ -290,14 +281,16 @@ def cases(name, tpl):
         state(d, ["README.md", "db/seed.sql", "python/README.md", "python/owned.txt"]),
     )
     print("(f) answers:", (d / ".copier-answers.yml").read_text().replace("\n", " "))
-    print("(f2) explicit reseed=[core, db]:", update(d, "v3", "reseed=[core, db]"), state(d, ["README.md", "db/seed.sql", "python/README.md"]))
+    print(
+        "(f2) explicit reseed=[core, db]:",
+        update(d, "v3", "reseed=[core, db]"),
+        state(d, ["README.md", "db/seed.sql", "python/README.md"]),
+    )
     d = ROOT / f"{name}-g"
     copy(tpl, d)
     (d / "python/owned.txt").unlink()
     commit(d, "delete owned")
-    print(
-        "(g) deleted owned file, v2:", update(d, "v2"), state(d, ["python/owned.txt"])
-    )
+    print("(g) deleted owned file, v2:", update(d, "v2"), state(d, ["python/owned.txt"]))
 
 
 if __name__ == "__main__":

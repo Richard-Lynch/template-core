@@ -1,0 +1,29 @@
+# The web layer's lifecycles: rows like the root lifecycles.toml's (its header has the schema).
+# Never rendered (copier.yml excludes */lifecycles.toml); `make dogfood` puts them in the docs.
+# Adding and removing the stack are the core's L3 and L9b (`make add-stack STACK=web`).
+
+[[lifecycle]]
+id = "L2b"
+name = "Add a web module"
+runs = "generated"
+targets = ["web-test"]
+verifies = "App.tsx shows it with no registration; its tests and the gate pass"
+skill = "template-web"
+how = "add `web/src/modules/<name>/index.tsx` default-exporting a WebModule; `make check`"
+tests = [
+  "tests/test_web_module.py::test_a_module_has_the_hex_layers_and_passes_the_gate",
+  "tests/test_web_module.py::test_lint_holds_a_module_to_its_layers",
+]
+
+[[lifecycle]]
+id = "L9e"
+name = "Turn the web example off"
+runs = "generated"
+targets = ["web-example-off"]
+verifies = "web's hello is gone for good, nothing names it; the gate passes"
+skill = "template-web"
+how = "`make web-example-off` on a clean tree (move what you want out of hello first)"
+tests = [
+  "tests/test_update.py::test_the_web_example_turned_off_never_returns",
+  "tests/test_e2e.py::test_web",
+]

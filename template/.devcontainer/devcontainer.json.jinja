@@ -24,6 +24,11 @@
         "meta.pyrefly",
         "ms-python.python",
 {%- endif %}
+{%- if 'web' in stacks %}
+        "dbaeumer.vscode-eslint",
+        "esbenp.prettier-vscode",
+        "vitest.explorer",
+{%- endif %}
         "tamasfe.even-better-toml"
       ],
       "settings": {
@@ -33,6 +38,10 @@
         "python.testing.cwd": "${workspaceFolder}/python",
         "ruff.importStrategy": "fromEnvironment",
         "[python]": { "editor.defaultFormatter": "charliermarsh.ruff" },
+{%- endif %}
+{%- if 'web' in stacks %}
+        "eslint.workingDirectories": ["web"],
+        "[javascript][typescript][typescriptreact][json]": { "editor.defaultFormatter": "esbenp.prettier-vscode" },
 {%- endif %}
         "editor.formatOnSave": true
       }

@@ -1,0 +1,15 @@
+# The web layer's questions and constants, included by copier.yml (template-core).
+# Asked only when `web` is in `stacks`.
+
+# --- fleet-wide constants (D22) ---
+workflows_web_ref:
+  type: str
+  default: v1.0.0 # renovate: datasource=github-tags depName=Richard-Lynch/workflows-web
+  when: false
+
+# --- per-repo choices ---
+web_example:
+  type: bool
+  help: The hello example page (owned while on; turn it off with `make web-example-off`, for good)
+  default: true
+  when: "{{ 'web' in stacks }}"

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Spike S1/S6: host bootstrap (env + staleness guard)."""
+
 from __future__ import annotations
 
 import hashlib
@@ -47,15 +48,27 @@ def env() -> int:
 
 def running_hash() -> str | None:
     out = subprocess.run(
-        ["docker", "ps", "-q",
-         "--filter", f"label=com.docker.compose.project={project_name()}",
-         "--filter", "label=com.docker.compose.service=dev"],
-        capture_output=True, text=True, check=True).stdout.split()
+        [
+            "docker",
+            "ps",
+            "-q",
+            "--filter",
+            f"label=com.docker.compose.project={project_name()}",
+            "--filter",
+            "label=com.docker.compose.service=dev",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
     if not out:
         return None
     return subprocess.run(
         ["docker", "inspect", "-f", '{{index .Config.Labels "config_hash"}}', out[0]],
-        capture_output=True, text=True, check=True).stdout.strip()
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
 
 
 def check() -> int:

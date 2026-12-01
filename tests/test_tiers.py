@@ -1,5 +1,7 @@
 """The tiers (tests/kit/tiers.py): generated from layer.toml and the copier questions (S8)."""
 
+import pytest
+
 from tests.kit.tiers import generate, pairs, reachable
 
 
@@ -19,11 +21,16 @@ def test_single_changes_one_axis_from_the_defaults() -> None:
     assert any(c.answers.get("python_example") is False for c in singles)
 
 
-def test_db_without_python_is_rendered_and_fully_linted() -> None:
-    """The db stack alone (Postgres for a repo of another stack) is a combination of its own."""
-    alone = [c for c in generate() if c.answers.get("stacks") == ["db"]]
-    assert len(alone) == 1
-    assert alone[0].full_lint
+@pytest.mark.parametrize("stack", ["db", "web"])
+def test_a_stack_without_python_is_rendered_and_fully_linted(stack: str) -> None:
+    """A stack without python (Postgres or a web app for a repo of another stack) is rendered and
+    gets the full lint."""
+    without = []
+    for combo in generate():
+        stacks = combo.answers.get("stacks")
+        if isinstance(stacks, list) and stack in stacks and "python" not in stacks:
+            without.append(combo)
+    assert any(c.full_lint for c in without)
 
 
 def test_answers_a_validator_refuses_are_never_generated() -> None:

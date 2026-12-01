@@ -8,6 +8,9 @@
   repo's answers exactly as a module made by `make module` does: with the db stack its repository,
   and with the worker interface its background job, are the examples.
 
+- The `hello` example of template/web/, which is web/scaffold/feature rendered as `make module
+  NAME=hello` renders web's half (no conditionals: every repo with web gets the same).
+
 - The lifecycle docs (README.md's table, the generated repos' docs/template/lifecycles.md), from
   lifecycles.toml and each layer's (tools/lifecycles.py).
 
@@ -57,6 +60,12 @@ HELLO_DIRS = {
     f"src/{PACKAGE}/modules/hello": "template/python/src/{{ package_name }}/modules/hello",
     "tests/modules/hello": "template/python/tests/modules/hello",
 }
+WEB_SCAFFOLD = ROOT / "template" / "web" / "scaffold" / "feature"
+WEB_HELLO = {
+    "name": "hello",
+    "description": "A hello-world module: replace its echo page with your own.",
+}
+WEB_HELLO_DIR = "template/web/src/modules/hello"
 # A scaffold tag (a block or an expression): kept for the repo template when it reads `interfaces`
 # or `db`; the scaffold's `db` (`make module` passes it with the db stack) is the repo's stack.
 TAG = re.compile(r"\[%(-?)(.*?)(-?)%\]|\[\[(.*?)\]\]", re.DOTALL)
@@ -150,6 +159,18 @@ def hello_sources() -> dict[Path, str]:
     return sources
 
 
+def web_hello_sources() -> dict[Path, str]:
+    """The web hello example's template/ sources, keyed by path relative to this repo."""
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "out"
+        run_copy(str(WEB_SCAFFOLD), out, data=WEB_HELLO, defaults=True, quiet=True)
+        rendered = out / "src" / "modules" / "hello"
+        return {
+            Path(WEB_HELLO_DIR) / path.relative_to(rendered): path.read_text()
+            for path in sorted(p for p in rendered.rglob("*") if p.is_file())
+        }
+
+
 def main() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         out = render(Path(tmp) / "p")
@@ -160,6 +181,11 @@ def main() -> None:
     for target in HELLO_DIRS.values():
         shutil.rmtree(ROOT / target, ignore_errors=True)
     for path, text in hello_sources().items():
+        (ROOT / path).parent.mkdir(parents=True, exist_ok=True)
+        (ROOT / path).write_text(text)
+        print(f"dogfood: {path}")
+    shutil.rmtree(ROOT / WEB_HELLO_DIR, ignore_errors=True)
+    for path, text in web_hello_sources().items():
         (ROOT / path).parent.mkdir(parents=True, exist_ok=True)
         (ROOT / path).write_text(text)
         print(f"dogfood: {path}")

@@ -1,0 +1,30 @@
+# The web layer's declaration: only what copier and a render can't tell (plan.md §4).
+# React + TypeScript + Vite in web/, its dev server a compose service that proxies /api and /mcp to
+# the python app when there is one. The tiers (tests/kit/tiers.py) combine `axes`.
+name = "web"
+owner = "@Richard-Lynch"
+requires = []
+# Paths outside web/ this layer may write (contract-tested: nothing else outside web/ changes when
+# the layer is switched on).
+shared = [
+  ".claude/skills/template-web/SKILL.md",
+  ".devcontainer/devcontainer.json",
+  ".github/CODEOWNERS",
+  ".github/rulesets/ci-web.json",
+  ".github/workflows/web.yml",
+  "AGENTS.md",
+  "README.md",
+  "REPO.md",
+  "compose.yaml",
+  "docs/template/lifecycles.md",
+  "docs/template/web.md",
+  "renovate.json5",
+]
+# Root files that belong to this layer (owned by it, not by the core).
+root_owned = [
+  ".github/rulesets/ci-web.json", # the web jobs' required checks
+  ".github/workflows/web.yml", # the web jobs (its CI caller)
+]
+
+[axes]
+web_example = [true, false]

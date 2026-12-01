@@ -7,7 +7,15 @@ from pathlib import Path
 import pytest
 
 from tests.kit.render import TEMPLATE, render
-from tools.dogfood import HELLO, HELLO_DIRS, SHARED, hello_sources, render_scaffold
+from tools.dogfood import (
+    HELLO,
+    HELLO_DIRS,
+    SHARED,
+    WEB_HELLO_DIR,
+    hello_sources,
+    render_scaffold,
+    web_hello_sources,
+)
 
 
 @pytest.fixture(scope="module")
@@ -51,6 +59,17 @@ def test_the_hello_example_is_the_module_template_rendered() -> None:
     assert have.keys() == want.keys(), "run `make dogfood`"
     stale = [str(path) for path in want if have[path] != want[path]]
     assert not stale, f"run `make dogfood`: {stale}"
+
+
+def test_the_web_hello_example_is_the_web_module_template_rendered() -> None:
+    """web's hello is web/scaffold/feature rendered as `make module NAME=hello` renders it."""
+    want = web_hello_sources()
+    have = {
+        p.relative_to(TEMPLATE): p.read_text()
+        for p in (TEMPLATE / WEB_HELLO_DIR).rglob("*")
+        if p.is_file()
+    }
+    assert have == want, "run `make dogfood`"
 
 
 @pytest.mark.parametrize(

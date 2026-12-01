@@ -45,6 +45,7 @@ ANSWERS: dict[str, dict[str, object]] = {
     },
     "library": {"kind": "library", "features": ["data"]},
     "db": {"stacks": ["db"]},  # no python: Postgres for a repo of another stack (web, say)
+    "web": {"stacks": ["python", "web"], "kind": "app", "interfaces": ["rest", "mcp"]},
 }
 
 
@@ -66,15 +67,16 @@ def workspace(
     )
     dc = Devcontainer(out)
     try:
-        # git init, the devcontainer (postCreate `make setup`: hooks, python/uv.lock), and the first
+        # git init, the devcontainer (postCreate `make setup`: hooks, the lockfiles), and the first
         # commit with the hooks running in it; the committed devcontainer-lock.json is left as it is
         # (D83), so the tree is clean after it.
         bootstrap = host(out, "make", "bootstrap", "ARGS=--local", env=IDENTITY_ENV)
         assert_warning_free(bootstrap)
         assert git(out, "status", "--porcelain") == ""
         assert git(out, "rev-list", "--count", "HEAD").strip() == "1"
-        if (out / "python").is_dir():
-            assert "python/uv.lock" in git(out, "ls-files")
+        tracked = git(out, "ls-files")
+        for stack, lock in (("python", "python/uv.lock"), ("web", "web/pnpm-lock.yaml")):
+            assert ((out / stack).is_dir()) is (lock in tracked), lock
         dc.up("--remove-existing-container", *CI_ENV)  # CI flow: postCreate under UV_LOCKED=1
         yield out
     finally:
@@ -251,6 +253,55 @@ def test_app(workspace: Path) -> None:
     assert not list(versions.glob("hello_*"))
     assert not (workspace / "python" / "src" / "e2e_app" / "modules" / "hello").exists()
     commit(workspace, "example off")
+    gate(dc)
+
+
+def get(dc: Devcontainer, url: str) -> str:
+    """GET ``url`` from inside the dev container, retrying while the server starts."""
+    return dc.exec(
+        "curl",
+        "--silent",
+        "--fail",
+        "--retry",
+        "60",
+        "--retry-delay",
+        "1",
+        "--retry-all-errors",
+        url,
+    )
+
+
+@pytest.mark.parametrize("workspace", ["web"], indirect=True)
+def test_web(workspace: Path) -> None:
+    """The web stack beside a python app: CI's gate, the Vite dev server (compose's `web` service)
+    serving the app and proxying /api to the python app's dev server, a full-stack `make module`,
+    then the example off."""
+    dc = Devcontainer(workspace)
+    gate(dc)
+    for target in ("web-lint", "web-types", "web-test", "web-build", "web-audit"):
+        dc.exec("make", target)  # workflows-web's jobs, one target each
+    assert_no_diff(workspace)
+
+    assert '<div id="root"></div>' in get(dc, "http://web:5173/")
+    dc.exec("sh", "-c", "nohup make serve >/tmp/serve.log 2>&1 &")
+    echo = json.loads(get(dc, "http://web:5173/api/hello/echo?text=Ada"))
+    assert echo["text"] == "Ada"  # the python app's answer, through Vite's proxy
+    assert re.search(r"web \(Vite.*\): http://127\.0\.0\.1:\d+", host(workspace, "make", "urls"))
+
+    # A full-stack feature from the host: python's half and web's, through the gate together; the
+    # web half's route reaches the python half's through the proxy once the server reloads.
+    host(workspace, "make", "module", "NAME=probe_notes")
+    assert (workspace / "web" / "src" / "modules" / "probe_notes" / "module.tsx").is_file()
+    git(workspace, "add", "-A")
+    git(workspace, "commit", "--quiet", "--no-verify", "-m", "add probe_notes")
+    gate(dc)
+    echo = json.loads(get(dc, "http://web:5173/api/probe_notes/echo?text=Ada"))
+    assert echo["text"] == "Ada"
+
+    # `make web-example-off`'s steps, then the whole gate: the app has no modules left.
+    update(workspace, {"web_example": False}, vcs_ref="v1.0.0")
+    assert not (workspace / "web" / "src" / "modules" / "hello").exists()
+    commit(workspace, "web example off")
     gate(dc)
 
 

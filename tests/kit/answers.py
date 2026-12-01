@@ -34,6 +34,7 @@ def assert_no_conflicts(out: Path) -> None:
         for p in out.rglob("*")
         if p.is_file()
         and ".git" not in p.parts
+        and "node_modules" not in p.parts  # installed, not rendered
         and any(line.startswith(CONFLICT) for line in p.read_text(errors="replace").splitlines())
     )
     assert not rejects, f".rej files: {rejects}"
