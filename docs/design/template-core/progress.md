@@ -25,6 +25,14 @@ Deviations in detail: plan.md §0 "Build deviations"; TODOs: plan.md §11 "Progr
 - **Other stacks:** db (`db-layer`) and web (`workflows-web`) follow the same shape: `<stack>-check`
   in `STACK_CHECK`, a caller, a `ci-<stack>.json`, their owned pinned files in `ignorePaths`.
 
+## #25 `dk stack` (D94)
+
+- devkit-core v0.3.0's `dk stack add|remove` backs `make add-stack`/`remove-stack`; `tools/stack.py`
+  is gone from the template and this repo (and from dogfood's shared list).
+- It updates at the current template version (`--vcs-ref=:current:`, like `example-off`), then sets
+  REPO.md's `stacks` and rewrites its index: the add/remove test now runs `dk docs check` after each.
+- v0.3.0 also retries `dk python smoke`'s MCP probe (devkit-core#5, the flake below).
+
 ## Review fixes (Fable's review of PR #31; D83–D85)
 
 - **`make example-off`** (python apps; D84): `copier update --vcs-ref :current: -d
@@ -72,8 +80,8 @@ Deviations in detail: plan.md §0 "Build deviations"; TODOs: plan.md §11 "Progr
   - `tools/repo.py`, `tools/deps.py`, `tools/make_help.py`;
   - `python/tools/{module,smoke,api_check,release}.py`;
   - their tests, and the local doc schemas (the kit now reads `dk docs schema`).
-- **Still copied into a repo:** `make/bridge.mk`, `tools/dev.py`, and `tools/stack.py` (dk has no
-  stack command yet).
+- **Still copied into a repo:** `make/bridge.mk` and `tools/dev.py` (`tools/stack.py` went with
+  #25, D94).
 - **Docs:** every rendered combination passes `dk docs check` (a contract test). REPO.md renders
   dk's exact index, and values containing `: ` are quoted.
 
@@ -126,7 +134,6 @@ strict again; `build.yml` releases a library from the v2 layout through dk (`pyt
 ## Open TODOs
 
 - **devkit-core:**
-  - a `dk stack add|remove`, so `tools/stack.py` leaves the template (AC6);
 - **config-renovate:** render each repo's `ignorePaths` from its owned files. The v2 owned set adds
   `python/Dockerfile`, `python/.pre-commit-config.yaml`, `compose.yaml`, the `*.base.*` configs and
   an app's `.devcontainer/devcontainer-lock.json`;

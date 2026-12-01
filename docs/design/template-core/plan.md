@@ -529,7 +529,7 @@ No intermediate releases. Work happens on the renamed repo's `main` behind a `v2
 - **TODO, later steps** (deliberately not in step 2):
   - **done in this PR (step 13):** dk v0.1.0 wired in (D82): help, docs check/index, deps, module,
     smoke, api-check, release facts, and repo check/apply on the host at the dev image's pin;
-  - a `dk stack add|remove` command, so `tools/stack.py` leaves the template too (AC6);
+  - **done (#25, D94):** `dk stack add|remove` (dk v0.3.0), so `tools/stack.py` left the template;
   - **done (PR #31 review, D85):** dk v0.1.1 passes the app's `interfaces` (`python/scaffold/app.yml`
     is gone), reads `python/CHANGELOG.md` (the changelog is back in the stack), and accepts answers
     without `package_name` (asked only with the python stack);
@@ -562,7 +562,7 @@ The issues were triaged on 2026-11-30, and epic #12 tracks this list as a checkl
    and #19 (CODEOWNERS).
 3. **#15 db layer,** with #23's pytest markers merged into it.
 4. **#16 workers.**
-5. **#25 `dk stack`:** `tools/stack.py` moves into devkit-core, the rest of #25 is done.
+5. **#25 `dk stack`:** done (D94): `tools/stack.py` moved into devkit-core v0.3.0.
 6. **#35 per-stack CI callers, rulesets and Renovate `ignorePaths`.**
 7. **#34 web layer** (`web/` + workflows-web).
 8. **#24 lifecycles L1–L12:** `lifecycles.toml`, a skill each, and `new-repo`.

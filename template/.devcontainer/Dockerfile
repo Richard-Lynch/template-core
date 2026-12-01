@@ -49,8 +49,8 @@ RUN uv tool install "prek==${PREK_VERSION}" \
 # devkit-core (`dk`), the versioned behaviour every make target calls, pinned by commit: a SHA is
 # fully cached, a tag re-resolves the remote on every run (S5). The host's `make repo-check|apply`
 # reads this same pin (tools/dev.py), so it lives here only.
-# renovate: datasource=git-tags depName=Richard-Lynch/devkit-core packageName=https://github.com/Richard-Lynch/devkit-core version=v0.2.0
-ARG DEVKIT_CORE_REF=29075375ae3803733185975ac602c394b9990a28
+# renovate: datasource=git-tags depName=Richard-Lynch/devkit-core packageName=https://github.com/Richard-Lynch/devkit-core version=v0.3.0
+ARG DEVKIT_CORE_REF=acebeda937516bb25ed311268dc1700215d89fd4
 RUN uv tool install "git+https://github.com/Richard-Lynch/devkit-core@${DEVKIT_CORE_REF}" \
     && dk --version
 # The bind-mounted checkout belongs to another uid in CI; git must still work in it. Any uid may

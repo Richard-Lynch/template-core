@@ -11,7 +11,14 @@ from pathlib import Path
 import pytest
 
 from tests.kit.answers import assert_answers, assert_no_conflicts, assert_one_answers_file
-from tests.kit.files import assert_absent, assert_changed_only, assert_exists, assert_text
+from tests.kit.docs import assert_docs_check
+from tests.kit.files import (
+    assert_absent,
+    assert_changed_only,
+    assert_exists,
+    assert_line,
+    assert_text,
+)
 from tests.kit.gate import assert_lint_clean, assert_warning_free, make
 from tests.kit.render import TemplateRepo, commit, git, render, update
 
@@ -29,6 +36,7 @@ PYTHON_SHARED = [
     ".github/rulesets/ci-python.json",
     ".github/workflows/python.yml",
     ".mcp.json",
+    "REPO.md",  # a seed: `dk stack` sets its stacks and index
     "compose.yaml",
     "docs/template/python.md",
     "renovate.json5",  # its ignorePaths gain the stack's owned files (#35)
@@ -143,6 +151,8 @@ def test_add_stack_then_remove_stack(template_repo: TemplateRepo, tmp_path: Path
     assert_exists(out, "python/ruff.toml", "python/src/demo_proj/main.py", "python/stack.mk")
     assert_exists(out, "python/src/demo_proj/modules/hello/MODULE.md")
     assert_answers(out, stacks=["python"])
+    assert_line(out / "REPO.md", "stacks: [python]")  # dk keeps the seed in step
+    assert_docs_check(out)  # so `make lint` passes as left
     assert_changed_only(out, PYTHON_SHARED)
     assert_no_conflicts(out)
     commit(out, "add python")
@@ -152,6 +162,8 @@ def test_add_stack_then_remove_stack(template_repo: TemplateRepo, tmp_path: Path
 
     make(out, "remove-stack", "STACK=python")
     assert_absent(out, "python")
+    assert_line(out / "REPO.md", "stacks: []")
+    assert_docs_check(out)
     commit(out, "remove python")
     assert sorted(git(out, "ls-files").split()) == core_only
 
