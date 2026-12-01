@@ -194,17 +194,23 @@ def test_inside_the_devcontainer_commands_run_directly(
 
 
 @pytest.fixture
-def bridged(dev: ModuleType, monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
-    """The argv ``dev.run`` hands to the devcontainer CLI, as on the host (no container started)."""
+def bridged(dev: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[list[str]]:
+    """The argv ``dev.run`` hands to the devcontainer CLI, as on the host (no container started),
+    its exit-status file as ``<status>``. The command "succeeds": the fake writes a 0 there."""
     monkeypatch.delenv("IN_DEVCONTAINER", raising=False)
     for name in dev.GIT_ENV:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(dev, "up", lambda: None)
     monkeypatch.setattr(dev, "cli", lambda: ["devcontainer"])
+    monkeypatch.setattr(dev, "git_common_dir", lambda: tmp_path)
     calls: list[list[str]] = []
 
     def run(argv: list[str], **_: object) -> subprocess.CompletedProcess[str]:
-        calls.append(argv)
+        prefix = "--remote-env=DEV_RUN_STATUS="
+        (status,) = (arg.removeprefix(prefix) for arg in argv if arg.startswith(prefix))
+        assert Path(status).parent.parent == tmp_path  # in the git dir: mounted, never tracked
+        Path(status).write_text("0\n")
+        calls.append([f"{prefix}<status>" if arg.startswith(prefix) else arg for arg in argv])
         return subprocess.CompletedProcess(argv, 0)
 
     monkeypatch.setattr(dev.subprocess, "run", run)
@@ -216,7 +222,16 @@ def test_on_the_host_commands_run_in_the_devcontainer(
 ) -> None:
     assert dev.run(["make", "check"]) == 0
     assert bridged == [
-        ["devcontainer", "exec", "--workspace-folder", str(dev.ROOT), "make", "check"]
+        [
+            "devcontainer",
+            "exec",
+            "--workspace-folder",
+            str(dev.ROOT),
+            "--remote-env=DEV_RUN_STATUS=<status>",
+            *dev.EXIT_STATUS,
+            "make",
+            "check",
+        ]
     ]
 
 
@@ -240,9 +255,56 @@ def test_gits_per_invocation_environment_reaches_the_devcontainer(
             "--remote-env=GIT_INDEX_FILE=/repo/.git/index.lock",
             "--remote-env=GIT_DIR=/repo/.git/worktrees/wt",
             "--remote-env=GIT_PREFIX=",
+            "--remote-env=DEV_RUN_STATUS=<status>",
+            *dev.EXIT_STATUS,
             "prek",
         ]
     ]
+
+
+# A devcontainer CLI that runs `exec`'s command here, with its --remote-env; FAKE_CLI_MODE=cut exits
+# 0 having run nothing, as `devcontainer exec` does when socat cuts its stream, and =fail exits 1.
+FAKE_CLI = """\
+import os, subprocess, sys
+args = sys.argv[sys.argv.index("--workspace-folder") + 2 :]
+env = dict(os.environ)
+while args[0].startswith("--remote-env="):
+    name, _, value = args.pop(0).removeprefix("--remote-env=").partition("=")
+    env[name] = value
+mode = os.environ.get("FAKE_CLI_MODE")
+sys.exit({"cut": 0, "fail": 1}[mode] if mode else subprocess.run(args, env=env).returncode)
+"""
+
+
+@pytest.fixture
+def fake_cli(dev: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.delenv("IN_DEVCONTAINER", raising=False)
+    monkeypatch.delenv("FAKE_CLI_MODE", raising=False)
+    script = tmp_path / "devcontainer.py"
+    script.write_text(FAKE_CLI)
+    monkeypatch.setattr(dev, "up", lambda: None)
+    monkeypatch.setattr(dev, "cli", lambda: [sys.executable, str(script)])
+    monkeypatch.setattr(dev, "git_common_dir", lambda: tmp_path)
+
+
+@pytest.mark.usefixtures("fake_cli")
+def test_a_bridged_command_reports_its_own_exit_status(dev: ModuleType) -> None:
+    assert dev.run(["sh", "-c", "exit 3"]) == 3
+    assert dev.run(["true"]) == 0
+    assert dev.run(["no-such-command-here"]) == 127
+
+
+@pytest.mark.usefixtures("fake_cli")
+def test_a_bridged_command_whose_status_never_arrives_fails(
+    dev: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """socat's cut stream: `devcontainer exec` exits 0 mid-command. A hook must not pass on that."""
+    monkeypatch.setenv("FAKE_CLI_MODE", "cut")
+    with pytest.raises(dev.DevError, match="never reported its exit status"):
+        dev.run(["prek"])
+    monkeypatch.setenv("FAKE_CLI_MODE", "fail")
+    assert dev.run(["prek"]) == 1  # the CLI's own failure stands
+    assert not [p for p in tmp_path.iterdir() if p.name.startswith("dev-run-")]  # cleaned up
 
 
 # --- .githooks ------------------------------------------------------------------------------------

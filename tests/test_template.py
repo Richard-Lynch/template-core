@@ -313,6 +313,11 @@ def test_compose_devcontainer(project: Project) -> None:
     assert dev["build"]["args"]["PYTHON_VERSION"] == python
     assert "venv:/opt/venv" in dev["volumes"]
     assert compose["volumes"]["uv-cache"] == {"external": True}
+    # docker-outside-of-docker reaches the host's socket directly, never through its socat proxy,
+    # which cuts an exec's output once its stdin closes (#50).
+    assert (dev.get("group_add") == ["0"]) is project.app
+    socket = dev["environment"].get("DOCKER_HOST")
+    assert socket == ("unix:///var/run/docker-host.sock" if project.app else None)
     ports = ([8000] if project.app else []) + ([8001] if project.docs else [])
     published = [int(p.removeprefix("127.0.0.1::")) for p in dev.get("ports", [])]
     assert published == ports

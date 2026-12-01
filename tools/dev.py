@@ -30,6 +30,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -67,6 +68,11 @@ GIT_ENV = (
     "GIT_QUARANTINE_PATH",
     "GIT_PREFIX",
 )
+# A bridged command runs under this wrapper, which writes its exit status to a file in the git dir
+# (mounted at its host path; never tracked). Under docker-outside-of-docker's socat proxy the CLI's
+# stream can be cut early and `devcontainer exec` still exits 0, with the command unfinished; a
+# missing status is that, never a pass (a hook must not pass a check that never ran).
+EXIT_STATUS = ["sh", "-c", '"$@"; echo "$?" > "$DEV_RUN_STATUS"', "sh"]
 
 
 class DevError(Exception):
@@ -202,8 +208,17 @@ def run(command: list[str]) -> int:
         return subprocess.run(command, check=False).returncode
     up()
     env = [f"--remote-env={name}={os.environ[name]}" for name in GIT_ENV if name in os.environ]
-    argv = [*cli(), "exec", "--workspace-folder", str(ROOT), *env, *command]
-    return subprocess.run(argv, check=False).returncode
+    with tempfile.TemporaryDirectory(prefix="dev-run-", dir=git_common_dir()) as scratch:
+        status = Path(scratch) / "status"
+        env.append(f"--remote-env=DEV_RUN_STATUS={status}")
+        argv = [*cli(), "exec", "--workspace-folder", str(ROOT), *env, *EXIT_STATUS, *command]
+        returncode = subprocess.run(argv, check=False).returncode
+        if status.is_file():
+            return int(status.read_text())
+    if returncode != 0:
+        return returncode  # the CLI's own failure: no container, no such command
+    msg = f"{command[0]} never reported its exit status: the devcontainer's output was cut short"
+    raise DevError(msg)
 
 
 def down() -> None:

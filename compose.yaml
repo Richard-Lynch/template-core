@@ -12,8 +12,13 @@ services:
     command: ["sleep", "infinity"]
     labels:
       config_hash: ${CONFIG_HASH:?run python3 tools/dev.py env}
+    # docker-outside-of-docker: talk to the host's socket directly. Docker Desktop's is root-owned,
+    # so the feature would otherwise proxy it through socat, which cuts an exec's output soon after
+    # its stdin closes (a git hook's always is) while `devcontainer exec` still exits 0.
+    group_add: ["0"]
     environment:
       CHECKOUT_ID: ${COMPOSE_PROJECT_NAME:?run python3 tools/dev.py env}
+      DOCKER_HOST: unix:///var/run/docker-host.sock
     volumes:
       # The checkout at its host path: the e2e renders inside it, so the nested devcontainers' bind
       # mounts name paths the host daemon can see.
