@@ -4,6 +4,27 @@ PR #31 (`feat/v2-foundation`). Gate: `make check` 413 passed, 2 skipped (65s, 12
 machine); `make e2e` 4 passed; CI (check, audit, e2e) green. Decisions: DECISIONS.md D69–D82.
 Deviations in detail: plan.md §0 "Build deviations"; TODOs: plan.md §11 "Progress".
 
+## #35: per-stack CI callers, rulesets and Renovate ignorePaths (D92, D93; `feat/per-stack-ci`)
+
+- **Callers:** `core.yml` (`make check-core`: core prek hooks with `--skip` of each stack's prek
+  project, `dk docs check`, `gitleaks git` over the full history; `fetch-depth: 0`, no audit job,
+  owns the image cache) and `python.yml` (`make python-check`, `make python-audit`, `image: false`,
+  plus smoke / test-on). `ci.yml` is gone. Needs **workflows-python v3.2.0** (PR #14: `audit`,
+  `image` inputs); `workflows_ref` is bumped to it.
+- **Rulesets:** `main.json` is static (branch rules + `core / make check-core`);
+  `ci-python.json` holds the python job's checks, rendered only with the stack (python
+  `layer.toml` `root_owned`). **dk side (dk-lead):** `repo apply` must delete a live ruleset no
+  file declares, or `remove-stack` leaves `ci-python` required. Not yet released.
+- **ignorePaths:** rendered in `renovate.json5` per stack/option, one precise `[x]path` per owned
+  file a manager reads; `test_renovate_ignores_exactly_the_owned_files_it_could_update` derives
+  the list from the ownership model. config-renovate `project.json5`'s fixed list stays only for
+  v1 repos (a repo's own list replaces it).
+- **#27:** history scanned once with gitleaks 8.30.1 (template-core, devkit-core,
+  workflows-python, config-renovate, all refs): no leaks. template-core's own `make lint` runs the
+  history scan too.
+- **Other stacks:** db (`db-layer`) and web (`workflows-web`) follow the same shape: `<stack>-check`
+  in `STACK_CHECK`, a caller, a `ci-<stack>.json`, their owned pinned files in `ignorePaths`.
+
 ## Review fixes (Fable's review of PR #31; D83–D85)
 
 - **`make example-off`** (python apps; D84): `copier update --vcs-ref :current: -d

@@ -4,20 +4,25 @@
 ifeq ($(IN_DEVCONTAINER),1)
 UV := uv --directory python
 STACK_SETUP += python-setup
+STACK_PREK += python/
 STACK_LINT += python-lint
-STACK_CHECK += python-types python-test{% if has_docs %} python-docs-build{% endif %}{% if kind == 'library' %} api-check{% endif %}
+STACK_CHECK += python-check
 STACK_FIX += python-fix
 STACK_TEST += python-test
 STACK_AUDIT += python-audit
 STACK_UPGRADE += python-upgrade
 
-.PHONY: python-setup python-lint python-types python-test python-fix python-audit python-upgrade
+.PHONY: python-setup python-check python-lint python-types python-test python-fix python-audit
+.PHONY: python-upgrade
 .PHONY: python-add test-on
 
 python-setup: ## python: install dependencies (creates/refreshes python/uv.lock; CI's UV_LOCKED=1 fails a stale one)
 	$(UV) sync --all-groups
 
-python-lint: ## python: the ast-grep rule tests and deptry (ruff, import rules and the rest run as prek hooks)
+python-check: python-lint python-types python-test{% if has_docs %} python-docs-build{% endif %}{% if kind == 'library' %} api-check{% endif %} ## python: the stack's gate (CI's python job)
+
+python-lint: ## python: its prek hooks (ruff, import rules, ...) over python/, ast-grep rule tests, deptry
+	prek run --all-files python/
 	$(UV) run ast-grep test --skip-snapshot-tests
 	$(UV) run deptry src
 

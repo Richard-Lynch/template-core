@@ -40,6 +40,9 @@ _exclude:
   - "{% if kind != 'library' %}/python/CHANGELOG.md{% endif %}"
   - "{% if kind != 'library' %}/python/tests/test_version.py{% endif %}"
   - "{% if 'python' not in stacks or kind != 'library' %}/.github/workflows/release.yml{% endif %}"
+  # python: its CI caller and required checks (the core's are core.yml and rulesets/main.json)
+  - "{% if 'python' not in stacks %}/.github/workflows/python.yml{% endif %}"
+  - "{% if 'python' not in stacks %}/.github/rulesets/ci-python.json{% endif %}"
   # python: interfaces, features, docs
   - "{% if 'python' not in stacks or kind != 'app' or 'mcp' not in interfaces %}/.mcp.json{% endif %}"
   - "{% if 'python' not in stacks or kind != 'app' %}/.devcontainer/devcontainer-lock.json{% endif %}" # docker-outside-of-docker's pin

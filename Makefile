@@ -15,8 +15,9 @@ fix: ## format + autofix this repo's Python
 	uv run ruff format
 	uv run ruff check --fix
 
-lint: ## prek hooks over every file, the Jinja sources, the template's ast-grep rule tests
+lint: ## prek hooks over every file, gitleaks over every commit, the Jinja sources, ast-grep rule tests
 	prek run --all-files
+	gitleaks git --redact --no-banner
 	uv run python tools/lint_jinja.py
 	uv run ast-grep test --skip-snapshot-tests
 

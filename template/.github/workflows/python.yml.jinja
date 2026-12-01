@@ -1,5 +1,6 @@
-# managed by template-core: the logic lives in {{ github_owner }}/{{ workflows_repo }}, called by exact tag (OD-6)
-name: ci
+# managed by template-core: the python stack's gate (its required checks: .github/rulesets/ci-python.json).
+# The logic lives in {{ github_owner }}/{{ workflows_repo }}, called by exact tag (OD-6).
+name: python
 on:
   pull_request:
   push:
@@ -10,19 +11,20 @@ concurrency:
   group: {% raw %}${{ github.workflow }}-${{ github.ref }}{% endraw %}
   cancel-in-progress: true
 jobs:
-  {{ 'python' if 'python' in stacks else 'core' }}:
+  python:
     uses: {{ github_owner }}/{{ workflows_repo }}/.github/workflows/python.yml@{{ workflows_ref }}
-    # The ceiling for the called jobs: each keeps only what it needs, and only the image-cache job
-    # (pushes to main) writes packages.
+    # The ceiling the called workflow declares (its image-cache job writes packages); with
+    # `image: false` that job never runs here, and every job that does keeps read-only tokens.
     permissions:
       contents: read
       packages: write
-{%- if 'python' in stacks %}
     with:
+      target: python-check
+      audit: python-audit
+      image: false # the core's caller pushes the devcontainer image
 {%- if kind == 'library' %}
       python-versions: '{{ library_pythons | tojson }}'
       fetch-depth: 0 # the API-break check compares against the last release tag
 {%- else %}
       smoke: true
-{%- endif %}
 {%- endif %}

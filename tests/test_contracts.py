@@ -37,6 +37,7 @@ HEADERLESS = {
     ".devcontainer/devcontainer-lock.json",  # the devcontainer CLI's format (D83)
     ".mcp.json",
     ".github/repo-settings.json",
+    ".github/rulesets/ci-python.json",
     ".github/rulesets/main.json",
     ".github/rulesets/tags.json",
     "python/.python-version",
@@ -259,6 +260,52 @@ def test_config_overlays_extend_the_base(project: Project) -> None:
     base = tomllib.loads((python / "ruff.base.toml").read_text())
     decorators = base["lint"]["pep8-naming"]["classmethod-decorators"]
     assert "pydantic.model_validator" not in decorators  # friction #7
+
+
+# Files Renovate's managers read (the default ones and config-renovate's custom ones), by path.
+# Python files count only with a `# renovate:` pin (config-renovate's custom manager needs one).
+RENOVATE_FILES = re.compile(
+    r"(^|/)Dockerfile$"  # dockerfile, and config-renovate's ARG manager
+    r"|(^|/)(docker-)?compose[^/]*\.ya?ml$"  # docker-compose
+    r"|^\.github/workflows/[^/]+\.ya?ml$"  # github-actions
+    r"|(^|/)\.pre-commit-config\.ya?ml$"  # pre-commit
+    r"|^\.devcontainer/devcontainer(-lock)?\.json$"  # devcontainer (the lock: template-core's)
+    r"|(^|/)\.python-version$"  # pyenv
+    r"|(^|/)pyproject\.toml$"  # pep621
+    r"|(^|/)\.copier-answers\.ya?ml$"  # copier
+    r"|(^|/)renovate\.json5?$"  # renovate-config
+)
+# Files Renovate itself keeps current in a project: the template update, the app's dependencies,
+# its own config (whose presets project.json5 turns off).
+RENOVATE_OWNS = {".copier-answers.yml", "python/pyproject.toml", "renovate.json5"}
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
+def test_renovate_ignores_exactly_the_owned_files_it_could_update(project: Project) -> None:
+    """#35: ignorePaths lists every owned file a Renovate manager reads (it changes only through
+    the copier PR), and nothing else: not seeds, examples or the project's files, which Renovate
+    keeps current. Each entry is precise: a character-class first letter is never a substring."""
+    seeded = pathspec.GitIgnoreSpec.from_lines(rendered_patterns("_skip_if_exists", project))
+    example = (f"python/src/{project.package}/modules/hello/", "python/tests/modules/hello/")
+    pinned = {rel for rel, _, _ in pinned_lines(project.path, files(project.path))}
+    owned = [
+        path
+        for path in files(project.path)
+        if not seeded.match_file(path) and not path.startswith(example)
+    ]
+    want = sorted(
+        path
+        for path in owned
+        if path not in RENOVATE_OWNS and (RENOVATE_FILES.search(path) or path in pinned)
+    )
+    config = load(project.path / "renovate.json5")
+    assert isinstance(config, dict)
+    globs = config["ignorePaths"]
+    assert isinstance(globs, list)
+    precise = re.compile(r"\[(.)\](.+)")
+    have = [f"{m[1]}{m[2]}" for g in globs if (m := precise.fullmatch(str(g)))]
+    assert len(have) == len(globs), f"not precise (first letter in a class): {globs}"
+    assert sorted(have) == want
 
 
 def pinned_lines(root: Path, paths: list[str]) -> list[tuple[str, int, str]]:
