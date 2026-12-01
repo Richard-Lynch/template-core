@@ -10,6 +10,7 @@ import yaml
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from tests.kit.docs import assert_docs_check
 from tests.kit.gate import assert_lint_clean, devcontainer_env
 from tests.kit.render import TEMPLATE, commit, git, render
 from tools.lint_jinja import dialect
@@ -128,6 +129,7 @@ def test_deps_sync_records_what_a_module_imports(clean: Path) -> None:
     assert yaml.safe_load(meta)["depends_on"] == ["hello"]
     again = make(clean, "deps")
     assert again.returncode == 0, again.stdout + again.stderr
+    assert_docs_check(clean)  # REPO.md's index lists depends_on: deps-sync refreshes it
 
 
 def test_a_module_serves_the_apps_interfaces(tmp_path: Path) -> None:
