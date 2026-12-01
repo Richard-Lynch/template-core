@@ -47,9 +47,10 @@ def template_targets() -> set[str]:
     return set(re.findall(r"^([\w-]+):.*##", text, re.MULTILINE))
 
 
-def test_the_lifecycles_are_l1_to_l13_with_unique_ids() -> None:
+def test_the_lifecycles_include_l1_to_l12_and_ids_are_unique() -> None:
     assert len(set(ROW_IDS)) == len(ROW_IDS), ROW_IDS
-    assert {row.number for row in ROWS} == set(range(1, 14))  # L13: the db layer's schema
+    # L1-L12 are the spec's (R10); later numbers are reserved one at a time (L13 is the db layer's).
+    assert set(range(1, 13)) <= {row.number for row in ROWS}
 
 
 @pytest.mark.parametrize("row", ROWS, ids=ROW_IDS)
@@ -68,6 +69,7 @@ def test_a_row_is_complete(row: Lifecycle) -> None:
     assert row.tests
     assert bool(row.repos) == (row.runs == "tools")
     assert not row.when or row.runs == "generated"
+    assert set(row.ask) <= set(row.targets)
 
 
 @pytest.mark.parametrize("row", [r for r in ROWS if r.runs == "template"], ids=str)
@@ -99,11 +101,15 @@ def test_the_skill_drives_the_rows_targets_through_make(row: Lifecycle) -> None:
     assert meta.get("description")
     assert isinstance(meta.get("user-invocable"), bool)
     assert isinstance(meta.get("disable-model-invocation"), bool)
-    allowed = meta["allowed-tools"]
+    allowed = meta.get("allowed-tools") or []
     assert isinstance(allowed, list)
     body = path.read_text()
     for target in row.targets:
-        assert f"Bash(make {target}:*)" in allowed, f"{name}: may not run `make {target}`"
+        approved = f"Bash(make {target}:*)" in allowed
+        if target in row.ask:  # acts on GitHub as the user: they approve each run
+            assert not approved, f"{name}: pre-approves `make {target}`, which must ask"
+        else:
+            assert approved, f"{name}: may not run `make {target}`"
         assert f"make {target}" in body, f"{name}: never says `make {target}`"
     assert row.id in body, f"{name}: never names {row.id}"
     # Besides make, a skill may only look: git status and git diff.

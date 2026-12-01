@@ -1,12 +1,15 @@
 # template-core's own targets. Same entrypoint as every generated repo (D63): `make` lists them,
 # `make check` is the gate, and on the host every target runs in this repo's devcontainer.
-# Host-only, like bridge.mk's: it tags and pushes as you and asks gh about CI.
-HOST_TARGETS += release
+# Host-only, like bridge.mk's: they act on GitHub as you (tags, issues) through git and gh.
+HOST_TARGETS += release friction-triage
 include make/bridge.mk
 
 release: ## host: tag a green main and push the tag (L8): VERSION=vX.Y.Z [ARGS=--dry-run]
 	$(if $(VERSION),,$(error VERSION is required, e.g. make release VERSION=v2.0.0))
 	@python3 tools/release.py $(VERSION) $(ARGS)
+
+friction-triage: ## host: open `friction` issues grouped by layer and path, with report counts (L15): [ARGS=--json]
+	@python3 tools/triage.py $(ARGS)
 
 ifeq ($(IN_DEVCONTAINER),1)
 .PHONY: setup check fix lint types test e2e audit dogfood render upgrade

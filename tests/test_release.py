@@ -1,5 +1,6 @@
 """`make release` (L8, tools/release.py): tags only a green, clean main, with a big enough bump."""
 
+import json
 import os
 import stat
 from pathlib import Path
@@ -40,12 +41,29 @@ def publish(work: Path, message: str) -> None:
     git(work, "push", "--quiet", "origin", "main")
 
 
+# A friction issue closed long ago (before any tag) and one closed after every tag in a test.
+FRICTION = json.dumps(
+    [
+        {"number": 7, "closedAt": "2000-01-01T00:00:00Z"},
+        {"number": 9, "closedAt": "2999-01-01T00:00:00Z"},
+    ]
+)
+
+
 def fake_gh(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, runs: str) -> None:
-    """`gh run list` answers ``runs``."""
+    """`gh run list` answers ``runs``, `gh issue list` FRICTION; `gh issue comment` is logged."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
     gh = bin_dir / "gh"
-    gh.write_text(f"#!/bin/sh\necho '{runs}'\n")
+    log = tmp_path / "gh.log"
+    gh.write_text(
+        "#!/bin/sh\n"
+        'case "$1 $2" in\n'
+        f"  'run list') echo '{runs}' ;;\n"
+        f"  'issue list') echo '{FRICTION}' ;;\n"
+        f'  *) echo "$@" >> {log} ;;\n'
+        "esac\n"
+    )
     gh.chmod(gh.stat().st_mode | stat.S_IEXEC)
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("GIT_AUTHOR_NAME", "t")
@@ -65,8 +83,12 @@ def test_release_tags_a_green_main_and_pushes_the_tag(
     assert release.main(["v1.1.0", "--dry-run"]) == 0
     assert "M template/kept.txt" in capsys.readouterr().out
     assert remote_tags(checkout) == {"v1.0.0"}  # a dry run tags nothing
+    assert not (checkout.parent / "gh.log").exists()
     assert release.main(["v1.1.0"]) == 0
     assert remote_tags(checkout) == {"v1.0.0", "v1.1.0"}
+    # L15: the friction issue closed since v1.0.0 hears which release fixed it; the older one not.
+    (comment,) = (checkout.parent / "gh.log").read_text().splitlines()
+    assert comment.startswith("issue comment 9 --repo Richard-Lynch/template-core --body Fixed in")
 
 
 def test_removing_a_template_file_needs_a_major(

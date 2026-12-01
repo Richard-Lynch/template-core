@@ -3,13 +3,12 @@ name: template-release
 description: Release a new template-core version (tag vX.Y.Z on a green main) so Renovate opens copier PRs in every generated repo. Use when the user asks to release, tag or publish template-core.
 user-invocable: true
 disable-model-invocation: true
-allowed-tools:
-  - Bash(make release:*)
 ---
 
 # Release template-core (L8)
 
-`make release` runs on the host (it tags and pushes as you). It refuses unless it is on `main`,
+`make release` runs on the host (it tags and pushes as you), so it is never pre-approved: the user
+approves each run. It refuses unless it is on `main`,
 the tree is clean and up to date with origin, the last CI run on that commit passed, VERSION is
 newer than the last tag, and the bump is big enough: a file removed from `template/` since the
 last tag needs a major.

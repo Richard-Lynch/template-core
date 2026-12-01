@@ -25,6 +25,11 @@ frontmatter (a flat subset: `key: value` or `key: [a, b]`, one per line):
 - **Lifecycles** (add a stack or module, take a template release, clean up...) are listed in
   `docs/template/lifecycles.md`, each with its make target and the `.claude/skills/template-*`
   skill that drives it: use them rather than the tools underneath.
+- **Is it the template's problem?** If a failure involves a file headed `managed by template-core`
+  or `Seeded by template-core`, `dk`, the make bridge, a hook, the devcontainer, CI or a Renovate
+  preset, or began with a template update, `make template-why FILE=<path>` says whose it is. Don't
+  patch an owned file: report it with the `template-friction` skill (`make friction`), and work
+  around it only in a project-owned place, with a comment linking the issue.
 - Every development operation is a make target (`make` lists them). Add this project's own to
   `project.mk`, with a `## ` description; never edit the template-owned `Makefile` or `stack.mk`.
 - **Ownership.** Files headed `managed by template-core` are the template's: never edit them here;

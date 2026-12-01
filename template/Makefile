@@ -13,7 +13,7 @@ include make/bridge.mk
 
 ifeq ($(IN_DEVCONTAINER),1)
 .PHONY: setup setup-core check check-core lint lint-core fix test audit upgrade drift update docs-index
-.PHONY: add-stack remove-stack
+.PHONY: add-stack remove-stack template-why
 
 setup: setup-core $(STACK_SETUP) ## install every stack's dependencies and the git hooks (postCreate)
 
@@ -56,6 +56,10 @@ update: ## take a template-core version, refresh REPO.md's index, then the gate:
 	$(MAKE) setup
 	dk docs index
 	$(MAKE) check
+
+template-why: ## is this path the template's? its owner (owned, seeded, example, project), layer, template version, local edits: FILE=Makefile
+	$(if $(FILE),,$(error FILE is required, e.g. make template-why FILE=Makefile))
+	dk template-why $(FILE)
 
 add-stack: ## add a stack and its seeds (clean tree only); the next host `make` rebuilds: STACK=python
 	dk stack add $(STACK)

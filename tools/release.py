@@ -10,7 +10,9 @@ Usage: `make release VERSION=vX.Y.Z [ARGS=--dry-run]`, on the host (it pushes as
   every repo) needs a major;
 - something a generated repo receives changed (`template/` or `copier.yml`).
 
-Renovate then opens a copier PR in every generated repo, and each repo's CI decides.
+Renovate then opens a copier PR in every generated repo, and each repo's CI decides. Every
+`friction` issue closed since the last tag is commented with the version, so the repos that
+reported it know to update (L15).
 """
 
 import argparse
@@ -18,12 +20,14 @@ import json
 import re
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
 # What generated repos receive: a release with none of it changed has nothing to deliver.
 SHIPPED = ("template/", "copier.yml")
+REPO = "Richard-Lynch/template-core"
 SHOWN = 3  # removed files named in a refusal
 
 
@@ -113,6 +117,24 @@ def check_ci(commit: str) -> None:
         raise ReleaseError(msg)
 
 
+def gh(*argv: str) -> str:
+    result = subprocess.run(["gh", *argv], cwd=ROOT, capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        msg = f"gh {' '.join(argv[:2])}: {result.stderr.strip()}"
+        raise ReleaseError(msg)
+    return result.stdout
+
+
+def fixed_friction(previous: str | None) -> list[str]:
+    """The `friction` issues closed since ``previous`` was tagged (L15): this release fixes them."""
+    if previous is None:
+        return []
+    since = datetime.fromisoformat(git("log", "-1", "--format=%cI", previous))
+    fields = ["--label", "friction", "--state", "closed", "--json", "number,closedAt"]
+    closed = json.loads(gh("issue", "list", "--repo", REPO, *fields, "--limit", "200") or "[]")
+    return [str(i["number"]) for i in closed if datetime.fromisoformat(i["closedAt"]) > since]
+
+
 def release(version: str, *, dry_run: bool) -> None:
     parse(version)
     commit = check_main()
@@ -129,6 +151,10 @@ def release(version: str, *, dry_run: bool) -> None:
     git("tag", "--annotate", version, "--message", f"template-core {version}")
     git("push", "--quiet", "origin", f"refs/tags/{version}")
     print(f"pushed {version}: Renovate opens a copier PR in every generated repo")
+    for number in fixed_friction(previous):
+        body = f"Fixed in template-core {version}: take it with `make update` (or its Renovate PR)."
+        gh("issue", "comment", number, "--repo", REPO, "--body", body)
+        print(f"commented on friction #{number}")
 
 
 def main(argv: list[str]) -> int:

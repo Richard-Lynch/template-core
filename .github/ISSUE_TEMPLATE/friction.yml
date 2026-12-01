@@ -1,0 +1,39 @@
+# Template friction: a generated repo hit a problem the template causes (#40). `make friction` in a
+# generated repo files these through gh with the same sections; this form is for doing it by hand.
+name: Template friction
+description: A generated repo hit a problem caused by template-core (an owned or seeded file, dk, the make bridge, CI, a Renovate preset, an update).
+title: "friction: "
+labels: [friction]
+body:
+  - type: input
+    id: repo
+    attributes:
+      label: Repo and template version
+      description: The repo, and `_commit` from its .copier-answers.yml.
+      placeholder: Richard-Lynch/app-x at v2.0.0
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: The command, and its output trimmed to what matters.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected
+    validations:
+      required: true
+  - type: textarea
+    id: workaround
+    attributes:
+      label: Workaround
+      description: What was done locally (never an edit to an owned file), or "none".
+  - type: textarea
+    id: paths
+    attributes:
+      label: Paths
+      description: One owned or seeded path per line (`make template-why FILE=<path>` says which).
