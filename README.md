@@ -3,7 +3,7 @@
 The [copier](https://copier.readthedocs.io) template every Richard-Lynch repo is generated from, and
 kept in sync with. A generated repo is **a core plus stacks**: the core at the root (devcontainer on
 Compose, the make bridge, hooks, CI callers, rulesets, Renovate, Claude Code config, `docs/`,
-`logs/`, `data/`) and each stack in its own directory (`python/` today; `db/`, `web/`, `ansible/`
+`logs/`, `data/`) and each stack in its own directory (`python/` and `db/` today; `web/`, `ansible/`
 later). It owns the tooling; each repo owns its code. A new template tag reaches every repo as a
 Renovate PR, and that repo's CI decides whether it merges. (It was `template-python-app` until v2.)
 
@@ -52,6 +52,7 @@ Questions (asked once, stored in `.copier-answers.yml`; each layer's live in its
 | Q8  | `features`       | python | none                      | `data`: Polars + DuckDB, with seed code and tests                                                 |
 | Q9  | `has_docs`       | python | `true` for libraries      | Zensical site (`python/docs/`), strict build in the gate, mike-versioned deploy                   |
 | Q10 | `python_example` | python | `true`                    | apps: the `hello` module, owned while on; `make example-off` removes it (and its registry lines)  |
+| Q11 | (stack) `db`      | db     | off                       | Postgres in `db/services.yaml`; with an app: SQLAlchemy + Alembic, `make db-*`, hello's repository (D95–D97) |
 
 Fleet-wide constants (`when: false`: never stored, so a change reaches every repo on its next
 update, D22): `cooldown_days` (7), `library_pythons` (3.13–3.15), `library_dev_python` (3.14),

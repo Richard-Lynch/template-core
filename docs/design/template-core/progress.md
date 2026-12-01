@@ -228,6 +228,13 @@ Design (DECISIONS D88+; a restart resumes from the checklist below):
   `'db' in stacks` (tools/dogfood.py): **the db example is hello's repository**, behind
   `python_example`, removed by `make example-off`; its migration is an owned example file.
 
-Checklist: [ ] layer files + compose [ ] python integration [ ] scaffold + dogfood [ ] contracts and
-tiers [ ] update/add-stack tests [ ] e2e app with db [ ] docs (README, AGENTS, PURPOSE, docs/template)
-[ ] DECISIONS rows [ ] make check [ ] make e2e [ ] PR + CI
+Done (D95–D97): layer files + compose; python integration; scaffold `db` + dogfood; contracts
+(re-included seeds, compose pins, services-only stacks have no CI caller) and tiers; add/remove db
+test; the e2e app has the db stack (`make module` with a repository, `db-revision`, `db-downgrade
+REV=`, `db-migrate`, example-off's `hello@base`); docs. Rebased on #35 (per-stack CI): db adds
+`[d]b/services.yaml` to the rendered `ignorePaths`.
+
+Gate: `make check` green (522 tests); `make e2e`: `test_app`, `test_library`, the rebuild test
+pass. `test_host_commits_and_worktrees_run_their_own_checkouts_hooks` fails locally on unmodified
+main too (prek sees the wrong index for `commit -a` from a worktree checkout); CI decides.
+Next: PR, CI; then #16 workers on `feat/worker-layer` in this worktree.

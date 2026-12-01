@@ -29,6 +29,9 @@ APP_DEPS |= {"structlog", "uvicorn"}
 INTERFACE_DEPS = {"rest": set(), "mcp": {"fastmcp", "starlette"}, "cli": {"typer"}}
 FEATURE_DEPS = {"data": {"duckdb", "polars", "pyarrow"}}
 DB_DEPS = {"alembic", "psycopg", "sqlalchemy"}
+# Stacks that are services only: no code of their own to check, so no CI caller or ruleset. The
+# stacks using them test against them (db: the python app's integration tests, in its job).
+SERVICE_STACKS = {"db"}
 
 
 def const(name: str) -> object:
@@ -280,8 +283,9 @@ def test_a_ci_caller_and_required_checks_per_stack(project: Project) -> None:
     rulesets = {p.stem for p in (project.path / ".github" / "rulesets").glob("*.json")}
     stacks = answers(project.path)["stacks"]
     assert isinstance(stacks, list)
-    assert workflows - {"docs", "drift", "release"} == {"core", *stacks}
-    assert rulesets == {"main", "tags", *(f"ci-{s}" for s in stacks)}
+    checked = [s for s in stacks if s not in SERVICE_STACKS]
+    assert workflows - {"docs", "drift", "release"} == {"core", *checked}
+    assert rulesets == {"main", "tags", *(f"ci-{s}" for s in checked)}
 
     core = caller(project, "core")
     assert core["with"] == {"target": "check-core", "audit": "", "fetch-depth": 0}

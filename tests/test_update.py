@@ -54,6 +54,7 @@ DB_SHARED = [
     "REPO.md",
     "compose.yaml",
     "docs/template/db.md",
+    "renovate.json5",
 ]
 DB_FILES = (
     "db/services.yaml",
