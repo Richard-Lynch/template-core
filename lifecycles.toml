@@ -19,6 +19,8 @@
 #   skill     the skill that drives the targets (a `plugin:skill` lives in that marketplace plugin)
 #   tests     pytest node ids (file::function) that prove it
 #   when      (generated rows) a copier condition beyond the layer being on, e.g. "kind == 'app'"
+#   ask       targets that act outside the machine as you (GitHub): the skill names them but never
+#             pre-approves them, so the user confirms each run
 #   one_off   true for a lifecycle run once by hand from a checklist (no target or skill)
 
 [[lifecycle]]
@@ -102,6 +104,7 @@ runs = "template"
 targets = ["release"]
 verifies = "the tag is on a green main; a removed template file means a major; Renovate's copier PRs follow"
 skill = "template-release"
+ask = ["release"]
 how = "`make release VERSION=vX.Y.Z` on the host, from a clean main that CI passed (`ARGS=--dry-run` first)"
 tests = [
   "tests/test_release.py::test_release_tags_a_green_main_and_pushes_the_tag",
@@ -150,3 +153,29 @@ verifies = "REPO.md, every PURPOSE.md and MODULE.md match their schemas; REPO.md
 skill = "template-docs"
 how = "edit the frontmatter, `make docs-index`; `make lint` runs `dk docs check`"
 tests = ["tests/test_contracts.py::test_self_describing_docs"]
+
+[[lifecycle]]
+id = "L14"
+name = "Report template friction"
+runs = "generated"
+targets = ["template-why", "friction"]
+ask = ["friction"]
+verifies = "the problem is the template's (owned or seeded path, dk, bridge, CI, preset); one deduped friction issue on template-core carries the repo's facts"
+skill = "template-friction"
+how = "`make template-why FILE=<path>`; draft in logs/, `make friction FILE=<draft> ARGS=--dry-run`, then without it once the user agrees"
+tests = [
+  "tests/test_template.py::test_agents_md_says_how_to_tell_and_report_template_friction",
+]
+
+[[lifecycle]]
+id = "L15"
+name = "Triage template friction"
+runs = "template"
+targets = ["friction-triage"]
+verifies = "every open friction issue is grouped with the others of its cause into a fix; the release that fixes it is commented on it"
+skill = "template-triage"
+how = "`make friction-triage` groups open `friction` issues by layer and path; fix in a PR that says `Fixes #n`; `make release` comments the version on them"
+tests = [
+  "tests/test_triage.py::test_groups_reports_by_layer_and_path",
+  "tests/test_triage.py::test_reads_the_paths_section",
+]

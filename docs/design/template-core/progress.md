@@ -197,3 +197,8 @@ files; the renamed e2e test uses `python/` paths. CHANGELOG.md has an Unreleased
 - **Elsewhere:** the `new-repo` plugin (cc-marketplace PR); L5's `make release` + skill in each tool
   repo (devkit-core: dk-lead; workflows-python, config-renovate: open).
 - **Next:** run every lifecycle for real on a throwaway render (drift), `make e2e`, PR.
+
+## #40 friction loop (lifecycle-lead, 2026-12-01; branch feat/friction on feat/lifecycles, worktree ~/code/template-core-friction)
+
+- Built: `make template-why`, `make friction` (bridge, host), the `template-friction` skill, AGENTS.md section, L14/L15 rows (with `ask`), `make friction-triage` + `tools/triage.py`, release comments on fixed friction, the label and issue form, `template-triage` skill. D97.
+- Waiting on dk-lead: `dk template-why` and `dk friction` in a tagged dk (then bump the pin and add the template-why classification and friction dry-run tests to L14).

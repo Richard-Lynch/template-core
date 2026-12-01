@@ -38,6 +38,7 @@ class Lifecycle:
     skill: str = ""
     when: str = ""
     repos: tuple[str, ...] = ()
+    ask: tuple[str, ...] = ()
     one_off: bool = False
 
     @property
@@ -92,6 +93,7 @@ def parse(layer: str, raw: dict[str, object]) -> Lifecycle:
         skill=text("skill"),
         when=text("when"),
         repos=items("repos"),
+        ask=items("ask"),
         one_off=raw.get("one_off", False) is True,
     )
 

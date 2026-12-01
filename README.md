@@ -138,6 +138,8 @@ plugin in [cc-marketplace](https://github.com/Richard-Lynch/cc-marketplace).
 | L10 | Retire template-python-app | template-core | a checklist | a checklist, run once: the rename (done) and regenerating app-mr-potato-head on v2.0.0 (D67) | the repo is renamed template-core; the one downstream repo regenerated (#36) | none |
 | L11 | Maintain module dependencies | a generated repo | `make deps` `make deps-sync` | `make deps` shows declared and actual imports; `make deps-sync [MODULE=]` is the only writer of depends_on | each MODULE.md's depends_on matches its imports; the import rules pass | `template-deps` |
 | L12 | Keep the docs valid | a generated repo | `make docs-index` `make lint` | edit the frontmatter, `make docs-index`; `make lint` runs `dk docs check` | REPO.md, every PURPOSE.md and MODULE.md match their schemas; REPO.md's index is fresh | `template-docs` |
+| L14 | Report template friction | a generated repo | `make template-why` `make friction` | `make template-why FILE=<path>`; draft in logs/, `make friction FILE=<draft> ARGS=--dry-run`, then without it once the user agrees | the problem is the template's (owned or seeded path, dk, bridge, CI, preset); one deduped friction issue on template-core carries the repo's facts | `template-friction` |
+| L15 | Triage template friction | template-core | `make friction-triage` | `make friction-triage` groups open `friction` issues by layer and path; fix in a PR that says `Fixes #n`; `make release` comments the version on them | every open friction issue is grouped with the others of its cause into a fix; the release that fixes it is commented on it | `template-triage` |
 <!-- lifecycles:end -->
 
 ## Change the template
