@@ -124,8 +124,17 @@ KIND=integration NAME=weather`): the port to one other system, and no interface 
   the template's `tests/outbound.py` `ContractSuite`), `test_contract.py` (runs it against the fake
   and each adapter, each class naming its `implementation`), `test_http.py` (httpx2's
   MockTransport: requests, error statuses, timeouts) and `test_live.py`.
-- `live` tests talk to the real system: `make test` deselects them, `make test-live` runs them, and
-  without the credential each one skips, naming the variable to set (`tests/outbound.py` `live`).
+- `test_live.py` is marked `live` (below) and starts with `require_env` on its credential.
 
 `src/<package>/outbound/` and `tests/outbound.py` are the template's (owned): `make update` improves
 every integration through them. An integration's own files are yours once rendered.
+
+## Test markers: `slow`, `integration`, `live`
+
+`pytest.toml` registers three markers. `slow` marks a test that takes seconds; `integration` one
+that needs this checkout's services (the db stack's Postgres). Both run in `make check`. `live`
+marks a test of a real external service with real credentials: the gate never runs it (pytest.toml
+deselects it), `make test-live` runs only those. Start each with `require_env("SERVICE_TOKEN")`
+from `tests/live.py`: without the variable the test is skipped, and the summary names what to set.
+Fakes are for tests only. In the app a credential is a `Settings` field with no default, so a
+missing one fails at startup, never by quietly using a fake.

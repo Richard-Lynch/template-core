@@ -23,6 +23,10 @@ A hello-world module: replace its echo tool with your own.
   ports. Framework-free.
 - `adapters/`: one file per interface over the use-case port (never the service), plus the real
   driven adapters.
+{%- if 'db' in stacks %}
+  `db.py` is the repository on Postgres (`common`'s `Base` and session factory); a change to its
+  rows needs a revision: `make db-revision MSG="..."`.
+{%- endif %}
 - `module.py`: wires the service to its adapters; `registry.py` lists it.
 
 ## Rules

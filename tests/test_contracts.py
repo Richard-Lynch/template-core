@@ -99,6 +99,16 @@ def test_seeds_are_written_once() -> None:
     for seed, layer in guarded.items():
         owner = seed.split("/")[1] if seed.count("/") > 1 else root_owned.get(seed, "core")
         assert layer == owner, seed
+    # A layer's seed inside another layer's seeded directory (db's in python's `common`) is
+    # re-included when its own layer is reseeded, and the layer declares the path `shared`.
+    reinclude = re.compile(
+        r"\{% if _copier_operation == 'update' and '(\w+)' in reseed %\}!(.+)\{% endif %\}"
+    )
+    for layer, path in (m.groups() for e in excludes if (m := reinclude.fullmatch(str(e)))):
+        assert any(path.startswith(f"{seed}/") for seed in guarded), f"{path}: not in a seed"
+        shared = layers()[layer]["shared"]
+        assert isinstance(shared, list)
+        assert any(fnmatch.fnmatch(path.lstrip("/"), str(g)) for g in shared), path
 
 
 def test_every_pattern_is_anchored() -> None:
@@ -108,7 +118,7 @@ def test_every_pattern_is_anchored() -> None:
         patterns = settings[key]
         assert isinstance(patterns, list)
         for pattern in patterns:
-            bare = re.sub(r"\{%.*?%\}", "", str(pattern))
+            bare = re.sub(r"\{%.*?%\}", "", str(pattern)).removeprefix("!")  # `!`: re-included
             assert not bare or bare.startswith("/"), f"{key}: {pattern}"
 
 
@@ -346,6 +356,8 @@ def manager(rel: str, lines: str) -> str | None:
         and renovate
         and "datasource=git-tags" in line
         and re.match(r"ARG \w+_REF=[0-9a-f]{40}$", following),
+        "docker-compose (renovate.json5)": name.startswith("services.yaml")
+        and re.match(r"\s*image: \S+@sha256:[0-9a-f]{64}$", line),
         "copier constant (renovate.json5)": renovate
         and "default:" in line
         and re.match(r"copier(\.[\w-]+)?\.ya?ml$", name),
@@ -360,7 +372,12 @@ def test_every_pin_has_a_renovate_manager(tmp_path: Path) -> None:
         for p in git(TEMPLATE, "ls-files").split("\n")
         if p and not p.startswith(("docs/design/", "tests/"))  # tests only describe pins
     ]
-    out = render(tmp_path / "demo-proj", interfaces=["rest", "mcp", "cli"], has_docs=True)
+    out = render(
+        tmp_path / "demo-proj",
+        interfaces=["rest", "mcp", "cli"],
+        has_docs=True,
+        stacks=list(layers()),
+    )
     pins = [*pinned_lines(TEMPLATE, tracked), *pinned_lines(out, files(out))]
     assert pins
     unmanaged = [f"{rel}:{number}" for rel, number, lines in pins if manager(rel, lines) is None]
@@ -371,6 +388,8 @@ def test_every_pin_has_a_renovate_manager(tmp_path: Path) -> None:
     workflow = "template/.github/workflows/{% if x %}docs.yml{% endif %}.jinja"
     assert any(re.search(p.strip("/"), workflow) for p in patterns)
     managed = {p for m in config["customManagers"] for p in m["managerFilePatterns"]}
+    compose = config["docker-compose"]["managerFilePatterns"]
+    assert any(re.search(p.strip("/"), "template/db/services.yaml") for p in compose)
     for path in (
         "template/python/copier.python.yml",
         "template/copier.core.yml",

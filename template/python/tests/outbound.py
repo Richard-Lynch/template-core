@@ -1,13 +1,13 @@
-"""Test machinery every integration module shares: its contract suite's base and live tests.
+"""Test machinery every integration module shares: the base of its contract suite.
 
-managed by template-core: ``make update`` improves it in every app, so don't edit it here.
+managed by template-core: ``make update`` improves it in every app, so don't edit it here. Live
+tests use ``tests/live.py``. ``dk deps check`` finds suites by this class's import, so keep
+``from tests.outbound import ContractSuite``.
 """
 
 from typing import ClassVar
 
 import pytest
-from pydantic import ValidationError
-from pydantic_settings import BaseSettings
 
 
 class ContractSuite:
@@ -30,32 +30,3 @@ class ContractSuite:
             f"the port fixture returned a {type(port).__name__}, "
             f"not the {self.implementation.__name__} this class names"
         )
-
-
-def live[S: BaseSettings](settings: type[S]) -> S:
-    """``settings`` read from the environment, or skip the test, naming what to set.
-
-    For ``@pytest.mark.live`` tests (``make test-live``): a missing credential is a skip that says
-    which variable to set, never a pass, and never a fallback to a fake.
-
-    Args:
-        settings: The integration's settings class (its fields read from ``<PREFIX>_<FIELD>``).
-
-    Returns:
-        The settings, every required field set.
-
-    Raises:
-        ValidationError: A variable is set but invalid (a missing one skips).
-    """
-    try:
-        return settings()
-    except ValidationError as error:
-        prefix = settings.model_config.get("env_prefix") or ""
-        missing = sorted(
-            f"{prefix}{issue['loc'][0]}".upper()
-            for issue in error.errors()
-            if issue["type"] == "missing"
-        )
-        if len(missing) < len(error.errors()):
-            raise
-        pytest.skip(f"live: set {', '.join(missing)} to run it")

@@ -5,6 +5,7 @@ variable to set. Keep them read-only and few: they need the network and a real a
 """
 
 import pytest
+from pydantic import SecretStr
 
 from [[ package_name ]].modules.[[ name ]].adapters.http import (
     [[ Name ]]Http,
@@ -16,14 +17,17 @@ from [[ package_name ]].modules.[[ name ]].ports.outbound import (
 from [[ package_name ]].modules.[[ name ]].settings import (
     [[ Name ]]Settings,
 )
-from tests.outbound import live
+from tests.live import require_env
 
 pytestmark = [pytest.mark.live, pytest.mark.anyio]
+# The settings' credential, as the environment names it.
+API_KEY = "[[ env_prefix ]]API_KEY"
 
 
 @pytest.fixture
 def port() -> [[ Name ]]Port:
-    return [[ Name ]]Http(live([[ Name ]]Settings))
+    api_key = SecretStr(require_env(API_KEY)[API_KEY])
+    return [[ Name ]]Http([[ Name ]]Settings(api_key=api_key))
 
 
 async def test_the_credential_is_accepted(port: [[ Name ]]Port) -> None:

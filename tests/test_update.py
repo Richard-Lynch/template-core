@@ -43,7 +43,33 @@ PYTHON_SHARED = [
     "docs/template/lifecycles.md",
     "docs/template/python.md",
     "renovate.json5",  # its ignorePaths gain the stack's owned files (#35)
+    "REPO.md",  # its index (`make add-stack` runs `dk docs index`)
 ]
+# The db layer's paths (template/db/layer.toml `shared`): with a python app, python/ too.
+DB_SHARED = [
+    "db/*",
+    "python/*",
+    ".copier-answers.yml",
+    ".github/CODEOWNERS",
+    "REPO.md",
+    "compose.yaml",
+    "docs/template/db.md",
+    "docs/template/lifecycles.md",
+    ".claude/skills/template-db/SKILL.md",
+    "renovate.json5",
+]
+DB_FILES = (
+    "db/services.yaml",
+    "python/conftest.py",
+    "python/src/demo_proj/migrations/env.py",
+    "python/src/demo_proj/migrations/versions/hello_0001_echoes.py",
+    "python/src/demo_proj/modules/hello/adapters/db.py",
+)
+# db's seeds in python's seeded `common`: a reseed of db brings them, removing db deletes them.
+DB_SEEDS = (
+    "python/src/demo_proj/modules/common/adapters/db.py",
+    "python/tests/modules/common/test_db.py",
+)
 
 
 def released_project(repo: TemplateRepo, dst: Path, **answers: object) -> Path:
@@ -206,3 +232,63 @@ def test_a_stack_change_refuses_a_dirty_tree(
     output = make(out, target, "STACK=python", check=False)
     assert "commit or stash them first" in output
     assert git(out, "status", "--porcelain") == " M README.md\n"
+
+
+def test_add_db_to_a_python_app_then_remove_it(template_repo: TemplateRepo, tmp_path: Path) -> None:
+    """L3/L9 for db: its seeds inside python's `common` arrive (re-included by the reseed), the
+    project passes its lint, and removing it leaves the app as it was."""
+    out = released_project(template_repo, tmp_path / "p")
+    app_only = sorted(git(out, "ls-files").split())
+
+    output = make(out, "add-stack", "STACK=db")
+
+    assert "stack db: added" in output
+    assert_line(out / "REPO.md", "stacks: [python, db]")
+    assert_exists(out, *DB_FILES, *DB_SEEDS)
+    assert_text(out / "compose.yaml", "db/services.yaml")
+    assert_text(out / "REPO.md", "[`db/`](db/PURPOSE.md)")
+    assert_answers(out, stacks=["python", "db"])
+    assert_changed_only(out, DB_SHARED)
+    assert_no_conflicts(out)
+    assert_lint_clean(out)
+    commit(out, "add db")
+
+    make(out, "remove-stack", "STACK=db")
+    assert_absent(out, "db", *DB_FILES)
+    assert_line(out / "REPO.md", "stacks: [python]")
+    # Seeds are the project's, so the removal leaves db's two in `common` (they import SQLAlchemy,
+    # which it took out of the dependencies): docs/template/db.md says to delete them.
+    assert_exists(out, *DB_SEEDS)
+    git(out, "rm", "--quiet", *DB_SEEDS)
+    assert_lint_clean(out)
+    commit(out, "remove db")
+    assert sorted(git(out, "ls-files").split()) == app_only
+    assert not git(out, "diff", "HEAD~2", "--stat")
+
+
+# main just before #43 (D116): `make_client` in the seeded `common/adapters/http.py` (D77).
+COMMON_HTTP_LAYOUT = "acf8f53419ff0d135c059fad7670236916775104"
+
+
+def test_an_app_keeps_its_seeded_http_helper_beside_the_owned_one(tmp_path: Path) -> None:
+    """D116 moved `make_client` to the owned `outbound/http.py`. An app from before keeps its seeded
+    copy (seeds are never removed) and the two coexist: the update passes the project's lint."""
+    repo = TemplateRepo.at(tmp_path / "template-core", COMMON_HTTP_LAYOUT)
+    out = released_project(repo, tmp_path / "p", kind="app")
+    seeded = (
+        "python/src/demo_proj/modules/common/adapters/http.py",
+        "python/tests/modules/common/test_http.py",
+    )
+    assert_exists(out, *seeded)
+    assert_absent(out, "python/src/demo_proj/outbound")
+    repo.release_working_tree("v1.1.0")
+
+    update(out)
+    commit(out, "take v1.1.0")
+
+    assert_exists(
+        out, *seeded, "python/src/demo_proj/outbound/http.py", "python/tests/test_outbound.py"
+    )
+    assert_exists(out, "python/scaffold/integration/copier.yml")
+    assert_no_conflicts(out)
+    assert_lint_clean(out)

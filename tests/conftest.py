@@ -35,6 +35,16 @@ class Project:
         return isinstance(stacks, list) and "python" in stacks
 
     @property
+    def db(self) -> bool:
+        stacks = self.answer("stacks")
+        return isinstance(stacks, list) and "db" in stacks
+
+    @property
+    def app_db(self) -> bool:
+        """A python app on the db stack: SQLAlchemy, Alembic and hello's repository."""
+        return self.app and self.db
+
+    @property
     def app(self) -> bool:
         return self.python and self.answer("kind") == "app"
 

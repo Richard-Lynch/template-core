@@ -1,4 +1,4 @@
-# managed by template-core: the `integration` module kind (D100), `make module KIND=integration`.
+# managed by template-core: the `integration` module kind (D116), `make module KIND=integration`.
 # Like scaffold/feature, a copier template with [[ ]] / [% %] delimiters and a .tmpl suffix, so the
 # repo template copies it verbatim; one-shot, no answers file.
 # summary: a port to another system: httpx2 adapter, fake, contract suite, live test

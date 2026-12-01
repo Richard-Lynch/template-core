@@ -19,6 +19,13 @@ def test_single_changes_one_axis_from_the_defaults() -> None:
     assert any(c.answers.get("python_example") is False for c in singles)
 
 
+def test_db_without_python_is_rendered_and_fully_linted() -> None:
+    """The db stack alone (Postgres for a repo of another stack) is a combination of its own."""
+    alone = [c for c in generate() if c.answers.get("stacks") == ["db"]]
+    assert len(alone) == 1
+    assert alone[0].full_lint
+
+
 def test_answers_a_validator_refuses_are_never_generated() -> None:
     for combo in generate():
         interfaces = combo.answers.get("interfaces")

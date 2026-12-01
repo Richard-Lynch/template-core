@@ -16,3 +16,18 @@ class RecordingUseCases:
     async def echo(self, request: EchoRequest) -> Echo:
         self.requests.append(request)
         return Echo(text="recorded", received_at=NOW)
+[%- if db %]
+
+
+class InMemoryEchoLog:
+    """An ``EchoLog`` double: a list, newest last."""
+
+    def __init__(self) -> None:
+        self.echoes: list[Echo] = []
+
+    async def record(self, echo: Echo) -> None:
+        self.echoes.append(echo)
+
+    async def recent(self, limit: int) -> list[Echo]:
+        return self.echoes[::-1][:limit]
+[%- endif %]

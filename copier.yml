@@ -26,6 +26,9 @@ _exclude:
   - "{% if 'python' not in stacks %}/docs/template/python.md{% endif %}"
   - "{% if 'python' not in stacks or kind != 'app' %}/.claude/skills/template-module{% endif %}"
   - "{% if 'python' not in stacks or kind != 'app' %}/.claude/skills/template-deps{% endif %}"
+  - "{% if 'db' not in stacks %}/db{% endif %}"
+  - "{% if 'db' not in stacks or 'python' not in stacks or kind != 'app' %}/.claude/skills/template-db{% endif %}"
+  - "{% if 'db' not in stacks %}/docs/template/db.md{% endif %}"
   # python: app or library
   - "{% if kind != 'app' %}/python/src/{{ package_name }}/main.py{% endif %}"
   - "{% if kind != 'app' %}/python/src/{{ package_name }}/module.py{% endif %}"
@@ -67,6 +70,13 @@ _exclude:
   - "{% if 'rest' not in interfaces %}/python/tests/modules/hello/test_rest.py{% endif %}"
   - "{% if 'mcp' not in interfaces %}/python/src/{{ package_name }}/modules/hello/adapters/mcp.py{% endif %}"
   - "{% if 'mcp' not in interfaces %}/python/tests/modules/hello/test_mcp.py{% endif %}"
+  # db with a python app (the db layer's `shared`): SQLAlchemy + Alembic, and hello's repository
+  - "{% if 'db' not in stacks or kind != 'app' %}/python/conftest.py{% endif %}"
+  - "{% if 'db' not in stacks or kind != 'app' %}/python/src/{{ package_name }}/migrations{% endif %}"
+  - "{% if 'db' not in stacks or kind != 'app' %}/python/tests/test_migrations.py{% endif %}"
+  - "{% if 'db' not in stacks or not python_example %}/python/src/{{ package_name }}/migrations/versions/hello_0001_echoes.py{% endif %}"
+  - "{% if 'db' not in stacks %}/python/src/{{ package_name }}/modules/hello/adapters/db.py{% endif %}"
+  - "{% if 'db' not in stacks %}/python/tests/modules/hello/test_db.py{% endif %}"
   # seeds: written on copy, and on update only for a stack in `reseed` (S9; `make add-stack`).
   # Keep this list and `_skip_if_exists` in step (tests/test_contracts.py checks it).
   - "{% if _copier_operation == 'update' and 'core' not in reseed %}/AGENTS.md{% endif %}"
@@ -97,6 +107,12 @@ _exclude:
   - "{% if _copier_operation == 'update' and 'python' not in reseed %}/python/tests/test_version.py{% endif %}"
   - "{% if _copier_operation == 'update' and 'python' not in reseed %}/python/tests/modules/__init__.py{% endif %}"
   - "{% if _copier_operation == 'update' and 'python' not in reseed %}/python/tests/modules/common{% endif %}"
+  # db's seeds in python's seeded `common`: re-included (`!`) when db is reseeded (`make add-stack
+  # STACK=db`), then switched off with the stack. Keep these last: the last matching pattern wins.
+  - "{% if _copier_operation == 'update' and 'db' in reseed %}!/python/src/{{ package_name }}/modules/common/adapters/db.py{% endif %}"
+  - "{% if _copier_operation == 'update' and 'db' in reseed %}!/python/tests/modules/common/test_db.py{% endif %}"
+  - "{% if 'db' not in stacks or 'python' not in stacks or kind != 'app' %}/python/src/{{ package_name }}/modules/common/adapters/db.py{% endif %}"
+  - "{% if 'db' not in stacks or 'python' not in stacks or kind != 'app' %}/python/tests/modules/common/test_db.py{% endif %}"
 
 # Seeded files: the project's from the first commit; a reseed never overwrites one that exists.
 _skip_if_exists:

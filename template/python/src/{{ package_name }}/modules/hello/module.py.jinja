@@ -4,6 +4,16 @@ from {{ package_name }}.module import Module
 from {{ package_name }}.modules.common.adapters.clock import (
     SystemClock,
 )
+{%- if 'db' in stacks %}
+from {{ package_name }}.modules.common.adapters.db import (
+    sessions,
+)
+{%- endif %}
+{%- if 'db' in stacks %}
+from {{ package_name }}.modules.hello.adapters.db import (
+    SqlEchoLog,
+)
+{%- endif %}
 {%- if 'mcp' in interfaces %}
 from {{ package_name }}.modules.hello.adapters.mcp import (
     build_mcp_server,
@@ -24,7 +34,7 @@ DESCRIPTION = "A hello-world module: replace its echo tool with your own."
 
 def build_module() -> Module:
     """Build the module with its real adapters (``registry.py`` calls this)."""
-    service = HelloService(clock=SystemClock())
+    service = HelloService(clock=SystemClock(){% if 'db' in stacks %}, log=SqlEchoLog(sessions()){% endif %})
     return Module(
         name=NAME,
         description=DESCRIPTION,

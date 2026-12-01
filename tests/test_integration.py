@@ -1,7 +1,6 @@
-"""The python `integration` module kind (#43, D100): rendered into an app as dk renders it."""
+"""The python `integration` module kind (#43, D116): rendered into an app as dk renders it."""
 
 import re
-import tomllib
 from pathlib import Path
 
 import pytest
@@ -49,7 +48,9 @@ def test_renders_a_port_adapters_and_their_tests_but_no_interface(clean: Path) -
     contract = (tests / "test_contract.py").read_text()
     assert "implementation = FakeProbeApi" in contract
     assert "implementation = ProbeApiHttp" in contract
-    assert "pytest.mark.live" in (tests / "test_live.py").read_text()
+    live = (tests / "test_live.py").read_text()
+    assert "pytest.mark.live" in live  # one live mechanism: #53's marker and tests/live.py (D109)
+    assert "from tests.live import require_env" in live
     settings = (module / "settings.py").read_text()
     assert 'env_prefix="DEMO_PROJ_PROBE_API_"' in settings
     assert "api_key: SecretStr\n" in settings  # required: a missing credential fails at startup
@@ -104,14 +105,3 @@ def test_the_kind_summarises_itself_after_its_header() -> None:
     at = next(i for i, line in enumerate(lines) if SUMMARY.match(line))
     assert all(line.startswith("# ") for line in lines[:at]), "the summary follows the header"
     assert len(lines[at]) <= 100
-
-
-def test_live_tests_are_deselected_unless_asked_for() -> None:
-    """`make test` never talks to a real system; `make test-live` runs only those tests."""
-    pytest_toml = tomllib.loads((TEMPLATE / "template" / "python" / "pytest.toml").read_text())
-    config = pytest_toml["pytest"]
-    assert any(marker.startswith("live:") for marker in config["markers"])
-    addopts = config["addopts"]
-    assert addopts[addopts.index("-m") + 1] == "not live"
-    stack = (TEMPLATE / "template" / "python" / "stack.mk.jinja").read_text()
-    assert re.search(r"^test-live:.*\n\t\$\(UV\) run pytest -m live ", stack, re.MULTILINE)

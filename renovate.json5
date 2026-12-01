@@ -2,6 +2,8 @@
 // Renovate also keeps template/ current:
 // - Dockerfile ARG pins (`# renovate:` lines) through the preset's custom manager;
 // - image digests in template/**/Dockerfile* through the dockerfile manager (it matches .jinja names);
+// - image digests in a stack's template/<stack>/services.yaml through the docker-compose manager, given
+//   the pattern below (it matches only compose*.yml names by default);
 // - workflow actions in template/.github/workflows/*.jinja through the github-actions manager, given
 //   the pattern below (it matches `.jinja`, as conditional names end in `{% endif %}.jinja`; S3);
 // - the devkit-core commit in template/.devcontainer/Dockerfile (and this repo's copy): a SHA pin with
@@ -16,6 +18,9 @@
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
   extends: ["github>Richard-Lynch/config-renovate:default.json5"],
   minimumReleaseAge: "7 days", // equals [tool.uv] exclude-newer and the copier cooldown_days constant
+  "docker-compose": {
+    managerFilePatterns: ["/(^|/)template/[^/]+/services\\.yaml$/"], // a stack's services (Postgres's digest)
+  },
   "github-actions": {
     managerFilePatterns: ["/(^|/)template/\\.github/workflows/[^/]+\\.jinja$/"],
   },

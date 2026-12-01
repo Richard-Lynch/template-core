@@ -47,9 +47,9 @@ def template_targets() -> set[str]:
     return set(re.findall(r"^([\w-]+):.*##", text, re.MULTILINE))
 
 
-def test_the_lifecycles_are_l1_to_l12_with_unique_ids() -> None:
+def test_the_lifecycles_are_l1_to_l13_with_unique_ids() -> None:
     assert len(set(ROW_IDS)) == len(ROW_IDS), ROW_IDS
-    assert {row.number for row in ROWS} == set(range(1, 13))
+    assert {row.number for row in ROWS} == set(range(1, 14))  # L13: the db layer's schema
 
 
 @pytest.mark.parametrize("row", ROWS, ids=ROW_IDS)

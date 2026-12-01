@@ -26,11 +26,29 @@ from [[ package_name ]].modules.[[ name ]].module import (
 )
 from [[ package_name ]].settings import Settings
 from tests.conftest import FixedClock
+[%- if db %]
+from tests.modules.[[ name ]].fakes import InMemoryEchoLog
+[%- endif %]
+
+
+[%- if db %]
+
+
+@pytest.fixture
+def log() -> InMemoryEchoLog:
+    return InMemoryEchoLog()
+
+
+@pytest.fixture
+def service(log: InMemoryEchoLog) -> [[ Name ]]Service:
+    return [[ Name ]]Service(clock=FixedClock(), log=log)
+[%- else %]
 
 
 @pytest.fixture
 def service() -> [[ Name ]]Service:
     return [[ Name ]]Service(clock=FixedClock())
+[%- endif %]
 
 
 @pytest.fixture

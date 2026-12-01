@@ -26,11 +26,29 @@ from {{ package_name }}.modules.hello.module import (
 )
 from {{ package_name }}.settings import Settings
 from tests.conftest import FixedClock
+{%- if 'db' in stacks %}
+from tests.modules.hello.fakes import InMemoryEchoLog
+{%- endif %}
+
+
+{%- if 'db' in stacks %}
+
+
+@pytest.fixture
+def log() -> InMemoryEchoLog:
+    return InMemoryEchoLog()
+
+
+@pytest.fixture
+def service(log: InMemoryEchoLog) -> HelloService:
+    return HelloService(clock=FixedClock(), log=log)
+{%- else %}
 
 
 @pytest.fixture
 def service() -> HelloService:
     return HelloService(clock=FixedClock())
+{%- endif %}
 
 
 @pytest.fixture

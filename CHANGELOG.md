@@ -15,6 +15,11 @@ is cut; until then the design is [docs/design/template-core/](docs/design/templa
 - **Behaviour from devkit-core's `dk`**, pinned by commit in the dev image.
 - **Hex modules** with an `application/` layer: domain < ports < application < adapters (Q28).
 - **The #33 hook fix** (v1.2.3) carries over: hooks bridge into the committing checkout.
+- **Integration modules** (`make module KIND=integration`, D116) over an owned `outbound` package,
+  which now holds `make_client`. An app from before keeps its seeded
+  `common/adapters/http.py` and `tests/modules/common/test_http.py`; they still pass the gate beside
+  the owned copy (tested). Nothing to do. To keep one copy, switch your imports to
+  `<package>.outbound.http` and delete those two files.
 
 ## [1.2.3] - 2026-11-30
 

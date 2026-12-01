@@ -25,6 +25,9 @@ make serve      # dev server (REST /api, OpenAPI /docs, MCP /mcp); `make urls` p
 make module NAME=notes  # add a module: its interfaces, tests and MODULE.md, registered
 make deps       # each module's declared and actual dependencies (`make deps-sync` updates them)
 make smoke      # build the prod image and probe it
+{%- if 'db' in stacks %}
+make db-revision MSG="add notes"  # a migration for the rows' changes (`make db-migrate` applies it)
+{%- endif %}
 {%- elif 'python' in stacks %}
 make test-on PYTHON=3.13 # tests on another interpreter of the support window
 make build               # sdist + wheel into python/dist/

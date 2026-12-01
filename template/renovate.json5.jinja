@@ -15,6 +15,9 @@
     "[.]github/workflows/drift.yml",
     "[.]pre-commit-config.yaml",
     "[c]ompose.yaml",
+{%- if 'db' in stacks %}
+    "[d]b/services.yaml",
+{%- endif %}
 {%- if 'python' in stacks %}
 {%- if kind == 'app' %}
     "[.]devcontainer/devcontainer-lock.json",

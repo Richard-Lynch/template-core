@@ -56,6 +56,12 @@ frontmatter (a flat subset: `key: value` or `key: [a, b]`, one per line):
   no `cast`. Dependencies: `make python-add ARGS=<pkg>` (respects the cooldown), then commit
   `python/uv.lock`. Patterns for typing and pydantic: `docs/template/python.md`.
 {%- endif %}
+{%- if 'db' in stacks and 'python' in stacks and kind == 'app' %}
+- **Database:** a module reaches Postgres only through a repository port (`ports/outbound.py`)
+  implemented in `adapters/db.py`; `make module NAME=x DB=1` makes one. After changing rows, `make db-revision
+  MSG="..."` writes the migration (never by hand from scratch, never edit an applied one); tests that
+  need Postgres are marked `integration` and use `db_sessions`. See `docs/template/db.md`.
+{%- endif %}
 - Scripts are Python (stdlib where possible); shell only where clearly better.
 - Session output and scratch files go in `logs/` (gitignored); local datasets in `data/`.
 {%- if 'python' in stacks and kind == 'app' and 'mcp' in interfaces %}

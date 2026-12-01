@@ -126,6 +126,32 @@ class TemplateRepo:
         git(path, "tag", "v1.0.0")
         return repo
 
+    @classmethod
+    def at(cls, path: Path, ref: str) -> TemplateRepo:
+        """This repo's template as it was at commit ``ref``, as one commit tagged v1.0.0.
+
+        For updates from an earlier layout (CI checks out the whole history).
+        """
+        path.mkdir(parents=True)
+        archive = subprocess.run(
+            ["git", "archive", ref, "copier.yml", "template"],
+            cwd=TEMPLATE,
+            check=True,
+            capture_output=True,
+        ).stdout
+        subprocess.run(["tar", "-x", "-C", str(path)], input=archive, check=True)
+        commit(path, "v1")
+        git(path, "tag", "v1.0.0")
+        return cls(path)
+
+    def release_working_tree(self, version: str) -> str:
+        """Replace the template with the working tree's, commit and tag ``version``."""
+        shutil.rmtree(self.path / "template")
+        copy_template(self.path)
+        commit(self.path, version)
+        git(self.path, "tag", version)
+        return version
+
     def clone(self, path: Path) -> TemplateRepo:
         git(self.path.parent, "clone", "--quiet", str(self.path), str(path))
         return TemplateRepo(path)

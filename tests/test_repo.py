@@ -54,15 +54,26 @@ def test_the_hello_example_is_the_module_template_rendered() -> None:
 
 
 @pytest.mark.parametrize(
-    "interfaces", [["rest", "mcp"], ["rest"], ["mcp"], ["mcp", "cli"]], ids="-".join
+    ("interfaces", "db"),
+    [
+        (["rest", "mcp"], False),
+        (["rest"], False),
+        (["mcp"], False),
+        (["mcp", "cli"], False),
+        (["rest", "mcp"], True),
+        (["mcp"], True),
+    ],
+    ids=lambda value: "-".join(value) if isinstance(value, list) else f"db={value}",
 )
 def test_hello_follows_interfaces_as_make_module_would(
-    tmp_path: Path, interfaces: list[str]
+    tmp_path: Path, interfaces: list[str], db: bool
 ) -> None:
-    """The repo template's hello equals the module template rendered for the same interfaces."""
-    app = render(tmp_path / "app", interfaces=interfaces)
+    """The repo template's hello equals the module template rendered for the same answers: the
+    app's interfaces, and `db` as `make module` passes it with the db stack."""
+    stacks = ["python", "db"] if db else ["python"]
+    app = render(tmp_path / "app", interfaces=interfaces, stacks=stacks)
     data: dict[str, object] = {**HELLO, "package_name": "demo_proj"}
-    module = render_scaffold(tmp_path / "module", data, interfaces, keep_interfaces=False)
+    module = render_scaffold(tmp_path / "module", data, interfaces, keep_interfaces=False, db=db)
 
     def tree(root: Path) -> dict[str, str]:
         return {
