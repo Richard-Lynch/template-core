@@ -10,6 +10,7 @@ import yaml
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from tests.kit.docs import assert_docs_check
 from tests.kit.gate import assert_lint_clean, devcontainer_env
 from tests.kit.render import TEMPLATE, commit, git, render
 from tools.lint_jinja import dialect
@@ -108,6 +109,27 @@ def test_module_remove_undoes_make_module(clean: Path) -> None:
     refused = make(clean, "module-remove", "NAME=common")
     assert refused.returncode != 0
     assert "common" in refused.stderr
+
+
+def test_deps_sync_records_what_a_module_imports(clean: Path) -> None:
+    """L11: `make deps` shows a new import's difference; `make deps-sync` writes depends_on."""
+    added = make(clean, "module", "NAME=probe_notes")
+    assert added.returncode == 0, added.stdout + added.stderr
+    module = clean / "python" / "src" / PACKAGE / "modules" / "probe_notes"
+    (module / "application" / "greeting.py").write_text(
+        '"""Reaches hello through its ports."""\n\n'
+        f"from {PACKAGE}.modules.hello.ports.inbound import HelloUseCases\n\n"
+        '__all__ = ["HelloUseCases"]\n'
+    )
+    shown = make(clean, "deps")
+    assert "hello" in shown.stdout + shown.stderr
+    synced = make(clean, "deps-sync", "MODULE=probe_notes")
+    assert synced.returncode == 0, synced.stdout + synced.stderr
+    meta = (module / "MODULE.md").read_text().split("---")[1]
+    assert yaml.safe_load(meta)["depends_on"] == ["hello"]
+    again = make(clean, "deps")
+    assert again.returncode == 0, again.stdout + again.stderr
+    assert_docs_check(clean)  # REPO.md's index lists depends_on: deps-sync refreshes it
 
 
 def test_a_module_serves_the_apps_interfaces(tmp_path: Path) -> None:

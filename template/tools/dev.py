@@ -10,6 +10,8 @@ managed by template-core.
     python3 tools/dev.py urls              host URLs of the dev servers' published ports
     python3 tools/dev.py mcp               MCP over stdio to this checkout's app (`.mcp.json`)
     python3 tools/dev.py dk <args...>      devkit-core's `dk` on the host, at the dev image's pin
+    python3 tools/dev.py bootstrap [--local] [--public]
+                                           a fresh copy to a green repo on GitHub (L1, resumable)
 
 On the host, `make <target>` is `dev.py run make <target>` (make/bridge.mk), so a person, Claude
 Code or a git hook runs exactly what CI runs. Inside the devcontainer (IN_DEVCONTAINER=1) `run`
@@ -30,6 +32,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -51,6 +54,8 @@ DEVKIT_CORE = "https://github.com/Richard-Lynch/devkit-core"
 DEVKIT_PIN = re.compile(r"^ARG DEVKIT_CORE_REF=([0-9a-f]{40})$", re.MULTILINE)
 # Claude Code waits 30 s for an MCP server (MCP_TIMEOUT); leave room for the bridge itself.
 MCP_START_TIMEOUT_S = 25
+# `bootstrap`: how long the first CI run may take to appear after the push.
+CI_APPEAR_TIMEOUT_S = 120
 # Git's per-invocation environment, set for hooks: `commit -a` / `commit <paths>` stage into
 # index.lock or a temporary index (GIT_INDEX_FILE), and a worktree's GIT_DIR is in the main
 # checkout. Forwarded so a hook run in the devcontainer sees the same repository state; the paths
@@ -67,6 +72,11 @@ GIT_ENV = (
     "GIT_QUARANTINE_PATH",
     "GIT_PREFIX",
 )
+# A bridged command runs under this wrapper, which writes its exit status to a file in the git dir
+# (mounted at its host path; never tracked). Under docker-outside-of-docker's socat proxy the CLI's
+# stream can be cut early and `devcontainer exec` still exits 0, with the command unfinished; a
+# missing status is that, never a pass (a hook must not pass a check that never ran).
+EXIT_STATUS = ["sh", "-c", '"$@"; echo "$?" > "$DEV_RUN_STATUS"', "sh"]
 
 
 class DevError(Exception):
@@ -202,8 +212,17 @@ def run(command: list[str]) -> int:
         return subprocess.run(command, check=False).returncode
     up()
     env = [f"--remote-env={name}={os.environ[name]}" for name in GIT_ENV if name in os.environ]
-    argv = [*cli(), "exec", "--workspace-folder", str(ROOT), *env, *command]
-    return subprocess.run(argv, check=False).returncode
+    with tempfile.TemporaryDirectory(prefix="dev-run-", dir=git_common_dir()) as scratch:
+        status = Path(scratch) / "status"
+        env.append(f"--remote-env=DEV_RUN_STATUS={status}")
+        argv = [*cli(), "exec", "--workspace-folder", str(ROOT), *env, *EXIT_STATUS, *command]
+        returncode = subprocess.run(argv, check=False).returncode
+        if status.is_file():
+            return int(status.read_text())
+    if returncode != 0:
+        return returncode  # the CLI's own failure: no container, no such command
+    msg = f"{command[0]} never reported its exit status: the devcontainer's output was cut short"
+    raise DevError(msg)
 
 
 def down() -> None:
@@ -311,6 +330,76 @@ def host_dk(args: list[str]) -> None:
     os.execvp("uvx", ["uvx", "--from", source, "--python", "3.14", "dk", *args])
 
 
+def step(what: str, *argv: str) -> None:
+    """A bootstrap step on the host: say it, run it, stop on failure."""
+    print(f"bootstrap: {what}", file=sys.stderr)
+    if subprocess.run(argv, check=False, cwd=ROOT).returncode != 0:
+        msg = f"{what} failed: fix it and run `make bootstrap` again (done steps are skipped)"
+        raise DevError(msg)
+
+
+def answer(name: str) -> str:
+    """A top-level answer from .copier-answers.yml (a plain `key: value` line; stdlib only)."""
+    text = (ROOT / ".copier-answers.yml").read_text()
+    found = re.search(rf"^{re.escape(name)}: *(.+)$", text, re.MULTILINE)
+    if found is None:
+        msg = f".copier-answers.yml has no {name}"
+        raise DevError(msg)
+    return found.group(1).strip().strip("'\"")
+
+
+def first_ci_run(sha: str) -> str:
+    """The id of the first CI run on ``sha``, once GitHub has started one."""
+    deadline = time.monotonic() + CI_APPEAR_TIMEOUT_S
+    while True:
+        runs = capture("gh", "run", "list", "--commit", sha, "--json", "databaseId")
+        if found := json.loads(runs or "[]"):
+            return str(found[-1]["databaseId"])
+        if time.monotonic() > deadline:
+            msg = f"no CI run started for {sha[:12]} within {CI_APPEAR_TIMEOUT_S}s"
+            raise DevError(msg)
+        time.sleep(5)
+
+
+def succeeds(*argv: str) -> bool:
+    """A quiet host query: did it exit 0?"""
+    return subprocess.run(argv, check=False, capture_output=True, cwd=ROOT).returncode == 0
+
+
+def bootstrap(args: list[str]) -> None:
+    """Lifecycle L1 after `uvx copier copy`: from a fresh copy to a repo on GitHub with green CI.
+
+    git init, `make up` (postCreate `make setup` installs the hooks and writes python/uv.lock), the
+    first commit (the hooks run in the devcontainer), then unless --local: `gh repo create` (private
+    unless --public) and push, `make repo-apply`, and wait for the first CI run. A step already done
+    is skipped, so after a failure `make bootstrap` again resumes.
+    """
+    if unknown := set(args) - {"--local", "--public"}:
+        msg = f"unknown option(s) {sorted(unknown)}: --local (no GitHub), --public"
+        raise DevError(msg)
+    if not (ROOT / ".git").exists():
+        step("git init", "git", "init", "--quiet", "--initial-branch=main")
+    up()
+    if not succeeds("git", "rev-parse", "--verify", "--quiet", "HEAD"):
+        step("stage the copy", "git", "add", "--all")
+        message = "chore: generate from template-core"
+        step("first commit (the hooks run)", "git", "commit", "--quiet", "--message", message)
+    if "--local" in args:
+        print("bootstrap: done; `make bootstrap` again publishes to GitHub", file=sys.stderr)
+        return
+    if succeeds("git", "remote", "get-url", "origin"):
+        step("push", "git", "push", "--quiet", "--set-upstream", "origin", "HEAD")
+    else:
+        visibility = "--public" if "--public" in args else "--private"
+        create = ("gh", "repo", "create", answer("project_name"), visibility, "--source", ".")
+        step("create the GitHub repo and push", *create, "--push")
+    myself = str(Path(__file__).resolve())
+    step("apply the repo settings", sys.executable, myself, "dk", "repo", "apply")
+    run_id = first_ci_run(capture("git", "rev-parse", "HEAD"))
+    step("wait for the first CI run", "gh", "run", "watch", run_id, "--exit-status")
+    print("bootstrap: done: CI is green", file=sys.stderr)
+
+
 def main(argv: list[str]) -> int:
     match argv:
         case ["env"]:
@@ -329,6 +418,8 @@ def main(argv: list[str]) -> int:
             mcp()
         case ["dk", *args]:
             host_dk(args)
+        case ["bootstrap", *args]:
+            bootstrap(args)
         case _:
             print(__doc__, file=sys.stderr)
             return 2

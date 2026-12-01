@@ -51,13 +51,13 @@ def host_env() -> dict[str, str]:
     return {k: v for k, v in os.environ.items() if k != "IN_DEVCONTAINER"}
 
 
-def host(workspace: Path, *argv: str, ok: bool = True) -> str:
-    """Run a command as on the host; it must succeed (or, with ``ok=False``, fail). stdin stays
-    open (see Devcontainer.cli)."""
+def host(workspace: Path, *argv: str, ok: bool = True, env: dict[str, str] | None = None) -> str:
+    """Run a command as on the host (plus ``env``); it must succeed (or, with ``ok=False``, fail).
+    stdin stays open (see Devcontainer.cli)."""
     with subprocess.Popen(
         argv,
         cwd=workspace,
-        env=host_env(),
+        env=host_env() | (env or {}),
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,

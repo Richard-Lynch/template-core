@@ -7,9 +7,11 @@ there.
 
 import importlib.util
 import json
+import os
 import re
 import subprocess
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 from types import ModuleType
 
@@ -194,17 +196,23 @@ def test_inside_the_devcontainer_commands_run_directly(
 
 
 @pytest.fixture
-def bridged(dev: ModuleType, monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
-    """The argv ``dev.run`` hands to the devcontainer CLI, as on the host (no container started)."""
+def bridged(dev: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[list[str]]:
+    """The argv ``dev.run`` hands to the devcontainer CLI, as on the host (no container started),
+    its exit-status file as ``<status>``. The command "succeeds": the fake writes a 0 there."""
     monkeypatch.delenv("IN_DEVCONTAINER", raising=False)
     for name in dev.GIT_ENV:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(dev, "up", lambda: None)
     monkeypatch.setattr(dev, "cli", lambda: ["devcontainer"])
+    monkeypatch.setattr(dev, "git_common_dir", lambda: tmp_path)
     calls: list[list[str]] = []
 
     def run(argv: list[str], **_: object) -> subprocess.CompletedProcess[str]:
-        calls.append(argv)
+        prefix = "--remote-env=DEV_RUN_STATUS="
+        (status,) = (arg.removeprefix(prefix) for arg in argv if arg.startswith(prefix))
+        assert Path(status).parent.parent == tmp_path  # in the git dir: mounted, never tracked
+        Path(status).write_text("0\n")
+        calls.append([f"{prefix}<status>" if arg.startswith(prefix) else arg for arg in argv])
         return subprocess.CompletedProcess(argv, 0)
 
     monkeypatch.setattr(dev.subprocess, "run", run)
@@ -216,7 +224,16 @@ def test_on_the_host_commands_run_in_the_devcontainer(
 ) -> None:
     assert dev.run(["make", "check"]) == 0
     assert bridged == [
-        ["devcontainer", "exec", "--workspace-folder", str(dev.ROOT), "make", "check"]
+        [
+            "devcontainer",
+            "exec",
+            "--workspace-folder",
+            str(dev.ROOT),
+            "--remote-env=DEV_RUN_STATUS=<status>",
+            *dev.EXIT_STATUS,
+            "make",
+            "check",
+        ]
     ]
 
 
@@ -240,9 +257,56 @@ def test_gits_per_invocation_environment_reaches_the_devcontainer(
             "--remote-env=GIT_INDEX_FILE=/repo/.git/index.lock",
             "--remote-env=GIT_DIR=/repo/.git/worktrees/wt",
             "--remote-env=GIT_PREFIX=",
+            "--remote-env=DEV_RUN_STATUS=<status>",
+            *dev.EXIT_STATUS,
             "prek",
         ]
     ]
+
+
+# A devcontainer CLI that runs `exec`'s command here, with its --remote-env; FAKE_CLI_MODE=cut exits
+# 0 having run nothing, as `devcontainer exec` does when socat cuts its stream, and =fail exits 1.
+FAKE_CLI = """\
+import os, subprocess, sys
+args = sys.argv[sys.argv.index("--workspace-folder") + 2 :]
+env = dict(os.environ)
+while args[0].startswith("--remote-env="):
+    name, _, value = args.pop(0).removeprefix("--remote-env=").partition("=")
+    env[name] = value
+mode = os.environ.get("FAKE_CLI_MODE")
+sys.exit({"cut": 0, "fail": 1}[mode] if mode else subprocess.run(args, env=env).returncode)
+"""
+
+
+@pytest.fixture
+def fake_cli(dev: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.delenv("IN_DEVCONTAINER", raising=False)
+    monkeypatch.delenv("FAKE_CLI_MODE", raising=False)
+    script = tmp_path / "devcontainer.py"
+    script.write_text(FAKE_CLI)
+    monkeypatch.setattr(dev, "up", lambda: None)
+    monkeypatch.setattr(dev, "cli", lambda: [sys.executable, str(script)])
+    monkeypatch.setattr(dev, "git_common_dir", lambda: tmp_path)
+
+
+@pytest.mark.usefixtures("fake_cli")
+def test_a_bridged_command_reports_its_own_exit_status(dev: ModuleType) -> None:
+    assert dev.run(["sh", "-c", "exit 3"]) == 3
+    assert dev.run(["true"]) == 0
+    assert dev.run(["no-such-command-here"]) == 127
+
+
+@pytest.mark.usefixtures("fake_cli")
+def test_a_bridged_command_whose_status_never_arrives_fails(
+    dev: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """socat's cut stream: `devcontainer exec` exits 0 mid-command. A hook must not pass on that."""
+    monkeypatch.setenv("FAKE_CLI_MODE", "cut")
+    with pytest.raises(dev.DevError, match="never reported its exit status"):
+        dev.run(["prek"])
+    monkeypatch.setenv("FAKE_CLI_MODE", "fail")
+    assert dev.run(["prek"]) == 1  # the CLI's own failure stands
+    assert not [p for p in tmp_path.iterdir() if p.name.startswith("dev-run-")]  # cleaned up
 
 
 # --- .githooks ------------------------------------------------------------------------------------
@@ -284,6 +348,63 @@ def test_a_hook_outside_a_checkout_fails_loudly(tmp_path: Path) -> None:
     assert "has no tools/dev.py" in result.stderr
 
 
+# The real tools/dev.py with only the container plumbing replaced: no container is started, and the
+# devcontainer CLI is FAKE_CLI.
+SHIM_DEV = """\
+import importlib.util, sys
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("dev", {dev!r})
+dev = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(dev)
+dev.ROOT = Path(__file__).resolve().parents[1]
+dev.up = lambda: None
+dev.cli = lambda: [sys.executable, {cli!r}]
+dev.git_common_dir = lambda: dev.ROOT
+try:
+    sys.exit(dev.main(sys.argv[1:]))
+except dev.DevError as error:
+    sys.exit(f"dev.py: {{error}}")
+"""
+# prek in the "devcontainer": echoes the hook's stdin (pre-push's refs) and fails.
+FAKE_PREK = "#!/bin/sh\ncat\nexit 5\n"
+
+
+@pytest.mark.parametrize("hook", ["pre-commit", "pre-push"])
+@pytest.mark.parametrize("mode", ["", "cut"])
+def test_a_hook_fails_when_its_bridged_status_is_lost(tmp_path: Path, hook: str, mode: str) -> None:
+    """#50: git hands pre-commit /dev/null and pre-push its refs, then EOF; through socat the
+    stream is cut and `devcontainer exec` exits 0. The hook must fail, not pass unchecked; and when
+    the stream is whole, prek's own status and pre-push's refs go through."""
+    checkout, bin_dir = tmp_path / "checkout", tmp_path / "bin"
+    (checkout / "tools").mkdir(parents=True)
+    bin_dir.mkdir()
+    (tmp_path / "devcontainer.py").write_text(FAKE_CLI)
+    dev = TEMPLATE / "template" / "tools" / "dev.py"
+    shim = SHIM_DEV.format(dev=str(dev), cli=str(tmp_path / "devcontainer.py"))
+    (checkout / "tools" / "dev.py").write_text(shim)
+    (bin_dir / "prek").write_text(FAKE_PREK)
+    (bin_dir / "prek").chmod(0o755)
+    env = {k: v for k, v in os.environ.items() if k != "IN_DEVCONTAINER"}
+    env |= {"FAKE_CLI_MODE": mode, "PATH": f"{bin_dir}:{env['PATH']}"}
+    refs = "refs/heads/main abc refs/heads/main def\n" if hook == "pre-push" else None
+    result = subprocess.run(
+        [sys.executable, str(TEMPLATE / "template" / ".githooks" / hook), "origin"],
+        cwd=checkout,
+        input=refs,
+        stdin=None if refs else subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    if mode == "cut":
+        assert result.returncode != 0
+        assert "never reported its exit status" in result.stderr
+    else:
+        assert result.returncode == 5, result.stderr
+        assert result.stdout == (refs or "")
+
+
 def test_dk_on_the_host_runs_the_dev_images_pin(
     dev: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -302,3 +423,104 @@ def test_dk_on_the_host_runs_the_dev_images_pin(
     dockerfile.write_text("FROM x\nARG DEVKIT_CORE_REF=v0.1.0\n")  # a tag is not a pin
     with pytest.raises(dev.DevError, match="DEVKIT_CORE_REF"):
         dev.devkit_ref()
+
+
+# --- dev.py bootstrap (L1) ------------------------------------------------------------------------
+
+
+class FakeHost:
+    """git runs for real in the copy; GitHub (gh) and `dk repo apply` are recorded and faked."""
+
+    def __init__(self, origin: Path) -> None:
+        self.origin = origin
+        self.calls: list[list[str]] = []
+        self.real = subprocess.run
+
+    def __call__(self, argv: Sequence[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        argv = list(argv)
+        self.calls.append(argv)
+        if argv[0] == "git":
+            cwd = str(kwargs["cwd"])  # dev.py reads only git's returncode and its captured text
+            return self.real(argv, cwd=cwd, capture_output=True, text=True, check=False)
+        if argv[:3] == ["gh", "repo", "create"]:
+            cwd = str(kwargs["cwd"])
+            self.real(["git", "init", "--quiet", "--bare", str(self.origin)], check=True)
+            self.real(["git", "remote", "add", "origin", str(self.origin)], cwd=cwd, check=True)
+            self.real(["git", "push", "--quiet", "origin", "HEAD"], cwd=cwd, check=True)
+        stdout = '[{"databaseId": 7}]' if argv[:3] == ["gh", "run", "list"] else ""
+        return subprocess.CompletedProcess(argv, 0, stdout, "")
+
+    def ran(self) -> list[list[str]]:
+        """The calls that act (not git's own queries)."""
+        quiet = {"rev-parse", "remote"}
+        return [c for c in self.calls if not (c[0] == "git" and c[1] in quiet)]
+
+
+@pytest.fixture
+def fresh_copy(
+    dev: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[Path, FakeHost]:
+    """A directory as `uvx copier copy` leaves it; no container is started."""
+    root = tmp_path / "my-svc"
+    root.mkdir()
+    (root / ".copier-answers.yml").write_text("_commit: v2.0.0\nproject_name: my-svc\n")
+    (root / "README.md").write_text("# my-svc\n")
+    for var in ("GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"):
+        monkeypatch.setenv(var, "t")
+    for var in ("GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"):
+        monkeypatch.setenv(var, "t@example.com")
+    monkeypatch.setattr(dev, "ROOT", root)
+    monkeypatch.setattr(dev, "up", lambda: None)
+    host = FakeHost(tmp_path / "origin.git")
+    monkeypatch.setattr(dev.subprocess, "run", host)
+    return root, host
+
+
+def test_bootstrap_takes_a_fresh_copy_to_green_ci(
+    dev: ModuleType, fresh_copy: tuple[Path, FakeHost]
+) -> None:
+    root, host = fresh_copy
+    assert dev.main(["bootstrap"]) == 0
+    dev_py = str((TEMPLATE / "template" / "tools" / "dev.py").resolve())
+    assert host.ran() == [
+        ["git", "init", "--quiet", "--initial-branch=main"],
+        ["git", "add", "--all"],
+        ["git", "commit", "--quiet", "--message", "chore: generate from template-core"],
+        ["gh", "repo", "create", "my-svc", "--private", "--source", ".", "--push"],
+        [sys.executable, dev_py, "dk", "repo", "apply"],
+        [
+            "gh",
+            "run",
+            "list",
+            "--commit",
+            git(root, "rev-parse", "HEAD").strip(),
+            "--json",
+            "databaseId",
+        ],
+        ["gh", "run", "watch", "7", "--exit-status"],
+    ]
+    assert git(root, "status", "--porcelain") == ""
+
+
+def test_bootstrap_skips_the_steps_already_done(
+    dev: ModuleType, fresh_copy: tuple[Path, FakeHost]
+) -> None:
+    """Resumable: a local bootstrap, then a public one, re-runs nothing that is done."""
+    root, host = fresh_copy
+    assert dev.main(["bootstrap", "--local"]) == 0
+    assert not any(c[0] == "gh" for c in host.calls)
+    host.calls.clear()
+    assert dev.main(["bootstrap", "--public"]) == 0
+    acted = [c[:3] for c in host.ran()]
+    assert ["git", "init", "--quiet"] not in acted
+    assert ["git", "commit", "--quiet"] not in acted
+    assert ["gh", "repo", "create", "my-svc", "--public", "--source", ".", "--push"] in host.ran()
+    host.calls.clear()
+    assert dev.main(["bootstrap"]) == 0  # all done: push (a no-op), apply, CI
+    assert not any(c[:3] == ["gh", "repo", "create"] for c in host.calls)
+    assert git(root, "log", "--oneline").count("\n") == 1
+
+
+def test_bootstrap_refuses_an_unknown_option(dev: ModuleType) -> None:
+    with pytest.raises(dev.DevError, match="unknown option"):
+        dev.bootstrap(["--everyone"])

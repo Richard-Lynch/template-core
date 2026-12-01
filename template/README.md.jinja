@@ -14,6 +14,7 @@ Host needs: docker (with compose), python3 and node (for the devcontainer CLI). 
 in this checkout's devcontainer, the same one CI uses. Each checkout and git worktree gets its own.
 
 ```bash
+make bootstrap # once, after `copier copy`: git init, devcontainer, first commit, GitHub repo, CI
 make up         # build/start the devcontainer (postCreate: `make setup` = deps + git hooks)
 make            # list targets; on the host every target runs in this checkout's container
 make check      # the gate: every hook and linter, types, tests
@@ -33,6 +34,9 @@ make python-docs  # docs with live reload; `make urls` prints the address
 {%- endif %}
 make urls       # host addresses of the dev servers (ports are Docker-assigned per checkout)
 ```
+
+Every lifecycle (add a stack or a module, take a template release, clean up) is a make target
+with a Claude Code skill: [docs/template/lifecycles.md](docs/template/lifecycles.md).
 
 Commit and push as usual from the host or the container: the git hooks run in the devcontainer.
 `main` is protected: changes land by squash-merged PR once CI is green. Repository settings

@@ -18,10 +18,16 @@ from pathlib import Path
 import pytest
 
 from tests.kit.docker import CI_ENV, Devcontainer, assert_cleaned, host, host_env
-from tests.kit.gate import WARNING, assert_no_diff
+from tests.kit.gate import WARNING, assert_no_diff, assert_warning_free
 from tests.kit.render import TemplateRepo, add_module, commit, git, render, update
 
 pytestmark = pytest.mark.e2e
+IDENTITY_ENV = {
+    "GIT_AUTHOR_NAME": "t",
+    "GIT_AUTHOR_EMAIL": "t@example.com",
+    "GIT_COMMITTER_NAME": "t",
+    "GIT_COMMITTER_EMAIL": "t@example.com",
+}
 
 ANSWERS: dict[str, dict[str, object]] = {
     "app": {"kind": "app", "interfaces": ["rest", "mcp", "cli"]},
@@ -33,7 +39,7 @@ ANSWERS: dict[str, dict[str, object]] = {
 def workspace(
     request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
 ) -> Iterator[Path]:
-    """A rendered project, committed, with its lock created by the developer flow."""
+    """A rendered project bootstrapped as L1 does it (`make bootstrap`, without GitHub)."""
     kind = request.param
     name = f"e2e-{kind}"
     # From a released template repo, as a real project is, so the app can take a copier update.
@@ -45,16 +51,16 @@ def workspace(
         vcs_ref="v1.0.0",
         project_name=name,
     )
-    commit(out, "copier copy")
     dc = Devcontainer(out)
     try:
-        dc.up()  # developer flow: postCreate `make setup` creates python/uv.lock
-        # ...and nothing else: the committed devcontainer-lock.json is left as it is (D83).
-        assert git(out, "status", "--porcelain") == "?? python/uv.lock\n"
-        # `make setup` installed the hooks, which run inside the container: commit from there.
-        dc.exec("git", "add", "-A")
-        identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
-        dc.exec("git", *identity, "commit", "--quiet", "-m", "lock")
+        # git init, the devcontainer (postCreate `make setup`: hooks, python/uv.lock), and the first
+        # commit with the hooks running in it; the committed devcontainer-lock.json is left as it is
+        # (D83), so the tree is clean after it.
+        bootstrap = host(out, "make", "bootstrap", "ARGS=--local", env=IDENTITY_ENV)
+        assert_warning_free(bootstrap)
+        assert git(out, "status", "--porcelain") == ""
+        assert git(out, "rev-list", "--count", "HEAD").strip() == "1"
+        assert "python/uv.lock" in git(out, "ls-files")
         dc.up("--remove-existing-container", *CI_ENV)  # CI flow: postCreate under UV_LOCKED=1
         yield out
     finally:

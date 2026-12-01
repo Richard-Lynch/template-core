@@ -83,8 +83,9 @@ test-live: ## python: the `live` tests, against real systems (each skips, naming
 deps: ## python: each module's declared (MODULE.md depends_on) and actual imports, and any differences
 	dk deps show
 
-deps-sync: ## python: rewrite depends_on from the imports, the only writer of it: [MODULE=notes]
+deps-sync: ## python: rewrite depends_on from the imports (the only writer of it), then REPO.md's index: [MODULE=notes]
 	dk deps sync $(if $(MODULE),--module $(MODULE))
+	dk docs index
 {%- else %}
 
 .PHONY: build api-check

@@ -1,6 +1,12 @@
 # template-core's own targets. Same entrypoint as every generated repo (D63): `make` lists them,
 # `make check` is the gate, and on the host every target runs in this repo's devcontainer.
+# Host-only, like bridge.mk's: it tags and pushes as you and asks gh about CI.
+HOST_TARGETS += release
 include make/bridge.mk
+
+release: ## host: tag a green main and push the tag (L8): VERSION=vX.Y.Z [ARGS=--dry-run]
+	$(if $(VERSION),,$(error VERSION is required, e.g. make release VERSION=v2.0.0))
+	@python3 tools/release.py $(VERSION) $(ARGS)
 
 ifeq ($(IN_DEVCONTAINER),1)
 .PHONY: setup check fix lint types test e2e audit dogfood render upgrade
@@ -33,8 +39,8 @@ e2e: ## render an app and a library and run their gates in their own devcontaine
 audit: ## known vulnerabilities in the locked dependencies (the reusable workflow's audit job)
 	uv audit
 
-dogfood: ## copy the files shared with generated repos from a fresh render, regenerate hello (D38)
-	uv run python tools/dogfood.py
+dogfood: ## copy the files shared with generated repos from a fresh render; regenerate hello and the lifecycle docs
+	uv run python -m tools.dogfood
 
 render: ## render a sample into .render/<name>: ARGS="kind=library has_docs=false"
 	uv run python tools/render.py $(ARGS)

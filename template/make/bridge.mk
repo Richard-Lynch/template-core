@@ -11,9 +11,11 @@ SHELL := /bin/bash
 .SHELLFLAGS := -euo pipefail -c
 MAKEFLAGS += --no-builtin-rules --no-print-directory
 .DEFAULT_GOAL := help
-HOST_TARGETS += up down clean urls repo-check repo-apply
+HOST_TARGETS += bootstrap up down clean urls repo-check repo-apply
 
 .PHONY: $(HOST_TARGETS)
+bootstrap: ## host: a fresh copy to a GitHub repo with green CI (resumable): [ARGS=--local|--public]
+	@python3 tools/dev.py bootstrap $(ARGS)
 up: ## host: build/start this checkout's devcontainer
 	@python3 tools/dev.py up
 down: ## host: stop this checkout's containers (volumes are kept)
