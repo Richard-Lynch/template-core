@@ -4,8 +4,11 @@
 # (not LINT etc.: make predefines some of those). A stack's STACK_CHECK entry is its whole gate,
 # `<stack>-check`, which its CI caller runs (.github/workflows/<stack>.yml); a stack with its own
 # prek project adds it to STACK_PREK (`python/`), and the core's hooks skip it. This project's own
-# targets go in project.mk (seeded; yours), never here.
+# targets go in project.mk (seeded; yours), never here. The stacks' files and project.mk come before
+# the bridge, so a `HOST_TARGETS += x` in them reaches it; each keeps its devcontainer targets inside
+# `ifeq ($(IN_DEVCONTAINER),1)`.
 include $(sort $(wildcard */stack.mk))
+-include project.mk
 include make/bridge.mk
 
 ifeq ($(IN_DEVCONTAINER),1)
@@ -60,5 +63,4 @@ add-stack: ## add a stack and its seeds (clean tree only); the next host `make` 
 remove-stack: ## remove a stack's directory and wiring (clean tree only): STACK=python
 	dk stack remove $(STACK)
 
--include project.mk
 endif
