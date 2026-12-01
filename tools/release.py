@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 VERSION = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
 # What generated repos receive: a release with none of it changed has nothing to deliver.
 SHIPPED = ("template/", "copier.yml")
+SHOWN = 3  # removed files named in a refusal
 
 
 class ReleaseError(Exception):
@@ -73,7 +74,9 @@ def check_bump(version: str, previous: str | None, changed: list[tuple[str, str]
         raise ReleaseError(msg)
     removed = [path for status, path in changed if status == "D" and path.startswith("template/")]
     if removed and new[0] == old[0]:
-        msg = f"a removed template file needs a major (copier deletes it everywhere): {removed}"
+        more = removed[SHOWN:]
+        shown = ", ".join(removed[:SHOWN]) + (f" and {len(more)} more" if more else "")
+        msg = f"a removed template file needs a major (copier deletes it everywhere): {shown}"
         raise ReleaseError(msg)
 
 
