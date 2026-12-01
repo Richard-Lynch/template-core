@@ -8,7 +8,7 @@ requires = []
 # when the layer is switched on).
 shared = [
   ".claude/settings.json",
-  ".claude/skills/template-db/SKILL.md", # with the db stack: its python schema lifecycle (L13)
+  ".claude/skills/template-db-migrations/SKILL.md", # with the db stack: its python schema lifecycle (L13)
   ".claude/skills/template-deps/SKILL.md",
   ".claude/skills/template-module/SKILL.md",
   ".devcontainer/devcontainer-lock.json",

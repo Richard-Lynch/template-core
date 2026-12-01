@@ -1,6 +1,6 @@
 ---
 # managed by template-core: updated with the template (lifecycle L13). Your own skills go beside it.
-name: template-db
+name: template-db-migrations
 description: Change this app's database schema through make - write, apply, undo or reset Alembic migrations on this checkout's Postgres. Use when the user adds or changes a table, a row model or a column, asks for a migration, or the gate fails on `alembic check`.
 user-invocable: true
 disable-model-invocation: false
@@ -15,7 +15,7 @@ allowed-tools:
   - Bash(git diff:*)
 ---
 
-# The database schema (L13)
+# Database migrations (L13)
 
 Rows are SQLAlchemy models (subclasses of `Base` from `modules/common/adapters/db.py`) in a module's
 `adapters/db.py`, behind the repository port in its `ports/outbound.py`. Alembic's revisions are in

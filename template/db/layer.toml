@@ -7,7 +7,7 @@ requires = []
 # Paths outside db/ this layer may write (contract-tested): the compose wiring, the docs, and the
 # python integration when the python stack is an app.
 shared = [
-  ".claude/skills/template-db/SKILL.md",
+  ".claude/skills/template-db-migrations/SKILL.md",
   "docs/template/lifecycles.md",
   ".github/CODEOWNERS",
   "AGENTS.md",
