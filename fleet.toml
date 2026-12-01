@@ -48,8 +48,8 @@ targets = ["release"]
 ask = ["release"]
 verifies = "an annotated vX.Y.Z tag on a green main of the tool repo; only a change to what it ships releases it (OD-10: no update cycles)"
 skill = "fleet-release-tool"
-how = "in the tool repo (devkit-core, workflows-*, config-renovate) or template-core, `make release VERSION=vX.Y.Z ARGS=--dry-run`, then without it; then F2"
-tests = ["tests/test_release.py::test_release_tags_a_green_main_and_pushes_the_tag"]
+how = "in the tool repo (devkit-core, workflows-*, config-renovate) or template-core, `make release VERSION=vX.Y.Z ARGS=--dry-run` (devkit-core's `dk release tag`), then without it; then F2"
+tests = ["tests/test_release.py::test_removing_a_template_file_needs_a_major"]
 
 [[lifecycle]]
 id = "F2"

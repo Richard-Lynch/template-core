@@ -8,7 +8,7 @@ disable-model-invocation: true
 # Release a tool repo (F1)
 
 Every tool repo and template-core release the same way: `make release` on the host, which tags
-a green, clean `main` (devkit-core's `dk release tag`; template-core's own `tools/release.py`).
+a green, clean `main` with devkit-core's `dk release tag` (with self-pins, in two passes).
 
 1. In the repo's checkout, `make release VERSION=vX.Y.Z ARGS=--dry-run`: the checks, and what
    ships since the last tag. It refuses a release with nothing shipped: a repo releases only when
