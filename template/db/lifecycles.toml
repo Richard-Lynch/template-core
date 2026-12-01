@@ -1,0 +1,17 @@
+# The db layer's lifecycles: rows like the root lifecycles.toml's (its header has the schema).
+# Never rendered (copier.yml excludes */lifecycles.toml); `make dogfood` puts them in the docs.
+# Adding and removing the stack are the core's L3 and L9b (`make add-stack STACK=db`).
+
+[[lifecycle]]
+id = "L13"
+name = "Change the database schema"
+runs = "generated"
+when = "'python' in stacks and kind == 'app'"
+targets = ["db-revision", "db-migrate", "db-downgrade", "db-reset"]
+verifies = "a revision on the project's branch for the rows' changes; `alembic check` and the migrations' round trip pass in the gate"
+skill = "template-db"
+how = "change the rows, `make db-revision MSG=...`, read it, commit; `make db-migrate` applies every head"
+tests = [
+  "tests/test_e2e.py::test_app",
+  "tests/test_template.py::test_make_is_the_one_entrypoint",
+]

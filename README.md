@@ -52,7 +52,7 @@ Questions (asked once, stored in `.copier-answers.yml`; each layer's live in its
 | Q8  | `features`       | python | none                      | `data`: Polars + DuckDB, with seed code and tests                                                 |
 | Q9  | `has_docs`       | python | `true` for libraries      | Zensical site (`python/docs/`), strict build in the gate, mike-versioned deploy                   |
 | Q10 | `python_example` | python | `true`                    | apps: the `hello` module, owned while on; `make example-off` removes it (and its registry lines)  |
-| Q11 | (stack) `db`      | db     | off                       | Postgres in `db/services.yaml`; with an app: SQLAlchemy + Alembic, `make db-*`, hello's repository (D95–D97) |
+| Q11 | (stack) `db`      | db     | off                       | Postgres in `db/services.yaml`; with an app: SQLAlchemy + Alembic, `make db-*`, hello's repository (D106–D108) |
 
 Fleet-wide constants (`when: false`: never stored, so a change reaches every repo on its next
 update, D22): `cooldown_days` (7), `library_pythons` (3.13–3.15), `library_dev_python` (3.14),
@@ -139,6 +139,7 @@ plugin in [cc-marketplace](https://github.com/Richard-Lynch/cc-marketplace).
 | L10 | Retire template-python-app | template-core | a checklist | a checklist, run once: the rename (done) and regenerating app-mr-potato-head on v2.0.0 (D67) | the repo is renamed template-core; the one downstream repo regenerated (#36) | none |
 | L11 | Maintain module dependencies | a generated repo | `make deps` `make deps-sync` | `make deps` shows declared and actual imports; `make deps-sync [MODULE=]` is the only writer of depends_on | each MODULE.md's depends_on matches its imports; the import rules pass | `template-deps` |
 | L12 | Keep the docs valid | a generated repo | `make docs-index` `make lint` | edit the frontmatter, `make docs-index`; `make lint` runs `dk docs check` | REPO.md, every PURPOSE.md and MODULE.md match their schemas; REPO.md's index is fresh | `template-docs` |
+| L13 | Change the database schema | a generated repo | `make db-revision` `make db-migrate` `make db-downgrade` `make db-reset` | change the rows, `make db-revision MSG=...`, read it, commit; `make db-migrate` applies every head | a revision on the project's branch for the rows' changes; `alembic check` and the migrations' round trip pass in the gate | `template-db` |
 <!-- lifecycles:end -->
 
 ## Change the template

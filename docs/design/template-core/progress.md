@@ -228,7 +228,7 @@ Design (DECISIONS D88+; a restart resumes from the checklist below):
   `'db' in stacks` (tools/dogfood.py): **the db example is hello's repository**, behind
   `python_example`, removed by `make example-off`; its migration is an owned example file.
 
-Done (D95–D97): layer files + compose; python integration; scaffold `db` + dogfood; contracts
+Done (D106–D108): layer files + compose; python integration; scaffold `db` + dogfood; contracts
 (re-included seeds, compose pins, services-only stacks have no CI caller) and tiers; add/remove db
 test; the e2e app has the db stack (`make module` with a repository, `db-revision`, `db-downgrade
 REV=`, `db-migrate`, example-off's `hello@base`); docs. Rebased on #35 (per-stack CI): db adds
@@ -238,9 +238,9 @@ Gate: `make check` green (522 tests); `make e2e`: `test_app`, `test_library`, th
 pass. `test_host_commits_and_worktrees_run_their_own_checkouts_hooks` fails locally on unmodified
 main too (prek sees the wrong index for `commit -a` from a worktree checkout); CI decides.
 PR #53. Round 2 (team-lead): rebased on #51 (`dk stack`; tools/stack.py gone, so D97 "stack.py keeps
-REPO.md true" is dropped and db's D rows are D95–D97); `make module ... DB=1` asks for a repository
+REPO.md true" is dropped and db's D rows are D106–D108); `make module ... DB=1` asks for a repository
 (#42; dk-lead adds the `stacks` validator with the scaffold rename); `live` marker + `make test-live`
-+ owned `tests/live.py` (D98); db alone has its own e2e (`test_db_alone`) and tier test.
++ owned `tests/live.py` (D109); db alone has its own e2e (`test_db_alone`) and tier test.
 `remove-stack db` leaves db's two seeds in `common` (asked dk-lead for `dk stack remove` to delete
 them). Lifecycle rows wait for #24 (asked lifecycle-lead for L13, migrations).
 Next: #16 workers on `feat/worker-layer` in this worktree after the merge.
