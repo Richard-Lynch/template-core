@@ -15,6 +15,8 @@ is cut; until then the design is [docs/design/template-core/](docs/design/templa
 - **Behaviour from devkit-core's `dk`**, pinned by commit in the dev image.
 - **Hex modules** with an `application/` layer: domain < ports < application < adapters (Q28).
 - **The #33 hook fix** (v1.2.3) carries over: hooks bridge into the committing checkout.
+- **Host targets in project.mk** (D119): `HOST_TARGETS += x` there now runs `x` on the host; keep
+  the devcontainer targets inside project.mk's `ifeq ($(IN_DEVCONTAINER),1)`.
 
 ## [1.2.3] - 2026-11-30
 

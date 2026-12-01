@@ -57,3 +57,37 @@ def test_every_forwarded_variable_is_passed(host_checkout: Path) -> None:
 def test_host_targets_run_on_the_host(host_checkout: Path) -> None:
     assert on_host(host_checkout, "urls") == ["urls"]
     assert on_host(host_checkout) == ["run", "make", "help"]  # `make` alone
+
+
+PROJECT_MK = """\
+HOST_TARGETS += hello
+.PHONY: hello
+hello: ## host: say where it runs
+	@echo '["hello", "on the host"]'
+
+ifeq ($(IN_DEVCONTAINER),1)
+.PHONY: seed
+seed: ## load example data
+	@echo seeding
+endif
+"""
+
+
+def test_a_project_host_target_runs_on_the_host(tmp_path: Path) -> None:
+    """project.mk comes before the bridge, so its HOST_TARGETS reach it (L5's `make release`)."""
+    out = render(tmp_path / "demo-proj")
+    (out / "tools" / "dev.py").write_text(STUB)
+    (out / "project.mk").write_text(PROJECT_MK)
+    assert on_host(out, "hello") == ["hello", "on the host"]
+    assert on_host(out, "seed") == ["run", "make", "seed"]  # its devcontainer target is bridged
+
+
+def test_project_mk_on_the_host_is_warning_free(tmp_path: Path) -> None:
+    out = render(tmp_path / "demo-proj")
+    (out / "tools" / "dev.py").write_text(STUB)
+    (out / "project.mk").write_text(PROJECT_MK)
+    env = {k: v for k, v in os.environ.items() if k != "IN_DEVCONTAINER"}
+    result = subprocess.run(
+        ["make", "seed"], cwd=out, env=env, capture_output=True, text=True, check=True
+    )
+    assert "warning" not in result.stderr.lower(), result.stderr
