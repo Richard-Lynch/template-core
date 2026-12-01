@@ -180,3 +180,20 @@ The hooks bridge into the committing checkout (cwd) with v2's workspace-mode pre
 `tools/dev.py` forwards `GIT_ENV` as `--remote-env`. `test_tools`' hook tests read the template's
 files; the renamed e2e test uses `python/` paths. CHANGELOG.md has an Unreleased v2.0.0 stub.
 `make check`, `make e2e` and PR CI green (merge 32bb3ae).
+
+## #24 lifecycles (lifecycle-lead, 2026-12-01; branch feat/lifecycles, worktree ~/code/template-core-lifecycles)
+
+- **Built:** `lifecycles.toml` (core + template-core rows) and `template/python/lifecycles.toml`;
+  `tools/lifecycles.py` (rows, generated docs) wired into `make dogfood`; README's lifecycles table and
+  the generated `docs/template/lifecycles.md`; `tests/test_lifecycles.py`; skills
+  (`template/.claude/skills/template-{stack,update,clean,docs,module,deps}`,
+  `.claude/skills/template-{layer,dogfood,release}`); `make bootstrap` (L1, `tools/dev.py
+  bootstrap`) with unit tests and the e2e workspaces bootstrapping `--local`; `make release` (L8,
+  `tools/release.py`, `tests/test_release.py`); `make drift` and `make deps-sync` tests. D95, D96.
+- **For a new layer (db, worker, web):** add `template/<layer>/lifecycles.toml` rows (variants of a
+  core lifecycle take the next free letter, e.g. `L9e` for `db_example` off), its skills under
+  `template/.claude/skills/template-*/` (list them in `layer.toml` `shared`, `_exclude` them when the
+  layer is off), `make dogfood`, `make check`.
+- **Elsewhere:** the `new-repo` plugin (cc-marketplace PR); L5's `make release` + skill in each tool
+  repo (devkit-core: dk-lead; workflows-python, config-renovate: open).
+- **Next:** run every lifecycle for real on a throwaway render (drift), `make e2e`, PR.

@@ -6,7 +6,10 @@
   `interfaces` conditionals pass through unrendered, as the repo template's own Jinja, so hello
   follows each repo's `interfaces` answer exactly as a module made by `make module` does.
 
-Usage: `make dogfood` after changing either source.
+- The lifecycle docs (README.md's table, the generated repos' docs/template/lifecycles.md), from
+  lifecycles.toml and each layer's (tools/lifecycles.py).
+
+Usage: `make dogfood` after changing any of these sources.
 """
 
 import re
@@ -16,6 +19,8 @@ import tempfile
 from pathlib import Path
 
 from copier import run_copy
+
+from tools import lifecycles
 
 ROOT = Path(__file__).resolve().parents[1]
 # Rendered as a python library named like this repo: byte-identical in both places.
@@ -135,6 +140,8 @@ def main() -> None:
         (ROOT / path).parent.mkdir(parents=True, exist_ok=True)
         (ROOT / path).write_text(text)
         print(f"dogfood: {path}")
+    for written in lifecycles.write():
+        print(f"dogfood: {written.relative_to(ROOT)}")
 
 
 if __name__ == "__main__":

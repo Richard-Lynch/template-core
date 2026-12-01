@@ -22,6 +22,9 @@ frontmatter (a flat subset: `key: value` or `key: [a, b]`, one per line):
   Never install tools on the host. `make check` is the gate: run it before declaring work done.
 - **Git:** edit, commit and push from the host; the hooks run in the devcontainer. Work on a branch
   and open a PR (`gh pr create`): `main` only accepts squash-merged PRs with green CI.
+- **Lifecycles** (add a stack or module, take a template release, clean up...) are listed in
+  `docs/template/lifecycles.md`, each with its make target and the `.claude/skills/template-*`
+  skill that drives it: use them rather than the tools underneath.
 - Every development operation is a make target (`make` lists them). Add this project's own to
   `project.mk`, with a `## ` description; never edit the template-owned `Makefile` or `stack.mk`.
 - **Ownership.** Files headed `managed by template-core` are the template's: never edit them here;

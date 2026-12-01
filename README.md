@@ -27,15 +27,16 @@ Host needs: docker (with compose), python3 ≥ 3.12, node (the devcontainer CLI 
 `gh`, uv (`uvx`).
 
 ```bash
-uvx copier copy gh:Richard-Lynch/template-core my-service
-cd my-service && git init -b main && git add -A && git commit -m "chore: copier copy" --no-verify
-make up                                   # this checkout's devcontainer; postCreate runs `make setup`
-git add python/uv.lock && git commit -m "chore: lock"   # hooks run in the devcontainer from here on
-gh repo create Richard-Lynch/my-service --private --source . --push
-make repo-apply                           # rulesets, merge settings, environments, Pages (you, as admin)
+uvx copier copy gh:Richard-Lynch/template-core my-service   # the one raw command (OD-8)
+cd my-service && make bootstrap   # [ARGS=--public] [ARGS=--local: no GitHub]
 ```
 
-`--no-verify` on the very first commit only: the hooks don't exist until `make setup` has run.
+`make bootstrap` (L1, on the host) runs `git init`, `make up` (the devcontainer; postCreate runs
+`make setup`, which installs the hooks and writes `python/uv.lock`), the first commit with the hooks
+running, `gh repo create` (private unless `--public`) and push, `make repo-apply` (rulesets, merge
+settings, environments, Pages, as admin) and waits for the first CI run. A step already done is
+skipped, so after a failure run it again. Claude Code's `new-repo` skill
+([cc-marketplace](https://github.com/Richard-Lynch/cc-marketplace)) asks the questions and runs both.
 
 Questions (asked once, stored in `.copier-answers.yml`; each layer's live in its directory):
 
@@ -94,7 +95,7 @@ directly, and CI runs the same targets.
 
 | ID  | Action                | Who                        | Runs in                  | Entrypoint                                             | Why there                                                             |
 | --- | --------------------- | -------------------------- | ------------------------ | ------------------------------------------------------ | --------------------------------------------------------------------- |
-| A1  | Create a repo         | person                     | host                     | `uvx copier copy`, `gh repo create`, `make repo-apply` | Needs your GitHub credentials                                         |
+| A1  | Create a repo         | person, Claude Code        | host                     | `uvx copier copy`, then `make bootstrap`               | Needs your GitHub credentials                                         |
 | A2  | Start the environment | person, editor             | host → devcontainer      | `make up`, or "Reopen in Container"                    | One compose project per checkout, worktrees included                  |
 | A3  | Run any target        | person, Claude Code        | devcontainer             | `make <target>`, the same on the host and inside       | The tools and versions CI uses (RULE-0077)                            |
 | A4  | Commit, push          | person, Claude Code        | host                     | `git commit`, `git push`                               | The hooks run prek in the devcontainer                                |
@@ -108,6 +109,36 @@ directly, and CI runs the same targets.
 | A12 | Dev server URLs       | person                     | host                     | `make urls`                                            | Ports are Docker-assigned on loopback                                 |
 | A13 | Clean up              | person, the template's e2e | host                     | `make clean`                                           | Its compose project: containers, volumes, images (shared caches stay) |
 | A14 | Change the template   | person, Claude Code        | this repo's devcontainer | `make check`, `make e2e`, `make dogfood`               | The same shape as a generated repo (D38)                              |
+
+## Lifecycles
+
+Every operation in a repo's life, for generated repos and template-core alike, is a `make` target
+with a test and a Claude Code skill that drives it (spec R10). [`lifecycles.toml`](lifecycles.toml)
+and each layer's `template/<layer>/lifecycles.toml` are the one source: `make dogfood` writes this
+table and the generated repos' `docs/template/lifecycles.md`, and `tests/test_lifecycles.py` checks
+every row's targets, skill and tests. Generated repos' skills are owned
+(`.claude/skills/template-*`); template-core's are in `.claude/skills/`; L1's is the `new-repo`
+plugin in [cc-marketplace](https://github.com/Richard-Lynch/cc-marketplace).
+
+<!-- lifecycles:start (make dogfood) -->
+| ID | Lifecycle | Runs in | Target | How | Verifies | Skill |
+| --- | --- | --- | --- | --- | --- | --- |
+| L1 | Create a repo | a generated repo | `make bootstrap` | `uvx copier copy gh:Richard-Lynch/template-core <dir>` (the one raw command, OD-8), then `make bootstrap` in it | one commit, pushed to a new GitHub repo, settings applied, first CI run green | `cc-marketplace:new-repo` |
+| L2 | Add a module | a generated repo | `make module` | `make module NAME=<name> [DESCRIPTION=...]`: domain, ports, application and adapters with tests | MODULE.md valid, the module registered, the gate passes | `template-module` |
+| L3 | Add a stack | a generated repo | `make add-stack` | `make add-stack STACK=<stack>` on a clean tree, commit; the next host `make` rebuilds the devcontainer | the stack's directory and seeds arrive; every other path is unchanged but the shared ones; the gate passes | `template-stack` |
+| L4 | Take a template release | a generated repo | `make update` `make drift` | merge Renovate's copier PR, or `make update [VERSION=vX.Y.Z]`; `make drift` says whether one is waiting | `_commit` is the new tag, no conflicts, the gate passes | `template-update` |
+| L5 | Release a tool repo to every downstream repo | each tool repo (devkit-core, workflows-python, config-renovate) | `make release` | `make release VERSION=vX.Y.Z` in the tool repo; template-core's Renovate opens the pin PR | Renovate PRs bump its pin in template-core, then (after a template release) in every repo; each CI passes | `release` |
+| L6 | Add or change a layer | template-core | `make check` | `template/<layer>/` with layer.toml, copier.<layer>.yml, PURPOSE.md, stack.mk, lifecycles.toml; include it in copier.yml; `make check` | the tiers cover its axes; the layer contracts pass | `template-layer` |
+| L7 | Change the module template | template-core | `make dogfood` | edit `template/python/scaffold/module/`, then `make dogfood` (also after changing a shared file or this table) | the hello example is the module template rendered | `template-dogfood` |
+| L8 | Release template-core | template-core | `make release` | `make release VERSION=vX.Y.Z` on the host, from a clean main that CI passed (`ARGS=--dry-run` first) | the tag is on a green main; a removed template file means a major; Renovate's copier PRs follow | `template-release` |
+| L9a | Remove a module | a generated repo | `make module-remove` | `make module-remove NAME=<name> [ARGS=--keep-code]` | its code, tests, registry lines and index entry are gone; the gate passes | `template-module` |
+| L9b | Remove a stack | a generated repo | `make remove-stack` | `make remove-stack STACK=<stack>` on a clean tree, commit | the stack's directory and wiring are gone; the gate passes | `template-stack` |
+| L9c | Turn the example off | a generated repo | `make example-off` | `make example-off` on a clean tree (move what you want out of hello first) | hello and its registry lines are gone for good; the gate passes | `template-module` |
+| L9d | Clean up a checkout | a generated repo | `make clean` | `make clean` on the host (`make down` stops the containers but keeps the volumes) | nothing this checkout made is left in Docker (containers, volumes, images) | `template-clean` |
+| L10 | Retire template-python-app | template-core | a checklist | a checklist, run once: the rename (done) and regenerating app-mr-potato-head on v2.0.0 (D67) | the repo is renamed template-core; the one downstream repo regenerated (#36) | none |
+| L11 | Maintain module dependencies | a generated repo | `make deps` `make deps-sync` | `make deps` shows declared and actual imports; `make deps-sync [MODULE=]` is the only writer of depends_on | each MODULE.md's depends_on matches its imports; the import rules pass | `template-deps` |
+| L12 | Keep the docs valid | a generated repo | `make docs-index` `make lint` | edit the frontmatter, `make docs-index`; `make lint` runs `dk docs check` | REPO.md, every PURPOSE.md and MODULE.md match their schemas; REPO.md's index is fresh | `template-docs` |
+<!-- lifecycles:end -->
 
 ## Change the template
 
@@ -123,7 +154,7 @@ directly, and CI runs the same targets.
    versioned docs and API-break check. Each is removed by `make clean`, which must leave nothing.
 4. `make dogfood` after changing a file this repo shares (`tools/dogfood.py` names them) or the
    module template (the `hello` example is generated from it).
-5. PR (CI runs gate + e2e), squash merge. Tag `vX.Y.Z`: Renovate opens the copier PR everywhere.
+5. PR (CI runs gate + e2e), squash merge. `make release VERSION=vX.Y.Z` (L8): Renovate opens the copier PR everywhere.
 
 | ID  | Change                                  | Do                                                                                                                                                    |
 | --- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -155,7 +186,9 @@ template/             the generated repo as Jinja sources, core at the root
 tests/kit/            the test kit (render, files, gate, answers, docs, docker, tiers)
 tests/                test_template (every combination), test_contracts, test_update, test_module,
                       test_tools (dev.py), test_bridge, test_repo (dogfood), test_tiers, test_e2e
-tools/                dev.py (shared with generated repos), render.py, lint_jinja.py, dogfood.py
+lifecycles.toml       every lifecycle L1-L12 (a layer adds rows in template/<layer>/lifecycles.toml)
+tools/                dev.py (shared with generated repos), render.py, lint_jinja.py, dogfood.py,
+                      lifecycles.py (the lifecycle docs), release.py (`make release`)
 docs/design/          the design this implements
 ```
 
@@ -163,7 +196,7 @@ docs/design/          the design this implements
 
 | ID  | Item                                                                                                                       |
 | --- | -------------------------------------------------------------------------------------------------------------------------- |
-| O1  | The plan's later steps (§11): lifecycles + skills, db/worker/web layers, per-stack CI, `new-repo`      |
+| O1  | The plan's later steps (§11): db/worker/web layers, per-stack CI, the tool repos' `make release` (L5) |
 | O9  | Host uv is 0.12.3: [ansible-mac#76](https://github.com/Richard-Lynch/ansible-mac/issues/76) (only host-side `uv` needs it) |
 | O17 | Hooks on a fresh clone before `make setup`: [ansible-mac#77](https://github.com/Richard-Lynch/ansible-mac/issues/77)       |
 | O18 | `make repo-apply` enables Pages only once the first docs deploy has created `gh-pages`                                     |

@@ -186,7 +186,8 @@ def test_renovate_presets_name_their_json5_file(project: Project) -> None:
 
 
 def expected_targets(project: Project) -> set[str]:
-    want = {"up", "down", "clean", "urls", "repo-check", "repo-apply", "help", "setup", "check"}
+    want = {"bootstrap", "up", "down", "clean", "urls", "repo-check", "repo-apply", "help", "setup"}
+    want |= {"check"}
     want |= {"lint", "fix", "test", "audit", "upgrade", "drift", "update", "docs-index"}
     want |= {"add-stack", "remove-stack", "check-core"}
     if project.python:

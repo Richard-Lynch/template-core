@@ -11,6 +11,7 @@ import os
 import re
 import subprocess
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 from types import ModuleType
 
@@ -422,3 +423,104 @@ def test_dk_on_the_host_runs_the_dev_images_pin(
     dockerfile.write_text("FROM x\nARG DEVKIT_CORE_REF=v0.1.0\n")  # a tag is not a pin
     with pytest.raises(dev.DevError, match="DEVKIT_CORE_REF"):
         dev.devkit_ref()
+
+
+# --- dev.py bootstrap (L1) ------------------------------------------------------------------------
+
+
+class FakeHost:
+    """git runs for real in the copy; GitHub (gh) and `dk repo apply` are recorded and faked."""
+
+    def __init__(self, origin: Path) -> None:
+        self.origin = origin
+        self.calls: list[list[str]] = []
+        self.real = subprocess.run
+
+    def __call__(self, argv: Sequence[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        argv = list(argv)
+        self.calls.append(argv)
+        if argv[0] == "git":
+            cwd = str(kwargs["cwd"])  # dev.py reads only git's returncode and its captured text
+            return self.real(argv, cwd=cwd, capture_output=True, text=True, check=False)
+        if argv[:3] == ["gh", "repo", "create"]:
+            cwd = str(kwargs["cwd"])
+            self.real(["git", "init", "--quiet", "--bare", str(self.origin)], check=True)
+            self.real(["git", "remote", "add", "origin", str(self.origin)], cwd=cwd, check=True)
+            self.real(["git", "push", "--quiet", "origin", "HEAD"], cwd=cwd, check=True)
+        stdout = '[{"databaseId": 7}]' if argv[:3] == ["gh", "run", "list"] else ""
+        return subprocess.CompletedProcess(argv, 0, stdout, "")
+
+    def ran(self) -> list[list[str]]:
+        """The calls that act (not git's own queries)."""
+        quiet = {"rev-parse", "remote"}
+        return [c for c in self.calls if not (c[0] == "git" and c[1] in quiet)]
+
+
+@pytest.fixture
+def fresh_copy(
+    dev: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[Path, FakeHost]:
+    """A directory as `uvx copier copy` leaves it; no container is started."""
+    root = tmp_path / "my-svc"
+    root.mkdir()
+    (root / ".copier-answers.yml").write_text("_commit: v2.0.0\nproject_name: my-svc\n")
+    (root / "README.md").write_text("# my-svc\n")
+    for var in ("GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"):
+        monkeypatch.setenv(var, "t")
+    for var in ("GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"):
+        monkeypatch.setenv(var, "t@example.com")
+    monkeypatch.setattr(dev, "ROOT", root)
+    monkeypatch.setattr(dev, "up", lambda: None)
+    host = FakeHost(tmp_path / "origin.git")
+    monkeypatch.setattr(dev.subprocess, "run", host)
+    return root, host
+
+
+def test_bootstrap_takes_a_fresh_copy_to_green_ci(
+    dev: ModuleType, fresh_copy: tuple[Path, FakeHost]
+) -> None:
+    root, host = fresh_copy
+    assert dev.main(["bootstrap"]) == 0
+    dev_py = str((TEMPLATE / "template" / "tools" / "dev.py").resolve())
+    assert host.ran() == [
+        ["git", "init", "--quiet", "--initial-branch=main"],
+        ["git", "add", "--all"],
+        ["git", "commit", "--quiet", "--message", "chore: generate from template-core"],
+        ["gh", "repo", "create", "my-svc", "--private", "--source", ".", "--push"],
+        [sys.executable, dev_py, "dk", "repo", "apply"],
+        [
+            "gh",
+            "run",
+            "list",
+            "--commit",
+            git(root, "rev-parse", "HEAD").strip(),
+            "--json",
+            "databaseId",
+        ],
+        ["gh", "run", "watch", "7", "--exit-status"],
+    ]
+    assert git(root, "status", "--porcelain") == ""
+
+
+def test_bootstrap_skips_the_steps_already_done(
+    dev: ModuleType, fresh_copy: tuple[Path, FakeHost]
+) -> None:
+    """Resumable: a local bootstrap, then a public one, re-runs nothing that is done."""
+    root, host = fresh_copy
+    assert dev.main(["bootstrap", "--local"]) == 0
+    assert not any(c[0] == "gh" for c in host.calls)
+    host.calls.clear()
+    assert dev.main(["bootstrap", "--public"]) == 0
+    acted = [c[:3] for c in host.ran()]
+    assert ["git", "init", "--quiet"] not in acted
+    assert ["git", "commit", "--quiet"] not in acted
+    assert ["gh", "repo", "create", "my-svc", "--public", "--source", ".", "--push"] in host.ran()
+    host.calls.clear()
+    assert dev.main(["bootstrap"]) == 0  # all done: push (a no-op), apply, CI
+    assert not any(c[:3] == ["gh", "repo", "create"] for c in host.calls)
+    assert git(root, "log", "--oneline").count("\n") == 1
+
+
+def test_bootstrap_refuses_an_unknown_option(dev: ModuleType) -> None:
+    with pytest.raises(dev.DevError, match="unknown option"):
+        dev.bootstrap(["--everyone"])
