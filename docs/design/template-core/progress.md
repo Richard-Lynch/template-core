@@ -324,6 +324,7 @@ Design (D110–D113; dk-lead takes D114+):
 Done (D110–D112): the interface + validator, worker.py, the compose worker, scaffold `worker` + hello's
 job, migrations round trip on own branches, `db-reset` by schema, the e2e app has `worker`
 (`make worker-ping` against the compose worker). `make check` 674 passed; `make e2e` 6/6.
-Waiting on dk-lead: v0.4.0 (`--worker`) to wire `make module WORKER=1`; then add the module test
-to L2 in template/python/lifecycles.toml.
+Rebased on #66 (dk v0.4.0, `scaffold/feature`): `make module ... DB=1 WORKER=1` is wired (the e2e
+makes such a module); L2 lists the e2e. Next: dk v0.5.0 (stack remove deletes db's seeds) flips
+the add/remove-db test.
 

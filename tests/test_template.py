@@ -284,6 +284,9 @@ def test_make_is_the_one_entrypoint(project: Project) -> None:
         plain = make(project.path, "--dry-run", "module", "NAME=x")
         assert "--kind feature" in plain
         assert " --db" not in plain
+        # WORKER=1 is passed on; the kind refuses it without DB=1 or the worker interface
+        jobs = make(project.path, "--dry-run", "module", "NAME=x", "DB=1", "WORKER=1")
+        assert " --worker" in jobs
     # `make setup` (postCreate) migrates this checkout's database; the gate migrates its own.
     assert ("alembic upgrade heads" in make(project.path, "--dry-run", "setup")) is project.app_db
 

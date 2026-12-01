@@ -183,11 +183,20 @@ def test_app(workspace: Path) -> None:
 
     # `make module` on the host (D64): the bridge carries NAME and DESCRIPTION verbatim into the
     # devcontainer, copier renders the module, and the gate still passes with no warnings.
-    host(workspace, "make", "module", "NAME=probe_notes", "DESCRIPTION=It's $0: free.", "DB=1")
+    host(
+        workspace,
+        "make",
+        "module",
+        "NAME=probe_notes",
+        "DESCRIPTION=It's $0: free.",
+        "DB=1",
+        "WORKER=1",
+    )
     module = workspace / "python" / "src" / "e2e_app" / "modules" / "probe_notes" / "module.py"
     assert 'DESCRIPTION = "It\'s $0: free."' in module.read_text()
     # With the db stack the module has a repository, whose table needs its first revision: on the
     # project's own branch, apart from hello's. Then down and up again on this checkout's database.
+    assert (module.parent / "adapters" / "tasks.py").is_file()  # WORKER=1: its job
     assert (module.parent / "adapters" / "db.py").is_file()
     host(workspace, "make", "db-revision", "MSG=probe notes")
     versions = workspace / "python" / "src" / "e2e_app" / "migrations" / "versions"

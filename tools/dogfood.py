@@ -49,7 +49,7 @@ HELLO = {
     "owner": "template",
     "status": "example",
 }
-ALL_INTERFACES = ["rest", "mcp"]
+ALL_INTERFACES = ["rest", "mcp", "worker"]  # every interface a module can follow
 # A valid package name, swapped for the repo template's own Jinja after rendering.
 PACKAGE = "template_package_name_placeholder"
 # Where the rendered module lands in template/, as the repo template's paths spell it.
