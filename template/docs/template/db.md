@@ -20,8 +20,8 @@ The db stack runs Postgres 18 as the `db` service of this checkout's compose pro
 - **A module's repository** is a driven port in its `ports/outbound.py` (an async `Protocol`), its
   SQLAlchemy implementation in `adapters/db.py` (rows subclass `Base`; map them to the domain models
   with `Model.model_validate(row, from_attributes=True)`), and an in-memory fake in its tests.
-  `module.py` wires the real one with `sessions()`. `make module` makes this shape with the db stack
-  on; the hello example's `EchoLog` is one.
+  `module.py` wires the real one with `sessions()`. `make module NAME=x DB=1` makes this shape;
+  the hello example's `EchoLog` is one.
 - **Rows:** `Base` is `MappedAsDataclass`, so every row has a typed constructor: mark the primary
   key and server-side defaults `init=False`. Timestamps are `timestamptz`. Name tables
   `<module>_<rows>`.
@@ -37,3 +37,6 @@ The db stack runs Postgres 18 as the `db` service of this checkout's compose pro
   savepoint).
 - **The example** is hello's `EchoLog` and its own Alembic branch (`hello`). `make example-off`
   migrates its table away before removing it; remove it before your revisions depend on its table.
+- **Removing the stack:** `make remove-stack STACK=db` takes out everything the template owns. The
+  seeds in `common` (`adapters/db.py`, `tests/modules/common/test_db.py`) are yours, so they stay:
+  delete them, and your repositories and revisions, before `make check`.

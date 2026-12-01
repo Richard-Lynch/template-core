@@ -20,5 +20,5 @@ devcontainer waits for. Everything here is the template's (owned, updated by `ma
 
 With a python app, the db layer also adds SQLAlchemy + Alembic in `python/`: the engine and
 session plumbing in the `common` module, migrations in `src/<package>/migrations/`, a repository
-port in the scaffold (`make module` makes one), and `make db-migrate`, `db-revision`,
+port in the scaffold (`make module NAME=x DB=1` makes one), and `make db-migrate`, `db-revision`,
 `db-downgrade` and `db-reset`. `docs/template/db.md` says how to use them.

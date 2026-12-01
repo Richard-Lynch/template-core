@@ -241,6 +241,7 @@ def test_add_db_to_a_python_app_then_remove_it(template_repo: TemplateRepo, tmp_
     output = make(out, "add-stack", "STACK=db")
 
     assert "stack db: added" in output
+    assert_line(out / "REPO.md", "stacks: [python, db]")
     assert_exists(out, *DB_FILES, *DB_SEEDS)
     assert_text(out / "compose.yaml", "db/services.yaml")
     assert_text(out / "REPO.md", "[`db/`](db/PURPOSE.md)")
@@ -251,7 +252,13 @@ def test_add_db_to_a_python_app_then_remove_it(template_repo: TemplateRepo, tmp_
     commit(out, "add db")
 
     make(out, "remove-stack", "STACK=db")
-    assert_absent(out, "db", *DB_FILES, *DB_SEEDS)
+    assert_absent(out, "db", *DB_FILES)
+    assert_line(out / "REPO.md", "stacks: [python]")
+    # Seeds are the project's, so the removal leaves db's two in `common` (they import SQLAlchemy,
+    # which it took out of the dependencies): docs/template/db.md says to delete them.
+    assert_exists(out, *DB_SEEDS)
+    git(out, "rm", "--quiet", *DB_SEEDS)
+    assert_lint_clean(out)
     commit(out, "remove db")
     assert sorted(git(out, "ls-files").split()) == app_only
     assert not git(out, "diff", "HEAD~2", "--stat")

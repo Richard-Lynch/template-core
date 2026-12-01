@@ -105,3 +105,13 @@ Each module is `domain/` (the models), `ports/` (`inbound.py`, the async use cas
 import-linter enforces domain < ports < application < adapters and a framework-free domain and
 application; `make deps` enforces `depends_on` and "through ports". Adapters take the inbound
 port, never the service: `module.py` wires the service to them.
+
+## Test markers: `slow`, `integration`, `live`
+
+`pytest.toml` registers three markers. `slow` marks a test that takes seconds; `integration` one
+that needs this checkout's services (the db stack's Postgres). Both run in `make check`. `live`
+marks a test of a real external service with real credentials: the gate never runs it (pytest.toml
+deselects it), `make test-live` runs only those. Start each with `require_env("SERVICE_TOKEN")`
+from `tests/live.py`: without the variable the test is skipped, and the summary names what to set.
+Fakes are for tests only. In the app a credential is a `Settings` field with no default, so a
+missing one fails at startup, never by quietly using a fake.

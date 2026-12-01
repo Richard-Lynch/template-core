@@ -32,6 +32,7 @@ IDENTITY_ENV = {
 ANSWERS: dict[str, dict[str, object]] = {
     "app": {"kind": "app", "interfaces": ["rest", "mcp", "cli"], "stacks": ["python", "db"]},
     "library": {"kind": "library", "features": ["data"]},
+    "db": {"stacks": ["db"]},  # no python: Postgres for a repo of another stack (web, say)
 }
 
 
@@ -60,7 +61,8 @@ def workspace(
         assert_warning_free(bootstrap)
         assert git(out, "status", "--porcelain") == ""
         assert git(out, "rev-list", "--count", "HEAD").strip() == "1"
-        assert "python/uv.lock" in git(out, "ls-files")
+        if (out / "python").is_dir():
+            assert "python/uv.lock" in git(out, "ls-files")
         dc.up("--remove-existing-container", *CI_ENV)  # CI flow: postCreate under UV_LOCKED=1
         yield out
     finally:
@@ -173,7 +175,7 @@ def test_app(workspace: Path) -> None:
 
     # `make module` on the host (D64): the bridge carries NAME and DESCRIPTION verbatim into the
     # devcontainer, copier renders the module, and the gate still passes with no warnings.
-    host(workspace, "make", "module", "NAME=probe_notes", "DESCRIPTION=It's $0: free.")
+    host(workspace, "make", "module", "NAME=probe_notes", "DESCRIPTION=It's $0: free.", "DB=1")
     module = workspace / "python" / "src" / "e2e_app" / "modules" / "probe_notes" / "module.py"
     assert 'DESCRIPTION = "It\'s $0: free."' in module.read_text()
     # With the db stack the module has a repository, whose table needs its first revision: on the
@@ -309,3 +311,19 @@ def test_library(workspace: Path) -> None:
     )
     with pytest.raises(pytest.fail.Exception, match="api-check"):
         dc.exec("make", "api-check")
+
+
+POSTGRES_UP = (
+    "import socket; socket.create_connection(('db', 5432), timeout=5).close(); print('db: open')"
+)
+
+
+@pytest.mark.parametrize("workspace", ["db"], indirect=True)
+def test_db_alone(workspace: Path) -> None:
+    """The db stack without python: its Postgres comes up healthy with the devcontainer, which
+    reaches it by DATABASE_URL; the core's gate passes; `make clean` takes its volume too."""
+    dc = Devcontainer(workspace)
+    gate(dc)
+    url = dc.exec("printenv", "DATABASE_URL").strip().splitlines()[-1]
+    assert url == "postgresql://app:app@db:5432/app"
+    assert "db: open" in dc.exec("python3", "-c", POSTGRES_UP)

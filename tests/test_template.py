@@ -132,6 +132,8 @@ def test_expected_files(project: Project) -> None:
         f"{pkg}/data.py": "data" in project.features,
         "python/tests/test_data.py": "data" in project.features,
         "python/tests/test_version.py": library,
+        "python/tests/live.py": project.python,  # owned: the live-test helper
+        "python/tests/test_live.py": project.python,
         # db, and its python integration (apps)
         "db/services.yaml": project.db,
         "db/PURPOSE.md": project.db,
@@ -219,7 +221,7 @@ def expected_targets(project: Project) -> set[str]:
     if project.python:
         want |= {"python-check", "python-setup", "python-lint", "python-types", "python-test"}
         want |= {"python-fix"}
-        want |= {"python-audit", "python-upgrade", "python-add", "test-on"}
+        want |= {"python-audit", "python-upgrade", "python-add", "test-on", "test-live"}
     if project.app:
         want |= {"serve", "smoke", "module", "deps", "deps-sync", "example-off"}
         want |= {"module-remove"}
@@ -250,6 +252,11 @@ def test_make_is_the_one_entrypoint(project: Project) -> None:
         ("dk python api-check", project.library),
     ):
         assert (command in dry_run) is wanted, command
+    if project.app:  # a module's repository is asked for (DB=1), and needs the db stack
+        with_db = make(project.path, "--dry-run", "module", "NAME=x", "DB=1", check=False)
+        assert (" --db" in with_db) is project.db
+        assert ("DB=1 needs the db stack" in with_db) is not project.db
+        assert " --db" not in make(project.path, "--dry-run", "module", "NAME=x")
     # `make setup` (postCreate) migrates this checkout's database; the gate migrates its own.
     assert ("alembic upgrade heads" in make(project.path, "--dry-run", "setup")) is project.app_db
 
