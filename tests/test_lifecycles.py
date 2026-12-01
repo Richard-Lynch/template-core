@@ -47,9 +47,10 @@ def template_targets() -> set[str]:
     return set(re.findall(r"^([\w-]+):.*##", text, re.MULTILINE))
 
 
-def test_the_lifecycles_are_l1_to_l12_with_unique_ids() -> None:
+def test_the_lifecycles_start_at_l1_without_gaps_and_ids_are_unique() -> None:
     assert len(set(ROW_IDS)) == len(ROW_IDS), ROW_IDS
-    assert {row.number for row in ROWS} == set(range(1, 13))
+    numbers = {row.number for row in ROWS}
+    assert numbers == set(range(1, max(numbers) + 1)), "L1-L12 and no gaps (layers add L13+)"
 
 
 @pytest.mark.parametrize("row", ROWS, ids=ROW_IDS)
