@@ -31,7 +31,11 @@ IDENTITY_ENV = {
 }
 
 ANSWERS: dict[str, dict[str, object]] = {
-    "app": {"kind": "app", "interfaces": ["rest", "mcp", "cli"], "stacks": ["python", "db"]},
+    "app": {
+        "kind": "app",
+        "interfaces": ["rest", "mcp", "cli", "worker"],
+        "stacks": ["python", "db"],
+    },
     "library": {"kind": "library", "features": ["data"]},
     "db": {"stacks": ["db"]},  # no python: Postgres for a repo of another stack (web, say)
 }
@@ -162,6 +166,9 @@ def check_mcp_bridge(workspace: Path) -> None:
 def test_app(workspace: Path) -> None:
     dc = Devcontainer(workspace)
     gate(dc)
+
+    # The compose worker (from dev's venv, after `make setup`) runs a deferred job.
+    assert "ping: succeeded" in dc.exec("make", "worker-ping")
 
     # CI's smoke job: docker-outside-of-docker builds the prod image (python/Dockerfile).
     smoke = dc.exec("make", "smoke")

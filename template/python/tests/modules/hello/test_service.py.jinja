@@ -17,7 +17,9 @@ from {{ package_name }}.modules.hello.domain.models import (
     EchoRequest,
 )
 from tests.conftest import NOW, FixedClock
-{%- if 'db' in stacks %}
+{%- if 'worker' in interfaces %}
+from tests.modules.hello.fakes import RecordingEchoJobs
+{%- elif 'db' in stacks %}
 from tests.modules.hello.fakes import InMemoryEchoLog
 {%- endif %}
 
@@ -32,7 +34,7 @@ async def test_echoes_hello_by_default(service: HelloService) -> None:
 
 @given(text=texts, at=aware_datetimes)
 def test_echoes_any_valid_text_at_the_clocks_time(text: str, at: datetime) -> None:
-    service = HelloService(clock=FixedClock(at){% if 'db' in stacks %}, log=InMemoryEchoLog(){% endif %})
+    service = HelloService(clock=FixedClock(at){% if 'worker' in interfaces %}, jobs=RecordingEchoJobs(){% elif 'db' in stacks %}, log=InMemoryEchoLog(){% endif %})
     echo = anyio.run(service.echo, EchoRequest(text=text))
     assert echo == Echo(text=text, received_at=at)
 
@@ -68,7 +70,17 @@ async def test_each_echo_is_logged(service: HelloService) -> None:
     with capture_logs() as logs:
         await service.echo(EchoRequest(text="Ada"))
     assert logs == [{"event": "echoed", "text": "Ada", "log_level": "info"}]
-{%- if 'db' in stacks %}
+{%- if 'worker' in interfaces %}
+
+
+@pytest.mark.anyio
+async def test_each_echo_is_queued_to_be_recorded(
+    service: HelloService, queued: RecordingEchoJobs
+) -> None:
+    first = await service.echo(EchoRequest(text="Ada"))
+    second = await service.echo(EchoRequest(text="Grace"))
+    assert queued.archived == [first, second]
+{%- elif 'db' in stacks %}
 
 
 @pytest.mark.anyio

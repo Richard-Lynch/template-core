@@ -29,7 +29,8 @@ The db stack runs Postgres 18 as the `db` service of this checkout's compose pro
   checkout's database, autogenerates the revision on the project's branch (named after the
   package), and formats it. Read it before committing. `make db-migrate` (also in `make setup`)
   applies every head; `make db-downgrade REV=...` goes down to a revision (`<package>@base`:
-  before the project's first); `make db-reset` goes down to empty and back up.
+  before the project's first); `make db-reset` empties this checkout's database and migrates it
+  again.
 - **The gate:** `tests/test_migrations.py` migrates a fresh database up, runs `alembic check` (a row
   changed without a revision fails it), down to base and up again.
 - **Tests that need Postgres** are marked `integration` and take `db_sessions`: each xdist worker

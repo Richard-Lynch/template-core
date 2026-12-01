@@ -138,3 +138,20 @@ deselects it), `make test-live` runs only those. Start each with `require_env("S
 from `tests/live.py`: without the variable the test is skipped, and the summary names what to set.
 Fakes are for tests only. In the app a credential is a `Settings` field with no default, so a
 missing one fails at startup, never by quietly using a fake.
+
+## Background jobs (the `worker` interface)
+
+`worker` needs the db stack: the queue is procrastinate's, in Postgres (its tables are an Alembic
+branch of their own, applied by `make db-migrate`). `src/<package>/worker.py` (template-owned) is
+the procrastinate app: it adds every module's `adapters/tasks.py` `blueprint`, namespaced by the
+module (`hello:archive`), and a `ping` task. The compose `worker` service runs it from dev's
+venv, restarting until `make setup` has installed it and reloading on every change under `src/`.
+
+- A task is thin: it builds the real adapters and calls a plain function over ports, which the
+  tests run with fakes. Its arguments are JSON (pass ids and ISO strings, not models).
+- The service never sees procrastinate: it hands work to a queue port (`ports/outbound.py`),
+  implemented by deferring the task (`adapters/tasks.py`).
+- The app opens the procrastinate app in its lifespan, so routes can defer jobs.
+- Tests never reach the real queue: `python/conftest.py` puts the worker on an in-memory
+  connector for every test; the `jobs` fixture is it (what was deferred, and a worker to run it).
+- `make worker-ping` defers `ping` and waits for this checkout's worker to finish it.

@@ -1,0 +1,115 @@
+"""The background-job worker: one procrastinate app on Postgres, every module's tasks.
+
+managed by template-core. Run: ``{{ project_name }}-worker`` (compose.yaml's ``worker`` service runs
+it). A module's tasks are a ``procrastinate.Blueprint`` named ``blueprint`` in its
+``adapters/tasks.py``: each is found here and namespaced with the module's name, so a task ``t`` of
+module ``m`` is ``m:t``. The queue's tables are procrastinate's own Alembic branch
+(``make db-migrate`` applies it).
+"""
+
+import asyncio
+import importlib
+import importlib.util
+import pkgutil
+import sys
+
+import procrastinate
+
+import {{ package_name }}.modules
+from {{ package_name }}.modules.common.adapters.db import (
+    DatabaseSettings,
+)
+
+# The pool connects on first use (min_size=0): the app starts, and serves /healthz, while Postgres
+# is still coming up; a job deferred before it is reachable fails then, loudly.
+app = procrastinate.App(
+    connector=procrastinate.PsycopgConnector(
+        conninfo=str(DatabaseSettings().database_url), min_size=0, max_size=4
+    ),
+)
+
+
+def add_module_tasks(worker: procrastinate.App) -> list[str]:
+    """Add each module's ``adapters.tasks.blueprint`` to ``worker``, namespaced by the module.
+
+    Returns:
+        The modules that have tasks.
+    """
+    found = []
+    for module in pkgutil.iter_modules({{ package_name }}.modules.__path__):
+        name = f"{{ package_name }}.modules.{module.name}.adapters.tasks"
+        if importlib.util.find_spec(name) is None:
+            continue
+        worker.add_tasks_from(importlib.import_module(name).blueprint, namespace=module.name)
+        found.append(module.name)
+    return found
+
+
+PING_TIMEOUT_S = 30.0
+QUEUE_POLL_S = 2.0
+DONE = frozenset({"succeeded", "failed", "cancelled", "aborted"})
+
+
+@app.task(name="ping", queue="smoke")
+async def ping() -> str:
+    """The smoke job (`make worker-ping`): proves a worker picks jobs up.
+
+    Returns:
+        A fixed reply.
+    """
+    return "pong"
+
+
+async def ping_a_worker(timeout_s: float = PING_TIMEOUT_S, poll_s: float = 0.5) -> str:
+    """Defer ``ping`` and wait for a running worker to finish it.
+
+    Returns:
+        The job's final status (``succeeded`` when a worker ran it).
+
+    Raises:
+        TimeoutError: no worker finished it within ``timeout_s``.
+    """
+    async with asyncio.timeout(timeout_s):
+        job_id = await ping.defer_async()
+        while True:
+            (job,) = await app.job_manager.list_jobs_async(id=job_id)
+            if job.status in DONE:
+                return job.status
+            await asyncio.sleep(poll_s)
+
+
+add_module_tasks(app)
+
+
+async def wait_for_the_queue(poll_s: float = QUEUE_POLL_S) -> None:
+    """Wait until the queue's tables exist: `make db-migrate` (in `make setup`) adds them."""
+    waiting = "worker: waiting for the queue's tables (make db-migrate)"
+    while not await app.job_manager.check_connection_async():
+        print(waiting, file=sys.stderr)  # ruff: ignore[print] the worker's log
+        await asyncio.sleep(poll_s)
+
+
+async def run(*, check: bool = False) -> int:
+    """Run a worker until it is stopped (SIGINT or SIGTERM), or with ``check`` ping a running one.
+
+    Returns:
+        The process's exit status.
+    """
+    async with app.open_async():
+        if not check:
+            await wait_for_the_queue()
+            await app.run_worker_async(install_signal_handlers=True)
+            return 0
+        status = await ping_a_worker()
+        print(f"ping: {status}")  # ruff: ignore[print] the command's output
+        return 0 if status == "succeeded" else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Console script: ``{{ project_name }}-worker`` runs a worker; ``... ping`` checks one runs.
+
+    Returns:
+        The process's exit status.
+    """
+    args = sys.argv[1:] if argv is None else argv
+    return asyncio.run(run(check=args == ["ping"]))

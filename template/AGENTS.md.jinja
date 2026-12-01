@@ -57,6 +57,13 @@ frontmatter (a flat subset: `key: value` or `key: [a, b]`, one per line):
   no `cast`. Dependencies: `make python-add ARGS=<pkg>` (respects the cooldown), then commit
   `python/uv.lock`. Patterns for typing and pydantic: `docs/template/python.md`.
 {%- endif %}
+{%- if 'python' in stacks and kind == 'app' and 'worker' in interfaces %}
+- **Background jobs** need the db stack (their queue is procrastinate's, in Postgres; copier
+  refuses `worker` without `db`). A module's jobs are a `blueprint` in its `adapters/tasks.py`,
+  each task thin over a plain function of ports, deferred through a queue port in
+  `ports/outbound.py`; the compose `worker` service runs them and reloads on a change.
+  `make worker-ping` proves it runs; tests use the in-memory queue (`jobs`).
+{%- endif %}
 {%- if 'db' in stacks and 'python' in stacks and kind == 'app' %}
 - **Database:** a module reaches Postgres only through a repository port (`ports/outbound.py`)
   implemented in `adapters/db.py`; `make module NAME=x DB=1` makes one. After changing rows, `make db-revision

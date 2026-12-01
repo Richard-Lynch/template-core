@@ -59,6 +59,32 @@ services:
       - "127.0.0.1::{{ port }}"
 {%- endfor %}
 {%- endif %}
+{%- if 'python' in stacks and kind == 'app' and 'worker' in interfaces %}
+  # The app's background jobs (python/src/{{ package_name }}/worker.py), from dev's image and venv:
+  # it waits for `make setup` (dev's postCreate) to install and migrate, then reloads on each change
+  # under python/src. `make worker-ping` proves it picks jobs up.
+  worker:
+    build:
+      context: .devcontainer
+      args:
+        PYTHON_VERSION: "{{ python_version }}"
+    # Until `make setup` has installed it, wait; then run it, again after each change under src/.
+    command:
+      - sh
+      - -c
+      - until [ -x /opt/venv/bin/{{ project_name }}-worker ]; do sleep 2; done;
+        exec /opt/venv/bin/watchfiles --filter python /opt/venv/bin/{{ project_name }}-worker src
+    working_dir: ${DEV_WORKSPACE:?run python3 tools/dev.py env}/python
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://app:app@db:5432/app # db/services.yaml's; db/.env.example
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ${DEV_WORKSPACE:?run python3 tools/dev.py env}:${DEV_WORKSPACE}
+      - venv:/opt/venv
+{%- endif %}
 volumes:
   venv: # this checkout's; `make clean` removes it
   uv-cache:

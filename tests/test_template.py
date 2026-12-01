@@ -26,7 +26,12 @@ ALL = params()
 FULL_LINT = params(full_lint=True)
 APP_DEPS = {"fastapi", "httpx2", "logfire", "pydantic", "pydantic-settings"}
 APP_DEPS |= {"structlog", "uvicorn"}
-INTERFACE_DEPS = {"rest": set(), "mcp": {"fastmcp", "starlette"}, "cli": {"typer"}}
+INTERFACE_DEPS = {
+    "rest": set(),
+    "mcp": {"fastmcp", "starlette"},
+    "cli": {"typer"},
+    "worker": {"procrastinate"},
+}
 FEATURE_DEPS = {"data": {"duckdb", "polars", "pyarrow"}}
 DB_DEPS = {"alembic", "psycopg", "sqlalchemy"}
 # Stacks that are services only: no code of their own to check, so no CI caller or ruleset. The
@@ -154,6 +159,11 @@ def test_expected_files(project: Project) -> None:
         "python/tests/modules/common/test_db.py": project.app_db,
         f"{pkg}/modules/hello/adapters/db.py": project.app_db and project.example,
         "python/tests/modules/hello/test_db.py": project.app_db and project.example,
+        # the worker interface (needs db)
+        f"{pkg}/worker.py": "worker" in interfaces,
+        "python/tests/test_worker.py": "worker" in interfaces,
+        f"{pkg}/modules/hello/adapters/tasks.py": project.example and "worker" in interfaces,
+        "python/tests/modules/hello/test_tasks.py": project.example and "worker" in interfaces,
     }
     wrong = {p: want for p, want in expected.items() if (project.path / p).exists() is not want}
     assert not wrong, f"exists != expected for {wrong}"
@@ -176,8 +186,16 @@ def test_pyproject(project: Project) -> None:
     assert deps == expected
     assert cfg["project"]["dependencies"] == sorted(cfg["project"]["dependencies"])
     scripts = cfg["project"].get("scripts", {})
-    cli = "cli" in project.interfaces
-    assert scripts == ({"demo-proj": f"{project.package}.cli:app"} if cli else {})
+    want_scripts = {}
+    if "cli" in project.interfaces:
+        want_scripts["demo-proj"] = f"{project.package}.cli:app"
+    if "worker" in project.interfaces:
+        want_scripts["demo-proj-worker"] = f"{project.package}.worker:main"
+    assert scripts == want_scripts
+    if "worker" in project.interfaces:  # the queue's tables are procrastinate's own branch
+        locations = cfg["tool"]["alembic"]["version_locations"]
+        assert "procrastinate.contrib.alembic:versions" in locations
+        assert "watchfiles" in str(cfg["dependency-groups"]["dev"])
     version = (project.path / "python" / ".python-version").read_text().strip()
     if project.app:
         assert cfg["project"]["requires-python"] == "==3.14.*"
@@ -232,6 +250,8 @@ def expected_targets(project: Project) -> set[str]:
         want |= {"module-remove"}
     if project.app_db:
         want |= {"db-migrate", "db-revision", "db-downgrade", "db-reset"}
+    if "worker" in project.interfaces:
+        want.add("worker-ping")
     if project.library:
         want |= {"build", "api-check"}
     if project.docs:
@@ -364,6 +384,17 @@ def test_compose_devcontainer(project: Project) -> None:
     assert (dev.get("group_add") == ["0"]) is project.app
     socket = dev["environment"].get("DOCKER_HOST")
     assert socket == ("unix:///var/run/docker-host.sock" if project.app else None)
+    ports = ([8000] if project.app else []) + ([8001] if project.docs else [])
+    published = [int(p.removeprefix("127.0.0.1::")) for p in dev.get("ports", [])]
+    assert published == ports
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
+def test_compose_stack_services(project: Project) -> None:
+    """db's Postgres (included, waited for, reached by DATABASE_URL) and the app's worker."""
+    compose = load(project.path / "compose.yaml")
+    assert isinstance(compose, dict)
+    dev = compose["services"]["dev"]
     url = "postgresql://app:app@db:5432/app"
     if project.db:
         assert compose["include"] == ["db/services.yaml"]
@@ -383,9 +414,17 @@ def test_compose_devcontainer(project: Project) -> None:
         assert "include" not in compose
         assert "depends_on" not in dev
         assert "DATABASE_URL" not in dev["environment"]
-    ports = ([8000] if project.app else []) + ([8001] if project.docs else [])
-    published = [int(p.removeprefix("127.0.0.1::")) for p in dev.get("ports", [])]
-    assert published == ports
+    # The worker runs in compose, from dev's image and venv, and reloads on a change.
+    assert ("worker" in compose["services"]) is ("worker" in project.interfaces)
+    if "worker" in project.interfaces:
+        worker = compose["services"]["worker"]
+        assert worker["build"] == dev["build"]
+        assert "venv:/opt/venv" in worker["volumes"]
+        assert worker["environment"]["DATABASE_URL"] == url
+        assert worker["command"][-1].endswith(
+            "watchfiles --filter python /opt/venv/bin/demo-proj-worker src"
+        )
+        assert worker["restart"] == "unless-stopped"
 
 
 @pytest.mark.parametrize("project", ALL, indirect=True)
@@ -453,3 +492,10 @@ def test_an_app_must_serve_rest_or_mcp(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="rest, mcp or both"):
         render(tmp_path / "p", interfaces=["cli"])
     render(tmp_path / "q", interfaces=["mcp", "cli"])  # the near miss
+
+
+def test_the_worker_interface_needs_the_db_stack(tmp_path: Path) -> None:
+    """OD-5: procrastinate's queue is Postgres."""
+    with pytest.raises(ValueError, match="worker needs the db stack"):
+        render(tmp_path / "p", interfaces=["rest", "worker"])
+    render(tmp_path / "q", interfaces=["rest", "worker"], stacks=["python", "db"])

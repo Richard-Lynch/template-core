@@ -77,6 +77,11 @@ _exclude:
   - "{% if 'db' not in stacks or not python_example %}/python/src/{{ package_name }}/migrations/versions/hello_0001_echoes.py{% endif %}"
   - "{% if 'db' not in stacks %}/python/src/{{ package_name }}/modules/hello/adapters/db.py{% endif %}"
   - "{% if 'db' not in stacks %}/python/tests/modules/hello/test_db.py{% endif %}"
+  # the worker interface (python apps; needs db): the worker, and hello's background job
+  - "{% if kind != 'app' or 'worker' not in interfaces %}/python/src/{{ package_name }}/worker.py{% endif %}"
+  - "{% if kind != 'app' or 'worker' not in interfaces %}/python/tests/test_worker.py{% endif %}"
+  - "{% if 'worker' not in interfaces %}/python/src/{{ package_name }}/modules/hello/adapters/tasks.py{% endif %}"
+  - "{% if 'worker' not in interfaces %}/python/tests/modules/hello/test_tasks.py{% endif %}"
   # seeds: written on copy, and on update only for a stack in `reseed` (S9; `make add-stack`).
   # Keep this list and `_skip_if_exists` in step (tests/test_contracts.py checks it).
   - "{% if _copier_operation == 'update' and 'core' not in reseed %}/AGENTS.md{% endif %}"

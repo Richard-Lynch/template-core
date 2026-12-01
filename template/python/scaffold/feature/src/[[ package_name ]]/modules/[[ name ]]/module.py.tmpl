@@ -4,12 +4,10 @@ from [[ package_name ]].module import Module
 from [[ package_name ]].modules.common.adapters.clock import (
     SystemClock,
 )
-[%- if db %]
+[%- if db and not worker %]
 from [[ package_name ]].modules.common.adapters.db import (
     sessions,
 )
-[%- endif %]
-[%- if db %]
 from [[ package_name ]].modules.[[ name ]].adapters.db import (
     SqlEchoLog,
 )
@@ -24,6 +22,11 @@ from [[ package_name ]].modules.[[ name ]].adapters.rest import (
     build_router,
 )
 [%- endif %]
+[%- if worker %]
+from [[ package_name ]].modules.[[ name ]].adapters.tasks import (
+    ProcrastinateEchoJobs,
+)
+[%- endif %]
 from [[ package_name ]].modules.[[ name ]].application.service import (
     [[ Name ]]Service,
 )
@@ -34,7 +37,7 @@ DESCRIPTION = "[[ description ]]"
 
 def build_module() -> Module:
     """Build the module with its real adapters (``registry.py`` calls this)."""
-    service = [[ Name ]]Service(clock=SystemClock()[% if db %], log=SqlEchoLog(sessions())[% endif %])
+    service = [[ Name ]]Service(clock=SystemClock()[% if worker %], jobs=ProcrastinateEchoJobs()[% elif db %], log=SqlEchoLog(sessions())[% endif %])
     return Module(
         name=NAME,
         description=DESCRIPTION,

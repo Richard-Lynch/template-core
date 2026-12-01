@@ -21,6 +21,9 @@ from {{ package_name }} import __version__, observability
 from {{ package_name }}.module import Module
 from {{ package_name }}.registry import build_modules
 from {{ package_name }}.settings import Settings
+{%- if 'worker' in interfaces %}
+from {{ package_name }}.worker import app as jobs
+{%- endif %}
 
 SERVICE = "{{ project_name }}"
 {%- if 'mcp' in interfaces %}
@@ -77,7 +80,18 @@ def create_app(
 {%- if 'mcp' in interfaces %}
         # FastMCP's session manager only runs inside its own app's lifespan, which a
         # mounted sub-app never receives; drive it from the parent.
+{%- endif %}
+{%- if 'worker' in interfaces %}
+        # Modules defer background jobs through the procrastinate app: it is open while serving.
+{%- endif %}
+{%- if 'mcp' in interfaces and 'worker' in interfaces %}
+        async with mcp_app.lifespan(mcp_app), jobs.open_async():
+            yield
+{%- elif 'mcp' in interfaces %}
         async with mcp_app.lifespan(mcp_app):
+            yield
+{%- elif 'worker' in interfaces %}
+        async with jobs.open_async():
             yield
 {%- else %}
         yield

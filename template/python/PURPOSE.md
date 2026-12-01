@@ -24,3 +24,7 @@ The python layer of template-core. Who owns what here:
 
 `make module NAME=x` adds a module (`KIND=integration`: the port to another system); `make deps` /
 `make deps-sync` keep MODULE.md `depends_on` true.
+
+The `worker` interface (background jobs) **requires the db stack** (OD-5): its queue is
+procrastinate's, kept in Postgres, so copier refuses `worker` without `db`. It adds
+`src/<package>/worker.py` (owned), a `worker` service in compose and `make worker-ping`.

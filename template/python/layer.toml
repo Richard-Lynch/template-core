@@ -39,7 +39,7 @@ root_owned = [
 # other question lists its values.
 [axes]
 kind = ["app", "library"]
-interfaces = ["rest", "mcp", "cli"]
+interfaces = ["rest", "mcp", "cli", "worker"]
 features = ["data"]
 has_docs = [true, false]
 python_example = [true, false]

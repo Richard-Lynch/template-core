@@ -27,7 +27,8 @@ Rows are SQLAlchemy models (subclasses of `Base` from `modules/common/adapters/d
    database, then autogenerates the revision on the project's branch. Read it (autogenerate misses
    renames and data moves) and commit it with the rows.
 3. `make db-migrate` applies every head (`make setup` runs it too). `make db-downgrade
-   REV=<package>@base` (or a revision) goes back; `make db-reset` goes down to empty and up again.
+   REV=<package>@base` (or a revision) goes back; `make db-reset` empties this checkout's database and
+   migrates it again.
 4. `make check`: `tests/test_migrations.py` runs the migrations up, `alembic check` (a row changed
    without a revision fails it), down and up again on a fresh database.
 

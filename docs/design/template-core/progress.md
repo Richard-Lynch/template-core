@@ -306,3 +306,24 @@ layer's repository adapters come under it once they subclass their port (then th
   checkout's devcontainer, and the worktree must still be listed on the host.
 - #62 (D128): `pre-push` exits 0 for a delete-only push without bridging; mixed pushes bridge with
   the refs on stdin. Unit tests in `tests/test_tools.py`.
+
+## Step 4b: workers (#16, branch `feat/worker-layer`, worktree `~/code/template-core-db`)
+
+Design (D110–D113; dk-lead takes D114+):
+- `worker` is an app `interfaces` choice; a validator requires `'db' in stacks` (OD-5; procrastinate
+  is Postgres-backed). Deps: procrastinate; alembic gains `procrastinate.contrib.alembic:versions`.
+- Owned `src/<pkg>/worker.py`: the procrastinate App on `DATABASE_URL`, every module's
+  `adapters/tasks.py` blueprint discovered with pkgutil (no registry markers), a `ping` task;
+  script `<project>-worker`. A compose `worker` service (dev image, venv shared, `UV_NO_SYNC`,
+  restarts until `make setup` has run, reloads on changes with watchfiles).
+- Scaffold `worker` option (needs `db`): an outbound queue port `EchoJobs`, its procrastinate adapter
+  and Blueprint task (`archive`: records through the repository), fakes + tests. hello gets it via
+  dogfood passthrough (`worker` → `'worker' in interfaces`).
+- `make module WORKER=1` waits for dk v0.4.0 (`--worker`); `make worker-ping` defers the ping job.
+
+Done (D110–D112): the interface + validator, worker.py, the compose worker, scaffold `worker` + hello's
+job, migrations round trip on own branches, `db-reset` by schema, the e2e app has `worker`
+(`make worker-ping` against the compose worker). `make check` 674 passed; `make e2e` 6/6.
+Waiting on dk-lead: v0.4.0 (`--worker`) to wire `make module WORKER=1`; then add the module test
+to L2 in template/python/lifecycles.toml.
+
