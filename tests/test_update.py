@@ -29,6 +29,8 @@ PYTHON_SHARED = [
     "python/*",
     ".copier-answers.yml",
     ".claude/settings.json",
+    ".claude/skills/template-deps/SKILL.md",
+    ".claude/skills/template-module/SKILL.md",
     ".devcontainer/devcontainer-lock.json",
     ".devcontainer/devcontainer.json",
     ".github/CODEOWNERS",
@@ -38,6 +40,7 @@ PYTHON_SHARED = [
     ".mcp.json",
     "REPO.md",  # a seed: `dk stack` sets its stacks and index
     "compose.yaml",
+    "docs/template/lifecycles.md",
     "docs/template/python.md",
     "renovate.json5",  # its ignorePaths gain the stack's owned files (#35)
 ]
@@ -69,6 +72,21 @@ def test_owned_files_follow_and_seeded_files_stay(
     assert_no_conflicts(out)
     assert_one_answers_file(out)
     assert_answers(out, _commit="v1.1.0")
+
+
+def test_drift_fails_until_the_newest_release_is_taken(
+    template_repo: TemplateRepo, tmp_path: Path
+) -> None:
+    """L4: `make drift` names a waiting release; once `copier update` takes it, it passes."""
+    out = released_project(template_repo, tmp_path / "p", stacks=[])
+    make(out, "drift")
+    template_repo.release("v1.1.0", {"make/bridge.mk": template_repo.read("make/bridge.mk") + "\n"})
+    output = make(out, "drift", check=False)
+    assert "latest version is 1.1.0" in output
+    assert "make update" in output
+    update(out)
+    commit(out, "take v1.1.0")
+    make(out, "drift")
 
 
 def test_an_example_turned_off_never_returns(template_repo: TemplateRepo, tmp_path: Path) -> None:

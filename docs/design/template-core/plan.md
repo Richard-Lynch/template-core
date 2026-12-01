@@ -534,7 +534,7 @@ No intermediate releases. Work happens on the renamed repo's `main` behind a `v2
     is gone), reads `python/CHANGELOG.md` (the changelog is back in the stack), and accepts answers
     without `package_name` (asked only with the python stack);
   - **done:** dk v0.2.0's `dk module remove`, behind `make example-off` (D84) and `make module-remove` (L9a);
-  - `lifecycles.toml`, `tests/test_lifecycles.py` and the `template-*` skills (§9);
+  - **done (#24, D95, D96):** `lifecycles.toml`, `tests/test_lifecycles.py`, the `template-*` skills, `make bootstrap`, `make release` (§9);
   - the db and worker layers (step 4), web (step 5);
   - **done (#35, D92):** per-stack CI callers and rulesets (`core.yml` + `main.json`,
     `python.yml` + `ci-python.json`) on workflows-python v3.2's `target`, `audit` and `image`;

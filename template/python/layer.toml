@@ -8,6 +8,8 @@ requires = []
 # when the layer is switched on).
 shared = [
   ".claude/settings.json",
+  ".claude/skills/template-deps/SKILL.md",
+  ".claude/skills/template-module/SKILL.md",
   ".devcontainer/devcontainer-lock.json",
   ".devcontainer/devcontainer.json",
   ".github/CODEOWNERS",
@@ -21,6 +23,7 @@ shared = [
   "README.md",
   "REPO.md",
   "compose.yaml",
+  "docs/template/lifecycles.md",
   "docs/template/python.md",
   "renovate.json5",
 ]

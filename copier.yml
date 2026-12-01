@@ -20,9 +20,12 @@ _exclude:
   - /copier.*.yml
   - /*/copier.*.yml
   - /*/layer.toml
+  - /*/lifecycles.toml
   # stacks: a stack's directory exists if and only if it is chosen
   - "{% if 'python' not in stacks %}/python{% endif %}"
   - "{% if 'python' not in stacks %}/docs/template/python.md{% endif %}"
+  - "{% if 'python' not in stacks or kind != 'app' %}/.claude/skills/template-module{% endif %}"
+  - "{% if 'python' not in stacks or kind != 'app' %}/.claude/skills/template-deps{% endif %}"
   # python: app or library
   - "{% if kind != 'app' %}/python/src/{{ package_name }}/main.py{% endif %}"
   - "{% if kind != 'app' %}/python/src/{{ package_name }}/module.py{% endif %}"
@@ -124,8 +127,9 @@ _skip_if_exists:
   - /python/tests/modules/common
 
 _message_after_copy: |
-  Next, in {{ project_name }}: git init, then `make up` (builds the devcontainer; postCreate runs
-  `make setup`) and commit {% if 'python' in stacks %}python/uv.lock{% else %}the result{% endif %}. `make` lists every target.
+  Next: `cd {{ _copier_conf.dst_path }} && make bootstrap` (git init, the devcontainer, the first
+  commit, a private GitHub repo, its settings, the first CI run; ARGS=--local skips GitHub).
+  `make` lists every target; docs/template/lifecycles.md lists every lifecycle.
 
 
 # Questions: core first, then each layer's.

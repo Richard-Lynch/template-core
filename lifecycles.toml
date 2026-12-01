@@ -1,0 +1,152 @@
+# Every lifecycle (spec R10, plan §9): what it is, the make target that does it, the skill that
+# drives that target, and the tests that prove it. The one source: `make dogfood` writes the README's
+# lifecycles table and the generated repos' docs/template/lifecycles.md from it, and
+# tests/test_lifecycles.py checks each row against the real targets, skills and tests.
+#
+# This file holds the core's rows and template-core's own; each layer adds its rows in
+# template/<layer>/lifecycles.toml (same schema; `layer` is implied by where the row lives).
+#
+# A row:
+#   id        "L<n>" or, for one of several variants of a lifecycle, "L<n><letter>" (L9a, L9b...).
+#             A layer's variant of a core lifecycle takes the next free letter.
+#   name      what it does, imperative and short
+#   runs      "generated": in a generated repo (its skill is template/.claude/skills/<skill>/);
+#             "template": in template-core (its skill is .claude/skills/<skill>/);
+#             "tools": in the tool repos template-core pins (`repos`; their own skills and targets)
+#   targets   the make targets that do it (`make help` lists every one); empty only for a one-off
+#   verifies  what holds when it is done
+#   how       one line on doing it, for the docs
+#   skill     the skill that drives the targets (a `plugin:skill` lives in that marketplace plugin)
+#   tests     pytest node ids (file::function) that prove it
+#   when      (generated rows) a copier condition beyond the layer being on, e.g. "kind == 'app'"
+#   one_off   true for a lifecycle run once by hand from a checklist (no target or skill)
+
+[[lifecycle]]
+id = "L1"
+name = "Create a repo"
+runs = "generated"
+targets = ["bootstrap"]
+verifies = "one commit, pushed to a new GitHub repo, settings applied, first CI run green"
+skill = "cc-marketplace:new-repo"
+how = "`uvx copier copy gh:Richard-Lynch/template-core <dir>` (the one raw command, OD-8), then `make bootstrap` in it"
+tests = [
+  "tests/test_tools.py::test_bootstrap_takes_a_fresh_copy_to_green_ci",
+  "tests/test_tools.py::test_bootstrap_skips_the_steps_already_done",
+  "tests/test_e2e.py::test_app",
+]
+
+[[lifecycle]]
+id = "L3"
+name = "Add a stack"
+runs = "generated"
+targets = ["add-stack"]
+verifies = "the stack's directory and seeds arrive; every other path is unchanged but the shared ones; the gate passes"
+skill = "template-stack"
+how = "`make add-stack STACK=<stack>` on a clean tree, commit; the next host `make` rebuilds the devcontainer"
+tests = [
+  "tests/test_update.py::test_add_stack_then_remove_stack",
+  "tests/test_update.py::test_a_stack_change_refuses_a_dirty_tree",
+]
+
+[[lifecycle]]
+id = "L4"
+name = "Take a template release"
+runs = "generated"
+targets = ["update", "drift"]
+verifies = "`_commit` is the new tag, no conflicts, the gate passes"
+skill = "template-update"
+how = "merge Renovate's copier PR, or `make update [VERSION=vX.Y.Z]`; `make drift` says whether one is waiting"
+tests = [
+  "tests/test_update.py::test_owned_files_follow_and_seeded_files_stay",
+  "tests/test_update.py::test_drift_fails_until_the_newest_release_is_taken",
+]
+
+[[lifecycle]]
+id = "L5"
+name = "Release a tool repo to every downstream repo"
+runs = "tools"
+repos = ["devkit-core", "workflows-python", "config-renovate"]
+targets = ["release"]
+verifies = "Renovate PRs bump its pin in template-core, then (after a template release) in every repo; each CI passes"
+skill = "release"
+how = "`make release VERSION=vX.Y.Z` in the tool repo; template-core's Renovate opens the pin PR"
+tests = ["tests/test_contracts.py::test_every_pin_has_a_renovate_manager"]
+
+[[lifecycle]]
+id = "L6"
+name = "Add or change a layer"
+runs = "template"
+targets = ["check"]
+verifies = "the tiers cover its axes; the layer contracts pass"
+skill = "template-layer"
+how = "`template/<layer>/` with layer.toml, copier.<layer>.yml, PURPOSE.md, stack.mk, lifecycles.toml; include it in copier.yml; `make check`"
+tests = [
+  "tests/test_contracts.py::test_a_layer_touches_only_its_directory_and_shared",
+  "tests/test_tiers.py::test_every_tier_is_generated_once_per_combination",
+]
+
+[[lifecycle]]
+id = "L7"
+name = "Change the module template"
+runs = "template"
+targets = ["dogfood"]
+verifies = "the hello example is the module template rendered"
+skill = "template-dogfood"
+how = "edit `template/python/scaffold/module/`, then `make dogfood` (also after changing a shared file or this table)"
+tests = ["tests/test_repo.py::test_the_hello_example_is_the_module_template_rendered"]
+
+[[lifecycle]]
+id = "L8"
+name = "Release template-core"
+runs = "template"
+targets = ["release"]
+verifies = "the tag is on a green main; a removed template file means a major; Renovate's copier PRs follow"
+skill = "template-release"
+how = "`make release VERSION=vX.Y.Z` on the host, from a clean main that CI passed (`ARGS=--dry-run` first)"
+tests = [
+  "tests/test_release.py::test_release_tags_a_green_main_and_pushes_the_tag",
+  "tests/test_release.py::test_removing_a_template_file_needs_a_major",
+]
+
+[[lifecycle]]
+id = "L9b"
+name = "Remove a stack"
+runs = "generated"
+targets = ["remove-stack"]
+verifies = "the stack's directory and wiring are gone; the gate passes"
+skill = "template-stack"
+how = "`make remove-stack STACK=<stack>` on a clean tree, commit"
+tests = ["tests/test_update.py::test_add_stack_then_remove_stack"]
+
+[[lifecycle]]
+id = "L9d"
+name = "Clean up a checkout"
+runs = "generated"
+targets = ["clean"]
+verifies = "nothing this checkout made is left in Docker (containers, volumes, images)"
+skill = "template-clean"
+how = "`make clean` on the host (`make down` stops the containers but keeps the volumes)"
+tests = [
+  "tests/test_tools.py::test_clean_takes_the_project_down_with_its_volumes_and_images",
+  "tests/test_e2e.py::test_library",
+]
+
+[[lifecycle]]
+id = "L10"
+name = "Retire template-python-app"
+runs = "template"
+one_off = true
+targets = []
+verifies = "the repo is renamed template-core; the one downstream repo regenerated (#36)"
+how = "a checklist, run once: the rename (done) and regenerating app-mr-potato-head on v2.0.0 (D67)"
+tests = []
+
+[[lifecycle]]
+id = "L12"
+name = "Keep the docs valid"
+runs = "generated"
+targets = ["docs-index", "lint"]
+verifies = "REPO.md, every PURPOSE.md and MODULE.md match their schemas; REPO.md's index is fresh"
+skill = "template-docs"
+how = "edit the frontmatter, `make docs-index`; `make lint` runs `dk docs check`"
+tests = ["tests/test_contracts.py::test_self_describing_docs"]
