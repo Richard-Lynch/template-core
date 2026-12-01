@@ -22,7 +22,7 @@
   - **L4, update a generated repo to a template release:** a Renovate copier PR, or `make update`.
   - **L5, update a tool repo the template references** (`workflows-*`, `config-renovate`, the behaviour package): releasing it updates every downstream pin, in template-core and in generated repos, automatically (Renovate) and verified by CI.
   - **L6, add or change a layer/stack in template-core:** a new directory, includes, questions, tests.
-  - **L7, change the module template** (`scaffold/module`): including how `hello` regenerates (`make dogfood`).
+  - **L7, change the module template** (`scaffold/feature`): including how `hello` regenerates (`make dogfood`).
   - **L8, release template-core:** tag → Renovate PRs in generated repos.
   - **L9, remove a module or a stack, and clean up a checkout** (`make clean` exists).
   - **L10, retire template-python-app:** freeze at parity; generated repos regenerate (D67).

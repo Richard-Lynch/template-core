@@ -111,7 +111,7 @@ def test_expected_files(project: Project) -> None:
         "python/CHANGELOG.md": library,
         "CHANGELOG.md": False,
         "python/tools": False,
-        "python/scaffold/module/copier.yml": app,
+        "python/scaffold/feature/copier.yml": app,
         "python/scaffold/app.yml": False,  # dk passes the interfaces (v0.1.1)
         f"{pkg}/main.py": app,
         f"{pkg}/module.py": app,
@@ -257,11 +257,13 @@ def test_make_is_the_one_entrypoint(project: Project) -> None:
         ("dk python api-check", project.library),
     ):
         assert (command in dry_run) is wanted, command
-    if project.app:  # a module's repository is asked for (DB=1), and needs the db stack
-        with_db = make(project.path, "--dry-run", "module", "NAME=x", "DB=1", check=False)
-        assert (" --db" in with_db) is project.db
-        assert ("DB=1 needs the db stack" in with_db) is not project.db
-        assert " --db" not in make(project.path, "--dry-run", "module", "NAME=x")
+    if project.app:  # make passes the flags; the kind's validators say what each needs (D120)
+        with_db = make(project.path, "--dry-run", "module", "NAME=x", "DB=1", "KIND=integration")
+        assert "--kind integration" in with_db
+        assert " --db" in with_db
+        plain = make(project.path, "--dry-run", "module", "NAME=x")
+        assert "--kind feature" in plain
+        assert " --db" not in plain
     # `make setup` (postCreate) migrates this checkout's database; the gate migrates its own.
     assert ("alembic upgrade heads" in make(project.path, "--dry-run", "setup")) is project.app_db
 

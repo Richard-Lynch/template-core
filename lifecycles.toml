@@ -93,7 +93,7 @@ runs = "template"
 targets = ["dogfood"]
 verifies = "the hello example is the module template rendered"
 skill = "template-dogfood"
-how = "edit `template/python/scaffold/module/`, then `make dogfood` (also after changing a shared file or this table)"
+how = "edit `template/python/scaffold/feature/`, then `make dogfood` (also after changing a shared file or this table)"
 tests = ["tests/test_repo.py::test_the_hello_example_is_the_module_template_rendered"]
 
 [[lifecycle]]

@@ -4,6 +4,15 @@ PR #31 (`feat/v2-foundation`). Gate: `make check` 413 passed, 2 skipped (65s, 12
 machine); `make e2e` 4 passed; CI (check, audit, e2e) green. Decisions: DECISIONS.md D69–D82.
 Deviations in detail: plan.md §0 "Build deviations"; TODOs: plan.md §11 "Progress".
 
+
+## #42 module kinds (D120; `feat/module-kinds`)
+
+- `python/scaffold/module` -> `python/scaffold/feature` (the default kind), with a `# summary:` line,
+  a `stacks` question, `db`'s validator (needs the db stack) and `worker` (refused until #16).
+- `make module NAME= [KIND=] [STACK=] [DB=1] [WORKER=1]` -> `dk module new --kind ...` (dk v0.4.0);
+  `make module` alone lists the kinds; the bridge forwards KIND and WORKER.
+- MODULE.md gets `scaffold: python/<kind>@<_commit>` from dk; test_module checks it and the refusals.
+- The integration kind (#43, PR #56) rebases onto this.
 ## #35: per-stack CI callers, rulesets and Renovate ignorePaths (D92, D93; `feat/per-stack-ci`)
 
 - **Callers:** `core.yml` (`make check-core`: core prek hooks with `--skip` of each stack's prek

@@ -33,7 +33,7 @@ Rules for any agent working in template-core. Read [README.md](README.md) and
 - **Dependency floors** in `template/python/pyproject.toml.jinja` are at least `cooldown_days` old (D35).
 - **Dogfood:** files this repo shares with generated repos are byte-identical to a rendered
   library (`tests/test_repo.py`); after changing one in `template/`, run `make dogfood`.
-- **The module template** (`template/python/scaffold/module/`) is a copier template in its own
+- **The module template** (`template/python/scaffold/feature/`) is a copier template in its own
   dialect: `[[ ]]` / `[% %]`, `.tmpl` iff it uses Jinja (D64). The `hello` example is generated from
   it by `make dogfood` (its `interfaces` conditionals pass through as the repo template's Jinja):
   never edit `modules/hello/` in `template/`; change the scaffold and run `make dogfood`.

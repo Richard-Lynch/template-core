@@ -15,7 +15,7 @@ from tests.kit.gate import assert_lint_clean, devcontainer_env
 from tests.kit.render import TEMPLATE, commit, git, render
 from tools.lint_jinja import dialect
 
-SCAFFOLD = TEMPLATE / "template" / "python" / "scaffold" / "module"
+SCAFFOLD = TEMPLATE / "template" / "python" / "scaffold" / "feature"
 CONTRACT = TEMPLATE / "template" / "python" / "src" / "{{ package_name }}" / "module.py.jinja"
 PACKAGE = "demo_proj"
 
@@ -211,3 +211,43 @@ def test_copier_accepts_exactly_the_names_the_app_contract_does(name: str) -> No
     importable = not keyword.iskeyword(name) and name not in {"true", "false", "none", "type"}
     reserved = name in {"module", "modules", "registry", "test", "tests", "match", "case"}
     assert name_is_valid(name) == (contract and importable and not reserved)
+
+
+# --- module kinds (D120) ---------------------------------------------------------------------
+
+
+def test_every_kind_summarises_itself_for_make_module() -> None:
+    kinds = sorted((TEMPLATE / "template").glob("*/scaffold/*/copier.yml"))
+    assert kinds, "no module kinds"
+    for config in kinds:
+        assert re.search(r"(?m)^# summary: \S", config.read_text()), f"{config}: no `# summary:`"
+
+
+def test_make_module_alone_lists_the_kinds(clean: Path) -> None:
+    listed = make(clean, "module")
+    assert listed.returncode != 0
+    assert "python/feature" in listed.stdout
+    assert "NAME is required" in listed.stderr
+
+
+def test_the_module_records_its_kind(clean: Path) -> None:
+    added = make(clean, "module", "NAME=probe_notes")
+    assert added.returncode == 0, added.stdout + added.stderr
+    record = clean / "python" / "src" / PACKAGE / "modules" / "probe_notes" / "MODULE.md"
+    assert re.search(r"(?m)^scaffold: python/feature(@\S+)?$", record.read_text())
+    assert_docs_check(clean)
+
+
+@pytest.mark.parametrize(
+    ("flag", "why"),
+    [
+        ("DB=1", "DB=1 needs the db stack: make add-stack STACK=db"),
+        ("WORKER=1", "WORKER=1 needs the worker layer"),
+        ("KIND=nope", "no module kind 'nope'"),
+    ],
+)
+def test_a_flag_the_repo_cannot_serve_is_refused(clean: Path, flag: str, why: str) -> None:
+    refused = make(clean, "module", "NAME=probe_notes", flag)
+    assert refused.returncode != 0
+    assert why in refused.stdout + refused.stderr
+    assert not (clean / "python" / "src" / PACKAGE / "modules" / "probe_notes").exists()

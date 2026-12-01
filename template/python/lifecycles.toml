@@ -9,7 +9,7 @@ when = "kind == 'app'"
 targets = ["module"]
 verifies = "MODULE.md valid, the module registered, the gate passes"
 skill = "template-module"
-how = "`make module NAME=<name> [DESCRIPTION=...]`: domain, ports, application and adapters with tests"
+how = "`make module NAME=<name> [KIND=feature] [DESCRIPTION=...]` (`make module` alone lists the kinds): a feature's domain, ports, application and adapters with tests"
 tests = ["tests/test_module.py::test_adds_a_registered_module_that_passes_lint"]
 
 [[lifecycle]]

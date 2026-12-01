@@ -33,7 +33,7 @@ ifneq ($(IN_DEVCONTAINER),1)
 # On the host: anything else (and `make` alone) runs in the devcontainer, variables passed along
 # verbatim: unexpanded ($(value)), single-quoted for the shell, any ' inside it escaped.
 FORWARD := $(or $(filter-out $(HOST_TARGETS),$(MAKECMDGOALS)),help)
-FORWARD_VARS := ARGS PYTHON VERSION ALIAS NAME DESCRIPTION MODULE STACK MSG REV DB
+FORWARD_VARS := ARGS PYTHON VERSION ALIAS NAME DESCRIPTION MODULE STACK MSG REV DB KIND WORKER
 Q := '
 shell-quote = $(Q)$(subst $(Q),$(Q)\$(Q)$(Q),$(value $(1)))$(Q)
 .PHONY: $(FORWARD)
