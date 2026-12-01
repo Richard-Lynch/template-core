@@ -8,7 +8,7 @@ Deviations in detail: plan.md §0 "Build deviations"; TODOs: plan.md §11 "Progr
 ## #42 module kinds (D120; `feat/module-kinds`)
 
 - `python/scaffold/module` -> `python/scaffold/feature` (the default kind), with a `# summary:` line,
-  a `stacks` question, `db`'s validator (needs the db stack) and `worker` (refused until #16).
+  a `stacks` question, `db`'s validator (needs the db stack) and `worker` (needs DB=1; #16 adds its files).
 - `make module NAME= [KIND=] [STACK=] [DB=1] [WORKER=1]` -> `dk module new --kind ...` (dk v0.4.0);
   `make module` alone lists the kinds; the bridge forwards KIND and WORKER.
 - MODULE.md gets `scaffold: python/<kind>@<_commit>` from dk; test_module checks it and the refusals.

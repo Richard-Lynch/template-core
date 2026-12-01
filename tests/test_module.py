@@ -242,7 +242,7 @@ def test_the_module_records_its_kind(clean: Path) -> None:
     ("flag", "why"),
     [
         ("DB=1", "DB=1 needs the db stack: make add-stack STACK=db"),
-        ("WORKER=1", "WORKER=1 needs the worker layer"),
+        ("WORKER=1", "WORKER=1 needs DB=1"),
         ("KIND=nope", "no module kind 'nope'"),
     ],
 )

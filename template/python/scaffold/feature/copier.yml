@@ -82,10 +82,11 @@ db:
     [% if db and 'db' not in stacks %]DB=1 needs the db stack: make add-stack STACK=db[% endif %]
 worker:
   type: bool
-  help: With background tasks (`make module WORKER=1`; the worker layer, #16)
+  help: With background tasks (`make module WORKER=1`, the worker interface; they write through the
+    module's repository)
   default: false
   validator: >-
-    [% if worker %]WORKER=1 needs the worker layer, which is not built yet (#16)[% endif %]
+    [% if worker and not db %]WORKER=1 needs DB=1[% endif %]
 owner:
   type: str
   help: MODULE.md owner (template only for the template's own example)
