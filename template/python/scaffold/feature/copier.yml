@@ -44,7 +44,8 @@ name:
     'continue', 'def', 'del', 'elif', 'else', 'except', 'false', 'finally', 'for', 'from',
     'global', 'if', 'import', 'in', 'is', 'lambda', 'match', 'none', 'nonlocal', 'not', 'or',
     'pass', 'raise', 'return', 'true', 'try', 'type', 'while', 'with', 'yield', 'modules',
-    'module', 'registry', 'test', 'tests'] %][[ name ]] is reserved[% endif %]
+    'module', 'registry', 'test', 'tests', 'serve', 'version'] %][[ name ]] is reserved[%
+    endif %]
 # Derived spellings, never asked; before `description`, whose default uses `title`.
 Name:
   type: str

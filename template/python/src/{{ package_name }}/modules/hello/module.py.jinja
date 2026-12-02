@@ -8,16 +8,13 @@ from {{ package_name }}.modules.common.adapters.clock import (
 from {{ package_name }}.modules.common.adapters.db import (
     sessions,
 )
-<<<<<<< HEAD
-=======
 {%- endif %}
 {%- if 'cli' in interfaces %}
 from {{ package_name }}.modules.hello.adapters.cli import (
     build_cli,
 )
 {%- endif %}
-{%- if 'db' in stacks %}
->>>>>>> 08d1443 (feat: feature modules get a cli adapter, mounted as <app> <module> <command> (#69))
+{%- if 'db' in stacks and not 'worker' in interfaces %}
 from {{ package_name }}.modules.hello.adapters.db import (
     SqlEchoLog,
 )

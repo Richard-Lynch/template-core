@@ -154,11 +154,12 @@ def test_a_module_serves_the_apps_interfaces(tmp_path: Path) -> None:
     [
         (["NAME=Notes"], "snake_case only"),
         (["NAME=class"], "class is reserved"),
+        (["NAME=serve"], "serve is reserved"),
         (["NAME=hello"], "module 'hello' already exists"),
         (["NAME=notes", 'DESCRIPTION=Say "hi".'], "without double quotes"),
         ([], "NAME is required"),
     ],
-    ids=["not-snake-case", "keyword", "exists", "quoted-description", "no-name"],
+    ids=["not-snake-case", "keyword", "serve", "exists", "quoted-description", "no-name"],
 )
 def test_a_bad_request_says_why_and_writes_nothing(
     clean: Path, argv: list[str], message: str
@@ -214,6 +215,7 @@ def test_copier_accepts_exactly_the_names_the_app_contract_does(name: str) -> No
     contract = CONTRACT_NAME.fullmatch(name) is not None
     importable = not keyword.iskeyword(name) and name not in {"true", "false", "none", "type"}
     reserved = name in {"module", "modules", "registry", "test", "tests", "match", "case"}
+    reserved |= name in {"serve", "version"}  # the app's own commands (cli.py)
     assert name_is_valid(name) == (contract and importable and not reserved)
 
 

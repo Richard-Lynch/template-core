@@ -3,12 +3,12 @@
 Each command shares its function name with a route and an MCP tool, and calls the use-case port.
 """
 
-import asyncio
 from typing import Annotated
 
 import typer
 from pydantic import ValidationError
 
+from {{ package_name }}.module import run_command
 from {{ package_name }}.modules.hello.domain.models import (
     DEFAULT_TEXT,
     EchoRequest,
@@ -32,6 +32,6 @@ def build_cli(use_cases: HelloUseCases) -> typer.Typer:
             request = EchoRequest(text=text)
         except ValidationError as error:
             raise typer.BadParameter(error.errors()[0]["msg"], param_hint="--text") from error
-        typer.echo(asyncio.run(use_cases.echo(request)).model_dump_json())
+        typer.echo(run_command(use_cases.echo(request)).model_dump_json())
 
     return cli

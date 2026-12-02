@@ -6,6 +6,9 @@ import pytest
 import typer
 from typer.testing import CliRunner, Result
 
+from {{ package_name }}.cli import (
+    logs_to_stderr,
+)
 from {{ package_name }}.modules.hello.adapters.cli import (
     build_cli,
 )
@@ -26,7 +29,11 @@ STAMPED = "2026-01-02T03:04:05Z"
 def invoke(use_cases: HelloUseCases, *args: str) -> Result:
     """``<app> <module> <args>``: the module's commands, mounted as ``cli.py`` mounts them."""
     app = typer.Typer()
-    app.add_typer(build_cli(use_cases), name="hello")
+    app.add_typer(
+        build_cli(use_cases),
+        name="hello",
+        callback=logs_to_stderr,
+    )
     return CliRunner().invoke(app, ["hello", *args])
 
 
@@ -34,8 +41,8 @@ def invoke(use_cases: HelloUseCases, *args: str) -> Result:
 def test_echo(service: HelloService, args: tuple[str, ...], text: str) -> None:
     result = invoke(service, "echo", *args)
     assert result.exit_code == 0, result.output
-    *_logs, reply = result.stdout.splitlines()  # structlog's default logger prints to stdout too
-    assert json.loads(reply) == {"text": text, "received_at": STAMPED}
+    assert json.loads(result.stdout) == {"text": text, "received_at": STAMPED}  # | jq works
+    assert "echoed" in result.stderr
 
 
 @pytest.mark.parametrize("text", ["", "x" * 101])

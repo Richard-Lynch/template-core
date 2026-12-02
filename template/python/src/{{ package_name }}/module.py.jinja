@@ -3,12 +3,16 @@
 managed by template-core.
 """
 
-import re
-from dataclasses import dataclass
+{% if 'cli' in interfaces %}import asyncio
+{% endif %}import re
+{% if 'cli' in interfaces %}from collections.abc import Coroutine
+{% endif %}from dataclasses import dataclass
 
 {% if 'cli' in interfaces %}import typer
 {% endif %}{% if 'rest' in interfaces %}from fastapi import APIRouter
 {% endif %}{% if 'mcp' in interfaces %}from fastmcp import FastMCP
+{% endif %}{% if 'cli' in interfaces and 'worker' in interfaces %}
+from {{ package_name }}.worker import app as jobs
 {% endif %}
 NAME = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*")
 
@@ -49,3 +53,28 @@ class Module:
         if NAME.fullmatch(self.name) is None:
             msg = f"module name {self.name!r} must be snake_case: {NAME.pattern}"
             raise ValueError(msg)
+{%- if 'cli' in interfaces %}
+
+
+def run_command[T](use_case: Coroutine[object, object, T]) -> T:
+    """Run a module command's use case to its result, as the server runs a request's.
+
+    A command (``adapters/cli.py``) is sync and its use case async: this runs it, in a new loop.
+{%- if 'worker' in interfaces %}
+    The job queue is open while it runs, as ``main.py``'s lifespan keeps it open while serving.
+{%- endif %}
+
+    Returns:
+        The use case's result.
+    """
+{%- if 'worker' in interfaces %}
+
+    async def with_the_queue_open() -> T:
+        async with jobs.open_async():
+            return await use_case
+
+    return asyncio.run(with_the_queue_open())
+{%- else %}
+    return asyncio.run(use_case)
+{%- endif %}
+{%- endif %}
