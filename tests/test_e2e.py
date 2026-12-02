@@ -218,8 +218,13 @@ def test_app(workspace: Path) -> None:
     # (its contract suite against the fake and the adapter, pyrefly, coverage) passes as rendered,
     # and `make test-live` runs only the live tests, which skip saying what to set.
     add_module(workspace, "probe_api", "integration")
+    # A command-only module (#70), as `make module KIND=cli` makes it: registered, gated, and its
+    # command runs from the app's command line.
+    host(workspace, "make", "module", "NAME=probe_ops", "KIND=cli")
+    *_logs, ran = dc.exec("e2e-app", "probe_ops", "run", "--dry-run").strip().splitlines()
+    assert json.loads(ran)["dry_run"] is True
     dc.exec("make", "docs-index")
-    commit(workspace, "add probe_api")
+    commit(workspace, "add probe_api and probe_ops")
     gate(dc)
     live = dc.exec("make", "test-live")
     assert "SKIPPED" in live

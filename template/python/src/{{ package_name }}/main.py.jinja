@@ -43,14 +43,27 @@ class Health(BaseModel):
 
 def build_mcp_server(modules: Sequence[Module]) -> FastMCP:
     """One MCP server: every module's tools mounted under its name (``<module>_<tool>``)."""
+{%- if 'cli' in interfaces %}
+    groups = "\n".join(
+        f"- {module.name}_*: {module.description}"
+        for module in modules
+        if module.mcp is not None  # a command-only module has no tools
+    )
+{%- else %}
     groups = "\n".join(f"- {module.name}_*: {module.description}" for module in modules)
+{%- endif %}
     server = FastMCP(
         name=SERVICE,
         version=__version__,
         instructions=f"Tools are grouped by module:\n{groups}",
     )
     for module in modules:
+{%- if 'cli' in interfaces %}
+        if module.mcp is not None:
+            server.mount(module.mcp, namespace=module.name)
+{%- else %}
         server.mount(module.mcp, namespace=module.name)
+{%- endif %}
     return server
 {%- endif %}
 
@@ -112,7 +125,14 @@ def create_app(
 {%- if 'rest' in interfaces %}
 
     for module in modules:
+{%- if 'cli' in interfaces %}
+        if module.router is not None:  # a command-only module serves no routes
+            app.include_router(
+                module.router, prefix=f"{API_PREFIX}/{module.name}", tags=[module.name]
+            )
+{%- else %}
         app.include_router(module.router, prefix=f"{API_PREFIX}/{module.name}", tags=[module.name])
+{%- endif %}
 {%- endif %}
 {%- if 'mcp' in interfaces %}
 
