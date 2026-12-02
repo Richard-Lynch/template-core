@@ -40,6 +40,19 @@ def leftovers(folder: Path) -> dict[str, list[str]]:
     }
 
 
+def service_logs(folder: Path, service: str, tail: int = 80) -> str:
+    """The last ``tail`` log lines of ``folder``'s compose ``service``, for a failure message."""
+    project = f"label=com.docker.compose.project={project_name(folder)}"
+    ids = docker("ps", "--all", "--quiet", "--filter", project, "--filter",
+                 f"label=com.docker.compose.service={service}")  # fmt: skip
+    if not ids:
+        return f"(no {service} container)"
+    found = subprocess.run(
+        ["docker", "logs", "--tail", str(tail), ids[0]], capture_output=True, text=True, check=False
+    )
+    return found.stdout + found.stderr
+
+
 def assert_cleaned(folder: Path) -> None:
     """No container, volume or image made for ``folder`` is left in Docker."""
     left = {kind: ids for kind, ids in leftovers(folder).items() if ids}
