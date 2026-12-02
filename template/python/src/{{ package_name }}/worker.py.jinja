@@ -12,6 +12,8 @@ import importlib
 import importlib.util
 import pkgutil
 import sys
+import time
+from collections.abc import Awaitable, Callable
 
 import procrastinate
 
@@ -45,9 +47,18 @@ def add_module_tasks(worker: procrastinate.App) -> list[str]:
     return found
 
 
-PING_TIMEOUT_S = 30.0
+PING_TIMEOUT_S = 30.0  # for the ping job, once a worker is alive
+# For the queue's tables and a live worker: the compose worker waits for `make setup`, and
+# watchfiles restarts it after each change under src/.
+READY_TIMEOUT_S = 120.0
 QUEUE_POLL_S = 2.0
 DONE = frozenset({"succeeded", "failed", "cancelled", "aborted"})
+# A worker heartbeats every 10s and counts as stalled after 30s (procrastinate's defaults).
+STALLED_S = 30.0
+LIVE_WORKERS = """
+SELECT count(*) AS live FROM procrastinate_workers
+WHERE last_heartbeat > now() - make_interval(secs => %(seconds)s)
+"""
 
 
 @app.task(name="ping", queue="smoke")
@@ -60,22 +71,63 @@ async def ping() -> str:
     return "pong"
 
 
-async def ping_a_worker(timeout_s: float = PING_TIMEOUT_S, poll_s: float = 0.5) -> str:
-    """Defer ``ping`` and wait for a running worker to finish it.
+async def has_a_live_worker() -> bool:
+    """Whether a worker is registered and heartbeating (in ``procrastinate_workers``)."""
+    row = await app.connector.execute_query_one_async(LIVE_WORKERS, seconds=STALLED_S)
+    return int(row["live"]) > 0
+
+
+async def until(
+    ready: Callable[[], Awaitable[bool]], missing: str, deadline: float, poll_s: float
+) -> None:
+    """Poll ``ready`` until it is true.
+
+    Raises:
+        TimeoutError: still not ready at ``deadline`` (``time.monotonic``); says what is missing.
+    """
+    while not await ready():
+        if time.monotonic() > deadline:
+            raise TimeoutError(missing)
+        await asyncio.sleep(poll_s)
+
+
+async def ping_a_worker(
+    timeout_s: float = PING_TIMEOUT_S, poll_s: float = 0.5, ready_s: float = READY_TIMEOUT_S
+) -> str:
+    """Once the queue's tables exist and a worker is alive, defer ``ping`` and wait for it.
+
+    Each step has its own explicit deadline, so a slow start says which step is missing instead
+    of a job deferred too early timing out.
 
     Returns:
         The job's final status (``succeeded`` when a worker ran it).
 
     Raises:
-        TimeoutError: no worker finished it within ``timeout_s``.
+        TimeoutError: a step did not happen in time; the message says which.
     """
-    async with asyncio.timeout(timeout_s):
-        job_id = await ping.defer_async()
-        while True:
-            (job,) = await app.job_manager.list_jobs_async(id=job_id)
-            if job.status in DONE:
-                return job.status
-            await asyncio.sleep(poll_s)
+    ready = time.monotonic() + ready_s
+    await until(
+        app.job_manager.check_connection_async,
+        f"the queue's tables are missing after {ready_s:.0f}s: run `make db-migrate`",
+        ready,
+        poll_s,
+    )
+    await until(
+        has_a_live_worker,
+        f"no worker is running after {ready_s:.0f}s: see `docker compose logs worker`",
+        ready,
+        poll_s,
+    )
+    job_id = await ping.defer_async()
+    done = time.monotonic() + timeout_s
+    while True:
+        (job,) = await app.job_manager.list_jobs_async(id=job_id)
+        if job.status in DONE:
+            return job.status
+        if time.monotonic() > done:
+            msg = f"the ping job is still {job.status} after {timeout_s:.0f}s with a worker running"
+            raise TimeoutError(msg)
+        await asyncio.sleep(poll_s)
 
 
 add_module_tasks(app)
@@ -100,7 +152,11 @@ async def run(*, check: bool = False) -> int:
             await wait_for_the_queue()
             await app.run_worker_async(install_signal_handlers=True)
             return 0
-        status = await ping_a_worker()
+        try:
+            status = await ping_a_worker()
+        except TimeoutError as error:
+            print(f"ping: {error}", file=sys.stderr)  # ruff: ignore[print] the command's output
+            return 1
         print(f"ping: {status}")  # ruff: ignore[print] the command's output
         return 0 if status == "succeeded" else 1
 

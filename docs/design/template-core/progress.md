@@ -5,6 +5,14 @@ machine); `make e2e` 4 passed; CI (check, audit, e2e) green. Decisions: DECISION
 Deviations in detail: plan.md §0 "Build deviations"; TODOs: plan.md §11 "Progress".
 
 
+
+## #74 `make worker-ping` readiness (`fix/worker-ping-readiness`)
+
+- The ping deferred its job straight away under one 30s `asyncio.timeout`: a worker still waiting
+  for `make setup`, or restarted by watchfiles, made it time out as a `CancelledError`.
+- Now each step has its own explicit deadline and message: the queue's tables
+  (`check_connection`), then a live worker (a `procrastinate_workers` heartbeat within 30s), then
+  the job itself. Only then is ping deferred; a missing step prints `ping: <what is missing>`.
 ## #70 the `cli` module kind (D131; `feat/cli-kind` on `feat/module-cli`, worktree `~/code/template-core-clikind`)
 
 - `python/scaffold/cli/`: domain (`RunReport`), `ports/inbound.py`, `application/service.py`

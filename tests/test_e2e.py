@@ -18,7 +18,14 @@ from pathlib import Path
 
 import pytest
 
-from tests.kit.docker import CI_ENV, Devcontainer, assert_cleaned, host, host_env
+from tests.kit.docker import (
+    CI_ENV,
+    Devcontainer,
+    assert_cleaned,
+    host,
+    host_env,
+    service_logs,
+)
 from tests.kit.gate import WARNING, assert_no_diff, assert_warning_free
 from tests.kit.render import TemplateRepo, add_module, commit, git, render, update
 
@@ -168,7 +175,11 @@ def test_app(workspace: Path) -> None:
     gate(dc)
 
     # The compose worker (from dev's venv, after `make setup`) runs a deferred job.
-    assert "ping: succeeded" in dc.exec("make", "worker-ping")
+    try:
+        pinged = dc.exec("make", "worker-ping")
+    except pytest.fail.Exception as failed:  # say why: the worker's own log (#74)
+        pytest.fail(f"{failed}\nworker log:\n{service_logs(workspace, 'worker')}")
+    assert "ping: succeeded" in pinged
 
     # CI's smoke job: docker-outside-of-docker builds the prod image (python/Dockerfile).
     smoke = dc.exec("make", "smoke")
