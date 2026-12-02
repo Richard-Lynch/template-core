@@ -312,6 +312,10 @@ def test_a_bridged_command_whose_status_never_arrives_fails(
 # --- .githooks ------------------------------------------------------------------------------------
 
 FAKE_DEV = "import sys\nfrom pathlib import Path\nprint(Path(__file__).resolve(), *sys.argv[1:])\n"
+# pre-push's stdin: one `<local ref> <local sha> <remote ref> <remote sha>` line per ref.
+ZERO = "0" * 40
+PUSH = f"refs/heads/main {'a' * 40} refs/heads/main {'b' * 40}\n"
+DELETE = f"(delete) {ZERO} refs/heads/old {'c' * 40}\n"
 
 
 @pytest.mark.parametrize("hook", ["pre-commit", "pre-push"])
@@ -327,6 +331,7 @@ def test_a_hook_bridges_into_the_checkout_git_runs_it_in_not_its_own(
     result = subprocess.run(
         [sys.executable, str(script), "origin"],
         cwd=worktree,
+        input=PUSH if hook == "pre-push" else "",
         capture_output=True,
         text=True,
         check=True,
@@ -337,6 +342,22 @@ def test_a_hook_bridges_into_the_checkout_git_runs_it_in_not_its_own(
     assert f"--hook-dir={worktree.resolve() / '.githooks'}" in argv
     assert f"--hook-type={hook}" in argv
     assert argv[-2:] == ["--", "origin"]
+
+
+@pytest.mark.parametrize("refs", [DELETE, DELETE * 2, ""])
+def test_a_delete_only_push_never_starts_the_devcontainer(tmp_path: Path, refs: str) -> None:
+    """#62: `git push --delete` pushes nothing to check: pre-push must not bridge (dev.py up)."""
+    (tmp_path / "tools").mkdir()
+    (tmp_path / "tools" / "dev.py").write_text("import sys\nsys.exit('bridged')\n")
+    result = subprocess.run(
+        [sys.executable, str(TEMPLATE / "template" / ".githooks" / "pre-push"), "origin"],
+        cwd=tmp_path,
+        input=refs,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
 
 
 def test_a_hook_outside_a_checkout_fails_loudly(tmp_path: Path) -> None:
@@ -369,12 +390,19 @@ except dev.DevError as error:
 FAKE_PREK = "#!/bin/sh\ncat\nexit 5\n"
 
 
-@pytest.mark.parametrize("hook", ["pre-commit", "pre-push"])
+@pytest.mark.parametrize(
+    ("hook", "refs"),
+    [("pre-commit", None), ("pre-push", PUSH), ("pre-push", DELETE + PUSH)],
+    ids=["pre-commit", "pre-push", "pre-push-mixed"],
+)
 @pytest.mark.parametrize("mode", ["", "cut"])
-def test_a_hook_fails_when_its_bridged_status_is_lost(tmp_path: Path, hook: str, mode: str) -> None:
+def test_a_hook_fails_when_its_bridged_status_is_lost(
+    tmp_path: Path, hook: str, refs: str | None, mode: str
+) -> None:
     """#50: git hands pre-commit /dev/null and pre-push its refs, then EOF; through socat the
     stream is cut and `devcontainer exec` exits 0. The hook must fail, not pass unchecked; and when
-    the stream is whole, prek's own status and pre-push's refs go through."""
+    the stream is whole, prek's own status and pre-push's refs go through. A push that deletes a
+    ref and updates another still bridges (#62)."""
     checkout, bin_dir = tmp_path / "checkout", tmp_path / "bin"
     (checkout / "tools").mkdir(parents=True)
     bin_dir.mkdir()
@@ -386,7 +414,6 @@ def test_a_hook_fails_when_its_bridged_status_is_lost(tmp_path: Path, hook: str,
     (bin_dir / "prek").chmod(0o755)
     env = {k: v for k, v in os.environ.items() if k != "IN_DEVCONTAINER"}
     env |= {"FAKE_CLI_MODE": mode, "PATH": f"{bin_dir}:{env['PATH']}"}
-    refs = "refs/heads/main abc refs/heads/main def\n" if hook == "pre-push" else None
     result = subprocess.run(
         [sys.executable, str(TEMPLATE / "template" / ".githooks" / hook), "origin"],
         cwd=checkout,
