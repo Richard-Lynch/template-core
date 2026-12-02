@@ -64,9 +64,9 @@ serve: ## python: dev server with reload (REST /api, OpenAPI /docs, MCP /mcp); `
 smoke: ## python: build the prod image (python/Dockerfile), start it, probe it, remove it
 	dk python smoke
 
-module: ## python: add a module (MODULE.md, interfaces, tests; registered): NAME=notes [DESCRIPTION="Search notes."]{% if 'db' in stacks %} [DB=1: with a repository]{% endif %}
-	$(if $(value NAME),,$(error NAME is required, e.g. make module NAME=notes))
-	dk module new "$$MODULE_NAME" $(if $(value DESCRIPTION),--description "$$MODULE_DESCRIPTION"){% if 'db' in stacks %}$(if $(DB), --db){% else %}$(if $(DB),$(error DB=1 needs the db stack: make add-stack STACK=db)){% endif %}
+module: ## python: add a module of a kind (`make module` alone lists them): NAME=notes [KIND=feature] [STACK=python] [DESCRIPTION="Search notes."]{% if 'db' in stacks %} [DB=1: with a repository]{% endif %}
+	$(if $(value NAME),,@dk module kinds; echo 'NAME is required, e.g. make module NAME=notes [KIND=integration]' >&2; exit 2)
+	dk module new "$$MODULE_NAME" --kind $(or $(KIND),feature) $(if $(STACK),--stack $(STACK)) $(if $(value DESCRIPTION),--description "$$MODULE_DESCRIPTION") $(if $(DB),--db) $(if $(WORKER),--worker)
 	dk docs index
 # Through the environment, verbatim: $(value) keeps make from expanding a $ in them, and the shell
 # expands them inside double quotes once, as data.

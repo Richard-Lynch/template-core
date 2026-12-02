@@ -1,7 +1,7 @@
 """Keep this repo's derived files in step with their sources. tests/test_repo.py fails until then.
 
 - The files this repo shares with every generated repo, copied from a fresh render (D38).
-- The `hello` example of template/python/, which is python/scaffold/module rendered as `make module
+- The `hello` example of template/python/, which is python/scaffold/feature rendered as `make module
   NAME=hello` would (D64): the module template is the one source, exercised by every render. Its
   `interfaces` and `db` conditionals pass through unrendered, as the repo template's own Jinja (`db`
   as `'db' in stacks`), so hello follows each repo's answers exactly as a module made by `make
@@ -41,7 +41,7 @@ SHARED = (
 )
 ANSWERS = {"project_name": "template-core", "kind": "library"}
 
-SCAFFOLD = ROOT / "template" / "python" / "scaffold" / "module"
+SCAFFOLD = ROOT / "template" / "python" / "scaffold" / "feature"
 HELLO = {
     "name": "hello",
     "description": "A hello-world module: replace its echo tool with your own.",
@@ -117,7 +117,12 @@ def render_scaffold(
         run_copy(
             str(source),
             dst,
-            data={**data, "interfaces": interfaces, "db": db},
+            data={
+                **data,
+                "interfaces": interfaces,
+                "db": db,
+                "stacks": ["python", "db"] if db else ["python"],
+            },
             defaults=True,
             quiet=True,
         )

@@ -210,7 +210,7 @@ docs/   PURPOSE.md (committed; project-owned except docs/template/)
 logs/   PURPOSE.md (the only tracked file; agent session output)
 data/   PURPOSE.md (the only tracked file; local datasets, exports, large fixtures)
 python/ PURPOSE.md stack.mk pyproject.toml uv.lock .python-version ruff.base.toml ruff.toml .importlinter
-        .pre-commit-config.yaml Dockerfile src/<pkg>/ tests/ scaffold/module/
+        .pre-commit-config.yaml Dockerfile src/<pkg>/ tests/ scaffold/feature/
 db/     PURPOSE.md stack.mk compose.yaml
 ```
 

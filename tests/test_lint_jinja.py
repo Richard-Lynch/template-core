@@ -6,7 +6,7 @@ import pytest
 
 from tools.lint_jinja import lint
 
-# A nested copier template in its own dialect, as scaffold/module is (D64).
+# A nested copier template in its own dialect, as scaffold/feature is (D64).
 NESTED = {
     "m/copier.yml": (
         "_templates_suffix: .tmpl\n_envops:\n"

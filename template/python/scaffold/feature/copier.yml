@@ -1,9 +1,11 @@
-# managed by template-core: the module template `make module` renders (D64). A copier
+# managed by template-core: the `feature` module kind, the one `make module` renders by default
+# (D64, D120). A copier
 # template like the one this repo came from, with [[ ]] / [% %] delimiters and a .tmpl suffix so the
 # repo template copies it verbatim. One-shot: no answers file, the module is this repo's code after.
 # The repo template's `_exclude` patterns are anchored, so this copier.yml ships (tested).
 # Imports naming [[ package_name ]] are parenthesized with a trailing comma: the seeded hello module
 # is this template rendered (D64) and must stay formatted for any package name.
+# summary: a use case served over the app's interfaces (REST, MCP), with tests; DB=1 adds a repository
 _min_copier_version: "9.19"
 _templates_suffix: .tmpl
 _envops:
@@ -67,10 +69,24 @@ interfaces:
   validator: >-
     [% if 'rest' not in interfaces and 'mcp' not in interfaces %]an app serves rest, mcp or
     both[% endif %]
+stacks:
+  type: yaml
+  help: The repo's stacks (`dk module new` passes its answer)
+  default: []
+  when: false
 db:
   type: bool
-  help: With a repository on the db stack's Postgres (`make module` passes it when db is a stack)
+  help: With a repository on the db stack's Postgres (`make module DB=1`)
   default: false
+  validator: >-
+    [% if db and 'db' not in stacks %]DB=1 needs the db stack: make add-stack STACK=db[% endif %]
+worker:
+  type: bool
+  help: With background tasks (`make module WORKER=1`, the worker interface; they write through the
+    module's repository)
+  default: false
+  validator: >-
+    [% if worker and not db %]WORKER=1 needs DB=1[% endif %]
 owner:
   type: str
   help: MODULE.md owner (template only for the template's own example)

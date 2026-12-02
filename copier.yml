@@ -4,7 +4,7 @@
 # their layer and are included, core first.
 # Keep the template free of _tasks, _migrations and _jinja_extensions (D23): the Mend-hosted
 # Renovate app can then run `copier update` without --trust.
-_min_copier_version: "9.19" # = the devcontainer image's copier; python/scaffold/module needs the same
+_min_copier_version: "9.19" # = the devcontainer image's copier; python/scaffold/feature needs the same
 _subdirectory: template
 
 # Every pattern is anchored with `/` (gitignore matching: an unanchored `README.md` would hit every
@@ -63,7 +63,7 @@ _exclude:
   - "{% if not has_docs %}/python/docs{% endif %}"
   - "{% if 'python' not in stacks or not has_docs %}/.github/workflows/docs.yml{% endif %}"
   # python: the hello example, owned while python_example is on (S9); its interface files follow
-  # the module template's own `_exclude` (python/scaffold/module/copier.yml)
+  # the module template's own `_exclude` (python/scaffold/feature/copier.yml)
   - "{% if not python_example %}/python/src/{{ package_name }}/modules/hello{% endif %}"
   - "{% if not python_example %}/python/tests/modules/hello{% endif %}"
   - "{% if 'rest' not in interfaces %}/python/src/{{ package_name }}/modules/hello/adapters/rest.py{% endif %}"
