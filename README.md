@@ -48,7 +48,7 @@ Questions (asked once, stored in `.copier-answers.yml`; each layer's live in its
 | Q4  | `package_name`   | python | `project_name` snake_case | import name, `python/src/<package_name>/`                                                         |
 | Q5  | `kind`           | python | `app`                     | `app`: FastAPI service of modules, one pinned Python, prod image. `library`: SPEC 0 window, PyPI  |
 | Q6  | `python_version` | python | `3.14`                    | apps only                                                                                         |
-| Q7  | `interfaces`     | python | `rest`, `mcp`             | apps: how each module is served (REST under `/api/<module>`, MCP at `/mcp`), `cli` (Typer), and `worker` (procrastinate jobs; needs `db`) |
+| Q7  | `interfaces`     | python | `rest`, `mcp`             | apps: how each module is served (REST under `/api/<module>`, MCP at `/mcp`), `cli` (Typer: `<app> <module> <command>`), and `worker` (procrastinate jobs; needs `db`) |
 | Q8  | `features`       | python | none                      | `data`: Polars + DuckDB, with seed code and tests                                                 |
 | Q9  | `has_docs`       | python | `true` for libraries      | Zensical site (`python/docs/`), strict build in the gate, mike-versioned deploy                   |
 | Q10 | `python_example` | python | `true`                    | apps: the `hello` module, owned while on; `make example-off` removes it (and its registry lines)  |
@@ -125,7 +125,7 @@ plugin in [cc-marketplace](https://github.com/Richard-Lynch/cc-marketplace).
 | ID | Lifecycle | Runs in | Target | How | Verifies | Skill |
 | --- | --- | --- | --- | --- | --- | --- |
 | L1 | Create a repo | a generated repo | `make bootstrap` | `uvx copier copy gh:Richard-Lynch/template-core <dir>` (the one raw command, OD-8), then `make bootstrap` in it | one commit, pushed to a new GitHub repo, settings applied, first CI run green | `cc-marketplace:new-repo` |
-| L2 | Add a module | a generated repo | `make module` | `make module NAME=<name> [KIND=feature] [DESCRIPTION=...]` (`make module` alone lists the kinds): a feature's domain, ports, application and adapters with tests | MODULE.md valid, the module registered, the gate passes | `template-module` |
+| L2 | Add a module | a generated repo | `make module` | `make module NAME=<name> [KIND=feature] [DESCRIPTION=...]` (`make module` alone lists the kinds): a feature's domain, ports, application and an adapter per interface (REST, MCP, CLI: `<app> <module> <command>`) with tests | MODULE.md valid, the module registered, the gate passes | `template-module` |
 | L3 | Add a stack | a generated repo | `make add-stack` | `make add-stack STACK=<stack>` on a clean tree, commit; the next host `make` rebuilds the devcontainer | the stack's directory and seeds arrive; every other path is unchanged but the shared ones; the gate passes | `template-stack` |
 | L4 | Take a template release | a generated repo | `make update` `make drift` | merge Renovate's copier PR, or `make update [VERSION=vX.Y.Z]`; `make drift` says whether one is waiting | `_commit` is the new tag, no conflicts, the gate passes | `template-update` |
 | L5 | Release a tool repo to every downstream repo | each tool repo (devkit-core, workflows-python, config-renovate) | `make release` | `make release VERSION=vX.Y.Z` in the tool repo; template-core's Renovate opens the pin PR | Renovate PRs bump its pin in template-core, then (after a template release) in every repo; each CI passes | `release` |

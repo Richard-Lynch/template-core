@@ -5,7 +5,7 @@
 # The repo template's `_exclude` patterns are anchored, so this copier.yml ships (tested).
 # Imports naming [[ package_name ]] are parenthesized with a trailing comma: the seeded hello module
 # is this template rendered (D64) and must stay formatted for any package name.
-# summary: a use case served over the app's interfaces (REST, MCP), with tests; DB=1 adds a repository
+# summary: a use case served over the app's interfaces (REST, MCP, CLI), with tests; DB=1 adds a repository
 _min_copier_version: "9.19"
 _templates_suffix: .tmpl
 _envops:
@@ -17,7 +17,7 @@ _envops:
   comment_end_string: "#]"
   keep_trailing_newline: true
 # A module serves the app's interfaces: `dk module new` passes the app's `interfaces` answer, and
-# only rest and mcp have module adapters. hello's files in the repo template follow the same rules
+# rest, mcp and cli have module adapters. hello's files in the repo template follow the same rules
 # (copier.yml at template-core's root).
 _exclude:
   - copier.yml
@@ -26,6 +26,8 @@ _exclude:
   - "[% if 'rest' not in interfaces %]tests/modules/*/test_rest.py[% endif %]"
   - "[% if 'mcp' not in interfaces %]src/*/modules/*/adapters/mcp.py[% endif %]"
   - "[% if 'mcp' not in interfaces %]tests/modules/*/test_mcp.py[% endif %]"
+  - "[% if 'cli' not in interfaces %]src/*/modules/*/adapters/cli.py[% endif %]"
+  - "[% if 'cli' not in interfaces %]tests/modules/*/test_cli.py[% endif %]"
   # A repository (`dk module new --db`, which `make module` passes with the db stack on).
   - "[% if not db %]src/*/modules/*/adapters/db.py[% endif %]"
   - "[% if not db %]tests/modules/*/test_db.py[% endif %]"
@@ -35,14 +37,15 @@ _exclude:
 
 name:
   type: str
-  help: Module name (snake_case); also its URL segment /api/<name> and MCP tool prefix <name>_
+  help: Module name (snake_case); also /api/<name>, MCP prefix <name>_ and command <app> <name>
   validator: >-
     [% if not (name | regex_search('^[a-z][a-z0-9]*(_[a-z0-9]+)*$')) %]snake_case only, e.g. notes
     [%- elif name in ['and', 'as', 'assert', 'async', 'await', 'break', 'case', 'class',
     'continue', 'def', 'del', 'elif', 'else', 'except', 'false', 'finally', 'for', 'from',
     'global', 'if', 'import', 'in', 'is', 'lambda', 'match', 'none', 'nonlocal', 'not', 'or',
     'pass', 'raise', 'return', 'true', 'try', 'type', 'while', 'with', 'yield', 'modules',
-    'module', 'registry', 'test', 'tests'] %][[ name ]] is reserved[% endif %]
+    'module', 'registry', 'test', 'tests', 'serve', 'version'] %][[ name ]] is reserved[%
+    endif %]
 # Derived spellings, never asked; before `description`, whose default uses `title`.
 Name:
   type: str
@@ -66,7 +69,7 @@ package_name:
     [% if not (package_name | regex_search('^[a-z][a-z0-9_]+$')) %]snake_case only[% endif %]
 interfaces:
   type: yaml
-  help: The app's interfaces (`dk module new` passes its answer); the module serves rest and mcp
+  help: The app's interfaces (`dk module new` passes its answer); the module serves rest, mcp and cli
   default: [rest, mcp]
   when: false
   validator: >-

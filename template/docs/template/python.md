@@ -106,6 +106,15 @@ import-linter enforces domain < ports < application < adapters and a framework-f
 application; `make deps` enforces `depends_on` and "through ports". Adapters take the inbound
 port, never the service: `module.py` wires the service to them.
 
+A feature module has an adapter per interface the app serves: `rest.py` (routes under
+`/api/<module>`), `mcp.py` (tools `<module>_<tool>`) and, with `cli`, `cli.py`: a Typer sub-app
+(D18 style: `Annotated` options, keyword-only flags) whose commands the app's command line mounts
+as `<app> <module> <command>`, found by `cli.py` through `registry.build_modules()` (no markers).
+A command runs the async use case with `run_command` (the owned `module.py`: a new event loop,
+with the job queue open in a worker app) and prints its result as JSON, alone on
+stdout (module commands log to stderr, so `<app> <module> <command> | jq` works); its tests use
+Typer's `CliRunner` against the module's fakes (`tests/modules/<module>/test_cli.py`).
+
 ## Integrations (talking to another system)
 
 An integration is a module of its own kind, `python/scaffold/integration/` (`make module

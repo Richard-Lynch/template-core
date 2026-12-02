@@ -4,10 +4,20 @@ Seeded by template-core: yours.
 """
 
 import pytest
+import structlog
+import typer
+{%- if 'rest' in interfaces %}
+from fastapi import APIRouter
+{%- endif %}
+{%- if 'mcp' in interfaces %}
+from fastmcp import FastMCP
+{%- endif %}
 from typer.testing import CliRunner
 
 from {{ package_name }} import __version__
-from {{ package_name }}.cli import app
+from {{ package_name }}.cli import app, mount
+from {{ package_name }}.module import Module
+from {{ package_name }}.registry import build_modules
 
 runner = CliRunner()
 
@@ -34,3 +44,39 @@ def test_serve_runs_uvicorn_with_the_options(monkeypatch: pytest.MonkeyPatch) ->
             {"host": "127.0.0.1", "port": 9000, "reload": True, "reload_dirs": ["src"]},
         )
     ]
+
+
+def test_every_module_is_mounted_under_its_name() -> None:
+    """`<app> <module> <command>`: each registered module's commands, from ``build_modules()``."""
+    commands = typer.main.get_group(app).commands
+    for module in build_modules():
+        assert module.name in commands
+        assert commands[module.name].help == module.description
+
+
+def test_module_commands_log_to_stderr_and_print_only_their_result() -> None:
+    """`<app> <module> <command> | jq` works: logs go to stderr, the result alone to stdout."""
+    commands = typer.Typer()
+
+    @commands.command()
+    def emit() -> None:
+        structlog.get_logger().info("emitted")
+        typer.echo('{"ok": true}')
+
+    cli = typer.Typer()
+    probe = Module(
+        name="probe",
+        description="d",
+        cli=commands,
+{%- if 'rest' in interfaces %}
+        router=APIRouter(),
+{%- endif %}
+{%- if 'mcp' in interfaces %}
+        mcp=FastMCP(name="m"),
+{%- endif %}
+    )
+    mount(cli, [probe])
+    result = runner.invoke(cli, ["probe", "emit"])
+    assert result.exit_code == 0, result.output
+    assert result.stdout == '{"ok": true}\n'
+    assert "emitted" in result.stderr

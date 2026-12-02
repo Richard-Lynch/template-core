@@ -8,6 +8,13 @@ from {{ package_name }}.modules.common.adapters.clock import (
 from {{ package_name }}.modules.common.adapters.db import (
     sessions,
 )
+{%- endif %}
+{%- if 'cli' in interfaces %}
+from {{ package_name }}.modules.hello.adapters.cli import (
+    build_cli,
+)
+{%- endif %}
+{%- if 'db' in stacks and not 'worker' in interfaces %}
 from {{ package_name }}.modules.hello.adapters.db import (
     SqlEchoLog,
 )
@@ -46,5 +53,8 @@ def build_module() -> Module:
 {%- endif %}
 {%- if 'mcp' in interfaces %}
         mcp=build_mcp_server(service),
+{%- endif %}
+{%- if 'cli' in interfaces %}
+        cli=build_cli(service),
 {%- endif %}
     )

@@ -177,6 +177,11 @@ def test_app(workspace: Path) -> None:
 
     check_mcp_bridge(workspace)
 
+    # The cli interface (#69): the app's command line mounts each module's commands by discovery,
+    # `<app> <module> <command>`; hello's echo goes through its service to Postgres and back.
+    *_logs, echoed = dc.exec("e2e-app", "hello", "echo", "--text", "Ada").strip().splitlines()
+    assert json.loads(echoed)["text"] == "Ada"
+
     # `make` on the host runs the target in the devcontainer; `make urls` finds the published ports.
     assert "the gate: everything CI checks" in host(workspace, "make")  # `make` alone = help
     assert re.search(r"app \(REST .*\): http://127\.0\.0\.1:\d+", host(workspace, "make", "urls"))

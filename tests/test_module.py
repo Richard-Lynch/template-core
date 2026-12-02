@@ -133,15 +133,19 @@ def test_deps_sync_records_what_a_module_imports(clean: Path) -> None:
 
 
 def test_a_module_serves_the_apps_interfaces(tmp_path: Path) -> None:
-    """dk passes the app's `interfaces` (cli included): a rest-only app gets no MCP adapter."""
+    """dk passes the app's `interfaces`: a rest and cli app gets no MCP adapter, and a cli one (#69)
+    that the app's command line mounts as `<app> probe_notes echo`."""
     out = render(tmp_path / "demo-proj", kind="app", interfaces=["rest", "cli"])
     commit(out, "rendered")
     added = make(out, "module", "NAME=probe_notes")
     assert added.returncode == 0, added.stdout + added.stderr
     module = out / "python" / "src" / PACKAGE / "modules" / "probe_notes"
     assert (module / "adapters" / "rest.py").is_file()
+    assert (module / "adapters" / "cli.py").is_file()
+    assert (out / "python" / "tests" / "modules" / "probe_notes" / "test_cli.py").is_file()
     assert not (module / "adapters" / "mcp.py").exists()
-    assert "interfaces: [rest]" in (module / "MODULE.md").read_text()
+    assert "cli=build_cli(service)," in (module / "module.py").read_text()
+    assert "interfaces: [rest, cli]" in (module / "MODULE.md").read_text()
     assert_lint_clean(out)
 
 
@@ -150,11 +154,12 @@ def test_a_module_serves_the_apps_interfaces(tmp_path: Path) -> None:
     [
         (["NAME=Notes"], "snake_case only"),
         (["NAME=class"], "class is reserved"),
+        (["NAME=serve"], "serve is reserved"),
         (["NAME=hello"], "module 'hello' already exists"),
         (["NAME=notes", 'DESCRIPTION=Say "hi".'], "without double quotes"),
         ([], "NAME is required"),
     ],
-    ids=["not-snake-case", "keyword", "exists", "quoted-description", "no-name"],
+    ids=["not-snake-case", "keyword", "serve", "exists", "quoted-description", "no-name"],
 )
 def test_a_bad_request_says_why_and_writes_nothing(
     clean: Path, argv: list[str], message: str
@@ -210,6 +215,7 @@ def test_copier_accepts_exactly_the_names_the_app_contract_does(name: str) -> No
     contract = CONTRACT_NAME.fullmatch(name) is not None
     importable = not keyword.iskeyword(name) and name not in {"true", "false", "none", "type"}
     reserved = name in {"module", "modules", "registry", "test", "tests", "match", "case"}
+    reserved |= name in {"serve", "version"}  # the app's own commands (cli.py)
     assert name_is_valid(name) == (contract and importable and not reserved)
 
 

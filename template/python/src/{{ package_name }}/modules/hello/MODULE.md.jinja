@@ -6,7 +6,7 @@ summary: "A hello-world module: replace its echo tool with your own."
 owner: template
 status: example
 depends_on: []
-interfaces: {{ '[' ~ (interfaces | select('in', ['rest', 'mcp']) | join(', ')) ~ ']' }}
+interfaces: {{ '[' ~ (interfaces | select('in', ['rest', 'mcp', 'cli']) | join(', ')) ~ ']' }}
 ---
 
 # Hello

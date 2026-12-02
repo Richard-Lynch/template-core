@@ -64,6 +64,8 @@ def test_the_hello_example_is_the_module_template_rendered() -> None:
         (["mcp"], True),
         (["rest", "mcp", "worker"], True),
         (["mcp", "worker"], True),
+        (["rest", "mcp", "cli"], True),
+        (["rest", "mcp", "cli", "worker"], True),
     ],
     ids=lambda value: "-".join(value) if isinstance(value, list) else f"db={value}",
 )

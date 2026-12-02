@@ -20,6 +20,15 @@ is cut; until then the design is [docs/design/template-core/](docs/design/templa
   `common/adapters/http.py` and `tests/modules/common/test_http.py`; they still pass the gate beside
   the owned copy (tested). Nothing to do. To keep one copy, switch your imports to
   `<package>.outbound.http` and delete those two files.
+- **Module commands** (D130, #69): with `cli` in `interfaces`, a feature module has
+  `adapters/cli.py`, a Typer sub-app the app's `cli.py` mounts as `<app> <module> <command>`
+  (hello: `<app> hello echo --text Ada`). The owned `module.py` gains a `cli` field, so **an app
+  with `cli` must act**: the seeded `cli.py` is never overwritten, so copy its `mount(app,
+  build_modules())`, its `mount` and `logs_to_stderr` from the template's
+  `template/python/src/{{ package_name }}/cli.py.jinja` (and the seeded `tests/test_cli.py`'s new
+  test); give each of your modules' `build_module()` a
+  `cli=` (a `build_cli` like hello's, or `typer.Typer()` for none yet); and pass `cli=typer.Typer()`
+  in the seeded `tests/test_app.py`'s `a_module`. An app without `cli` has nothing to do.
 - **Host targets in project.mk** (D119): `HOST_TARGETS += x` there now runs `x` on the host; keep
   the devcontainer targets inside project.mk's `ifeq ($(IN_DEVCONTAINER),1)`.
 
