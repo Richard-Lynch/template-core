@@ -140,6 +140,8 @@ plugin in [cc-marketplace](https://github.com/Richard-Lynch/cc-marketplace).
 | L11 | Maintain module dependencies | a generated repo | `make deps` `make deps-sync` | `make deps` shows declared and actual imports; `make deps-sync [MODULE=]` is the only writer of depends_on | each MODULE.md's depends_on matches its imports; the import rules pass | `template-deps` |
 | L12 | Keep the docs valid | a generated repo | `make docs-index` `make lint` | edit the frontmatter, `make docs-index`; `make lint` runs `dk docs check` | REPO.md, every PURPOSE.md and MODULE.md match their schemas; REPO.md's index is fresh | `template-docs` |
 | L13 | Database migrations | a generated repo | `make db-revision` `make db-migrate` `make db-downgrade` `make db-reset` | change the rows, `make db-revision MSG=...`, read it, commit; `make db-migrate` applies every head | a revision on the project's branch for the rows' changes; `alembic check` and the migrations' round trip pass in the gate | `template-db-migrations` |
+| L14 | Report template friction | a generated repo | `make template-why` `make friction` | `make template-why FILE=<path>`; draft in logs/, `make friction FILE=<draft> ARGS=--dry-run`, then without it once the user agrees | the problem is the template's (owned or seeded path, dk, bridge, CI, preset); one deduped friction issue on template-core carries the repo's facts | `template-friction` |
+| L15 | Triage template friction | template-core | `make friction-triage` | `make friction-triage` groups open `friction` issues by layer and path; fix in a PR that says `Fixes #n`; `make release` comments the version on them | every open friction issue is grouped with the others of its cause into a fix; the release that fixes it is commented on it | `template-triage` |
 <!-- lifecycles:end -->
 
 ## Change the template
@@ -190,7 +192,7 @@ tests/                test_template (every combination), test_contracts, test_up
                       test_tools (dev.py), test_bridge, test_repo (dogfood), test_tiers, test_e2e
 lifecycles.toml       every lifecycle L1-L12 (a layer adds rows in template/<layer>/lifecycles.toml)
 tools/                dev.py (shared with generated repos), render.py, lint_jinja.py, dogfood.py,
-                      lifecycles.py (the lifecycle docs), release.py (`make release`)
+                      lifecycles.py (the lifecycle docs), triage.py (`make friction-triage`)
 docs/design/          the design this implements
 ```
 

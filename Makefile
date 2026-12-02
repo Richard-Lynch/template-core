@@ -4,9 +4,9 @@
 HOST_TARGETS += release friction-triage
 include make/bridge.mk
 
-release: ## host: tag a green main and push the tag (L8): VERSION=vX.Y.Z [ARGS=--dry-run]
+release: ## host: tag a green main and push the tag; comments the friction it fixes (L8, `dk release tag`): VERSION=vX.Y.Z [ARGS=--dry-run]
 	$(if $(VERSION),,$(error VERSION is required, e.g. make release VERSION=v2.0.0))
-	@python3 tools/release.py $(VERSION) $(ARGS)
+	@python3 tools/dev.py dk release tag $(VERSION) $(ARGS)
 
 friction-triage: ## host: open `friction` issues grouped by layer and path, with report counts (L15): [ARGS=--json]
 	@python3 tools/triage.py $(ARGS)
