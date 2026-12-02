@@ -243,7 +243,7 @@ def expected_targets(project: Project) -> set[str]:
     want = {"bootstrap", "up", "down", "clean", "urls", "repo-check", "repo-apply", "help", "setup"}
     want |= {"check"}
     want |= {"lint", "fix", "test", "audit", "upgrade", "drift", "update", "docs-index"}
-    want |= {"add-stack", "remove-stack", "check-core", "template-why", "friction"}
+    want |= {"add-stack", "remove-stack", "check-core", "template-why", "friction", "regenerate"}
     if project.python:
         want |= {"python-check", "python-setup", "python-lint", "python-types", "python-test"}
         want |= {"python-fix"}

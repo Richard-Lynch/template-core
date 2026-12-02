@@ -50,7 +50,8 @@ def template_targets() -> set[str]:
 def test_the_lifecycles_include_l1_to_l12_and_ids_are_unique() -> None:
     assert len(set(ROW_IDS)) == len(ROW_IDS), ROW_IDS
     # L1-L12 are the spec's (R10); later numbers are reserved one at a time (L13 is the db layer's).
-    assert set(range(1, 13)) <= {row.number for row in ROWS}
+    assert set(range(1, 13)) <= {row.number for row in ROWS if row.kind == "L"}
+    assert {row.number for row in ROWS if row.kind == "F"} == set(range(1, 10))  # #41's F1-F9
 
 
 @pytest.mark.parametrize("row", ROWS, ids=ROW_IDS)
@@ -121,7 +122,11 @@ def test_the_skill_drives_the_rows_targets_through_make(row: Lifecycle) -> None:
 def test_every_template_skill_belongs_to_a_lifecycle(runs: str) -> None:
     base = TEMPLATE / "template" if runs == "generated" else TEMPLATE
     named = {r.skill for r in ROWS if r.runs == runs and r.skill and ":" not in r.skill}
-    found = {p.name for p in (base / ".claude" / "skills").glob("template-*")}
+    found = {
+        p.name
+        for pattern in ("template-*", "fleet-*")
+        for p in (base / ".claude" / "skills").glob(pattern)
+    }
     assert found == named
 
 
@@ -136,7 +141,7 @@ def test_the_lifecycle_docs_are_fresh() -> None:
 
 def rendered_rows(project: Project) -> set[str]:
     doc = (project.path / "docs" / "template" / "lifecycles.md").read_text()
-    return set(re.findall(r"^\| (L\d+[a-z]?) \|", doc, re.MULTILINE))
+    return set(re.findall(r"^\| ([LF]\d+[a-z]?) \|", doc, re.MULTILINE))
 
 
 @pytest.mark.parametrize("project", ALL, indirect=True)

@@ -42,22 +42,28 @@ class Lifecycle:
     one_off: bool = False
 
     @property
+    def kind(self) -> str:
+        """L for a repo's lifecycle, F for a fleet workflow (fleet.toml)."""
+        return self.id[0]
+
+    @property
     def number(self) -> int:
-        found = re.fullmatch(r"L(\d+)[a-z]?", self.id)
+        found = re.fullmatch(r"[LF](\d+)[a-z]?", self.id)
         assert found, self.id
         return int(found.group(1))
 
     @property
     def condition(self) -> str:
         """The copier condition a generated repo has this row under ('' for every repo)."""
-        parts = [] if self.layer == "core" else [f"'{self.layer}' in stacks"]
+        parts = [] if self.layer in {"core", "fleet"} else [f"'{self.layer}' in stacks"]
         return " and ".join([*parts, *([f"({self.when})"] if self.when else [])])
 
 
 def sources() -> dict[str, Path]:
-    """Each layer's lifecycles.toml, the core's (the root file) first."""
+    """Each layer's lifecycles.toml (the core's, the root file, first), then fleet.toml."""
     layers = sorted((ROOT / "template").glob("*/lifecycles.toml"))
-    return {"core": ROOT / "lifecycles.toml"} | {path.parent.name: path for path in layers}
+    found = {"core": ROOT / "lifecycles.toml"} | {path.parent.name: path for path in layers}
+    return found | {"fleet": ROOT / "fleet.toml"}
 
 
 def parse(layer: str, raw: dict[str, object]) -> Lifecycle:
@@ -103,7 +109,7 @@ def load() -> list[Lifecycle]:
     rows = []
     for layer, path in sources().items():
         rows += [parse(layer, raw) for raw in tomllib.loads(path.read_text())["lifecycle"]]
-    return sorted(rows, key=lambda row: (row.number, row.id))
+    return sorted(rows, key=lambda row: (row.kind != "L", row.number, row.id))
 
 
 def targets_cell(row: Lifecycle) -> str:

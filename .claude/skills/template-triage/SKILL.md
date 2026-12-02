@@ -5,9 +5,10 @@ user-invocable: true
 disable-model-invocation: false
 allowed-tools:
   - Bash(make friction-triage:*)
+  - Bash(make fleet-status:*)
 ---
 
-# Triage template friction (L15)
+# Triage template friction (L15, F5)
 
 Generated repos report template problems with `make friction` (their `template-friction` skill):
 one issue per cause, labelled `friction`, with a comment per further repo that hits it.
@@ -22,3 +23,5 @@ one issue per cause, labelled `friction`, with a comment per further repo that h
    reproduces the report (the gate rule: a template change is exercised by a rendered-project test).
 4. Release (`template-release`, `make release VERSION=`): it comments the version on every friction
    issue closed since the previous tag, so each reporting repo knows to `make update`.
+5. Follow it to the reporters (F5): `make fleet-status` until the repos that reported each fixed
+   issue show `current` (or their copier PR is merged).

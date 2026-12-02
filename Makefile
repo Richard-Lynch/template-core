@@ -1,12 +1,21 @@
 # template-core's own targets. Same entrypoint as every generated repo (D63): `make` lists them,
 # `make check` is the gate, and on the host every target runs in this repo's devcontainer.
 # Host-only, like bridge.mk's: they act on GitHub as you (tags, issues) through git and gh.
-HOST_TARGETS += release friction-triage
+HOST_TARGETS += release friction-triage fleet-status fleet-pins fleet-clean
 include make/bridge.mk
 
 release: ## host: tag a green main and push the tag; comments the friction it fixes (L8, `dk release tag`): VERSION=vX.Y.Z [ARGS=--dry-run]
 	$(if $(VERSION),,$(error VERSION is required, e.g. make release VERSION=v2.0.0))
 	@python3 tools/dev.py dk release tag $(VERSION) $(ARGS)
+
+fleet-status: ## host: every fleet repo (fleet.toml): main's CI, open Renovate PRs, template version vs the newest tag (F2, F7): [ARGS=--strict]
+	@python3 tools/fleet.py status $(ARGS)
+
+fleet-pins: ## host: own repos called by a floating tag or branch in any fleet workflow (F6)
+	@python3 tools/fleet.py pins $(ARGS)
+
+fleet-clean: ## host: merged branches, finished worktrees, containers of deleted checkouts on this machine (F9): [ARGS=--apply]
+	@python3 tools/fleet.py clean $(ARGS)
 
 friction-triage: ## host: open `friction` issues grouped by layer and path, with report counts (L15): [ARGS=--json]
 	@python3 tools/triage.py $(ARGS)
