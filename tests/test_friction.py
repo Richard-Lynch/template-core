@@ -103,4 +103,4 @@ def test_friction_never_puts_the_remotes_credentials_in_the_issue(
     finally:
         git(app, "remote", "remove", "origin")
     assert SECRET not in output
-    assert "acme/demo" in output
+    assert "- repo: acme/demo" in [line.strip() for line in output.splitlines()]
