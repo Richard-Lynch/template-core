@@ -356,7 +356,7 @@ the add/remove-db test.
 
 ## #41 fleet lifecycles (lifecycle-lead, 2026-12-01; branch feat/fleet on feat/friction, worktree ~/code/template-core-fleet)
 
-- `fleet.toml` (the fleet's repos + F1–F9 rows), read by tools/lifecycles.py; `tools/fleet.py` (`make fleet-status`, `fleet-pins`, `fleet-clean`), `make regenerate` (F4) in generated repos, `fleet-*` skills. D130.
+- `fleet.toml` (the fleet's repos + F1–F9 rows), read by tools/lifecycles.py; `tools/fleet.py` (`make fleet-status`, `fleet-pins`, `fleet-clean`), `make regenerate` (F4) in generated repos, `fleet-*` skills. D132.
 - fleet-clean is conservative (team-lead review): merged only by a merged PR at the tip, a merge commit, or patch-equivalence (a commit-less branch never); a worktree only if clean, untouched for `--hours` (24), no process cwd in it, no running devcontainer; containers only stopped orphans. Live run: nothing removable, three things left alone with reasons.
 - Live `make fleet-pins`: devkit-core and app-any-deck still call `@v2` (F6 work, workflows-python#13).
 - L5/F1: workflows-python#17 and config-renovate#12 run the pinned `dk release tag`.
