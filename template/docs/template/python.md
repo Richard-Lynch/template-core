@@ -106,6 +106,29 @@ import-linter enforces domain < ports < application < adapters and a framework-f
 application; `make deps` enforces `depends_on` and "through ports". Adapters take the inbound
 port, never the service: `module.py` wires the service to them.
 
+## Integrations (talking to another system)
+
+An integration is a module of its own kind, `python/scaffold/integration/` (`make module
+KIND=integration NAME=weather`): the port to one other system, and no interface (no `module.py`).
+
+- `ports/outbound.py`: the async port, its types (from `domain/models.py`) and its errors, one per
+  kind of failure (not found, unavailable, rejected) over the template's taxonomy in
+  `src/<package>/outbound/errors.py`. Features import only this, so `depends_on` lists it.
+- `adapters/http.py`: the port over httpx2, through the template's `outbound/http.py`
+  (`make_client`: a timeout on every client; `translate`: httpx2's failures and unreadable
+  answers as the port's errors). `settings.py` reads its base URL and credential from
+  `<PACKAGE>_<NAME>_*`.
+- `registry.py` builds the adapter at startup and passes it to the features that use it: a missing
+  credential fails startup. There is no fallback to a fake, in any environment.
+- Tests: `fakes.py` (tests only), `contract.py` (what every implementation must do, a subclass of
+  the template's `tests/outbound.py` `ContractSuite`), `test_contract.py` (runs it against the fake
+  and each adapter, each class naming its `implementation`), `test_http.py` (httpx2's
+  MockTransport: requests, error statuses, timeouts) and `test_live.py`.
+- `test_live.py` is marked `live` (below) and starts with `require_env` on its credential.
+
+`src/<package>/outbound/` and `tests/outbound.py` are the template's (owned): `make update` improves
+every integration through them. An integration's own files are yours once rendered.
+
 ## Test markers: `slow`, `integration`, `live`
 
 `pytest.toml` registers three markers. `slow` marks a test that takes seconds; `integration` one

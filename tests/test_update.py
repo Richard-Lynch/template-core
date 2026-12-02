@@ -264,3 +264,31 @@ def test_add_db_to_a_python_app_then_remove_it(template_repo: TemplateRepo, tmp_
     commit(out, "remove db")
     assert sorted(git(out, "ls-files").split()) == app_only
     assert not git(out, "diff", "HEAD~2", "--stat")
+
+
+# main just before #43 (D116): `make_client` in the seeded `common/adapters/http.py` (D77).
+COMMON_HTTP_LAYOUT = "acf8f53419ff0d135c059fad7670236916775104"
+
+
+def test_an_app_keeps_its_seeded_http_helper_beside_the_owned_one(tmp_path: Path) -> None:
+    """D116 moved `make_client` to the owned `outbound/http.py`. An app from before keeps its seeded
+    copy (seeds are never removed) and the two coexist: the update passes the project's lint."""
+    repo = TemplateRepo.at(tmp_path / "template-core", COMMON_HTTP_LAYOUT)
+    out = released_project(repo, tmp_path / "p", kind="app")
+    seeded = (
+        "python/src/demo_proj/modules/common/adapters/http.py",
+        "python/tests/modules/common/test_http.py",
+    )
+    assert_exists(out, *seeded)
+    assert_absent(out, "python/src/demo_proj/outbound")
+    repo.release_working_tree("v1.1.0")
+
+    update(out)
+    commit(out, "take v1.1.0")
+
+    assert_exists(
+        out, *seeded, "python/src/demo_proj/outbound/http.py", "python/tests/test_outbound.py"
+    )
+    assert_exists(out, "python/scaffold/integration/copier.yml")
+    assert_no_conflicts(out)
+    assert_lint_clean(out)

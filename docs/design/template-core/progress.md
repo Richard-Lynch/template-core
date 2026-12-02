@@ -244,3 +244,48 @@ REPO.md true" is dropped and db's D rows are D106–D108); `make module ... DB=1
 `remove-stack db` leaves db's two seeds in `common` (asked dk-lead for `dk stack remove` to delete
 them). Lifecycle rows wait for #24 (asked lifecycle-lead for L13, migrations).
 Next: #16 workers on `feat/worker-layer` in this worktree after the merge.
+
+## #43: the python `integration` module kind (D116) (2026-12-01)
+
+- `template/python/scaffold/integration/` (a sibling of `scaffold/module/`, which #42 renames to
+  `feature/`): `copier.yml` (D64's dialect, `# summary:` after the header, `kind == 'app'`
+  validated, `name` reserves `common` and `outbound`), the module (`domain/models.py`,
+  `ports/outbound.py`, `adapters/http.py`, `settings.py`, `MODULE.md`; no `module.py`) and its tests
+  (`fakes.py`, `contract.py`, `test_contract.py`, `test_http.py`, `test_live.py`).
+- Owned, app-only: `src/<pkg>/outbound/{__init__,errors,http}.py` (`make_client` moved here from
+  `common/adapters/http.py`, its test into `tests/test_outbound.py`), `tests/outbound.py`
+  (`ContractSuite`). Live tests use #53's mechanism (D109): `test_live.py` is marked `live` and
+  calls `tests/live.py` `require_env`; `make test-live` runs it.
+- Tests: `tests/test_integration.py` (renders an app, then the kind with copier as dk passes it,
+  `tests.kit.render.add_module`; files, no registration, lint and format clean for short and long
+  names, the validators, the summary line, the marker); `test_e2e.py::test_app` adds `probe_api` and
+  runs the whole gate (pyrefly, the contract suite on both implementations, 100% coverage) and
+  `make test-live` (a visible skip naming `E2E_APP_PROBE_API_API_KEY`).
+- Waits on: devkit-core v0.4.0 (`dk module new --kind`, `scaffold:` in MODULE.md's schema) and
+  #42 (`make module KIND=`). The docs already say `make module KIND=integration`.
+
+### Proposed dk check: every outbound adapter runs its contract suite
+
+Cross-file, so not ast-grep; it belongs with `dk deps check` (same AST walk, the `module-deps`
+hook, `make lint`). For each module M (a directory with MODULE.md under `src/<pkg>/modules/`):
+
+1. **Ports:** the top-level classes in `modules/M/ports/outbound.py` with `Protocol` (or
+   `typing.Protocol`) among their bases.
+2. **Implementations:** the classes in `src/<pkg>/modules/M/adapters/*.py` and
+   `tests/modules/M/fakes.py` with a base bound by `from <pkg>.modules.M.ports.outbound import P
+   [as Q]` to one of those ports. Only declared implementations count (the port is a base, as D86's
+   services do); a structural one is invisible.
+3. **Suites:** the classes in `tests/modules/M/contract.py` with a base bound by `from
+   tests.outbound import ContractSuite`.
+4. **Runs:** a class in `tests/modules/M/test_*.py` runs implementation C when a base is bound by
+   `from tests.modules.M.contract import S` to a suite and its body assigns `implementation = C`,
+   with C bound by an import of C from the file that defines it. (At run time `ContractSuite`
+   asserts the `port` fixture returns an instance of `implementation`, so the name can't lie.)
+5. **Fail**, per implementation with no run: `<file>:<line>: <C> implements <M>'s <P> but no test
+   runs its contract suite: add a class to tests/modules/M/test_contract.py that subclasses the
+   suite in tests/modules/M/contract.py, with implementation = <C> and a port fixture`. And per
+   module with implementations but no suite: `tests/modules/M/contract.py: no ContractSuite
+   subclass for <P>`.
+
+A module with no declared implementation (hello, a feature without `db`) passes untouched. The db
+layer's repository adapters come under it once they subclass their port (then they get a suite).

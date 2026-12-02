@@ -37,7 +37,7 @@ PURPOSE.md, then a module's MODULE.md (AGENTS.md says more). The index below is 
 
 **Modules** (depends on: from `make deps-sync`; `common` is implicit)
 
-- [`common`](python/src/{{ package_name }}/modules/common/MODULE.md): Generic ports and adapters every module may use (the clock, the HTTP client). (depends on: none)
+- [`common`](python/src/{{ package_name }}/modules/common/MODULE.md): Generic ports and adapters every module may use (the clock). (depends on: none)
 {%- if python_example %}
 - [`hello`](python/src/{{ package_name }}/modules/hello/MODULE.md): A hello-world module: replace its echo tool with your own. (depends on: none)
 {%- endif %}

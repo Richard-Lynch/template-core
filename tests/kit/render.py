@@ -2,11 +2,13 @@
 
 import atexit
 import functools
+import json
 import shutil
 import subprocess
 import tempfile
 from pathlib import Path
 
+import yaml
 from copier import run_copy, run_update
 
 TEMPLATE = Path(__file__).resolve().parents[2]
@@ -78,6 +80,34 @@ def update(
     return dst
 
 
+def add_module(out: Path, name: str, kind: str, **data: str) -> Path:
+    """Render ``python/scaffold/<kind>/`` into ``out`` as `dk module new NAME --kind KIND` does.
+
+    The same ``--data`` (each a string: the repo's answers, lists as JSON) and the answers file that
+    is never written. dk then registers a ``module.py`` (if the kind has one), records MODULE.md's
+    ``scaffold:`` and runs Ruff; this leaves the rendered files as copier wrote them. Returns the
+    module's directory.
+    """
+    answers = yaml.safe_load((out / ".copier-answers.yml").read_text())
+    passed = {
+        "name": name,
+        "package_name": answers["package_name"],
+        "stacks": json.dumps(answers["stacks"]),
+        "kind": answers["kind"],
+        "interfaces": json.dumps(answers["interfaces"]),
+        **data,
+    }
+    run_copy(
+        str(out / "python" / "scaffold" / kind),
+        out / "python",
+        data=passed,
+        answers_file=".copier-answers.module.yml",
+        defaults=True,
+        quiet=True,
+    )
+    return out / "python" / "src" / answers["package_name"] / "modules" / name
+
+
 class TemplateRepo:
     """A git copy of this template's working tree, to release versions of it in a test.
 
@@ -95,6 +125,32 @@ class TemplateRepo:
         commit(path, "v1")
         git(path, "tag", "v1.0.0")
         return repo
+
+    @classmethod
+    def at(cls, path: Path, ref: str) -> TemplateRepo:
+        """This repo's template as it was at commit ``ref``, as one commit tagged v1.0.0.
+
+        For updates from an earlier layout (CI checks out the whole history).
+        """
+        path.mkdir(parents=True)
+        archive = subprocess.run(
+            ["git", "archive", ref, "copier.yml", "template"],
+            cwd=TEMPLATE,
+            check=True,
+            capture_output=True,
+        ).stdout
+        subprocess.run(["tar", "-x", "-C", str(path)], input=archive, check=True)
+        commit(path, "v1")
+        git(path, "tag", "v1.0.0")
+        return cls(path)
+
+    def release_working_tree(self, version: str) -> str:
+        """Replace the template with the working tree's, commit and tag ``version``."""
+        shutil.rmtree(self.path / "template")
+        copy_template(self.path)
+        commit(self.path, version)
+        git(self.path, "tag", version)
+        return version
 
     def clone(self, path: Path) -> TemplateRepo:
         git(self.path.parent, "clone", "--quiet", str(self.path), str(path))
