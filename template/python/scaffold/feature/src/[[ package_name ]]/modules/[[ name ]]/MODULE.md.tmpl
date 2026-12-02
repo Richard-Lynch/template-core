@@ -27,6 +27,10 @@ interfaces: [[ '[' ~ (interfaces | select('in', ['rest', 'mcp']) | join(', ')) ~
   `db.py` is the repository on Postgres (`common`'s `Base` and session factory); a change to its
   rows needs a revision: `make db-revision MSG="..."`.
 [%- endif %]
+[%- if worker %]
+  `tasks.py` is its background jobs: a procrastinate `blueprint` (the worker finds it), each task
+  thin over a plain function, and `EchoJobs` deferring them.
+[%- endif %]
 - `module.py`: wires the service to its adapters; `registry.py` lists it.
 
 ## Rules

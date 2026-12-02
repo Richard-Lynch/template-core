@@ -26,12 +26,25 @@ from {{ package_name }}.modules.hello.module import (
 )
 from {{ package_name }}.settings import Settings
 from tests.conftest import FixedClock
-{%- if 'db' in stacks %}
+{%- if 'worker' in interfaces %}
+from tests.modules.hello.fakes import RecordingEchoJobs
+{%- elif 'db' in stacks %}
 from tests.modules.hello.fakes import InMemoryEchoLog
 {%- endif %}
 
 
-{%- if 'db' in stacks %}
+{%- if 'worker' in interfaces %}
+
+
+@pytest.fixture
+def queued() -> RecordingEchoJobs:
+    return RecordingEchoJobs()
+
+
+@pytest.fixture
+def service(queued: RecordingEchoJobs) -> HelloService:
+    return HelloService(clock=FixedClock(), jobs=queued)
+{%- elif 'db' in stacks %}
 
 
 @pytest.fixture

@@ -29,6 +29,9 @@ _exclude:
   # A repository (`dk module new --db`, which `make module` passes with the db stack on).
   - "[% if not db %]src/*/modules/*/adapters/db.py[% endif %]"
   - "[% if not db %]tests/modules/*/test_db.py[% endif %]"
+  # Background jobs (`dk module new --worker`, `make module WORKER=1`; the app's worker interface).
+  - "[% if not worker %]src/*/modules/*/adapters/tasks.py[% endif %]"
+  - "[% if not worker %]tests/modules/*/test_tasks.py[% endif %]"
 
 name:
   type: str
@@ -86,7 +89,9 @@ worker:
     module's repository)
   default: false
   validator: >-
-    [% if worker and not db %]WORKER=1 needs DB=1[% endif %]
+    [% if worker and not db %]WORKER=1 needs DB=1: its job keeps echoes in the repository
+    [%- elif worker and 'worker' not in interfaces %]WORKER=1 needs the app's worker interface
+    (it needs the db stack)[% endif %]
 owner:
   type: str
   help: MODULE.md owner (template only for the template's own example)

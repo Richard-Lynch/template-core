@@ -12,7 +12,11 @@ from {{ package_name }}.modules.hello.domain.models import (
 from {{ package_name }}.modules.hello.ports.inbound import (
     HelloUseCases,
 )
-{%- if 'db' in stacks %}
+{%- if 'worker' in interfaces %}
+from {{ package_name }}.modules.hello.ports.outbound import (
+    EchoJobs,
+)
+{%- elif 'db' in stacks %}
 from {{ package_name }}.modules.hello.ports.outbound import (
     EchoLog,
 )
@@ -22,16 +26,20 @@ from {{ package_name }}.modules.hello.ports.outbound import (
 class HelloService(HelloUseCases):
     """Implements the module's use-case port (subclassed, so the type checker holds it to it)."""
 
-    def __init__(self, clock: Clock{% if 'db' in stacks %}, log: EchoLog{% endif %}) -> None:
+    def __init__(self, clock: Clock{% if 'worker' in interfaces %}, jobs: EchoJobs{% elif 'db' in stacks %}, log: EchoLog{% endif %}) -> None:
         self._clock = clock
-{%- if 'db' in stacks %}
+{%- if 'worker' in interfaces %}
+        self._jobs = jobs
+{%- elif 'db' in stacks %}
         self._log = log
 {%- endif %}
 
     async def echo(self, request: EchoRequest) -> Echo:
-        """Echo ``request.text``, stamped with the clock's time{% if 'db' in stacks %}, and record it{% endif %}."""
+        """Echo ``request.text``, stamped with the clock's time{% if 'worker' in interfaces %}; record it later{% elif 'db' in stacks %}, and record it{% endif %}."""
         echo = Echo(text=request.text, received_at=self._clock.now())
-{%- if 'db' in stacks %}
+{%- if 'worker' in interfaces %}
+        await self._jobs.archive(echo)
+{%- elif 'db' in stacks %}
         await self._log.record(echo)
 {%- endif %}
         # A logger per call: cached loggers would ignore later configuration (tests' capture_logs).

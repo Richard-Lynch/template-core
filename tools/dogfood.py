@@ -3,9 +3,10 @@
 - The files this repo shares with every generated repo, copied from a fresh render (D38).
 - The `hello` example of template/python/, which is python/scaffold/feature rendered as `make module
   NAME=hello` would (D64): the module template is the one source, exercised by every render. Its
-  `interfaces` and `db` conditionals pass through unrendered, as the repo template's own Jinja (`db`
-  as `'db' in stacks`), so hello follows each repo's answers exactly as a module made by `make
-  module` does: with the db stack, its repository is the db example.
+  `interfaces`, `db` and `worker` conditionals pass through unrendered, as the repo template's own
+  Jinja (`db` as `'db' in stacks`, `worker` as `'worker' in interfaces`), so hello follows each
+  repo's answers exactly as a module made by `make module` does: with the db stack its repository,
+  and with the worker interface its background job, are the examples.
 
 - The lifecycle docs (README.md's table, the generated repos' docs/template/lifecycles.md), from
   lifecycles.toml and each layer's (tools/lifecycles.py).
@@ -48,7 +49,7 @@ HELLO = {
     "owner": "template",
     "status": "example",
 }
-ALL_INTERFACES = ["rest", "mcp"]
+ALL_INTERFACES = ["rest", "mcp", "worker"]  # every interface a module can follow
 # A valid package name, swapped for the repo template's own Jinja after rendering.
 PACKAGE = "template_package_name_placeholder"
 # Where the rendered module lands in template/, as the repo template's paths spell it.
@@ -60,6 +61,7 @@ HELLO_DIRS = {
 # or `db`; the scaffold's `db` (`make module` passes it with the db stack) is the repo's stack.
 TAG = re.compile(r"\[%(-?)(.*?)(-?)%\]|\[\[(.*?)\]\]", re.DOTALL)
 DB = re.compile(r"\bdb\b")
+WORKER = re.compile(r"\bworker\b")
 
 
 def render(dst: Path) -> Path:
@@ -78,8 +80,11 @@ def passthrough(text: str) -> str:
         left, block, right, expression = match.groups()
         words = (block or "").split()
         read = block or expression or ""
-        keep = "interfaces" in read or DB.search(read) is not None
-        block = DB.sub("'db' in stacks", block) if block else block
+        keep = (
+            "interfaces" in read or DB.search(read) is not None or WORKER.search(read) is not None
+        )
+        if block:
+            block = WORKER.sub("'worker' in interfaces", DB.sub("'db' in stacks", block))
         if words and words[0] == "if":
             kept.append(keep)
         elif words and words[0] in {"elif", "else"}:
@@ -100,7 +105,6 @@ def render_scaffold(
     interfaces: list[str],
     *,
     keep_interfaces: bool,
-    db: bool = True,
 ) -> Path:
     """The module template rendered into ``dst`` for an app serving ``interfaces``.
 
@@ -117,11 +121,11 @@ def render_scaffold(
         run_copy(
             str(source),
             dst,
+            # Every option on unless ``data`` says otherwise: kept tags decide in the repo template.
             data={
-                **data,
+                **(options := {"db": True, "worker": True, **data}),
                 "interfaces": interfaces,
-                "db": db,
-                "stacks": ["python", "db"] if db else ["python"],
+                "stacks": ["python", "db"] if options["db"] else ["python"],
             },
             defaults=True,
             quiet=True,

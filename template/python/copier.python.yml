@@ -41,8 +41,13 @@ interfaces:
     "rest: FastAPI routes under /api/<module>": rest
     "mcp: FastMCP tools at /mcp": mcp
     "cli: a Typer command line": cli
+    "worker: background jobs (procrastinate, on the db stack's Postgres)": worker
   default: [rest, mcp]
-  validator: "{% if 'rest' not in interfaces and 'mcp' not in interfaces %}an app serves rest, mcp or both{% endif %}"
+  # worker needs db (OD-5): procrastinate keeps its queue in Postgres.
+  validator: >-
+    {% if 'rest' not in interfaces and 'mcp' not in interfaces %}an app serves rest, mcp or both
+    {%- elif 'worker' in interfaces and 'db' not in stacks %}worker needs the db stack (its queue is
+    Postgres): add db to stacks, or `make add-stack STACK=db` first{% endif %}
   when: "{{ 'python' in stacks and kind == 'app' }}"
 features:
   type: str

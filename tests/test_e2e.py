@@ -31,7 +31,11 @@ IDENTITY_ENV = {
 }
 
 ANSWERS: dict[str, dict[str, object]] = {
-    "app": {"kind": "app", "interfaces": ["rest", "mcp", "cli"], "stacks": ["python", "db"]},
+    "app": {
+        "kind": "app",
+        "interfaces": ["rest", "mcp", "cli", "worker"],
+        "stacks": ["python", "db"],
+    },
     "library": {"kind": "library", "features": ["data"]},
     "db": {"stacks": ["db"]},  # no python: Postgres for a repo of another stack (web, say)
 }
@@ -163,6 +167,9 @@ def test_app(workspace: Path) -> None:
     dc = Devcontainer(workspace)
     gate(dc)
 
+    # The compose worker (from dev's venv, after `make setup`) runs a deferred job.
+    assert "ping: succeeded" in dc.exec("make", "worker-ping")
+
     # CI's smoke job: docker-outside-of-docker builds the prod image (python/Dockerfile).
     smoke = dc.exec("make", "smoke")
     assert "healthz: healthy" in smoke
@@ -176,11 +183,20 @@ def test_app(workspace: Path) -> None:
 
     # `make module` on the host (D64): the bridge carries NAME and DESCRIPTION verbatim into the
     # devcontainer, copier renders the module, and the gate still passes with no warnings.
-    host(workspace, "make", "module", "NAME=probe_notes", "DESCRIPTION=It's $0: free.", "DB=1")
+    host(
+        workspace,
+        "make",
+        "module",
+        "NAME=probe_notes",
+        "DESCRIPTION=It's $0: free.",
+        "DB=1",
+        "WORKER=1",
+    )
     module = workspace / "python" / "src" / "e2e_app" / "modules" / "probe_notes" / "module.py"
     assert 'DESCRIPTION = "It\'s $0: free."' in module.read_text()
     # With the db stack the module has a repository, whose table needs its first revision: on the
     # project's own branch, apart from hello's. Then down and up again on this checkout's database.
+    assert (module.parent / "adapters" / "tasks.py").is_file()  # WORKER=1: its job
     assert (module.parent / "adapters" / "db.py").is_file()
     host(workspace, "make", "db-revision", "MSG=probe notes")
     versions = workspace / "python" / "src" / "e2e_app" / "migrations" / "versions"

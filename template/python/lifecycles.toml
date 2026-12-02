@@ -10,7 +10,10 @@ targets = ["module"]
 verifies = "MODULE.md valid, the module registered, the gate passes"
 skill = "template-module"
 how = "`make module NAME=<name> [KIND=feature] [DESCRIPTION=...]` (`make module` alone lists the kinds): a feature's domain, ports, application and adapters with tests"
-tests = ["tests/test_module.py::test_adds_a_registered_module_that_passes_lint"]
+tests = [
+  "tests/test_module.py::test_adds_a_registered_module_that_passes_lint",
+  "tests/test_e2e.py::test_app", # a module with DB=1 WORKER=1, its revision, the gate
+]
 
 [[lifecycle]]
 id = "L9a"

@@ -26,12 +26,25 @@ from [[ package_name ]].modules.[[ name ]].module import (
 )
 from [[ package_name ]].settings import Settings
 from tests.conftest import FixedClock
-[%- if db %]
+[%- if worker %]
+from tests.modules.[[ name ]].fakes import RecordingEchoJobs
+[%- elif db %]
 from tests.modules.[[ name ]].fakes import InMemoryEchoLog
 [%- endif %]
 
 
-[%- if db %]
+[%- if worker %]
+
+
+@pytest.fixture
+def queued() -> RecordingEchoJobs:
+    return RecordingEchoJobs()
+
+
+@pytest.fixture
+def service(queued: RecordingEchoJobs) -> [[ Name ]]Service:
+    return [[ Name ]]Service(clock=FixedClock(), jobs=queued)
+[%- elif db %]
 
 
 @pytest.fixture

@@ -3,7 +3,7 @@
 # are the template's. Tool settings live in their own files: ruff.base.toml + ruff.toml,
 # pyrefly.base.toml + pyrefly.toml, pytest.toml (+ tests/conftest.py), .coveragerc.toml.
 {%- set app_deps = ["fastapi>=0.165", "httpx2>=2.16", "logfire>=6.0", "pydantic>=2.14", "pydantic-settings>=2.16", "structlog>=26.1", "uvicorn>=0.54"] %}
-{%- set interface_deps = {"rest": [], "mcp": ["fastmcp>=4.2", "starlette>=1.10"], "cli": ["typer>=0.29"]} %}
+{%- set interface_deps = {"rest": [], "mcp": ["fastmcp>=4.2", "starlette>=1.10"], "cli": ["typer>=0.29"], "worker": ["procrastinate>=3.12"]} %}
 {%- set feature_deps = {"data": ["duckdb>=2.0", "polars>=2.1", "pyarrow>=26.0"]} %}
 {%- set db_deps = ["alembic>=1.20", "psycopg[binary]>=3.3", "sqlalchemy[asyncio]>=2.1"] %}
 {%- set db = 'db' in stacks and kind == 'app' %}
@@ -32,10 +32,16 @@ dependencies = [
   "{{ dep }}",
 {%- endfor %}
 ]
-{%- if kind == 'app' and 'cli' in interfaces %}
+{%- set worker = kind == 'app' and 'worker' in interfaces %}
+{%- if kind == 'app' and ('cli' in interfaces or worker) %}
 
 [project.scripts]
+{%- if 'cli' in interfaces %}
 {{ project_name }} = "{{ package_name }}.cli:app"
+{%- endif %}
+{%- if worker %}
+{{ project_name }}-worker = "{{ package_name }}.worker:main"
+{%- endif %}
 {%- endif %}
 
 [dependency-groups]
@@ -58,6 +64,9 @@ dev = [
   "pytest-xdist>=3.8",
   "ruff>=0.17",
   "time-machine>=3.6",
+{%- if worker %}
+  "watchfiles>=1.1", # the compose worker restarts on a change (compose.yaml)
+{%- endif %}
 ]
 {%- if has_docs %}
 docs = [
@@ -88,7 +97,12 @@ module-name = "{{ package_name }}"
 # Alembic's config (no alembic.ini; S2). Migrations live in the package; the project's revisions are
 # on the branch named after it (`make db-revision`), the template's example on its own.
 script_location = "%(here)s/src/{{ package_name }}/migrations"
-version_locations = ["%(here)s/src/{{ package_name }}/migrations/versions"]
+version_locations = [
+  "%(here)s/src/{{ package_name }}/migrations/versions",
+{%- if worker %}
+  "procrastinate.contrib.alembic:versions", # the job queue's tables (branch `procrastinate`)
+{%- endif %}
+]
 path_separator = "os"
 
 # A generated revision passes the gate as written.

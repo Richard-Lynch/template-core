@@ -48,7 +48,7 @@ Questions (asked once, stored in `.copier-answers.yml`; each layer's live in its
 | Q4  | `package_name`   | python | `project_name` snake_case | import name, `python/src/<package_name>/`                                                         |
 | Q5  | `kind`           | python | `app`                     | `app`: FastAPI service of modules, one pinned Python, prod image. `library`: SPEC 0 window, PyPI  |
 | Q6  | `python_version` | python | `3.14`                    | apps only                                                                                         |
-| Q7  | `interfaces`     | python | `rest`, `mcp`             | apps: how each module is served (REST under `/api/<module>`, MCP at `/mcp`), and `cli` (Typer)    |
+| Q7  | `interfaces`     | python | `rest`, `mcp`             | apps: how each module is served (REST under `/api/<module>`, MCP at `/mcp`), `cli` (Typer), and `worker` (procrastinate jobs; needs `db`) |
 | Q8  | `features`       | python | none                      | `data`: Polars + DuckDB, with seed code and tests                                                 |
 | Q9  | `has_docs`       | python | `true` for libraries      | Zensical site (`python/docs/`), strict build in the gate, mike-versioned deploy                   |
 | Q10 | `python_example` | python | `true`                    | apps: the `hello` module, owned while on; `make example-off` removes it (and its registry lines)  |

@@ -4,6 +4,11 @@ managed by template-core (tests/conftest.py is yours). Tests using these need th
 Postgres: mark them ``integration``. Each xdist worker gets its own database, created from
 ``DATABASE_URL``'s server and migrated by Alembic (so every run also proves the migrations), and
 dropped afterwards; each test's writes are rolled back.
+{%- if 'worker' in interfaces %}
+
+Background jobs never reach Postgres in tests: the worker's procrastinate app runs on an in-memory
+connector in every test, and ``jobs`` is it (its ``jobs`` dict holds what was deferred).
+{%- endif %}
 """
 
 from collections.abc import AsyncGenerator, Iterator
@@ -13,15 +18,23 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
+{%- if 'worker' in interfaces %}
+from procrastinate.testing import InMemoryConnector
+{%- endif %}
 from sqlalchemy import create_engine, make_url, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from {{ package_name }}.migrations import reset as db_reset
 from {{ package_name }}.modules.common.adapters.db import (
     DatabaseSettings,
     make_engine,
 )
+{%- if 'worker' in interfaces %}
+from {{ package_name }}.worker import app as worker_app
+{%- endif %}
 
 PYPROJECT = Path(__file__).parent / "pyproject.toml"
+__all__ = ["alembic_config", "db_reset", "scratch_database"]  # what the db tests import from here
 
 
 @contextmanager
@@ -76,3 +89,13 @@ async def db_sessions(database_url: str) -> AsyncGenerator[async_sessionmaker[As
         )
         await outer.rollback()
     await engine.dispose()
+{%- if 'worker' in interfaces %}
+
+
+@pytest.fixture(autouse=True)
+def jobs() -> Iterator[InMemoryConnector]:
+    """The worker's queue, in memory for this test: what was deferred, and a worker to run it."""
+    connector = InMemoryConnector()
+    with worker_app.replace_connector(connector):
+        yield connector
+{%- endif %}

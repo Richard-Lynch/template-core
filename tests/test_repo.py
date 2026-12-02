@@ -62,6 +62,8 @@ def test_the_hello_example_is_the_module_template_rendered() -> None:
         (["mcp", "cli"], False),
         (["rest", "mcp"], True),
         (["mcp"], True),
+        (["rest", "mcp", "worker"], True),
+        (["mcp", "worker"], True),
     ],
     ids=lambda value: "-".join(value) if isinstance(value, list) else f"db={value}",
 )
@@ -69,11 +71,12 @@ def test_hello_follows_interfaces_as_make_module_would(
     tmp_path: Path, interfaces: list[str], db: bool
 ) -> None:
     """The repo template's hello equals the module template rendered for the same answers: the
-    app's interfaces, and `db` as `make module` passes it with the db stack."""
+    app's interfaces, and `db` / `worker` as `make module DB=1 WORKER=1` passes them."""
     stacks = ["python", "db"] if db else ["python"]
     app = render(tmp_path / "app", interfaces=interfaces, stacks=stacks)
-    data: dict[str, object] = {**HELLO, "package_name": "demo_proj"}
-    module = render_scaffold(tmp_path / "module", data, interfaces, keep_interfaces=False, db=db)
+    worker = "worker" in interfaces
+    data: dict[str, object] = {**HELLO, "package_name": "demo_proj", "db": db, "worker": worker}
+    module = render_scaffold(tmp_path / "module", data, interfaces, keep_interfaces=False)
 
     def tree(root: Path) -> dict[str, str]:
         return {

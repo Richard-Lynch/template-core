@@ -57,14 +57,14 @@ test-on: ## python: tests on another interpreter in its own venv: PYTHON=3.13 [A
 	UV_PROJECT_ENVIRONMENT=/tmp/venv-$(PYTHON) $(UV) run --locked --all-groups --python $(PYTHON) pytest $(ARGS)
 {%- if kind == 'app' %}
 
-.PHONY: serve smoke module module-remove deps deps-sync example-off
+.PHONY: serve smoke module module-remove deps deps-sync example-off{% if 'worker' in interfaces %} worker-ping{% endif %}
 serve: ## python: dev server with reload (REST /api, OpenAPI /docs, MCP /mcp); `make urls` for its address
 	$(UV) run uvicorn {{ package_name }}.main:app --reload --reload-dir src --host 0.0.0.0 --port 8000
 
 smoke: ## python: build the prod image (python/Dockerfile), start it, probe it, remove it
 	dk python smoke
 
-module: ## python: add a module of a kind (`make module` alone lists them): NAME=notes [KIND=feature] [STACK=python] [DESCRIPTION="Search notes."]{% if 'db' in stacks %} [DB=1: with a repository]{% endif %}
+module: ## python: add a module of a kind (`make module` alone lists them): NAME=notes [KIND=feature] [STACK=python] [DESCRIPTION="Search notes."]{% if 'db' in stacks %} [DB=1: with a repository]{% endif %}{% if 'worker' in interfaces %} [WORKER=1: and a background job]{% endif %}
 	$(if $(value NAME),,@dk module kinds; echo 'NAME is required, e.g. make module NAME=notes [KIND=integration]' >&2; exit 2)
 	dk module new "$$MODULE_NAME" --kind $(or $(KIND),feature) $(if $(STACK),--stack $(STACK)) $(if $(value DESCRIPTION),--description "$$MODULE_DESCRIPTION") $(if $(DB),--db) $(if $(WORKER),--worker)
 	dk docs index
@@ -86,6 +86,11 @@ example-off: ## python: remove the hello example for good (clean tree only; same
 	dk module remove hello
 	$(MAKE) check
 
+{% if 'worker' in interfaces -%}
+worker-ping: ## python: defer the ping job and wait for this checkout's worker (compose) to run it
+	$(UV) run {{ project_name }}-worker ping
+
+{% endif -%}
 deps: ## python: each module's declared (MODULE.md depends_on) and actual imports, and any differences
 	dk deps show
 
@@ -115,9 +120,8 @@ db-downgrade: ## db: migrate this checkout's database down to REV: REV=<revision
 	$(if $(REV),,$(error REV is required, e.g. make db-downgrade REV=$(DB_BRANCH)@base))
 	$(UV) run alembic downgrade $(REV)
 
-db-reset: ## db: this checkout's database down to empty, then up to every head
-	$(UV) run alembic downgrade base
-	$(UV) run alembic upgrade heads
+db-reset: ## db: empty this checkout's database (its public schema), then migrate it to every head
+	$(UV) run python -m {{ package_name }}.migrations.reset
 {%- endif %}
 {%- else %}
 
