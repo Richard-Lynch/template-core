@@ -342,4 +342,4 @@ the add/remove-db test.
 ## #40 friction loop (lifecycle-lead, 2026-12-01; branch feat/friction on feat/lifecycles, worktree ~/code/template-core-friction)
 
 - Built: `make template-why`, `make friction` (bridge, host), the `template-friction` skill, AGENTS.md section, L14/L15 rows (with `ask`), `make friction-triage` + `tools/triage.py`, release comments on fixed friction, the label and issue form, `template-triage` skill. D129.
-- dk v0.5.0 (e75c2d7) pinned: L14's template-why and friction dry-run tests (tests/test_friction.py); `make release` → `dk release tag` with `.github/release-rules.json` (tools/release.py gone). The pin itself landed in #72.
+- dk v0.5.1 (71a8a9f; v0.5.0's friction leaked a token in origin's URL) pinned: L14's template-why and friction dry-run tests (tests/test_friction.py); `make release` → `dk release tag` with `.github/release-rules.json` (tools/release.py gone). #72 pinned v0.5.0; #58 bumps it.

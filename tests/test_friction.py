@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from tests.kit.gate import make
-from tests.kit.render import TemplateRepo, commit, render
+from tests.kit.render import TemplateRepo, commit, git, render
 
 PACKAGE = "demo_proj"
 DRAFT = """# make lint fails on a fresh app
@@ -30,6 +30,23 @@ none
 ## Paths
 python/ruff.base.toml
 """
+
+
+# A fake token in origin's URL, which the friction body must never carry.
+SECRET = "not-a-real-token"  # ruff: ignore[hardcoded-password-string] a fake one the test plants
+
+
+def fake_uvx(tmp_path: Path) -> dict[str, str]:
+    """An environment whose `uvx --from <pin> --python 3.14 dk ...` runs this environment's dk."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    uvx = bin_dir / "uvx"
+    uvx.write_text('#!/bin/sh\nwhile [ "$1" != dk ]; do shift; done\nshift\nexec dk "$@"\n')
+    uvx.chmod(uvx.stat().st_mode | stat.S_IEXEC)
+    return os.environ | {
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "IN_DEVCONTAINER": "1",
+    }
 
 
 @pytest.fixture(scope="module")
@@ -60,25 +77,30 @@ def test_template_why_says_whose_a_path_is(app: Path, path: str, owner: str, lay
     assert f"layer: {layer}" in output, output
 
 
-def test_friction_dry_run_files_the_draft_with_the_repos_facts(
-    app: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    uvx = bin_dir / "uvx"  # `uvx --from <pin> --python 3.14 dk ...` -> this environment's dk
-    uvx.write_text('#!/bin/sh\nwhile [ "$1" != dk ]; do shift; done\nshift\nexec dk "$@"\n')
-    uvx.chmod(uvx.stat().st_mode | stat.S_IEXEC)
+def test_friction_dry_run_files_the_draft_with_the_repos_facts(app: Path, tmp_path: Path) -> None:
     draft = app / "logs" / "friction-lint.md"
     draft.write_text(DRAFT)
-    env = os.environ | {"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}
     output = make(
-        app,
-        "friction",
-        f"FILE={draft}",
-        "ARGS=--dry-run --no-search",
-        env=env | {"IN_DEVCONTAINER": "1"},
+        app, "friction", f"FILE={draft}", "ARGS=--dry-run --no-search", env=fake_uvx(tmp_path)
     )
     assert "make lint fails on a fresh app" in output
     assert "v1.0.0" in output  # the template version
     assert "python/ruff.base.toml" in output
     assert "owned" in output  # the path's template-why block
+
+
+def test_friction_never_puts_the_remotes_credentials_in_the_issue(
+    app: Path, tmp_path: Path
+) -> None:
+    """dk v0.5.1: the body names the repo as owner/repo, never origin's URL (with its token)."""
+    git(app, "remote", "add", "origin", f"https://x-access-token:{SECRET}@github.com/acme/demo.git")
+    try:
+        draft = app / "logs" / "friction-secret.md"
+        draft.write_text(DRAFT)
+        output = make(
+            app, "friction", f"FILE={draft}", "ARGS=--dry-run --no-search", env=fake_uvx(tmp_path)
+        )
+    finally:
+        git(app, "remote", "remove", "origin")
+    assert SECRET not in output
+    assert "acme/demo" in output

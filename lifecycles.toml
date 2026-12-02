@@ -171,6 +171,7 @@ tests = [
   "tests/test_template.py::test_agents_md_says_how_to_tell_and_report_template_friction",
   "tests/test_friction.py::test_template_why_says_whose_a_path_is",
   "tests/test_friction.py::test_friction_dry_run_files_the_draft_with_the_repos_facts",
+  "tests/test_friction.py::test_friction_never_puts_the_remotes_credentials_in_the_issue",
 ]
 
 [[lifecycle]]
