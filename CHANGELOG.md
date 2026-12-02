@@ -29,6 +29,13 @@ is cut; until then the design is [docs/design/template-core/](docs/design/templa
   test); give each of your modules' `build_module()` a
   `cli=` (a `build_cli` like hello's, or `typer.Typer()` for none yet); and pass `cli=typer.Typer()`
   in the seeded `tests/test_app.py`'s `a_module`. An app without `cli` has nothing to do.
+- **Command-only modules** (D131, #70): `make module KIND=cli NAME=ops` (apps with `cli`) renders
+  a module whose only interface is its commands, `<app> ops <command>`. In an app with `cli`, the
+  owned `module.py` makes `router` and `mcp` optional (`None`), so **before adding one**, an
+  existing app copies from the template the `None` checks of `main.py` (`build_mcp_server` and the
+  router loop) and of `tests/test_app.py` (its MCP-instructions, pairing and prefix tests), which
+  are seeds: the template's `template/python/src/{{ package_name }}/main.py.jinja` and
+  `template/python/tests/test_app.py.jinja` show them.
 - **Host targets in project.mk** (D119): `HOST_TARGETS += x` there now runs `x` on the host; keep
   the devcontainer targets inside project.mk's `ifeq ($(IN_DEVCONTAINER),1)`.
 

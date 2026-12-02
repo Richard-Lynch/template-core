@@ -40,7 +40,7 @@ frontmatter (a flat subset: `key: value` or `key: [a, b]`, one per line):
   serves interfaces in `registry.py`, records its kind in MODULE.md, and passes `make check` as made.
 {%- if 'cli' in interfaces %}
   A module's `adapters/cli.py` commands are `{{ project_name }} <module> <command>`: `cli.py` mounts
-  every registered module's by itself.
+  every registered module's by itself. A command-only module (admin, ops) is `make module KIND=cli`.
 {%- endif %}
 {%- if python_example %}
   Remove the `hello` example with `make example-off` (never by hand, never by `make update`): it

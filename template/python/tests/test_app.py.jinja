@@ -136,6 +136,10 @@ def test_mcp_endpoint_answers_initialize(client: TestClient) -> None:
     info = result["serverInfo"]
     assert (info["name"], info["version"]) == (SERVICE, __version__)
     for module in build_modules():
+{%- if 'cli' in interfaces %}
+        if module.mcp is None:  # a command-only module
+            continue
+{%- endif %}
         assert f"- {module.name}_*: {module.description}" in result["instructions"]
 
 
@@ -152,6 +156,9 @@ def test_each_module_route_is_paired_with_its_mcp_tool(client: TestClient) -> No
     routes = {
         f"{module.name}_{route.name}"
         for module in build_modules()
+{%- if 'cli' in interfaces %}
+        if module.router is not None  # a command-only module has neither routes nor tools
+{%- endif %}
         for route in module.router.routes
         if isinstance(route, APIRoute)
     }
@@ -163,6 +170,10 @@ def test_each_module_route_is_paired_with_its_mcp_tool(client: TestClient) -> No
 def test_modules_are_served_under_their_own_prefix(client: TestClient) -> None:
     paths = client.get("/openapi.json").json()["paths"]
     for module in build_modules():
+{%- if 'cli' in interfaces %}
+        if module.router is None:  # a command-only module
+            continue
+{%- endif %}
         assert any(path.startswith(f"{API_PREFIX}/{module.name}/") for path in paths), module.name
 {%- endif %}
 
@@ -172,6 +183,22 @@ def test_every_module_is_wired_in() -> None:
     served = create_app(Settings(), modules=(a_module("notes"),))
     with TestClient(served) as client:
         assert client.get("/healthz").status_code == 200
+{%- if 'cli' in interfaces %}
+
+
+def test_a_command_only_module_is_served_by_the_cli_alone() -> None:
+    """A ``make module KIND=cli`` module has only commands: the app serves it nothing else."""
+    ops = Module(name="ops", description="Ops commands.", cli=typer.Typer())
+    with TestClient(create_app(Settings(), modules=(ops,))) as client:
+        assert client.get("/healthz").status_code == 200
+{%- if 'rest' in interfaces %}
+        paths = client.get("/openapi.json").json()["paths"]
+        assert not [path for path in paths if path.startswith(f"{API_PREFIX}/")]
+{%- endif %}
+{%- if 'mcp' in interfaces %}
+        assert rpc(client, "tools/list") == {"tools": []}
+{%- endif %}
+{%- endif %}
 
 
 def test_module_names_must_be_unique() -> None:

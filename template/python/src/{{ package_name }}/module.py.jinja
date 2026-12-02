@@ -31,6 +31,10 @@ class Module:
 {%- endif %}
 {%- if 'cli' in interfaces %}
     ``cli.py`` mounts ``cli`` as ``<app> <name>``: a command ``c`` is ``<app> <name> c``.
+{%- if 'rest' in interfaces or 'mcp' in interfaces %}
+    A command-only module (``make module KIND=cli``) leaves the others ``None``: ``main.py`` skips
+    it.
+{%- endif %}
 {%- endif %}
     """
 
@@ -38,14 +42,14 @@ class Module:
     """snake_case: the URL segment, the MCP tool prefix and the command group."""
     description: str
     """One sentence for clients: what this module is for."""
-{%- if 'rest' in interfaces %}
-    router: APIRouter
-{%- endif %}
-{%- if 'mcp' in interfaces %}
-    mcp: FastMCP
-{%- endif %}
 {%- if 'cli' in interfaces %}
     cli: typer.Typer
+{%- endif %}
+{%- if 'rest' in interfaces %}
+    router: APIRouter{% if 'cli' in interfaces %} | None = None{% endif %}
+{%- endif %}
+{%- if 'mcp' in interfaces %}
+    mcp: FastMCP{% if 'cli' in interfaces %} | None = None{% endif %}
 {%- endif %}
 
     def __post_init__(self) -> None:

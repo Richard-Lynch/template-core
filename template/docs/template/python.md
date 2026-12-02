@@ -115,6 +115,13 @@ with the job queue open in a worker app) and prints its result as JSON, alone on
 stdout (module commands log to stderr, so `<app> <module> <command> | jq` works); its tests use
 Typer's `CliRunner` against the module's fakes (`tests/modules/<module>/test_cli.py`).
 
+A command-only module (admin, ops, a backfill) is its own kind, `python/scaffold/cli/` (`make
+module KIND=cli NAME=ops`, apps with `cli` only): `domain/`, `ports/inbound.py`, `application/` and
+`adapters/cli.py`, and no REST or MCP adapter. Its `module.py` builds a `Module` with `cli` alone
+(`router` and `mcp` stay `None`, and `main.py` skips them), so `registry.py` lists it and `cli.py`
+mounts it like any other: `<app> ops <command>`. A command that drives another module takes that
+module's ports; `make deps-sync` then records it in `depends_on`.
+
 ## Integrations (talking to another system)
 
 An integration is a module of its own kind, `python/scaffold/integration/` (`make module

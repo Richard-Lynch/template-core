@@ -5,6 +5,16 @@ machine); `make e2e` 4 passed; CI (check, audit, e2e) green. Decisions: DECISION
 Deviations in detail: plan.md §0 "Build deviations"; TODOs: plan.md §11 "Progress".
 
 
+## #70 the `cli` module kind (D131; `feat/cli-kind` on `feat/module-cli`, worktree `~/code/template-core-clikind`)
+
+- `python/scaffold/cli/`: domain (`RunReport`), `ports/inbound.py`, `application/service.py`
+  (Clock), `adapters/cli.py` (`run --dry-run`), `module.py`, MODULE.md (`interfaces: [cli]`) and
+  tests (fakes, conftest, test_service, test_cli). Validators: `kind == 'app'` (first), `'cli' in
+  interfaces`; `serve` and `version` reserved (the app's own commands).
+- Module contract: with `cli`, `cli` comes first and `router`/`mcp` are `| None = None`; main.py
+  and test_app.py skip `None` (only in cli apps). Apps without cli are unchanged.
+- tests/test_cli_kind.py; L2 lists it; the e2e makes `probe_ops` and runs `e2e-app probe_ops run`.
+
 ## #69 feature modules get a cli adapter (D130; `feat/module-cli`, worktree `~/code/template-core-modcli`)
 
 - With `cli` in `interfaces` the feature kind renders `adapters/cli.py` (`build_cli(use_cases)`, a
