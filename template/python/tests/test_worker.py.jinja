@@ -11,6 +11,7 @@ import pytest
 from procrastinate.testing import InMemoryConnector
 
 import {{ package_name }}.modules
+from {{ package_name }} import worker
 from {{ package_name }}.worker import (
     app,
     main,
@@ -41,11 +42,78 @@ async def test_a_worker_runs_the_ping(jobs: InMemoryConnector) -> None:
     assert [job["status"] for job in jobs.jobs.values()] == ["succeeded"]
 
 
+def live_workers(monkeypatch: pytest.MonkeyPatch, *answers: bool) -> list[bool]:
+    """``has_a_live_worker`` answers ``answers`` in turn, then the last one (in memory: no SQL)."""
+    left = list(answers)
+
+    async def answer() -> bool:
+        return left.pop(0) if len(left) > 1 else left[0]
+
+    monkeypatch.setattr(worker, "has_a_live_worker", answer)
+    return left
+
+
 @pytest.mark.anyio
-async def test_the_ping_check_waits_for_a_worker(jobs: InMemoryConnector) -> None:
-    with pytest.raises(TimeoutError):
+async def test_the_ping_check_waits_for_a_worker(
+    jobs: InMemoryConnector, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A live worker that never takes the job: the job's own deadline, with its status."""
+    live_workers(monkeypatch, True)
+    with pytest.raises(TimeoutError, match="the ping job is still todo after 0s"):
         await ping_a_worker(timeout_s=0.2, poll_s=0.05)
     assert [job["status"] for job in jobs.jobs.values()] == ["todo"]
+
+
+@pytest.mark.anyio
+async def test_the_ping_is_deferred_only_once_a_worker_is_alive(
+    jobs: InMemoryConnector, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No worker yet (`make setup` running, or watchfiles restarting it): nothing is deferred."""
+    live_workers(monkeypatch, False)
+    with pytest.raises(TimeoutError, match="no worker is running after 0s"):
+        await ping_a_worker(poll_s=0.01, ready_s=0.1)
+    assert not jobs.jobs
+
+
+@pytest.mark.anyio
+async def test_the_ping_waits_for_the_queues_tables(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def not_migrated() -> bool:
+        return False
+
+    monkeypatch.setattr(app.job_manager, "check_connection_async", not_migrated)
+    with pytest.raises(TimeoutError, match=r"the queue's tables are missing.*make db-migrate"):
+        await ping_a_worker(poll_s=0.01, ready_s=0.1)
+
+
+@pytest.mark.anyio
+async def test_a_live_worker_is_one_with_a_recent_heartbeat(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked: list[tuple[str, dict[str, object]]] = []
+
+    async def one(query: str, **args: object) -> dict[str, int]:
+        asked.append((query, args))
+        return {"live": 1}
+
+    monkeypatch.setattr(app.connector, "execute_query_one_async", one)
+    assert await worker.has_a_live_worker()
+    assert asked == [(worker.LIVE_WORKERS, {"seconds": worker.STALLED_S})]
+
+
+@pytest.mark.anyio
+async def test_the_ping_command_says_which_step_is_missing(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    async def no_worker() -> str:
+        msg = "no worker is running after 120s: see `docker compose logs worker`"
+        raise TimeoutError(msg)
+
+    monkeypatch.setattr(worker, "ping_a_worker", no_worker)
+    assert await run(check=True) == 1
+    assert (
+        capsys.readouterr().err
+        == "ping: no worker is running after 120s: see `docker compose logs worker`\n"
+    )
 
 
 def test_the_ping_command_fails_without_a_worker(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -69,7 +137,11 @@ async def test_the_worker_waits_for_the_queues_tables(monkeypatch: pytest.Monkey
 
 
 @pytest.mark.anyio
-async def test_the_ping_check_returns_once_a_worker_ran_it(jobs: InMemoryConnector) -> None:
+async def test_the_ping_check_returns_once_a_worker_ran_it(
+    jobs: InMemoryConnector, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    live_workers(monkeypatch, False, True)
+
     async def a_worker_later() -> None:
         await anyio.sleep(0.1)
         await app.run_worker_async(wait=False, install_signal_handlers=False)
