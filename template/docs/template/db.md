@@ -38,6 +38,6 @@ The db stack runs Postgres 18 as the `db` service of this checkout's compose pro
   savepoint).
 - **The example** is hello's `EchoLog` and its own Alembic branch (`hello`). `make example-off`
   migrates its table away before removing it; remove it before your revisions depend on its table.
-- **Removing the stack:** `make remove-stack STACK=db` takes out everything the template owns. The
-  seeds in `common` (`adapters/db.py`, `tests/modules/common/test_db.py`) are yours, so they stay:
-  delete them, and your repositories and revisions, before `make check`.
+- **Removing the stack:** `make remove-stack STACK=db` takes out everything the template wrote,
+  the seeds in `common` too while they are as rendered; an edited one stays, and the command names
+  it. Delete your repositories and revisions before `make check`.

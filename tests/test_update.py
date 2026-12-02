@@ -254,12 +254,9 @@ def test_add_db_to_a_python_app_then_remove_it(template_repo: TemplateRepo, tmp_
     commit(out, "add db")
 
     make(out, "remove-stack", "STACK=db")
-    assert_absent(out, "db", *DB_FILES)
+    # dk v0.5.0 also deletes db's seeds outside db/ (in python's `common`): they are as rendered.
+    assert_absent(out, "db", *DB_FILES, *DB_SEEDS)
     assert_line(out / "REPO.md", "stacks: [python]")
-    # Seeds are the project's, so the removal leaves db's two in `common` (they import SQLAlchemy,
-    # which it took out of the dependencies): docs/template/db.md says to delete them.
-    assert_exists(out, *DB_SEEDS)
-    git(out, "rm", "--quiet", *DB_SEEDS)
     assert_lint_clean(out)
     commit(out, "remove db")
     assert sorted(git(out, "ls-files").split()) == app_only
@@ -292,3 +289,17 @@ def test_an_app_keeps_its_seeded_http_helper_beside_the_owned_one(tmp_path: Path
     assert_exists(out, "python/scaffold/integration/copier.yml")
     assert_no_conflicts(out)
     assert_lint_clean(out)
+
+
+def test_removing_db_keeps_an_edited_seed(template_repo: TemplateRepo, tmp_path: Path) -> None:
+    """The near miss: a seed of db's the project changed is its code now, so it stays, named."""
+    out = released_project(template_repo, tmp_path / "p", stacks=["python", "db"])
+    edited, untouched = DB_SEEDS
+    (out / edited).write_text((out / edited).read_text() + "\n# mine\n")
+    commit(out, "edit a db seed")
+
+    output = make(out, "remove-stack", "STACK=db")
+
+    assert f"{edited}: edited, left" in output
+    assert_exists(out, edited)
+    assert_absent(out, "db", untouched)
