@@ -243,7 +243,7 @@ def expected_targets(project: Project) -> set[str]:
     want = {"bootstrap", "up", "down", "clean", "urls", "repo-check", "repo-apply", "help", "setup"}
     want |= {"check"}
     want |= {"lint", "fix", "test", "audit", "upgrade", "drift", "update", "docs-index"}
-    want |= {"add-stack", "remove-stack", "check-core"}
+    want |= {"add-stack", "remove-stack", "check-core", "template-why", "friction"}
     if project.python:
         want |= {"python-check", "python-setup", "python-lint", "python-types", "python-test"}
         want |= {"python-fix"}
@@ -505,3 +505,17 @@ def test_the_worker_interface_needs_the_db_stack(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="worker needs the db stack"):
         render(tmp_path / "p", interfaces=["rest", "worker"])
     render(tmp_path / "q", interfaces=["rest", "worker"], stacks=["python", "db"])
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
+def test_agents_md_says_how_to_tell_and_report_template_friction(project: Project) -> None:
+    """#40: an agent in any generated repo knows the signals, the rule and the reporting skill."""
+    agents = (project.path / "AGENTS.md").read_text()
+    for fragment in (
+        "Is it the template's problem?",
+        "make template-why FILE=",
+        "template-friction",
+    ):
+        assert fragment in agents, fragment
+    skill = project.path / ".claude" / "skills" / "template-friction" / "SKILL.md"
+    assert "Never hand-edit an owned file" in skill.read_text()

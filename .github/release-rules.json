@@ -1,0 +1,6 @@
+{
+  "template_owned": [],
+  "shipped": ["template/**", "copier.yml"],
+  "pin_files": [],
+  "pin_line": "^$"
+}

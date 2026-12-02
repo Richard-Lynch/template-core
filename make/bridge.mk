@@ -11,7 +11,7 @@ SHELL := /bin/bash
 .SHELLFLAGS := -euo pipefail -c
 MAKEFLAGS += --no-builtin-rules --no-print-directory
 .DEFAULT_GOAL := help
-HOST_TARGETS += bootstrap up down clean urls repo-check repo-apply
+HOST_TARGETS += bootstrap up down clean urls repo-check repo-apply friction
 
 .PHONY: $(HOST_TARGETS)
 bootstrap: ## host: a fresh copy to a GitHub repo with green CI (resumable): [ARGS=--local|--public]
@@ -28,12 +28,15 @@ repo-check: ## host: compare GitHub settings with .github/ (needs admin gh)
 	@python3 tools/dev.py dk repo check
 repo-apply: ## host: apply .github/ rulesets, settings, environments, Pages (needs admin gh)
 	@python3 tools/dev.py dk repo apply
+friction: ## host: report a template problem on template-core from a draft (deduped): FILE=logs/friction-x.md [ARGS=--dry-run]
+	$(if $(FILE),,$(error FILE is required: a draft, e.g. make friction FILE=logs/friction-x.md))
+	@python3 tools/dev.py dk friction $(FILE) $(ARGS)
 
 ifneq ($(IN_DEVCONTAINER),1)
 # On the host: anything else (and `make` alone) runs in the devcontainer, variables passed along
 # verbatim: unexpanded ($(value)), single-quoted for the shell, any ' inside it escaped.
 FORWARD := $(or $(filter-out $(HOST_TARGETS),$(MAKECMDGOALS)),help)
-FORWARD_VARS := ARGS PYTHON VERSION ALIAS NAME DESCRIPTION MODULE STACK MSG REV DB KIND WORKER
+FORWARD_VARS := ARGS PYTHON VERSION ALIAS NAME DESCRIPTION MODULE STACK MSG REV DB KIND WORKER FILE
 Q := '
 shell-quote = $(Q)$(subst $(Q),$(Q)\$(Q)$(Q),$(value $(1)))$(Q)
 .PHONY: $(FORWARD)
