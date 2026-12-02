@@ -251,3 +251,18 @@ def test_a_flag_the_repo_cannot_serve_is_refused(clean: Path, flag: str, why: st
     assert refused.returncode != 0
     assert why in refused.stdout + refused.stderr
     assert not (clean / "python" / "src" / PACKAGE / "modules" / "probe_notes").exists()
+
+
+def test_make_module_renders_the_integration_kind(clean: Path) -> None:
+    """KIND reaches dk: an integration, unregistered (no module.py), recorded, lint-clean."""
+    registry = (clean / "python" / "src" / PACKAGE / "registry.py").read_text()
+    added = make(clean, "module", "NAME=weather", "KIND=integration")
+    assert added.returncode == 0, added.stdout + added.stderr
+    module = clean / "python" / "src" / PACKAGE / "modules" / "weather"
+    assert (module / "ports" / "outbound.py").is_file()
+    assert not (module / "module.py").exists()
+    assert (clean / "python" / "src" / PACKAGE / "registry.py").read_text() == registry
+    assert re.search(
+        r"(?m)^scaffold: python/integration(@\S+)?$", (module / "MODULE.md").read_text()
+    )
+    assert_lint_clean(clean)
