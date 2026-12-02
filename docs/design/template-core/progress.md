@@ -5,6 +5,17 @@ machine); `make e2e` 4 passed; CI (check, audit, e2e) green. Decisions: DECISION
 Deviations in detail: plan.md §0 "Build deviations"; TODOs: plan.md §11 "Progress".
 
 
+## #69 feature modules get a cli adapter (D130; `feat/module-cli`, worktree `~/code/template-core-modcli`)
+
+- With `cli` in `interfaces` the feature kind renders `adapters/cli.py` (`build_cli(use_cases)`, a
+  `typer.Typer(no_args_is_help=True)`) and `tests/modules/<name>/test_cli.py` (CliRunner, the fakes).
+- The owned `module.py` contract gains `cli: typer.Typer` (with `cli`); the seeded `cli.py` mounts
+  `registry.build_modules()` as `<app> <module> <command>` (`mount`); the seeded `test_cli.py`
+  checks it; `.importlinter` forbids modules importing `cli`.
+- hello (dogfood, `ALL_INTERFACES` now has cli) has `<app> hello echo --text …`; the e2e runs it.
+- Existing apps with cli: CHANGELOG says what to copy (cli.py is a seed, never overwritten).
+- Next: #70, the `cli` kind (`feat/cli-kind`).
+
 ## #42 module kinds (D120; `feat/module-kinds`)
 
 - `python/scaffold/module` -> `python/scaffold/feature` (the default kind), with a `# summary:` line,

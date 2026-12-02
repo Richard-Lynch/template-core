@@ -11,4 +11,7 @@ source_modules =
 forbidden_modules =
     {{ package_name }}.main
     {{ package_name }}.registry
+{%- if 'cli' in interfaces %}
+    {{ package_name }}.cli
+{%- endif %}
 broken_contract_guidance = A module is wired by main.py and registry.py, never the reverse: take what you need as a constructor argument.

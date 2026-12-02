@@ -232,7 +232,7 @@ def test_self_describing_docs(project: Project) -> None:
     for module in sorted(out.glob("python/src/*/modules/*/")):
         meta = assert_frontmatter(module / "MODULE.md", "module")
         assert meta["name"] == module.name
-        served = {p.stem for p in (module / "adapters").glob("*.py")} & {"rest", "mcp"}
+        served = {p.stem for p in (module / "adapters").glob("*.py")} & {"rest", "mcp", "cli"}
         interfaces = meta["interfaces"]
         assert isinstance(interfaces, list)
         assert set(interfaces) == served, module.name

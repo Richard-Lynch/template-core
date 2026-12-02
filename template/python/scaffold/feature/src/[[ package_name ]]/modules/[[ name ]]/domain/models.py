@@ -1,4 +1,4 @@
-"""Pydantic schemas: the single source of truth for every boundary (REST and MCP).
+"""Pydantic schemas: the single source of truth for every boundary (REST, MCP, CLI).
 
 The placeholder ``echo`` tool shows the shape; replace it with the module's real tools.
 """

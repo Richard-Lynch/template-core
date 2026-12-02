@@ -6,7 +6,8 @@ managed by template-core.
 import re
 from dataclasses import dataclass
 
-{% if 'rest' in interfaces %}from fastapi import APIRouter
+{% if 'cli' in interfaces %}import typer
+{% endif %}{% if 'rest' in interfaces %}from fastapi import APIRouter
 {% endif %}{% if 'mcp' in interfaces %}from fastmcp import FastMCP
 {% endif %}
 NAME = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*")
@@ -24,10 +25,13 @@ class Module:
 {%- if 'rest' in interfaces and 'mcp' in interfaces %}
     Each route and its tool share a function name (``tests/test_app.py`` checks the pairing).
 {%- endif %}
+{%- if 'cli' in interfaces %}
+    ``cli.py`` mounts ``cli`` as ``<app> <name>``: a command ``c`` is ``<app> <name> c``.
+{%- endif %}
     """
 
     name: str
-    """snake_case: the URL segment and the MCP tool prefix."""
+    """snake_case: the URL segment, the MCP tool prefix and the command group."""
     description: str
     """One sentence for clients: what this module is for."""
 {%- if 'rest' in interfaces %}
@@ -35,6 +39,9 @@ class Module:
 {%- endif %}
 {%- if 'mcp' in interfaces %}
     mcp: FastMCP
+{%- endif %}
+{%- if 'cli' in interfaces %}
+    cli: typer.Typer
 {%- endif %}
 
     def __post_init__(self) -> None:

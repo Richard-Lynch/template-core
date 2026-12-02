@@ -7,6 +7,9 @@ import json
 
 import pytest
 import structlog
+{%- if 'cli' in interfaces %}
+import typer
+{%- endif %}
 from dirty_equals import IsDatetime
 {%- if 'rest' in interfaces %}
 from fastapi import APIRouter, FastAPI
@@ -43,6 +46,9 @@ def a_module(name: str) -> Module:
 {%- endif %}
 {%- if 'mcp' in interfaces %}
         mcp=FastMCP(name="m"),
+{%- endif %}
+{%- if 'cli' in interfaces %}
+        cli=typer.Typer(),
 {%- endif %}
     )
 {%- if 'mcp' in interfaces %}

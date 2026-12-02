@@ -22,7 +22,8 @@ An app is modules under `python/src/<package>/modules/`, each hex-layered
 
 1. `make module NAME=<snake_name> [DESCRIPTION="One line."]`: renders the module template with
    its layers, the app's interfaces (REST, MCP, CLI), tests and MODULE.md, registers it and
-   refreshes REPO.md's index.
+   refreshes REPO.md's index. With the cli interface its commands are `<app> <module> <command>`
+   (`adapters/cli.py`; `cli.py` mounts every registered module's, no markers).
 2. Write the domain models, the use cases in `ports/inbound.py`, the service in
    `application/service.py`, and the adapters; keep its tests passing.
 3. `make deps-sync MODULE=<name>` once it imports another module, then `make check`.

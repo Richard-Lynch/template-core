@@ -4,10 +4,12 @@ Seeded by template-core: yours.
 """
 
 import pytest
+import typer
 from typer.testing import CliRunner
 
 from {{ package_name }} import __version__
 from {{ package_name }}.cli import app
+from {{ package_name }}.registry import build_modules
 
 runner = CliRunner()
 
@@ -34,3 +36,11 @@ def test_serve_runs_uvicorn_with_the_options(monkeypatch: pytest.MonkeyPatch) ->
             {"host": "127.0.0.1", "port": 9000, "reload": True, "reload_dirs": ["src"]},
         )
     ]
+
+
+def test_every_module_is_mounted_under_its_name() -> None:
+    """`<app> <module> <command>`: each registered module's commands, from ``build_modules()``."""
+    commands = typer.main.get_group(app).commands
+    for module in build_modules():
+        assert module.name in commands
+        assert commands[module.name].help == module.description

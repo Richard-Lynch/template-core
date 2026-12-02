@@ -133,15 +133,19 @@ def test_deps_sync_records_what_a_module_imports(clean: Path) -> None:
 
 
 def test_a_module_serves_the_apps_interfaces(tmp_path: Path) -> None:
-    """dk passes the app's `interfaces` (cli included): a rest-only app gets no MCP adapter."""
+    """dk passes the app's `interfaces`: a rest and cli app gets no MCP adapter, and a cli one (#69)
+    that the app's command line mounts as `<app> probe_notes echo`."""
     out = render(tmp_path / "demo-proj", kind="app", interfaces=["rest", "cli"])
     commit(out, "rendered")
     added = make(out, "module", "NAME=probe_notes")
     assert added.returncode == 0, added.stdout + added.stderr
     module = out / "python" / "src" / PACKAGE / "modules" / "probe_notes"
     assert (module / "adapters" / "rest.py").is_file()
+    assert (module / "adapters" / "cli.py").is_file()
+    assert (out / "python" / "tests" / "modules" / "probe_notes" / "test_cli.py").is_file()
     assert not (module / "adapters" / "mcp.py").exists()
-    assert "interfaces: [rest]" in (module / "MODULE.md").read_text()
+    assert "cli=build_cli(service)," in (module / "module.py").read_text()
+    assert "interfaces: [rest, cli]" in (module / "MODULE.md").read_text()
     assert_lint_clean(out)
 
 

@@ -1,14 +1,19 @@
 """Command line: `{{ project_name }} --help` (D18: Typer, Annotated options, keyword-only flags).
 
+Each registered module's commands are mounted under its name: `<app> <module> <command>`.
+
 Seeded by template-core: yours.
 """
 
+from collections.abc import Sequence
 from typing import Annotated
 
 import typer
 import uvicorn
 
 from {{ package_name }} import __version__
+from {{ package_name }}.module import Module
+from {{ package_name }}.registry import build_modules
 
 app = typer.Typer(no_args_is_help=True)
 
@@ -39,3 +44,12 @@ def serve(
         reload=reload,
         reload_dirs=["src"] if reload else None,
     )
+
+
+def mount(cli: typer.Typer, modules: Sequence[Module]) -> None:
+    """Add each module's commands to ``cli`` as ``<module> <command>``."""
+    for module in modules:
+        cli.add_typer(module.cli, name=module.name, help=module.description)
+
+
+mount(app, build_modules())

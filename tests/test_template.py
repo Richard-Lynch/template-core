@@ -136,6 +136,8 @@ def test_expected_files(project: Project) -> None:
         f"{pkg}/modules/hello/adapters/mcp.py": project.example and "mcp" in interfaces,
         "python/tests/modules/hello/test_rest.py": project.example and "rest" in interfaces,
         "python/tests/modules/hello/test_mcp.py": project.example and "mcp" in interfaces,
+        f"{pkg}/modules/hello/adapters/cli.py": project.example and "cli" in interfaces,
+        "python/tests/modules/hello/test_cli.py": project.example and "cli" in interfaces,
         ".mcp.json": "mcp" in interfaces,
         f"{pkg}/cli.py": "cli" in interfaces,
         "python/tests/test_cli.py": "cli" in interfaces,
