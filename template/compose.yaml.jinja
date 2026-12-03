@@ -6,9 +6,14 @@
 # No defaults: every `devcontainer up` (CLI, editor, CI's devcontainer-run, which runs `dev.py env`
 # before devcontainers/ci reads the config) writes .env first.
 name: ${COMPOSE_PROJECT_NAME:?run python3 tools/dev.py env}
-{%- if 'db' in stacks %}
+{%- if 'db' in stacks or 'web' in stacks %}
 include:
+{%- endif %}
+{%- if 'db' in stacks %}
   - db/services.yaml
+{%- endif %}
+{%- if 'web' in stacks %}
+  - web/services.yaml
 {%- endif %}
 services:
   dev:
@@ -51,6 +56,9 @@ services:
       - ${DEV_GIT_COMMON:?run python3 tools/dev.py env}:${DEV_GIT_COMMON}
       - venv:/opt/venv
       - uv-cache:/cache/uv
+{%- if 'web' in stacks %}
+      - pnpm-store:/cache/pnpm
+{%- endif %}
 {%- set ports = ([8000] if 'python' in stacks and kind == 'app' else []) + ([8001] if 'python' in stacks and has_docs else []) %}
 {%- if ports %}
     # Loopback only, the host side assigned by Docker: parallel checkouts never collide (`make urls`).
@@ -89,3 +97,7 @@ volumes:
   venv: # this checkout's; `make clean` removes it
   uv-cache:
     external: true # shared by every checkout; dev.py env creates it, `make clean` keeps it
+{%- if 'web' in stacks %}
+  pnpm-store:
+    external: true # like uv-cache: shared by every checkout
+{%- endif %}

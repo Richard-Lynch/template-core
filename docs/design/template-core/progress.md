@@ -368,3 +368,15 @@ the add/remove-db test.
 - fleet-clean is conservative (team-lead review): merged only by a merged PR at the tip, a merge commit, or patch-equivalence (a commit-less branch never); a worktree only if clean, untouched for `--hours` (24), no process cwd in it, no running devcontainer; containers only stopped orphans. Live run: nothing removable, three things left alone with reasons.
 - Live `make fleet-pins`: devkit-core and app-any-deck still call `@v2` (F6 work, workflows-python#13).
 - L5/F1: workflows-python#17 and config-renovate#12 run the pinned `dk release tag`.
+## #34 web layer (web-lead; branch feat/web-layer, worktree ~/code/template-core-web, PR #65)
+
+- 2026-12-01: the web stack built (React + TS + Vite), PR #65 opened, then parked for the owner's
+  layout review (draft); web-next (#39) built on feat/web-next-layer, then deferred (left as is).
+- 2026-12-03, owner's decisions (docs/design/template-core/web.md): hex web modules in #34
+  (`web/scaffold/feature/`, domain < ports < adapters, ui on the ports, fakes in `test/`, an owned
+  `src/common/`, eslint-plugin-boundaries in `eslint.base.js`, glob discovery); a full `pnpm audit`
+  with a dated ignore list; `require_serial` ESLint hook, xdist capped at 8; `STACK_PREK` /
+  `web-check` per #35. D133–D137 (D122–D126 renumbered).
+- `make module` renders web's half through devkit-core v0.6.0 (74dc969, pinned here): full-stack
+  kinds, web kinds, web-only repos, `module remove` of the web dir. tests/test_web_module.py and
+  the e2e `test_web` run it. `make check` (966) and `make e2e` (6) green.

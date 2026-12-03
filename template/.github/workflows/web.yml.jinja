@@ -1,0 +1,23 @@
+# managed by template-core: the web stack's gate (its required checks: .github/rulesets/ci-web.json).
+# The logic lives in {{ github_owner }}/workflows-web, called by exact tag (OD-6).
+name: web
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: {% raw %}${{ github.workflow }}-${{ github.ref }}{% endraw %}
+  cancel-in-progress: true
+jobs:
+  web:
+    uses: {{ github_owner }}/workflows-web/.github/workflows/web.yml@{{ workflows_web_ref }}
+    # The ceiling the called workflow declares (its image-cache job writes packages); with
+    # `image: false` that job never runs here, and every job that does keeps read-only tokens.
+    permissions:
+      contents: read
+      packages: write
+    with:
+      stack: web
+      image: false # the core's caller pushes the devcontainer image

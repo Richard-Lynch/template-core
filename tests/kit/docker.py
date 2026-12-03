@@ -36,6 +36,7 @@ def leftovers(folder: Path) -> dict[str, list[str]]:
         + docker("ps", "--all", "--quiet", "--filter", f"label=devcontainer.local_folder={folder}"),
         "volumes": docker("volume", "ls", "--quiet", "--filter", project),
         "images": docker("images", "--quiet", "--filter", f"label={CHECKOUT_LABEL}={folder}")
+        + docker("images", "--quiet", "--filter", project)  # built by compose (web's dev server)
         + docker("images", "--quiet", f"{project_name(folder)}-dev"),
     }
 

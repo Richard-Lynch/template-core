@@ -363,6 +363,12 @@ module-to-module dependency shows up as a reviewed diff to `MODULE.md` in the PR
   per-module `adapters/tasks.py`, a `<pkg>-worker` script, `make worker`, a smoke ping job,
   `worker_example`.
 
+- **web (#34):** React + TypeScript + Vite in `web/` (D133–D137; design: [web.md](web.md)): pnpm and
+  node in the core dev image, Vite as compose's `web` service proxying `/api` and `/mcp` to the python
+  app, owned tsconfig/ESLint/Vite bases with seeded overlays, hex modules (domain < ports < adapters,
+  ui on the ports) from `web/scaffold/feature/` that `make module` renders beside python's half, an
+  owned `src/common/`, CI through `workflows-web`. web-next (#39) is deferred.
+
 ### 7b. Ansible as a layer (AC9; design only, not built)
 
 ```

@@ -12,7 +12,7 @@ from pathlib import Path
 
 LAYERS = {"domain": 0, "ports": 1, "adapters": 2}
 FRAMEWORKS = {"fastapi", "fastmcp", "sqlalchemy", "procrastinate", "starlette"}
-FM = re.compile(r"\A---\n(.*?\n)---\n", re.S)
+FM = re.compile(r"\A---\n(.*?\n)---\n", re.DOTALL)
 KEY = re.compile(r"^([a-z_]+):[ \t]*(.*)$")
 
 
@@ -27,16 +27,12 @@ def parse_fm(text: str, where: str) -> dict[str, object]:
             continue
         k = KEY.match(line)
         if not k:
-            raise SystemExit(
-                f"{where}:{n}: not 'key: value' (frontmatter is a flat YAML subset)"
-            )
+            raise SystemExit(f"{where}:{n}: not 'key: value' (frontmatter is a flat YAML subset)")
         key, val = k.group(1), k.group(2).split(" #")[0].strip()
         if val.startswith("["):
             if not val.endswith("]"):
                 raise SystemExit(f"{where}:{n}: flow list must close on the same line")
-            out[key] = [
-                v.strip().strip("'\"") for v in val[1:-1].split(",") if v.strip()
-            ]
+            out[key] = [v.strip().strip("'\"") for v in val[1:-1].split(",") if v.strip()]
         elif val in {"true", "false"}:
             out[key] = val == "true"
         else:
@@ -48,9 +44,7 @@ def set_depends_on(text: str, deps: list[str]) -> str:
     """Rewrite only the depends_on line inside the frontmatter; body and other keys untouched."""
     m = FM.match(text)
     assert m
-    fm = re.sub(
-        r"(?m)^depends_on:.*$", f"depends_on: [{', '.join(deps)}]", m.group(1), count=1
-    )
+    fm = re.sub(r"(?m)^depends_on:.*$", f"depends_on: [{', '.join(deps)}]", m.group(1), count=1)
     if "depends_on:" not in fm:
         fm += f"depends_on: [{', '.join(deps)}]\n"
     return f"---\n{fm}---\n" + text[m.end() :]
@@ -94,9 +88,7 @@ def scan(src: Path, pkg: str) -> tuple[dict[str, set[str]], list[str]]:
             for target, line in imports(f, pkg):
                 loc, top = f"{rel}:{line}", target.split(".")[0]
                 if layer == "domain" and top in FRAMEWORKS:
-                    errors.append(
-                        f"{loc}: domain imports {top}; move it to {m}/adapters"
-                    )
+                    errors.append(f"{loc}: domain imports {top}; move it to {m}/adapters")
                 hit = where_in(target, prefix)
                 if not hit:
                     continue
@@ -116,8 +108,7 @@ def scan(src: Path, pkg: str) -> tuple[dict[str, set[str]], list[str]]:
                     actual[m].add(other)
                     if olayer not in {"ports", ""}:
                         errors.append(
-                            f"{loc}: {m} reaches into {other}.{olayer}; go through "
-                            f"{other}.ports"
+                            f"{loc}: {m} reaches into {other}.{olayer}; go through {other}.ports"
                         )
     return actual, errors
 

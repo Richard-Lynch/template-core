@@ -1,0 +1,16 @@
+# managed by template-core: pnpm's settings for the web stack (pnpm reads them from here).
+# A version is installable only once it is cooldown_days old: the same rule as python's
+# exclude-newer and Renovate's minimumReleaseAge (D2).
+minimumReleaseAge: {{ cooldown_days * 24 * 60 }} # minutes
+# `make web-add` saves the exact version; Renovate bumps it.
+saveExact: true
+# Dependencies may run install scripts only if listed here (none need to).
+strictDepBuilds: true
+onlyBuiltDependencies: []
+# `make web-audit` audits every locked dependency. An advisory listed here is accepted until its
+# revisit date: each names why, and when to drop it.
+auditConfig:
+  ignoreGhsas:
+    # cross-spawn <7.1.0 (eslint's): command injection on Windows only; the dev image is Linux. The
+    # fix (7.1.0, 2026-11-28) is inside the cooldown. Revisit 2026-12-08: drop once it resolves.
+    - GHSA-ghv9-86vm-4v8m

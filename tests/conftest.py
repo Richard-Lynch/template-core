@@ -45,6 +45,11 @@ class Project:
         return self.app and self.db
 
     @property
+    def web(self) -> bool:
+        stacks = self.answer("stacks")
+        return isinstance(stacks, list) and "web" in stacks
+
+    @property
     def app(self) -> bool:
         return self.python and self.answer("kind") == "app"
 

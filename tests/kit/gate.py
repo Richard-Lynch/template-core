@@ -19,7 +19,9 @@ def devcontainer_env(out: Path) -> dict[str, str]:
     `uv lock --check` is skipped: there is no lock offline (the e2e checks it). The package is
     importable from its source, as the project's own venv installs it (import-linter needs it).
     """
-    env = os.environ | {
+    # Not the outer `make test ARGS=...`'s variables: they would reach the project's own make.
+    outer = {"MAKEFLAGS", "MFLAGS", "MAKELEVEL", "ARGS"}
+    env = {k: v for k, v in os.environ.items() if k not in outer} | {
         "IN_DEVCONTAINER": "1",
         "UV_NO_SYNC": "1",
         "UV_PROJECT_ENVIRONMENT": sys.prefix,
@@ -58,8 +60,12 @@ def assert_targets(out: Path, want: Iterable[str]) -> None:
     assert have == wanted, f"missing {sorted(wanted - have)}, unexpected {sorted(have - wanted)}"
 
 
+# The kit's own SKIP (devcontainer_env): prek says so in every run without python's hooks (web/'s).
+OWN_SKIP = "warning: selector `SKIP=uv-lock` did not match any hooks"
+
+
 def assert_warning_free(output: str) -> None:
-    found = [m.group(0) for m in WARNING.finditer(output)]
+    found = [m.group(0) for m in WARNING.finditer(output) if m.group(0).strip() != OWN_SKIP]
     assert not found, "warnings:\n" + "\n".join(found)
 
 
@@ -68,6 +74,8 @@ def assert_lint_clean(out: Path) -> str:
     if not (out / ".git").exists():
         git(out, "init", "--quiet")
     git(out, "add", "-A")
+    if (out / "web").is_dir():
+        make(out, "web-setup")  # the web hooks run the tools from web/node_modules
     output = make(out, "lint")
     assert_warning_free(output)
     return output

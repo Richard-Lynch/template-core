@@ -79,6 +79,17 @@ frontmatter (a flat subset: `key: value` or `key: [a, b]`, one per line):
   MSG="..."` writes the migration (never by hand from scratch, never edit an applied one); tests that
   need Postgres are marked `integration` and use `db_sessions`. See `docs/template/db.md`.
 {%- endif %}
+{%- if 'web' in stacks %}
+- **Web modules** (`web/src/modules/<name>/`) are hex: `domain/` (zod schemas) < `ports/` <
+  `adapters/` (over the owned `src/common/http.ts`), `ui/` on the ports, fakes in `test/` for tests
+  only, `module.tsx` wiring them; ESLint holds the layers. Add one with `make module NAME=notes`
+  (never by hand){% if 'python' in stacks and kind == 'app' %}: it renders python's half and web's{% endif %}; `App.tsx`
+  finds it.{% if web_example %} Remove the `hello` example with `make web-example-off`.{% endif %}
+  Suppressions name the rule and give a reason (`// eslint-disable-next-line rule -- why`); no
+  `any`, no `as` where a zod schema or a type guard does. Dependencies: `make web-add ARGS=<pkg>`
+  (exact version, respects the cooldown), then commit `web/pnpm-lock.yaml`. Notes:
+  `docs/template/web.md`.
+{%- endif %}
 - Scripts are Python (stdlib where possible); shell only where clearly better.
 - Session output and scratch files go in `logs/` (gitignored); local datasets in `data/`.
 {%- if 'python' in stacks and kind == 'app' and 'mcp' in interfaces %}

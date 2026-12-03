@@ -77,7 +77,19 @@ minversion = "9.0"
 strict = true
 testpaths = ["tests"]
 # One worker renders each combination; no .pytest_cache in the bind-mounted checkout.
-addopts = ["-p", "no:cacheprovider", "-ra", "-n", "auto", "--dist", "loadgroup"]
+# At most 8 workers: each full-lint render runs the web stack's ESLint, whose typed program takes
+# ~450 MB; one worker per core (14) ran the Docker VM out of memory.
+addopts = [
+  "-p",
+  "no:cacheprovider",
+  "-ra",
+  "-n",
+  "auto",
+  "--maxprocesses",
+  "8",
+  "--dist",
+  "loadgroup",
+]
 markers = ["e2e: renders a project and runs its gate in its devcontainer (host only: docker + node)"]
 filterwarnings = [
   "error",

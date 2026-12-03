@@ -40,10 +40,16 @@ HEADERLESS = {
     ".github/rulesets/ci-python.json",
     ".github/rulesets/main.json",
     ".github/rulesets/tags.json",
+    ".github/rulesets/ci-web.json",
     "python/.python-version",
     "python/sgconfig.yml",
+    "web/.prettierrc.json",  # JSON: no comment syntax (the root check-json hook parses it strictly)
+    "web/package.json",
+    "web/tsconfig.base.json",
+    "web/tsconfig.json",
 }
 HEADERLESS_GLOBS = ["python/src/*", "python/tests/*", "python/scaffold/*", "python/astgrep/*"]
+HEADERLESS_GLOBS += ["web/scaffold/*"]  # the module kind: its output is the project's
 HEADERLESS_GLOBS += [
     "*/PURPOSE.md"
 ]  # the header is a comment inside the frontmatter, checked there
@@ -125,7 +131,11 @@ def test_every_pattern_is_anchored() -> None:
 def header_problems(project: Project, path: str, seeded: pathspec.PathSpec) -> list[str]:
     """What is wrong with ``path``'s owner header: examples aren't seeds, seeds and owned say so."""
     head = "\n".join((project.path / path).read_text().splitlines()[:8])
-    example = (f"python/src/{project.package}/modules/hello/", "python/tests/modules/hello/")
+    example = (
+        f"python/src/{project.package}/modules/hello/",
+        "python/tests/modules/hello/",
+        "web/src/modules/hello/",
+    )
     seed_files = {s.lstrip("/") for s in rendered_patterns("_skip_if_exists", project)}
     headerless = path in HEADERLESS or any(fnmatch.fnmatch(path, g) for g in HEADERLESS_GLOBS)
     if path.startswith(example):
@@ -135,7 +145,7 @@ def header_problems(project: Project, path: str, seeded: pathspec.PathSpec) -> l
             else []
         )
     if seeded.match_file(path):
-        named = path in seed_files and Path(path).name != "__init__.py"
+        named = path in seed_files and Path(path).name != "__init__.py" and not headerless
         return (
             [f"seeded without the seeded header: {path}"]
             if named and not SEEDED_HEADER.search(head)
@@ -282,12 +292,18 @@ RENOVATE_FILES = re.compile(
     r"|^\.devcontainer/devcontainer(-lock)?\.json$"  # devcontainer (the lock: template-core's)
     r"|(^|/)\.python-version$"  # pyenv
     r"|(^|/)pyproject\.toml$"  # pep621
+    r"|(^|/)(package\.json|pnpm-workspace\.yaml)$"  # npm
     r"|(^|/)\.copier-answers\.ya?ml$"  # copier
     r"|(^|/)renovate\.json5?$"  # renovate-config
 )
 # Files Renovate itself keeps current in a project: the template update, the app's dependencies,
 # its own config (whose presets project.json5 turns off).
-RENOVATE_OWNS = {".copier-answers.yml", "python/pyproject.toml", "renovate.json5"}
+RENOVATE_OWNS = {
+    ".copier-answers.yml",
+    "python/pyproject.toml",
+    "renovate.json5",
+    "web/package.json",
+}
 
 
 @pytest.mark.parametrize("project", ALL, indirect=True)
@@ -296,7 +312,11 @@ def test_renovate_ignores_exactly_the_owned_files_it_could_update(project: Proje
     the copier PR), and nothing else: not seeds, examples or the project's files, which Renovate
     keeps current. Each entry is precise: a character-class first letter is never a substring."""
     seeded = pathspec.GitIgnoreSpec.from_lines(rendered_patterns("_skip_if_exists", project))
-    example = (f"python/src/{project.package}/modules/hello/", "python/tests/modules/hello/")
+    example = (
+        f"python/src/{project.package}/modules/hello/",
+        "python/tests/modules/hello/",
+        "web/src/modules/hello/",
+    )
     pinned = {rel for rel, _, _ in pinned_lines(project.path, files(project.path))}
     owned = [
         path

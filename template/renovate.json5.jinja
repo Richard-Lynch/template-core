@@ -35,5 +35,10 @@
     "[p]ython/Dockerfile",
 {%- endif %}
 {%- endif %}
+{%- if 'web' in stacks %}
+    "[.]github/workflows/web.yml",
+    "[w]eb/.pre-commit-config.yaml",
+    "[w]eb/pnpm-workspace.yaml",
+{%- endif %}
   ],
 }

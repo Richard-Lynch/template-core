@@ -19,13 +19,11 @@ import json
 import re
 import subprocess
 import sys
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 
 
 def git(*args: str) -> str:
-    return subprocess.run(
-        ["git", *args], capture_output=True, text=True, check=True
-    ).stdout
+    return subprocess.run(["git", *args], capture_output=True, text=True, check=True).stdout
 
 
 def matches(path: str, globs: list[str]) -> bool:
@@ -33,7 +31,7 @@ def matches(path: str, globs: list[str]) -> bool:
 
 
 def changed_lines(base: str) -> dict[str, list[str]]:
-    """path -> added/removed lines (rename = both paths)."""
+    """Path -> added/removed lines (rename = both paths)."""
     out: dict[str, list[str]] = {}
     path = None
     for line in git(
@@ -55,18 +53,12 @@ def classify(diff: dict[str, list[str]], rules: dict) -> str:
     for path, lines in diff.items():
         if matches(path, rules["template_owned"]):
             kinds.add("template")
-        elif (
-            matches(path, rules["pin_files"])
-            and lines
-            and all(pin_line.search(x) for x in lines)
-        ):
+        elif matches(path, rules["pin_files"]) and lines and all(pin_line.search(x) for x in lines):
             kinds.add("pin")
         elif matches(path, rules["shipped"]):
             kinds.add("shipped")
         else:
-            kinds.add(
-                "other"
-            )  # docs, tests, repo-only files: never release on their own
+            kinds.add("other")  # docs, tests, repo-only files: never release on their own
     if "shipped" in kinds:
         return "shipped-surface"
     if "pin" in kinds:
@@ -81,7 +73,7 @@ def main() -> int:
     ap.add_argument("--rules", required=True)
     ap.add_argument("--base", help="defaults to the last v* tag")
     a = ap.parse_args()
-    rules = json.loads(open(a.rules).read())
+    rules = json.loads(Path(a.rules).open().read())
     base = a.base or git("describe", "--tags", "--abbrev=0", "--match", "v*").strip()
     verdict = classify(changed_lines(base), rules)
     print(verdict)

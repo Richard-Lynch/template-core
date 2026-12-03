@@ -53,7 +53,10 @@ def read_json5(path: Path) -> dict[str, object]:
 def test_renders_cleanly(project: Project) -> None:
     """No Jinja survives, every structured file parses, one answers file, no conflict."""
     for path in project.path.rglob("*"):
-        if ".git" in path.relative_to(project.path).parts or "scaffold" in path.parts:
+        parts = path.relative_to(project.path).parts
+        if ".git" in parts or "node_modules" in parts:
+            continue  # not rendered: the lint test installs web/'s dependencies in the same render
+        if "scaffold" in path.parts:
             continue  # the module template is Jinja in its own dialect, on purpose
         assert "{%" not in path.name, path
         assert "{{" not in path.name, path
@@ -259,6 +262,12 @@ def expected_targets(project: Project) -> set[str]:
         want |= {"build", "api-check"}
     if project.docs:
         want |= {"python-docs", "python-docs-build", "docs-deploy"}
+    if project.web:
+        want |= {"web-setup", "web-check", "web-lint", "web-types", "web-test", "web-build"}
+        want |= {"web-fix"}
+        want |= {"web-audit", "web-upgrade", "web-add", "web-example-off"}
+        if not project.app:  # a python app's `make module` renders web's half too
+            want |= {"module", "module-remove"}
     return want
 
 
@@ -278,6 +287,10 @@ def test_make_is_the_one_entrypoint(project: Project) -> None:
         ("deptry src", project.python),
         ("zensical build", project.docs),
         ("dk python api-check", project.library),
+        ("prek run --all-files web/", project.web),
+        ("exec tsc", project.web),
+        ("exec vitest run", project.web),
+        ("exec vite build", project.web),
     ):
         assert (command in dry_run) is wanted, command
     if project.app:  # make passes the flags; the kind's validators say what each needs (D120)
@@ -401,9 +414,10 @@ def test_compose_stack_services(project: Project) -> None:
     compose = load(project.path / "compose.yaml")
     assert isinstance(compose, dict)
     dev = compose["services"]["dev"]
+    included = [f"{s}/services.yaml" for s in ("db", "web") if getattr(project, s)]
+    assert compose.get("include", []) == included
     url = "postgresql://app:app@db:5432/app"
     if project.db:
-        assert compose["include"] == ["db/services.yaml"]
         assert dev["depends_on"] == {"db": {"condition": "service_healthy"}}
         assert dev["environment"]["DATABASE_URL"] == url
         db = load(project.path / "db" / "services.yaml")
@@ -417,7 +431,6 @@ def test_compose_stack_services(project: Project) -> None:
         assert f"DATABASE_URL={url}" in (project.path / "db" / ".env.example").read_text()
         assert db["volumes"] == {"pgdata": None}  # this checkout's: `make clean` removes it
     else:
-        assert "include" not in compose
         assert "depends_on" not in dev
         assert "DATABASE_URL" not in dev["environment"]
     # The worker runs in compose, from dev's image and venv, and reloads on a change.
@@ -431,6 +444,25 @@ def test_compose_stack_services(project: Project) -> None:
             "watchfiles --filter python /opt/venv/bin/demo-proj-worker src"
         )
         assert worker["restart"] == "unless-stopped"
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
+def test_web_dev_server(project: Project) -> None:
+    """D134: Vite is compose's `web` service on the dev image's node stage, proxying to dev:8000."""
+    compose = load(project.path / "compose.yaml")
+    assert isinstance(compose, dict)
+    dev = compose["services"]["dev"]
+    assert ("pnpm-store:/cache/pnpm" in dev["volumes"]) is project.web
+    if not project.web:
+        return
+    assert compose["volumes"]["pnpm-store"] == {"external": True}
+    web = load(project.path / "web" / "services.yaml")
+    assert isinstance(web, dict)
+    vite = web["services"]["web"]
+    assert vite["build"] == {"context": "../.devcontainer", "target": "node"}  # the one node pin
+    assert vite["ports"] == ["127.0.0.1::5173"]
+    assert vite["environment"] == {"WEB_API_URL": "http://dev:8000"}
+    assert all(v.endswith(":ro") for v in vite["volumes"])  # it writes nothing in the checkout
 
 
 @pytest.mark.parametrize("project", ALL, indirect=True)
