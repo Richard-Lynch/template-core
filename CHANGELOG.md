@@ -6,15 +6,66 @@ versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by 
 
 ## [Unreleased]
 
-v2.0.0, a breaking release (Q27: one major bump, no v1.x steps). Its notes are written when it
-is cut; until then the design is [docs/design/template-core/](docs/design/template-core/) and
-[DECISIONS.md](DECISIONS.md) (D69 onwards). Generated repos regenerate or take it with
-`make update VERSION=v2.0.0`.
+## [2.0.0] - 2026-12-03
 
-- **Layered stacks:** the core at the root, each stack in its own directory (`python/`).
-- **Behaviour from devkit-core's `dk`**, pinned by commit in the dev image.
-- **Hex modules** with an `application/` layer: domain < ports < application < adapters (Q28).
+The template-core v2 lift (epic #12): one breaking major after v1.2.3 (Q27, no v1.x steps). The
+design is [docs/design/template-core/](docs/design/template-core/); the decisions are
+[DECISIONS.md](DECISIONS.md) D69 onwards.
+
+### Upgrading from v1
+
+**Every path moves, so regenerate rather than update.** On a clean tree, take a fresh copy of
+v2.0.0 beside the repo (`uvx copier copy --vcs-ref v2.0.0 gh:Richard-Lynch/template-core <dir>`
+with the old answers), move your code into the new layout (the stack's code under `python/`, each
+module's code into its hex layers), then `make check`; the fleet's `F3` row ("Adopt an existing
+repo") is the checklist. From v2.0.0 on, `make regenerate` and `make update` take later releases.
+
+### Changed (breaking)
+
+- **Renamed** `template-python-app` → `template-core` (OD-1, L10).
+- **Layered stacks** (D69 onwards): the core sits at the repo root; each stack is a plain
+  directory (`python/`, `db/`, `web/`) with its own questions, `stack.mk`, services and docs. The
+  `stacks` question picks them; `make add-stack STACK=` and `make remove-stack STACK=` change them
+  later (L3, L9b; `dk stack`, D94).
+- **Behaviour lives in devkit-core's `dk`**, pinned in the dev image (D82): help, docs, modules,
+  deps, smoke, API checks, releases and `repo check|apply` (on the host through uvx, OD-9).
+  Generated repos keep only `make/bridge.mk` and `tools/dev.py` of the old tooling.
+- **Hex modules:** `domain < ports < application < adapters` plus `modules/common` (Q28), with
+  async ports, import rules generated from each `MODULE.md`'s `depends_on`, and
+  `make deps` / `make deps-sync` (L11).
+- **Ownership model** (plan §3): every rendered path is owned, seeded, example or project. Owned
+  files follow the template; seeds are written once; the `hello` example sits behind
+  `python_example` and `make example-off` (L9c).
+- **A compose devcontainer** per checkout, its project named from `.env`, rebuilt by a config-hash
+  guard; `make clean` removes everything the checkout made (L9d).
+- **CI per stack:** `core.yml` plus one caller per stack (`python.yml`, `web.yml`) on
+  workflows-python v3.2.0 / workflows-web v1.0.0, pinned by exact tag; one GitHub ruleset per
+  stack (`main.json`, `ci-<stack>.json`), so removing a stack removes its required checks (D92).
+
+### Added
+
+- **The db stack** (#15): Postgres in compose, SQLAlchemy + Alembic for python apps, migrations as
+  L13 (`make db-revision`, `db-migrate`, `db-downgrade`, `db-reset`).
+- **Workers** (#16): procrastinate jobs on the db stack's Postgres.
+- **The web stack** (#34): React + TypeScript + Vite with hex modules and workflows-web CI.
+- **Module kinds** (`make module KIND=`): `feature`, `integration` (D116), `cli` (D131).
+- **Lifecycles L1–L15** from `lifecycles.toml`, each behind a make target with a skill and tests
+  (#24, D95, D96): `make bootstrap` (L1), `make release` (L8), `make drift`, and the fleet's F1–F9
+  (`make fleet-status`, `fleet-pins`, `fleet-clean`, `regenerate`; #41).
+- **Self-describing docs** (REPO.md, PURPOSE.md, MODULE.md) checked by `dk docs check` and indexed
+  by `make docs-index` (L12).
+- **The friction loop** (#40): `make template-why FILE=`, `make friction`, `make friction-triage`.
+- **Security:** gitleaks in the hooks and over the full history in CI (#18, #27), CODEOWNERS (#19),
+  Renovate `ignorePaths` rendered from each repo's owned files (D93).
+
+### Fixed
+
 - **The #33 hook fix** (v1.2.3) carries over: hooks bridge into the committing checkout.
+- `project.mk` host targets reach the bridge (D119); the docker socket is reached directly and a
+  lost exit status never passes (#50); devcontainer git never prunes other worktrees (#64).
+
+### Notes for apps already on a pre-release v2 commit
+
 - **Integration modules** (`make module KIND=integration`, D116) over an owned `outbound` package,
   which now holds `make_client`. An app from before keeps its seeded
   `common/adapters/http.py` and `tests/modules/common/test_http.py`; they still pass the gate beside
