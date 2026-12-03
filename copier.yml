@@ -59,7 +59,6 @@ _exclude:
   - "{% if 'python' not in stacks %}/.github/rulesets/ci-python.json{% endif %}"
   # python: interfaces, features, docs
   - "{% if 'python' not in stacks or kind != 'app' or 'mcp' not in interfaces %}/.mcp.json{% endif %}"
-  - "{% if 'python' not in stacks or kind != 'app' %}/.devcontainer/devcontainer-lock.json{% endif %}" # docker-outside-of-docker's pin
   - "{% if 'cli' not in interfaces or kind != 'app' %}/python/src/{{ package_name }}/cli.py{% endif %}"
   - "{% if 'cli' not in interfaces or kind != 'app' %}/python/tests/test_cli.py{% endif %}"
   - "{% if 'data' not in features %}/python/src/{{ package_name }}/data.py{% endif %}"

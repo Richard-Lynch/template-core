@@ -41,10 +41,11 @@ tests = [
 id = "L3"
 name = "Add a stack"
 runs = "generated"
-targets = ["add-stack"]
-verifies = "the stack's directory and seeds arrive; every other path is unchanged but the shared ones; the gate passes"
+targets = ["add-stack", "repo-apply"]
+verifies = "the stack's directory and seeds arrive; every other path is unchanged but the shared ones; the gate passes; after merging, its `ci-<stack>` ruleset is live"
 skill = "template-stack"
-how = "`make add-stack STACK=<stack>` on a clean tree, commit; the next host `make` rebuilds the devcontainer"
+ask = ["repo-apply"]
+how = "`make add-stack STACK=<stack>` on a clean tree, `make check` (the host rebuilds the devcontainer), commit with any lockfile it made; after merging, `make repo-apply` adds the stack's ruleset"
 tests = [
   "tests/test_update.py::test_add_stack_then_remove_stack",
   "tests/test_update.py::test_a_stack_change_refuses_a_dirty_tree",
@@ -116,10 +117,11 @@ tests = [
 id = "L9b"
 name = "Remove a stack"
 runs = "generated"
-targets = ["remove-stack"]
-verifies = "the stack's directory and wiring are gone; the gate passes"
+targets = ["remove-stack", "repo-apply"]
+verifies = "the stack's directory and wiring are gone; the gate passes; its ruleset is gone, so no PR waits on its checks"
 skill = "template-stack"
-how = "`make remove-stack STACK=<stack>` on a clean tree, commit"
+ask = ["repo-apply"]
+how = "`make remove-stack STACK=<stack>` on a clean tree, commit, open the PR, then `make repo-apply` from that branch: it deletes the stack's ruleset, whose checks the PR no longer runs"
 tests = [
   "tests/test_update.py::test_add_stack_then_remove_stack",
   "tests/test_update.py::test_add_db_to_a_python_app_then_remove_it",

@@ -6,6 +6,25 @@ versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by 
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-04
+
+Found by running every lifecycle live on a generated repo (#36). Take it with
+`make update VERSION=v2.0.1`.
+
+### Fixed
+
+- **A repo without the python app could not build its devcontainer in CI** (D139): a library,
+  core-only or web-only repo has no devcontainer feature, and GitHub's runners refuse the
+  featureless build ("additional privileges requested: --allow=fs.read=..."). Every repo now has
+  the docker-outside-of-docker feature, its `devcontainer-lock.json` and the direct docker socket.
+
+### Changed
+
+- **Stack rulesets follow add-stack and remove-stack** (L3, L9b; the `template-stack` skill): after
+  `make remove-stack`, run `make repo-apply` from the PR's branch, or the PR waits on the removed
+  stack's required checks; after merging `make add-stack`, `make repo-apply` makes its ruleset live.
+  `make add-stack STACK=web` leaves `web/pnpm-lock.yaml` to commit after the first `make check`.
+
 ## [2.0.0] - 2026-12-03
 
 The template-core v2 lift (epic #12): one breaking major after v1.2.3 (Q27, no v1.x steps). The

@@ -15,12 +15,12 @@ the target, never the tools underneath it.
 {%- if 'web' in stacks %}
 | L2b | Add a web module | `make web-test` | add `web/src/modules/<name>/index.tsx` default-exporting a WebModule; `make check` | App.tsx shows it with no registration; its tests and the gate pass | `template-web` |
 {%- endif %}
-| L3 | Add a stack | `make add-stack` | `make add-stack STACK=<stack>` on a clean tree, commit; the next host `make` rebuilds the devcontainer | the stack's directory and seeds arrive; every other path is unchanged but the shared ones; the gate passes | `template-stack` |
+| L3 | Add a stack | `make add-stack` `make repo-apply` | `make add-stack STACK=<stack>` on a clean tree, `make check` (the host rebuilds the devcontainer), commit with any lockfile it made; after merging, `make repo-apply` adds the stack's ruleset | the stack's directory and seeds arrive; every other path is unchanged but the shared ones; the gate passes; after merging, its `ci-<stack>` ruleset is live | `template-stack` |
 | L4 | Take a template release | `make update` `make drift` | merge Renovate's copier PR, or `make update [VERSION=vX.Y.Z]`; `make drift` says whether one is waiting | `_commit` is the new tag, no conflicts, the gate passes | `template-update` |
 {%- if 'python' in stacks and (kind == 'app') %}
 | L9a | Remove a module | `make module-remove` | `make module-remove NAME=<name> [ARGS=--keep-code]` | its code, tests, registry lines and index entry are gone; the gate passes | `template-module` |
 {%- endif %}
-| L9b | Remove a stack | `make remove-stack` | `make remove-stack STACK=<stack>` on a clean tree, commit | the stack's directory and wiring are gone; the gate passes | `template-stack` |
+| L9b | Remove a stack | `make remove-stack` `make repo-apply` | `make remove-stack STACK=<stack>` on a clean tree, commit, open the PR, then `make repo-apply` from that branch: it deletes the stack's ruleset, whose checks the PR no longer runs | the stack's directory and wiring are gone; the gate passes; its ruleset is gone, so no PR waits on its checks | `template-stack` |
 {%- if 'python' in stacks and (kind == 'app') %}
 | L9c | Turn the example off | `make example-off` | `make example-off` on a clean tree (move what you want out of hello first) | hello and its registry lines are gone for good; the gate passes | `template-module` |
 {%- endif %}

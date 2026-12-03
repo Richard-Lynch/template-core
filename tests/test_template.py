@@ -378,14 +378,14 @@ def test_compose_devcontainer(project: Project) -> None:
     assert dc["initializeCommand"] == "python3 tools/dev.py env"
     assert dc["workspaceFolder"] == "${localWorkspaceFolder}"
     assert dc["postCreateCommand"] == "make setup"
-    assert ("features" in dc) is project.app  # docker-outside-of-docker, for `make smoke`
-    # Its committed lock pins each feature's version and digest, so `make up` dirties nothing.
+    # docker-outside-of-docker in every repo (D139): `make smoke`, and a feature gives the CI
+    # build its context. Its committed lock pins each feature's version and digest, so `make up`
+    # dirties nothing.
+    features = dc["features"]
+    assert isinstance(features, dict)
+    assert "ghcr.io/devcontainers/features/docker-outside-of-docker:1" in features
     lock = project.path / ".devcontainer" / "devcontainer-lock.json"
-    assert lock.is_file() is project.app
-    if project.app:
-        features = dc["features"]
-        assert isinstance(features, dict)
-        assert json.loads(lock.read_text())["features"].keys() == features.keys()
+    assert json.loads(lock.read_text())["features"].keys() == features.keys()
     compose = load(project.path / "compose.yaml")
     assert isinstance(compose, dict)
     assert (
@@ -400,9 +400,8 @@ def test_compose_devcontainer(project: Project) -> None:
     assert compose["volumes"]["uv-cache"] == {"external": True}
     # docker-outside-of-docker reaches the host's socket directly, never through its socat proxy,
     # which cuts an exec's output once its stdin closes (#50).
-    assert (dev.get("group_add") == ["0"]) is project.app
-    socket = dev["environment"].get("DOCKER_HOST")
-    assert socket == ("unix:///var/run/docker-host.sock" if project.app else None)
+    assert dev["group_add"] == ["0"]
+    assert dev["environment"]["DOCKER_HOST"] == "unix:///var/run/docker-host.sock"
     ports = ([8000] if project.app else []) + ([8001] if project.docs else [])
     published = [int(p.removeprefix("127.0.0.1::")) for p in dev.get("ports", [])]
     assert published == ports
