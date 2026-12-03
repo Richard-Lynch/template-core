@@ -89,6 +89,45 @@ def test_a_module_is_layered_domain_ports_application_adapters(clean: Path) -> N
     assert "domain and application are framework-free BROKEN" in output
 
 
+def test_cycles_are_between_modules_not_inside_a_layer(clean: Path) -> None:
+    """D138: domain files naming each other's types pass; a cycle between two modules fails."""
+    added = make(clean, "module", "NAME=probe_notes")
+    assert added.returncode == 0, added.stdout + added.stderr
+    module = clean / "python" / "src" / PACKAGE / "modules" / "probe_notes"
+    for name, other in (("note", "tag"), ("tag", "note")):
+        (module / "domain" / f"{name}.py").write_text(
+            f'"""A {name} that names a {other} in its annotations."""\n\n'
+            "from typing import TYPE_CHECKING\n\n"
+            "from pydantic import BaseModel\n\n"
+            "if TYPE_CHECKING:\n"
+            f"    from {PACKAGE}.modules.probe_notes.domain.{other} import {other.title()}\n\n\n"
+            f"class {name.title()}(BaseModel):\n"
+            f'    """A {name}."""\n\n'
+            "    label: str\n\n"
+            f"    def pair(self, other: {other.title()}) -> str:\n"
+            f'        """This {name} beside a {other}."""\n'
+            '        return f"{self.label}/{other.label}"\n'
+        )
+    git(clean, "add", "-A")
+    linted = make(clean, "lint")
+    assert linted.returncode == 0, linted.stdout + linted.stderr
+    (module / "domain" / "greeting.py").write_text(
+        '"""Reaches hello, which reaches back: a cycle between modules."""\n\n'
+        f"from {PACKAGE}.modules.hello.domain import models\n\n"
+        '__all__ = ["models"]\n'
+    )
+    hello = clean / "python" / "src" / PACKAGE / "modules" / "hello" / "domain" / "back.py"
+    hello.write_text(
+        '"""Reaches probe_notes."""\n\n'
+        f"from {PACKAGE}.modules.probe_notes.domain import note\n\n"
+        '__all__ = ["note"]\n'
+    )
+    git(clean, "add", "-A")
+    linted = make(clean, "lint")
+    assert linted.returncode != 0
+    assert "no cycles between modules BROKEN" in linted.stdout + linted.stderr
+
+
 def test_without_a_description_the_module_gets_its_own_default(clean: Path) -> None:
     """Not the app's: copier must not read the repo's .copier-answers.yml as this template's."""
     added = make(clean, "module", "NAME=probe_notes")

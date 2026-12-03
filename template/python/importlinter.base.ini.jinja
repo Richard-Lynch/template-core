@@ -32,8 +32,12 @@ forbidden_modules =
     typer
 broken_contract_guidance = Keep frameworks in adapters; domain and application are plain Python and pydantic.
 
+# depth 1 (D138): between modules and between the packages directly inside one (its layers, or a
+# grouping module's sub-modules), never among one layer's files: import-linter's default, 10,
+# fails two domain files that name each other's types under TYPE_CHECKING.
 [importlinter:contract:cycles]
 name = no cycles between modules
 type = acyclic_siblings
 ancestors =
     {{ package_name }}.modules
+depth = 1
