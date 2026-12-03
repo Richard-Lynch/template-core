@@ -37,3 +37,6 @@ name = no cycles between modules
 type = acyclic_siblings
 ancestors =
     {{ package_name }}.modules
+# Modules only: inside one, the layers contract already orders the imports, and a domain's own
+# files may refer to each other (D138).
+depth = 1

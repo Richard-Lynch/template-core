@@ -89,6 +89,38 @@ def test_a_module_is_layered_domain_ports_application_adapters(clean: Path) -> N
     assert "domain and application are framework-free BROKEN" in output
 
 
+def test_cycles_are_checked_between_modules_not_inside_one(clean: Path) -> None:
+    """D138: a domain's files may refer to each other; two modules may not import each other."""
+    for name in ("probe_a", "probe_b"):
+        added = make(clean, "module", f"NAME={name}")
+        assert added.returncode == 0, added.stdout + added.stderr
+    modules = clean / "python" / "src" / PACKAGE / "modules"
+    for this, that in (("left", "right"), ("right", "left")):
+        (modules / "probe_a" / "domain" / f"{this}.py").write_text(
+            f'"""Half of a type-only pair inside one domain."""\n\n'
+            "from typing import TYPE_CHECKING\n\n"
+            "if TYPE_CHECKING:\n"
+            f"    from {PACKAGE}.modules.probe_a.domain.{that} import {that.title()}\n\n\n"
+            f"class {this.title()}:\n"
+            f'    """Refers to {that.title()} by type only."""\n\n'
+            f"    def pair(self, other: {that.title()}) -> None:\n"
+            f'        """Accept the other half."""\n'
+        )
+    git(clean, "add", "-A")
+    inside = make(clean, "lint")
+    assert inside.returncode == 0, inside.stdout + inside.stderr
+    for this, that in (("probe_a", "probe_b"), ("probe_b", "probe_a")):
+        (modules / this / "domain" / "loop.py").write_text(
+            '"""Half of a cycle between two modules."""\n\n'
+            f"from {PACKAGE}.modules.{that}.domain import loop\n\n"
+            '__all__ = ["loop"]\n'
+        )
+    git(clean, "add", "-A")
+    between = make(clean, "lint")
+    assert between.returncode != 0
+    assert "no cycles between modules BROKEN" in between.stdout + between.stderr
+
+
 def test_without_a_description_the_module_gets_its_own_default(clean: Path) -> None:
     """Not the app's: copier must not read the repo's .copier-answers.yml as this template's."""
     added = make(clean, "module", "NAME=probe_notes")
