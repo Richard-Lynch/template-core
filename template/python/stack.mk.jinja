@@ -18,9 +18,20 @@ STACK_SETUP += db-migrate
 .PHONY: python-setup python-check python-lint python-types python-test python-fix python-audit
 .PHONY: python-upgrade
 .PHONY: python-add test-on test-live
+{%- if 'worker' in interfaces %}
+# Present once the venv is fully synced: compose's worker waits for it, not for its script, which
+# appears midway through a sync (#76).
+SYNCED := $(UV_PROJECT_ENVIRONMENT)/.synced
+{%- endif %}
 
 python-setup: ## python: install dependencies (creates/refreshes python/uv.lock; CI's UV_LOCKED=1 fails a stale one)
+{%- if 'worker' in interfaces %}
+	rm -f $(SYNCED)
 	$(UV) sync --all-groups
+	touch $(SYNCED)
+{%- else %}
+	$(UV) sync --all-groups
+{%- endif %}
 
 python-check: python-lint python-types python-test{% if has_docs %} python-docs-build{% endif %}{% if kind == 'library' %} api-check{% endif %} ## python: the stack's gate (CI's python job)
 

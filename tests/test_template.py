@@ -442,6 +442,11 @@ def test_compose_stack_services(project: Project) -> None:
         assert worker["command"][-1].endswith(
             "watchfiles --filter python /opt/venv/bin/demo-proj-worker src"
         )
+        # It starts once `make setup` has synced the venv, not once its script exists (#76).
+        assert worker["command"][-1].startswith("until [ -f /opt/venv/.synced ]")
+        stack = (project.path / "python" / "stack.mk").read_text()
+        assert "SYNCED := $(UV_PROJECT_ENVIRONMENT)/.synced" in stack
+        assert "\trm -f $(SYNCED)\n\t$(UV) sync --all-groups\n\ttouch $(SYNCED)\n" in stack
         assert worker["restart"] == "unless-stopped"
 
 
