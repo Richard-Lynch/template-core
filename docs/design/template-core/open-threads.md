@@ -28,3 +28,4 @@ When a topic is settled, its answer goes into entities.md and its row here is ma
 - Owner housekeeping: delete `tc-live-check`, remove the leftover containers, and decide on template-core-compare.
 
 - devkit-core moves its package into `python/` (template v2 layout). template-core v3 must install dk with `#subdirectory=python` in the Dockerfile and tools/dev.py, and no devkit-core release after that migration can be consumed before then.
+- After config-renovate#14 merges: drop template-core's local own-tools rule (from #91) and point `test_own_tool_pins_skip_the_cooldown` at the preset, or drop it.
