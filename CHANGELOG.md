@@ -6,8 +6,16 @@ versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by 
 
 ## [Unreleased]
 
+## [2.0.2] - 2026-12-04
+
+The last of #36's live run, and the first tool release through the whole chain (AC8). Take it
+with `make update VERSION=v2.0.2` (Renovate opens the PR).
+
 ### Changed
 
+- **devkit-core v0.6.1** (#92, Renovate): `make add-stack` and `make remove-stack` end by naming
+  the next steps: commit the lockfile the first `make check` writes, and `make repo-apply` (after
+  merging an add; from the PR's branch for a remove).
 - **A template update that changes `.github/rulesets/` needs `make repo-apply` before its PR can
   merge** (L4, F3, F4; the `template-update` skill): GitHub keeps requiring the old checks until
   then. Found regenerating app-any-deck across the major (#36).
