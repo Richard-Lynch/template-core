@@ -525,3 +525,20 @@ Each becomes a new DECISIONS.md row when its PR lands.
 | 11  | Missing concepts: seeds and reseed, per-module flags, caches vs checkout volumes, dev wiring, project targets             | §1 ownership redefined; §2.3 volume kinds and dev wiring; §2.9 module flags; §5.2 project targets                                           |
 | 12  | db has no `copier.db.yml` by decision; "derived from name and type" overclaims; queue diagram inconsistent                | §2.1: `copier.<l>.yml` only when the layer asks questions; §5: paths derive, semantics are declared; §2.4 and §4: queue has no directory    |
 | 13  | Supersedes D63/D92/D106/D120 without saying so; the completion gate is `make check` and `make e2e`                        | §11 and the header                                                                                                                          |
+
+## 13. Owner decisions, 2026-12-04 (after the matrix review)
+
+- **The next release is v3.0.0.** The v2 defects found by the matrix review (matrix-review.md P1–P8) are fixed in v3, not patched in v2.
+- **Principle: support any combination that is physically possible and reasonable.** A validator refuses a combination only when it cannot work. Everything else is supported, catalogued and tested.
+- **Principle: isolation.** Each layer, service, binding and module is as self-contained as possible, with minimal conditional logic in shared files and still the right amount of integration:
+  - **Leaf targets are declared in isolation**, in their own layer's make file.
+  - **Composite targets are discovered, not templated.** `setup`, `check`, `lint`, `test`, `audit`, `upgrade` and the rest call every layer's `<l>-<verb>` that exists, found from the layers present (for example `$(wildcard */layer.mk)` and a per-verb list each `layer.mk` appends to). The composites therefore read the same in every repo.
+  - **Docs follow the same rule:** a per-layer doc, discovered and indexed, rather than Jinja conditionals inside shared docs.
+  - **Contract tests check this.** They count the conditionals in shared files and fail when a layer's text appears in another layer's files.
+- **Web on a third-party API** is supported, with or without a python app. There is no proxy when there is no python app, the API base is configurable, and the example works without a backend.
+- **Interface-aware docs and help.** Text and smoke checks follow the chosen interfaces. Every generated repo carries a prominent link to the template's catalog, so people can see what they could add.
+- **A service with no binding is first-class.** Postgres on its own can be set up and deployed. It gets docs, `make urls`, wiring into every stack's containers, and targets.
+- **CLI-only, worker-only and other reasonable apps** are supported.
+- **`ui` and clients.** Web, and later iOS and Android, are clients that consume interfaces. This is modelled alongside interfaces (to be designed in the B session).
+- **Skills:** consistent, measured, validated and enforced. They are on the scorecard.
+- **Scope:** v3 versus v4 is decided with the owner. The model questions (external backends, migration histories, API contracts, clients) get their own design session.
