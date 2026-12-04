@@ -6,6 +6,18 @@ versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by 
 
 ## [Unreleased]
 
+### Changed
+
+- **A template update that changes `.github/rulesets/` needs `make repo-apply` before its PR can
+  merge** (L4, F3, F4; the `template-update` skill): GitHub keeps requiring the old checks until
+  then. Found regenerating app-any-deck across the major (#36).
+
+### Fixed
+
+- **`make web-audit` failed on a new cross-spawn advisory** (GHSA-m6qr-m48x-3xhh, Windows only,
+  fixed by the cross-spawn 7.1.0 still inside the cooldown): accepted beside GHSA-ghv9-86vm-4v8m
+  until 2026-12-08 (D135's dated ignore list).
+
 ## [2.0.1] - 2026-12-04
 
 Found by running every lifecycle live on a generated repo (#36). Take it with

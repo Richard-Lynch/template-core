@@ -68,17 +68,18 @@ runs = "template"
 targets = ["fleet-status"]
 verifies = "the repo has one .copier-answers.yml from template-core, its code moved into the stack layout, and its gate green"
 skill = "fleet-adopt"
-how = "a fresh `uvx copier copy` beside it, move the project code into the generated layout, `make bootstrap ARGS=--local`, swap the history in; add it to fleet.toml"
+how = "a fresh `uvx copier copy` beside it, move the project code into the generated layout, `make bootstrap ARGS=--local`, swap the history in; add it to fleet.toml; `make repo-apply` from the PR's branch (its required checks change)"
 tests = ["tests/test_fleet.py::test_every_fleet_repo_has_a_role"]
 
 [[lifecycle]]
 id = "F4"
 name = "Regenerate a repo"
 runs = "generated"
-targets = ["regenerate"]
-verifies = "owned files are the template's again, seeds and project code are untouched, the gate passes"
+targets = ["regenerate", "repo-apply"]
+verifies = "owned files are the template's again, seeds and project code are untouched, the gate passes, GitHub's rulesets match .github/"
 skill = "template-update"
-how = "on a clean tree, `make regenerate [VERSION=vX.Y.Z]` (copier recopy with the stored answers), review the diff, commit"
+ask = ["repo-apply"]
+how = "on a clean tree, `make regenerate [VERSION=vX.Y.Z]` (copier recopy with the stored answers), review the diff, commit; across a major the required checks change, so `make repo-apply` from the PR's branch before it can merge"
 tests = ["tests/test_update.py::test_regenerate_restores_owned_files_and_keeps_project_code"]
 
 [[lifecycle]]
