@@ -419,6 +419,27 @@ def test_every_pin_has_a_renovate_manager(tmp_path: Path) -> None:
         assert any(re.search(p.strip("/"), path) for p in managed), path
 
 
+def test_own_tool_pins_skip_the_cooldown() -> None:
+    """AC8: a devkit-core release reaches template-core at once. Its git-tags pin names the git URL
+    as packageName, so a packageRule matching that URL lifts the 7-day minimumReleaseAge."""
+    config = load(TEMPLATE / "renovate.json5")
+    assert isinstance(config, dict)
+    annotation = re.compile(r"# renovate: datasource=git-tags depName=\S+ packageName=(\S+)")
+    found = annotation.search((TEMPLATE / "template/.devcontainer/Dockerfile").read_text())
+    assert found is not None
+    package = found.group(1)
+    assert package == "https://github.com/Richard-Lynch/devkit-core"
+    rules = [
+        rule
+        for rule in config["packageRules"]
+        if any(re.search(p.strip("/"), package) for p in rule.get("matchPackageNames", []))
+    ]
+    assert rules, f"no packageRule matches {package}"
+    assert all(rule["minimumReleaseAge"] is None for rule in rules)
+    assert all(rule["groupName"] == "own tools" for rule in rules)
+    assert not re.search("^Richard-Lynch/", package)  # why the preset's own rule misses it
+
+
 def test_the_devcontainer_lock_has_a_renovate_manager() -> None:
     """The committed feature lock (D83) is matched whole: Renovate rewrites version, digest and
     integrity together, and with nothing new its rewrite is the file's own text."""

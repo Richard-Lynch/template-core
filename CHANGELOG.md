@@ -6,6 +6,12 @@ versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by 
 
 ## [Unreleased]
 
+### Changed
+
+- **A template update that changes `.github/rulesets/` needs `make repo-apply` before its PR can
+  merge** (L4, F3, F4; the `template-update` skill): GitHub keeps requiring the old checks until
+  then. Found regenerating app-any-deck across the major (#36).
+
 ## [2.0.1] - 2026-12-04
 
 Found by running every lifecycle live on a generated repo (#36). Take it with

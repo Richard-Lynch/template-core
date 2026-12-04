@@ -56,10 +56,11 @@ tests = [
 id = "L4"
 name = "Take a template release"
 runs = "generated"
-targets = ["update", "drift"]
-verifies = "`_commit` is the new tag, no conflicts, the gate passes"
+targets = ["update", "drift", "repo-apply"]
+verifies = "`_commit` is the new tag, no conflicts, the gate passes, GitHub's rulesets match .github/"
 skill = "template-update"
-how = "merge Renovate's copier PR, or `make update [VERSION=vX.Y.Z]`; `make drift` says whether one is waiting"
+ask = ["repo-apply"]
+how = "merge Renovate's copier PR, or `make update [VERSION=vX.Y.Z]`; `make drift` says whether one is waiting; when it changes `.github/rulesets/`, `make repo-apply` from the PR's branch before merging"
 tests = [
   "tests/test_update.py::test_owned_files_follow_and_seeded_files_stay",
   "tests/test_update.py::test_drift_fails_until_the_newest_release_is_taken",
