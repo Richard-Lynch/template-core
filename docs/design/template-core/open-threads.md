@@ -29,3 +29,6 @@ When a topic is settled, its answer goes into entities.md and its row here is ma
 
 - devkit-core moves its package into `python/` (template v2 layout). template-core v3 must install dk with `#subdirectory=python` in the Dockerfile and tools/dev.py, and no devkit-core release after that migration can be consumed before then.
 - After config-renovate#14 merges: drop template-core's local own-tools rule (from #91) and point `test_own_tool_pins_skip_the_cooldown` at the preset, or drop it.
+- devkit-core#20 (the v2 layout for devkit-core) depends on v3 questions:
+  - a library kind that releases by git tag only, with no PyPI. This is #68's `tool` kind; until then dk drops release.yml locally;
+  - narrowing `api-check` to a declared public surface (devkit_core.cli), which needs a dk config option and a template change.
