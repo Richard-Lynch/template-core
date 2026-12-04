@@ -25,3 +25,5 @@ When a topic is settled, its answer goes into entities.md and its row here is ma
 - Workflows consolidation: the new `workflows` repo.
 - Reliability backlog: #76, #90, config-renovate#13, preset pinning, the cross-spawn revisit (2026-12-08).
 - Owner housekeeping: delete `tc-live-check`, remove the leftover containers, and decide on template-core-compare.
+
+- devkit-core moves its package into `python/` (template v2 layout). template-core v3 must install dk with `#subdirectory=python` in the Dockerfile and tools/dev.py, and no devkit-core release after that migration can be consumed before then.
