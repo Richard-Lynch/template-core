@@ -2,6 +2,19 @@
 
 **Status:** proposal for v3.0.0, revision 2 (2026-12-04). This revision follows Codex's review; §12 lists every finding and how it was resolved. The owner will review it next.
 
+## The goal (owner, 2026-12-04)
+
+The model, its audit, and the generated outputs and checks have one purpose: **consistency across entities, with a definition of done that a machine can check.**
+
+- Every entity of a type meets the same expectations as its peers. A new stack, service, capability, binding, module kind, lifecycle or tool repo cannot quietly miss something its siblings have.
+- Creating something new has two parts:
+  - its **workflow skill**, the lifecycle that makes it (for example `make new-stack`);
+  - its **scorecard**, a report checking it against every expectation its type declares.
+
+  It is **done** only when its scorecard is all green. A gap is either fixed or explicitly waived, with a reason and an issue.
+- The scorecard is not a separate list of rules. It is the same set of invariants (§2, §3) that the contract tests and `make conform` enforce, shown per entity (§9).
+
+
 template-core already keeps many of its rules as data and tests: `layer.toml`, `lifecycles.toml`, `fleet.toml` and `test_contracts.py`. The connections between those pieces, however, are conventions that people carry in their heads. This document defines every entity, how entities relate, how each is named, and what enforces each rule. The terms in §1 are used strictly throughout: if a word is not in §1, it is not part of the model.
 
 **v2** means what the template does today; **v3** marks a change. Every change to an adopted decision is listed in §11, and each will become a new row in DECISIONS.md.
@@ -154,7 +167,7 @@ These are three separate things with optional links between them.
 | -------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------- | ------------------------------------ |
 | python app     | `api`: `make python-serve` inside `dev`, not its own container; `worker`: the `worker` dev service | `api` (uvicorn, `/healthz`), `worker` | the prod image (`python/Dockerfile`) |
 | python library | none                                                                                               | none                                  | wheel + sdist (`python-build`)       |
-| web            | `web` dev service (Vite)                                                                           | none in v3; **#85** adds one          | the static bundle (`web/dist`)       |
+| web            | `web` dev service (Vite)                                                                           | v3: `web_serving: static` (an nginx image serving `web/dist`, SPA fallback, `/api` and `/mcp` proxied to `api`) or, deferred, `ssr` (a Node server); **#85** builds `static` | the static bundle (`web/dist`) or the SSR server image |
 
 - **Declared in:** `[workloads.<w>]` (`serves`, `consumes`, `smoke`, `health`) and `[artifacts.<a>]` in the stack's `layer.toml`. Dev services stay in `<l>/services.yaml`.
 - **Worker:** a workload that consumes the queue when the queue capability is on, and runs schedules otherwise (procrastinate periodic tasks need its queue, so a schedules-only worker needs a scheduler choice; see §8, profile `scheduled-worker`).
@@ -168,7 +181,7 @@ These are three separate things with optional links between them.
 ### 2.7 Interface
 
 - **Rule:** an interface is how a caller reaches the code. `rest` and `mcp` are served by `api`; `cli` is the app's own command.
-- **v2 validator:** an app serves at least `rest` or `mcp` (`copier.python.yml:47`). Whether a CLI-only or worker-only app should exist is an open question for the matrix review (§8).
+- **Rule (owner, 2026-12-04):** an app may serve any non-empty mix of interfaces and workloads. A CLI-only app and a worker-only app are supported in v3; the v2 validator (`copier.python.yml:47`, rest or mcp required) is wrong and goes. Without `rest` or `mcp` there is no `api` workload, and the image's entrypoint is the CLI or the worker.
 - **Invariant:** (B) `test_a_module_serves_the_apps_interfaces`, per kind (below).
 
 ### 2.8 Package kind, option and example
@@ -335,7 +348,7 @@ capabilities: [queue]
 queue_backend: postgres
 python_kind: app
 python_interfaces: [rest, mcp, cli]
-python_workloads: [api, worker] # api is required while rest or mcp is on (validator)
+python_workloads: [api, worker] # api exactly when rest or mcp is on (validator); a cli-only app has none
 python_options: [data, docs]
 python_example: true
 web_example: true
@@ -421,10 +434,11 @@ e2e = false
 | `crud-service`     | + db                                  | a service with its data in Postgres                       |                            | supported                                                          |
 | `jobs-service`     | + db + queue + worker                 | a service with background jobs                            |                            | supported (v3 shape)                                               |
 | `enqueue-only`     | + db + queue, no worker               | an API that enqueues jobs for another repo's worker       |                            | planned (v3)                                                       |
-| `scheduled-worker` | worker, no queue, no api              | a scheduled sync with no API                              |                            | open: needs a scheduler choice and relaxing the rest/mcp validator |
-| `cli-app`          | app, cli only                         | a local command over the app's modules                    |                            | refused today (rest or mcp required); open                         |
+| `scheduled-worker` | worker, no queue, no api              | a scheduled sync with no API                              |                            | planned (v3): supported per the owner; needs the scheduler choice (§2.6) |
+| `cli-app`          | app, cli only                         | a local command over the app's modules                    |                            | planned (v3): supported per the owner; v2 wrongly refuses it        |
 | `data-service`     | app + data                            | analytics on Polars + DuckDB                              |                            | supported                                                          |
-| `spa`              | web only                              | a frontend on a third-party API                           |                            | supported                                                          |
+| `spa`              | web only, `web_serving: static`       | a frontend on a third-party API, served by nginx          |                            | supported (dev); prod serving planned (#85)                         |
+| `ssr-app`          | web, `web_serving: ssr` (+ python app) | a server-rendered site with its own API                  |                            | deferred (owner, 2026-12-04): after `static`; with #39 for Next.js |
 | `web-db`           | web + db (unbound)                    | a frontend whose server code reaches Postgres directly    |                            | supported (infrastructure only)                                    |
 | `full-stack`       | app + web                             | a UI over its own API                                     |                            | supported                                                          |
 | `full-stack-db`    | app (rest, mcp, cli, data) + db + web | a card-game engine with an API, MCP tools, a CLI and a UI | app-any-deck               | supported                                                          |
@@ -454,6 +468,16 @@ e2e = false
   Project files and project targets are ignored. This absorbs **#26**. Hand edits to owned files are still `make drift`'s job.
 
 - **Across the fleet.** `make fleet-pins` adds the workflow run-line check (§2.11).
+- **Scorecards.** `make scorecard [TYPE=<type>] [NAME=<name>]` (`dk scorecard`) prints one row per expectation for an entity, or for every entity of a type:
+  - **pass**;
+  - **fail**, with the reason;
+  - **waived**, with its reason and issue, read from the declaration's `waivers`.
+
+  Waived expectations are reviewed. Further rules:
+  - The contract tests fail on any unwaived failure.
+  - Every `new-*` lifecycle ends with the scorecard; its skill does not call the work done until the scorecard is green.
+  - `make dogfood` writes `docs/template/scorecards.md`: every entity against its type's expectations, so that gaps between peers, such as python having `test-live` and web not, can be seen at a glance.
+  - Generated repos get the same report through `make conform`.
 - **Generators.** `make new-stack NAME=`, `make new-service NAME=`, `make new-binding STACK= SERVICE=` and `make new-kind STACK= KIND=` write a declaration with every derived part as a stub, so that `make check` passes before any real code exists. L6 is driven by them.
 
 ## 10. Order of work
