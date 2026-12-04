@@ -14,3 +14,6 @@ auditConfig:
     # cross-spawn <7.1.0 (eslint's): command injection on Windows only; the dev image is Linux. The
     # fix (7.1.0, 2026-11-28) is inside the cooldown. Revisit 2026-12-08: drop once it resolves.
     - GHSA-ghv9-86vm-4v8m
+    # cross-spawn >=7.0.4 <7.1.0: argument injection on Windows only (first failed CI 2026-12-04),
+    # fixed by the same 7.1.0. Revisit 2026-12-08 with the one above.
+    - GHSA-m6qr-m48x-3xhh
