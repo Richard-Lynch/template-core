@@ -11,6 +11,7 @@ conversation. Status: **plan approved; spikes done (all GO, see spikes.md); step
 | [prior-art.md](prior-art.md) | The April 2026 attempt (`~/code/templates/`) and ansible-devkit: lessons, and what each had that we lack |
 | [spikes.md](spikes.md)       | Spike results S1–S11 (all GO) with corrections; reference code in `spikes/` |
 | [plan.md](plan.md)           | The plan built from the spec and research; reviewed by Fable, then the owner                             |
+| [entities.md](entities.md) | The v3 entity model (#95): glossary, entities, relationships, naming, catalog, enforcement; Codex-reviewed |
 
 ## Process log
 
