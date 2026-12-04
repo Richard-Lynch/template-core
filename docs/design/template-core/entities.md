@@ -133,7 +133,7 @@ Each entity is defined by four things:
   - A worker can run on schedules with no queue (§2.6).
 - **Invariants:**
   - (D, v3) Each backend's `requires` holds, through a copier validator and a test.
-  - (B) The `jobs-service` and `enqueue-only` profiles run in e2e.
+  - (B) The `jobs-service` profile runs in e2e, and `enqueue-only` once it is supported.
 
 ### 2.5 Binding
 
@@ -148,6 +148,7 @@ Each entity is defined by four things:
   - `<s>/<v>.mk`, included when `<v>` is on;
   - the skill `template-<s>-<v>`.
 - **The ownership rule, per database (v3, replacing "one owner per store"):**
+  - **Scope.** The rule covers databases whose migrations the template manages. An unbound database (§2.3) has no runner, and its schema is the project's.
   - **Exactly one runner.** Python × db's Alembic is the runner: it applies every history, and `db-reset` and `db-downgrade` are its targets.
   - **Each table namespace has exactly one author.** Each author keeps its own history in the runner's format:
     - python × db: the app's branch, all tables except `procrastinate_*`;
@@ -165,23 +166,24 @@ These are three separate things with optional links between them.
 
 | Stack          | Dev form                                                                                           | Workload (prod)                       | Artifact                             |
 | -------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------- | ------------------------------------ |
-| python app     | `api`: `make python-serve` inside `dev`, not its own container; `worker`: the `worker` dev service | `api` (uvicorn, `/healthz`), `worker` | the prod image (`python/Dockerfile`) |
+| python app     | `api`: `make python-serve` inside `dev`, not its own container; `worker`: the `python-worker` dev service | `api` (uvicorn, `/healthz`), `worker` | the prod image (`python/Dockerfile`) |
 | python library | none                                                                                               | none                                  | wheel + sdist (`python-build`)       |
-| web            | `web` dev service (Vite)                                                                           | v3: `web_serving: static` (an nginx image serving `web/dist`, SPA fallback, `/api` and `/mcp` proxied to `api`) or, deferred, `ssr` (a Node server); **#85** builds `static` | the static bundle (`web/dist`) or the SSR server image |
+| web            | `web` dev service (Vite)                                                                           | v3: `web_serving: static` (an nginx image serving `web/dist`, SPA fallback, and `/api` and `/mcp` proxied to `api` only when web uses the repo's own API; see §13 and briefs/04) or, deferred, `ssr` (a Node server); **#85** builds `static` | the static bundle (`web/dist`) or the SSR server image |
 
 - **Declared in:** `[workloads.<w>]` (`serves`, `consumes`, `smoke`, `health`) and `[artifacts.<a>]` in the stack's `layer.toml`. Dev services stay in `<l>/services.yaml`.
 - **Worker:** a workload that consumes the queue when the queue capability is on, and runs schedules otherwise (procrastinate periodic tasks need its queue, so a schedules-only worker needs a scheduler choice; see §8, profile `scheduled-worker`).
 - **v3 changes:**
-  - The `worker` dev service moves from the root `compose.yaml` to `python/services.yaml`.
+  - The `worker` dev service moves from the root `compose.yaml` to `python/services.yaml` and is renamed `python-worker` (§5.1), with its compose references.
   - The answer moves from `interfaces` to `python_workloads`.
 - **Invariants:**
   - (D, v3) Dev services are defined only in their layer's `services.yaml` (`test_dev_services_live_in_their_layer`).
-  - (B) Each workload is smoked by `make python-smoke`.
+  - (B) Each workload is smoked by its layer's `<l>-smoke` (`python-smoke`, `web-smoke` with #85). A CLI-only app's smoke runs the CLI; a worker-only app's pings the worker.
 
 ### 2.7 Interface
 
 - **Rule:** an interface is how a caller reaches the code. `rest` and `mcp` are served by `api`; `cli` is the app's own command.
 - **Rule (owner, 2026-12-04):** an app may serve any non-empty mix of interfaces and workloads. A CLI-only app and a worker-only app are supported in v3; the v2 validator (`copier.python.yml:47`, rest or mcp required) is wrong and goes. Without `rest` or `mcp` there is no `api` workload, and the image's entrypoint is the CLI or the worker.
+- **Incomplete:** `ui` and clients (web, later iOS and Android) are not modelled yet; see §13 and briefs/03.
 - **Invariant:** (B) `test_a_module_serves_the_apps_interfaces`, per kind (below).
 
 ### 2.8 Package kind, option and example
@@ -209,11 +211,11 @@ These are three separate things with optional links between them.
   | Kind                 | Layers                                                                                      | Interfaces                                  |
   | -------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------- |
   | python `feature`     | `domain < ports < application < adapters` (ports and adapters optional; this fixes **#86**) | rest, mcp, cli, each when the app serves it |
-  | python `cli`         | (as declared)                                                                               | cli only (D117)                             |
+  | python `cli`         | (as declared)                                                                               | cli only (D131)                             |
   | python `integration` | (as declared)                                                                               | none                                        |
   | web `feature`        | `domain < ports < adapters`, plus `ui` and test-only fakes                                  |                                             |
 
-  Web has no application layer (D122).
+  Web has no application layer (D136).
 
 - **Same name, same purpose.** A kind name means the same purpose on every stack, so `feature` is "a vertical slice of the domain". The shape and interfaces can differ per stack, and each stack declares its own. This is reviewed (R), not tested.
 - **A module has halves.** `make module NAME=x [KIND=k] [STACK=s]` renders a half in each stack that has kind `k`, or only in `s` when `STACK=` is given. Module flags such as `DB=1` and `WORKER=1` (v3: `QUEUE=1`) apply per half and keep their validators (D108).
@@ -231,7 +233,7 @@ These are three separate things with optional links between them.
 
 ### 2.11 Gate and lifecycle workflow
 
-- **A gate** has three parts:
+- **A gate** belongs to each stack and to the core; services have none (§2.3). It has three parts:
   - the caller `.github/workflows/<l>.yml`;
   - the workflow it calls, `workflows/.github/workflows/<l>.yml@<exact tag>`;
   - the required checks, in the layer's ruleset.
@@ -273,7 +275,7 @@ Ownership as defined in §1 already has tests: seeds are written once, patterns 
 | ----------------- | --------------------------------------------------------------- | --------------------------------- | ---------------------------- | ----------------------- |
 | `requires`        | layer/capability/backend → layer                                | many                              | declarations                 | copier validators + (D) |
 | `binds`           | stack → service/capability                                      | 0..many; a service may be unbound | `[bindings]`                 | (D)                     |
-| `runs_migrations` | binding → database                                              | exactly 1 per database            | `[bindings] runner`          | (D)                     |
+| `runs_migrations` | binding → database                                              | 0..1 per database (1 when managed) | `[bindings] runner`          | (D)                     |
 | `authors`         | binding → table namespace                                       | exactly 1 per namespace           | `[bindings] authors`         | (D) + (B) L13           |
 | `has_dev_service` | layer → dev service                                             | many                              | `services.yaml`              | (D)                     |
 | `ships`           | stack/package kind → workload, artifact                         | many                              | `[workloads]`, `[artifacts]` | (B) smoke               |
@@ -282,7 +284,7 @@ Ownership as defined in §1 already has tests: seeds are written once, patterns 
 | `allows`          | package kind → interfaces, workloads, options, verbs, workflows |                                   | `[package_kinds]`            | validator + (D)         |
 | `has_kind`        | stack → module kind                                             | many                              | `<s>/scaffold/<k>/`          | (D)                     |
 | `has_layer`       | module kind → module layer                                      | ordered; optional marks           | the kind's `copier.yml`      | (D+B)                   |
-| `gated_by`        | layer → caller → workflow → required checks                     | 1:1:1, set-equal checks           | declaration + derived names  | (D) + fleet (B)         |
+| `gated_by`        | stack (and core) → caller → workflow → required checks          | 1:1:1, set-equal checks           | declaration + derived names  | (D) + fleet (B)         |
 | `driven_by`       | scripted lifecycle → skill → targets                            | 1 skill; ≥ 1 target               | `lifecycles.toml`            | `test_lifecycles.py`    |
 | `uses_workflow`   | lifecycle → lifecycle workflow                                  | many                              | `lifecycles.toml`            | (D)                     |
 | `pins`            | repo → tool repo                                                | exact tag                         | Renovate managers            | (D) + `fleet-pins`      |
@@ -318,7 +320,7 @@ Paths and identifiers derive from names. Semantics come from declarations. One f
 | stack make file | `<s>/layer.mk`; binding `<s>/<v>.mk`                                                                                                                                                                                                       |
 | dev services    | in `<l>/services.yaml`, named `<l>` (a stack's own dev server) or `<l>-<role>`, e.g. `python-worker` (v3 renames `worker`)                                                                                                                 |
 | volumes         | checkout `<l>-<purpose>` (compose prefixes the checkout); shared caches `<tool>-cache` / `<tool>-store` (external)                                                                                                                         |
-| gate            | `.github/workflows/<l>.yml` → `workflows/.github/workflows/<l>.yml`; ruleset `ci-<l>.json` (core: `main.json`); check `<l> / make <l>-<verb> (devcontainer)`                                                                               |
+| gate            | `.github/workflows/<l>.yml` → `workflows/.github/workflows/<l>.yml`; ruleset `ci-<l>.json` (core: `main.json`); check names declared per gate (python has one job, web one per target; §2.11)                                                                               |
 | answers         | shared: `stacks`, `services`, `capabilities`; per layer: `<l>_<name>` (`python_kind`, `python_interfaces`, `python_workloads`, `python_options`, `python_example`, `web_example`, `queue_backend`); fleet constants: `workflows_ref` (one) |
 | binding skill   | `template-<s>-<v>` (v3: `template-db-migrations` → `template-python-db`)                                                                                                                                                                   |
 | module kinds    | `<s>/scaffold/<kind>/`; rendered at the stack's modules root                                                                                                                                                                               |
@@ -401,9 +403,9 @@ extends = "defaults"                     # every unlisted answer takes the templ
 answers = { stacks = ["python"], python_kind = "app", python_interfaces = ["mcp"] }
 for = "An MCP server that gives agents tools over a personal API"
 real = "app-generic-mcp"                 # a fleet repo, when one exists
-status = "supported"                     # supported | planned | refused
+status = "supported"                     # supported | planned | deferred | refused
 issue = 37                               # required for planned
-reason = ""                              # required for refused: the validator's message
+reason = ""                              # required for refused (the validator's message) and deferred
 e2e = false
 ```
 
@@ -504,6 +506,10 @@ Each becomes a new DECISIONS.md row when its PR lands.
 | D137 (workflows-web)                    | one `workflows` repo                                                                                        |
 | D63 (make is the entrypoint)            | unchanged; generators and `dk names` / `conform` / `answers upgrade` are behind `make`                      |
 | D120 (module kinds)                     | kinds declare layers, interfaces and flags per stack; halves and `STACK=` explicit                          |
+| D110, D111 (worker is an interface; needs db) | `queue` is a capability with a backend; `worker` is a workload; module jobs take `QUEUE=1`              |
+| D134 (web proxies to `dev:8000`)        | the proxy exists only when web uses the repo's own API (briefs/04)                                          |
+| D86 (four module layers)                | the layers stay; `ports` and `adapters` are optional per kind (#86)                                         |
+| D131 (the `cli` module kind)            | kept; interface pairing per kind is declared (§2.9)                                                         |
 | D108 (per-module db option)             | kept; `WORKER=1` becomes `QUEUE=1` / workload-aware                                                         |
 | D23 (no `_migrations`)                  | kept; the v3 upgrade is `make update` + `dk answers upgrade`, and Renovate skips template-core majors       |
 | (target names, `stack.mk`, answer keys) | renamed per §5 and §6, breaking, in v3.0.0                                                                  |

@@ -1,6 +1,6 @@
 # Open questions (v3 planning): 2026-12-04
 
-These are the open questions from the entity-model and matrix review, grouped into topics. We
+These are the open questions from the entity-model and matrix review, grouped into topics. Each topic has a brief in [briefs/](briefs/README.md). We
 discuss the topics one at a time, in the order below. This order is for answering the questions,
 not for doing the work; the order of work is entities.md §10.
 
@@ -9,7 +9,7 @@ When a topic is settled, its answer goes into entities.md and its row here is ma
 | #   | Topic                                | Questions                                                                                                                                                                          | Status |
 | --- | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
 | 1   | v3 vs v4 scope line                  | Which themes go into v3 and which into v4. Borderline items are settled inside their own topic.                                                                                    | open   |
-| 2   | Answers and entity shape             | The v3 questions: stacks, services, capabilities, workloads, interfaces, options. CLI-only and worker-only apps. Queue as a capability and `QUEUE=1`. How the v2→v3 upgrade works. | open   |
+| 2   | Answers and entity shape             | The v3 questions: stacks, services, capabilities, workloads, interfaces, options. CLI-only and worker-only apps. Queue as a capability and `QUEUE=1`. How the v2→v3 upgrade works. Image entrypoints per workload. A capability with no stack to bind. | open   |
 | 3   | Clients and `ui`                     | A client entity: web now, iOS and Android later. How `ui` relates to interfaces.                                                                                                   | open   |
 | 4   | Web without python and API contracts | A frontend on a third-party API. Where contracts live: OpenAPI and JSON Schema from pydantic, generated TS client and zod. How contract drift is checked.                          | open   |
 | 5   | Standalone services and deploy       | What "deploy a db" means. Whether deploy and environments start in v3.                                                                                                             | open   |
@@ -19,6 +19,7 @@ When a topic is settled, its answer goes into entities.md and its row here is ma
 | 9   | Skills, lifecycles and scorecards    | Skill scorecard criteria. A `template-python` skill. The missing lifecycles. The `deps` rename. The web `integration` kind and `web-test-live`. A "Release a library" lifecycle that makes the steps outside the repo explicit (registering PyPI and TestPyPI trusted publishers): should lifecycles declare such steps (an `out_of_band` field), and how does make guide them?                                    | open   |
 | 10  | Static serving (#85)                 | Confirm the shape: nginx serves `web/dist` with SPA fallback and proxies; `web-smoke`; a full-stack smoke. SSR is deferred.                                                        | open   |
 | 11  | Adoption friction                    | Which of #77, #80, #82, #83, #84 and #86 go into v3.                                                                                                                               | open   |
+| 12  | Catalog, manifest and upgrade mechanics | Profile matching and statuses; how `.template/model.json` is produced; how a v2 repo bootstraps the v3 upgrade (Codex round 3). | open   |
 
 ## Decided, no questions open (tracked, not discussed)
 
