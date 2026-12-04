@@ -5,6 +5,7 @@ import json
 import os
 import re
 import subprocess
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -100,6 +101,12 @@ class Devcontainer:
     def exec(self, *command: str) -> str:
         return self.cli("exec", "--workspace-folder", str(self.workspace), *CI_ENV, *command)
 
+    def stdout(self, *command: str) -> str:
+        """A command's stdout alone, as a pipe gets it: its logs (stderr) stay out (#90). Merged,
+        they arrive in no fixed order, since the CLI forwards the two streams separately."""
+        argv = ("exec", "--workspace-folder", str(self.workspace), *CI_ENV, *command)
+        return self.cli(*argv, merged=False)
+
     def label(self, name: str) -> str:
         """A label of the running dev container."""
         (cid,) = docker(
@@ -114,22 +121,28 @@ class Devcontainer:
         assert_cleaned(self.workspace)
 
     @staticmethod
-    def cli(*args: str) -> str:
+    def cli(*args: str, merged: bool = True) -> str:
+        """The CLI's stdout, with its stderr merged in (or, unmerged, only in a failure message)."""
         # stdin stays open (a pipe nobody writes) until the command ends. Under
         # docker-outside-of-docker with a root-owned socket (Docker Desktop), the feature proxies it
         # through socat, which closes the exec stream soon after stdin hits EOF: output is cut and
-        # the command keeps running.
-        with subprocess.Popen(
-            [*DEVCONTAINER_CLI, *args],
-            env=host_env(),
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-        ) as proc:
+        # the command keeps running. So no communicate(); unmerged stderr goes to a file.
+        with (
+            tempfile.TemporaryFile("w+") as stderr,
+            subprocess.Popen(
+                [*DEVCONTAINER_CLI, *args],
+                env=host_env(),
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT if merged else stderr,
+                text=True,
+            ) as proc,
+        ):
             assert proc.stdout is not None
             output = proc.stdout.read()
             returncode = proc.wait()
+            stderr.seek(0)
+            logs = stderr.read()
         if returncode != 0:
-            pytest.fail(f"devcontainer {args[0]} failed:\n{output[-12000:]}")
+            pytest.fail(f"devcontainer {args[0]} failed:\n{(logs + output)[-12000:]}")
         return output
