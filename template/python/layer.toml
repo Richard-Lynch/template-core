@@ -11,7 +11,6 @@ shared = [
   ".claude/skills/template-db-migrations/SKILL.md", # with the db stack: its python schema lifecycle (L13)
   ".claude/skills/template-deps/SKILL.md",
   ".claude/skills/template-module/SKILL.md",
-  ".devcontainer/devcontainer-lock.json",
   ".devcontainer/devcontainer.json",
   ".github/CODEOWNERS",
   ".github/repo-settings.json",
@@ -30,7 +29,6 @@ shared = [
 ]
 # Root files that belong to this layer (seeded or owned by it, not by the core).
 root_owned = [
-  ".devcontainer/devcontainer-lock.json", # an app's docker-outside-of-docker pin
   ".github/rulesets/ci-python.json", # the python job's required checks
   ".github/workflows/python.yml", # the python job (its CI caller)
 ]

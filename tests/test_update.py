@@ -31,7 +31,6 @@ PYTHON_SHARED = [
     ".claude/settings.json",
     ".claude/skills/template-deps/SKILL.md",
     ".claude/skills/template-module/SKILL.md",
-    ".devcontainer/devcontainer-lock.json",
     ".devcontainer/devcontainer.json",
     ".github/CODEOWNERS",
     ".github/repo-settings.json",
