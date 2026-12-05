@@ -445,7 +445,7 @@ def test_dk_on_the_host_runs_the_dev_images_pin(
     ran: list[list[str]] = []
     monkeypatch.setattr(dev.os, "execvp", lambda _file, argv: ran.append(argv))
     dev.main(["dk", "repo", "check"])
-    source = f"git+https://github.com/Richard-Lynch/devkit-core@{sha}"
+    source = f"git+https://github.com/Richard-Lynch/devkit-core@{sha}#subdirectory=python"
     assert ran == [["uvx", "--from", source, "--python", "3.14", "dk", "repo", "check"]]
     dockerfile.write_text("FROM x\nARG DEVKIT_CORE_REF=v0.1.0\n")  # a tag is not a pin
     with pytest.raises(dev.DevError, match="DEVKIT_CORE_REF"):

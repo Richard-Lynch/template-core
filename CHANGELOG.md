@@ -6,6 +6,27 @@ versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by 
 
 ## [Unreleased]
 
+## [2.0.3] - 2026-12-05
+
+Take it with `make update VERSION=v2.0.3` (Renovate opens the PR). Take it before Renovate's next
+devkit-core bump: from v0.7.0 dk installs only from `python/`, which this release's Dockerfile and
+`tools/dev.py` name.
+
+### Changed
+
+- **devkit-core v0.7.0, installed from `#subdirectory=python`** (D140): devkit-core moved onto
+  template-core v2, so its package lives in `python/`. The dev image and `tools/dev.py dk` install
+  it from there.
+
+### Fixed
+
+- **`make smoke` for an app with the db stack** (#80, devkit-core v0.6.2): the prod container joins
+  this checkout's compose network with the devcontainer's `DATABASE_URL`, so an app that opens its
+  pool at startup gets healthy.
+- **`make web-audit` failed on two new advisories** (GHSA-w3gc-668g-rf8f, cross-spawn, Windows
+  only; GHSA-3924-r96c-gp9w, minimatch, low): both fixes are still inside the cooldown, so both are
+  accepted until 2026-12-08 with the two before them (the dated ignore list).
+
 ## [2.0.2] - 2026-12-04
 
 The last of #36's live run, and the first tool release through the whole chain (AC8). Take it
