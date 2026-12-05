@@ -2,7 +2,7 @@
 # The [tool.*] tables mirror template/python/ruff.base.toml and friends: this repo meets the bar it sets.
 [project]
 name = "template-core"
-version = "2.0.4"
+version = "2.0.5"
 description = "Copier template for every Richard-Lynch repo: a core plus stacks"
 requires-python = "==3.14.*"
 
