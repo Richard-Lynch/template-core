@@ -6,6 +6,13 @@ versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by 
 
 ## [Unreleased]
 
+### Fixed
+
+- **A library's `release.yml` never published** (#98): `build.yml` uploaded only `notes`, so
+  `testpypi` failed with "Artifact not found for name: dist". workflows-python v3.2.1 uploads the
+  built sdist and wheel as `dist`; `workflows_ref` moves to it. A new test reads `build.yml` at
+  the pinned tag and fails if it does not upload every artifact `release.yml` downloads.
+
 ## [2.0.2] - 2026-12-04
 
 The last of #36's live run, and the first tool release through the whole chain (AC8). Take it
