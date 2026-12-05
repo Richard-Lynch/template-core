@@ -28,16 +28,6 @@
   },
   packageRules: [
     {
-      // The preset's own-tools rule matches `/^Richard-Lynch\//`, but devkit-core's git-tags pin has
-      // its git URL as packageName, so without this it waited out the 7-day cooldown (AC8, #36).
-      description: "own tools pinned by git URL (devkit-core): the preset's own-tools policy",
-      matchPackageNames: ["/^https://github\\.com/Richard-Lynch//"],
-      minimumReleaseAge: null,
-      pinDigests: false,
-      groupName: "own tools",
-      schedule: ["at any time"],
-    },
-    {
       description: "a feature's major is its devcontainer.json reference (`:1`); the lock stays within it",
       matchFileNames: ["**/devcontainer-lock.json"],
       matchUpdateTypes: ["major"],

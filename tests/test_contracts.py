@@ -421,23 +421,18 @@ def test_every_pin_has_a_renovate_manager(tmp_path: Path) -> None:
 
 def test_own_tool_pins_skip_the_cooldown() -> None:
     """AC8: a devkit-core release reaches template-core at once. Its git-tags pin names the git URL
-    as packageName, so a packageRule matching that URL lifts the 7-day minimumReleaseAge."""
+    as packageName; config-renovate's own-tools rule (config-renovate#14) matches that URL and lifts
+    the 7-day minimumReleaseAge, so template-core extends the preset and keeps no copy of it."""
     config = load(TEMPLATE / "renovate.json5")
     assert isinstance(config, dict)
+    assert "github>Richard-Lynch/config-renovate:default.json5" in config["extends"]
     annotation = re.compile(r"# renovate: datasource=git-tags depName=\S+ packageName=(\S+)")
     found = annotation.search((TEMPLATE / "template/.devcontainer/Dockerfile").read_text())
     assert found is not None
-    package = found.group(1)
-    assert package == "https://github.com/Richard-Lynch/devkit-core"
-    rules = [
-        rule
-        for rule in config["packageRules"]
-        if any(re.search(p.strip("/"), package) for p in rule.get("matchPackageNames", []))
-    ]
-    assert rules, f"no packageRule matches {package}"
-    assert all(rule["minimumReleaseAge"] is None for rule in rules)
-    assert all(rule["groupName"] == "own tools" for rule in rules)
-    assert not re.search("^Richard-Lynch/", package)  # why the preset's own rule misses it
+    assert re.match(r"^https://github\.com/Richard-Lynch/", found.group(1))  # the preset's pattern
+    assert not [rule for rule in config["packageRules"] if rule.get("groupName") == "own tools"], (
+        "the own-tools rule lives in config-renovate's preset, not here"
+    )
 
 
 def test_the_devcontainer_lock_has_a_renovate_manager() -> None:
