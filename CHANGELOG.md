@@ -20,6 +20,10 @@ devkit-core bump: from v0.7.0 dk installs only from `python/`, which this releas
 
 ### Fixed
 
+- **A library's `release.yml` never published** (#98): `build.yml` uploaded only `notes`, so
+  `testpypi` failed with "Artifact not found for name: dist". workflows-python v3.2.1 uploads the
+  built sdist and wheel as `dist`; `workflows_ref` moves to it. A new test reads `build.yml` at
+  the pinned tag and fails if it does not upload every artifact `release.yml` downloads.
 - **`make smoke` for an app with the db stack** (#80, devkit-core v0.6.2): the prod container joins
   this checkout's compose network with the devcontainer's `DATABASE_URL`, so an app that opens its
   pool at startup gets healthy.
