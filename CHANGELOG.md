@@ -6,6 +6,16 @@ versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by 
 
 ## [Unreleased]
 
+## [2.0.4] - 2026-12-05
+
+Take it with `make update VERSION=v2.0.4` (Renovate opens the PR).
+
+### Fixed
+
+- **`make api-check` failed in every repo whose last release tag has its package under
+  `python/src`** (devkit-core v0.7.1): griffe resolved the search path against the tag's root, so
+  dk v0.7.0 raised ModuleNotFoundError. Found by agent-sessions.
+
 ## [2.0.3] - 2026-12-05
 
 Take it with `make update VERSION=v2.0.3` (Renovate opens the PR). Take it before Renovate's next
