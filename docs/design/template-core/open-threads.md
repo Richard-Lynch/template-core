@@ -32,8 +32,4 @@ When a topic is settled, its answer goes into entities.md and its row here is ma
 - devkit-core#20 (the v2 layout for devkit-core) depends on v3 questions:
   - a library kind that releases by git tag only, with no PyPI. This is #68's `tool` kind; until then dk drops release.yml locally;
   - narrowing `api-check` to a declared public surface (devkit_core.cli), which needs a dk config option and a template change.
-- Release on merge for template-core and the tool repos, as generated libraries already do. A
-  version bump plus its CHANGELOG section, merged, gets tagged by CI once main is green (`dk release
-  tag`), with no manual `make release`. A PR check requires the bump and the section to match. Goes with
-  #68's `tool` kind (topic 9). On 2026-12-05 the manual flow needed a second PR (#103) and one early
-  tag attempt.
+- One release mechanism everywhere (#111): main's CI tags a merged version bump, with one version source; template-core, the tool repos and generated repos aligned. **Scheduled for after v3** (owner, 2026-12-05).
