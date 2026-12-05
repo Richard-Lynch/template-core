@@ -6,6 +6,18 @@ versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by 
 
 ## [Unreleased]
 
+## [2.0.5] - 2026-12-05
+
+Take it with `make update VERSION=v2.0.5` (Renovate opens the PR), then `make setup` once: the
+worker now waits for the marker `make setup` writes, so until then it does not start.
+
+### Fixed
+
+- **The compose worker could stay down after `make setup`** (#76): it started as soon as its
+  console script appeared, which uv writes partway through `uv sync`, so it could crash on a
+  package not yet installed, and watchfiles never restarts a child that exits by itself.
+  `make setup` now marks the end of the sync (`/opt/venv/.synced`) and the worker waits for it.
+
 ## [2.0.4] - 2026-12-05
 
 Take it with `make update VERSION=v2.0.4` (Renovate opens the PR).
