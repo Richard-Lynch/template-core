@@ -191,9 +191,9 @@ def test_app(workspace: Path) -> None:
     check_mcp_bridge(workspace)
 
     # The cli interface (#69): the app's command line mounts each module's commands by discovery,
-    # `<app> <module> <command>`; hello's echo goes through its service to Postgres and back.
-    *_logs, echoed = dc.exec("e2e-app", "hello", "echo", "--text", "Ada").strip().splitlines()
-    assert json.loads(echoed)["text"] == "Ada"
+    # `<app> <module> <command>`; hello's echo goes through its service to Postgres and back. Its
+    # stdout is the result alone: the service's log goes to stderr (`logs_to_stderr`, #90).
+    assert json.loads(dc.stdout("e2e-app", "hello", "echo", "--text", "Ada"))["text"] == "Ada"
 
     # `make` on the host runs the target in the devcontainer; `make urls` finds the published ports.
     assert "the gate: everything CI checks" in host(workspace, "make")  # `make` alone = help
@@ -234,8 +234,7 @@ def test_app(workspace: Path) -> None:
     # A command-only module (#70), as `make module KIND=cli` makes it: registered, gated, and its
     # command runs from the app's command line.
     host(workspace, "make", "module", "NAME=probe_ops", "KIND=cli")
-    *_logs, ran = dc.exec("e2e-app", "probe_ops", "run", "--dry-run").strip().splitlines()
-    assert json.loads(ran)["dry_run"] is True
+    assert json.loads(dc.stdout("e2e-app", "probe_ops", "run", "--dry-run"))["dry_run"] is True
     dc.exec("make", "docs-index")
     commit(workspace, "add probe_api and probe_ops")
     gate(dc)

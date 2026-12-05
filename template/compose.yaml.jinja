@@ -72,11 +72,13 @@ services:
       context: .devcontainer
       args:
         PYTHON_VERSION: "{{ python_version }}"
-    # Until `make setup` has installed it, wait; then run it, again after each change under src/.
+    # Until `make setup` has synced the venv (python-setup's marker), wait; then run it, again after
+    # each change under src/. Its script alone is no signal: it appears midway through the sync, and
+    # watchfiles never restarts a worker that crashed on a missing package (#76).
     command:
       - sh
       - -c
-      - until [ -x /opt/venv/bin/{{ project_name }}-worker ]; do sleep 2; done;
+      - until [ -f /opt/venv/.synced ]; do sleep 2; done;
         exec /opt/venv/bin/watchfiles --filter python /opt/venv/bin/{{ project_name }}-worker src
     working_dir: ${DEV_WORKSPACE:?run python3 tools/dev.py env}/python
     restart: unless-stopped
