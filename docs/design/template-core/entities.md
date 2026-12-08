@@ -548,3 +548,64 @@ Each becomes a new DECISIONS.md row when its PR lands.
 - **`ui` and clients.** Web, and later iOS and Android, are clients that consume interfaces. This is modelled alongside interfaces (to be designed in the B session).
 - **Skills:** consistent, measured, validated and enforced. They are on the scorecard.
 - **Scope:** v3 versus v4 is decided with the owner. The model questions (external backends, migration histories, API contracts, clients) get their own design session.
+
+## 14. Owner decisions on the v3 briefs, 2026-12-08
+
+Taken on the decision board (artifact X15FYFs2guLtJGaRbUvGco). Items marked **follow-up** are open questions on the same board.
+
+**Standing principles (from the owner's comments):**
+- **Single source of truth.** Never keep two answers or files in sync by hand. Derive one from the other (2.1).
+- **CI/CD enforces everything mechanical**: drift, staleness, bad config, Renovate update completeness (4.4, 9.6). Linting enforces structural rules where it can, as well as contract tests (8.4).
+- **Prove every interface with at least one real example** (7.1).
+- **Setup is guided.** Setup commands print exactly what is left to do and point to the right doc (9.2).
+- **Workflow docs are kept current.** The lifecycle docs give exact steps for every critical action, and the catalog's example setups stay current, as the model grows (4.1). The scorecard checks both.
+- **One upgrade command for every version:** `make update VERSION=<v>`, with no version-specific targets (12.4).
+
+**Scope (1):**
+- v3 is option **a** plus building and publishing images (#17, 1.1 = c with 5.2 = b). Environments, secrets and running deploys are v4. **Follow-up F1** confirms the exact line.
+- Slots reserved in v3: deploy targets, hosted providers, several migration histories (1.2).
+- #68 (`tool` kind) and #20 (SECURITY.md, licence) are in v3 (1.3).
+
+**Answers (2):**
+- `api` is derived (2.1).
+- `queue_backend` is an answer now (2.2).
+- **An app with nothing is allowed** (2.3 = b). No special-case validator: fewer rules to misread.
+- One image, with one command per workload (2.5).
+- A capability with no binding stack is provisioning only (2.6).
+- Scheduling: **follow-up F2**.
+
+**Clients (3):**
+- Clients are a role on stacks (3.1).
+- iOS and Android are listed as planned (3.2).
+- The first mobile target is **native iOS (Swift)**, based on quickr and trackr (3.3).
+
+**Contracts (4):** `web_api: none|own|external`, a committed contract, generated types plus client plus zod, and staleness checks in v3 (4.1–4.4).
+
+**Services and deploy (5):**
+- Service verbs, wiring and docs, including `db-dump` and `db-restore` (5.1, 5.3).
+- Deploy: v3 pushes images; environments wait for v4 (5.2 = b).
+
+**Migrations (6):** the runner is `alembic` or `none` (6.1). Several histories wait for v4 (6.2); **F3** explains them.
+
+**External backends (7):**
+- **v3 builds one hosted capability** to prove the `provider` shape (7.1 = b).
+- Storage is the owner's first pick (7.2). **F4** confirms storage as v3's example.
+
+**Isolation (8):** all four (a), plus lint enforcement, and services get `layer.mk`.
+
+**Skills and lifecycles (9):**
+- The skill criteria are accepted; evals come in v4.
+- `out_of_band` steps, with guided setup.
+- All missing lifecycles are added.
+- The rename is `module-deps`.
+- The peer gaps are closed in v3.
+- Self-completing updates are accepted.
+- Live state: the PR fails until applied. **F5** covers an admin token so CI can apply it in v3; no fleet repo has one today.
+
+**Static serving (10):** nginx, `web-smoke` plus a full-stack smoke, and `web_serving` as an answer.
+
+**Friction (11):** **all of it in v3, including #83** (11.1 = b). **F6** explains what that implies.
+
+**Mechanics (12):**
+- Matching and statuses are accepted, and the manifest is produced by dogfood.
+- The bootstrap is decided by a spike, under the one-command rule above.
