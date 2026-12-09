@@ -326,7 +326,7 @@ STACK = Stack(
     make_file="python/layer.mk",
     docs_page="docs/template/python.md",
     kinds=("python.app", "python.library", "python.tool"),
-    module_kinds=("python.feature", "python.cli", "python.integration"),
+    module_kinds=("python.mod-feature", "python.mod-cli", "python.mod-integration"),
     capabilities=(
         Capability(
             id="python.cap.rest",
@@ -611,7 +611,7 @@ MODULE_FLAGS = (
 
 MODULE_KINDS = (
     ModuleKind(
-        id="python.feature",
+        id="python.mod-feature",
         title="feature",
         summary="A vertical slice of the domain.",
         stack="python",
@@ -621,7 +621,7 @@ MODULE_KINDS = (
         flags=("python.flag-db", "python.flag-queue", "python.flag-storage"),
     ),
     ModuleKind(
-        id="python.cli",
+        id="python.mod-cli",
         title="cli",
         summary="A command group (admin, ops, backfills).",
         stack="python",
@@ -629,7 +629,7 @@ MODULE_KINDS = (
         serves=("cli",),
     ),
     ModuleKind(
-        id="python.integration",
+        id="python.mod-integration",
         title="integration",
         summary="An adapter to an external system.",
         stack="python",
@@ -644,7 +644,7 @@ EXAMPLES = (
         summary="Echo over every interface the app serves, and the db when it has one.",
         stack="python",
         module="hello",
-        kind="python.feature",
+        kind="python.mod-feature",
         off="python-example-off",
     ),
 )

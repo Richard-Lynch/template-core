@@ -48,6 +48,39 @@ def rule(text: str, check: Check = Check.DECLARED) -> Rule:
     return Rule(text=text, check=check)
 
 
+class Ownership(StrEnum):
+    """Who may edit a file (plan §3)."""
+
+    OWNED = "owned"
+    """The template's: re-rendered by every update; never edited in the repo."""
+    SEEDED = "seeded"
+    """Written once by the template, then the project's."""
+    EXAMPLE = "example"
+    """The hello example's: removed by the example-off verb."""
+
+
+class Part(BaseModel):
+    """A file or directory an entity brings into a repo."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    path: str
+    """Relative to the repo root; `<package>` and `<m>` are placeholders."""
+    ownership: Ownership = Ownership.OWNED
+    purpose: str = ""
+
+
+def owned(path: str, purpose: str = "") -> Part:
+    return Part(path=path, purpose=purpose)
+
+
+def seeded(path: str, purpose: str = "") -> Part:
+    return Part(path=path, ownership=Ownership.SEEDED, purpose=purpose)
+
+
+def example(path: str, purpose: str = "") -> Part:
+    return Part(path=path, ownership=Ownership.EXAMPLE, purpose=purpose)
+
+
 class Entity(BaseModel, ABC):
     """The root of every type: an id, a name, what it is, and where it stands."""
 
@@ -65,6 +98,8 @@ class Entity(BaseModel, ABC):
     status: Status = Status.SUPPORTED
     issue: int | None = None
     """A GitHub issue on template-core, where one tracks the member."""
+    parts: tuple[Part, ...] = ()
+    """The files this entity brings into a repo that selects it."""
 
 
 class Layer(Entity, ABC):

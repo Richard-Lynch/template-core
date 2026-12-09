@@ -34,6 +34,15 @@
           "description": "A GitHub issue on template-core, where one tracks the member.",
           "title": "Issue"
         },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
         "stack": {
           "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
           "title": "Stack",
@@ -116,6 +125,15 @@
           "default": null,
           "description": "A GitHub issue on template-core, where one tracks the member.",
           "title": "Issue"
+        },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
         },
         "interface": {
           "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
@@ -233,6 +251,15 @@
           "description": "A GitHub issue on template-core, where one tracks the member.",
           "title": "Issue"
         },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
         "interface": {
           "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
           "title": "Interface",
@@ -304,6 +331,15 @@
           "default": null,
           "description": "A GitHub issue on template-core, where one tracks the member.",
           "title": "Issue"
+        },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
         },
         "stack": {
           "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
@@ -429,6 +465,15 @@
           "description": "A GitHub issue on template-core, where one tracks the member.",
           "title": "Issue"
         },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
         "directory": {
           "title": "Directory",
           "type": "string"
@@ -532,6 +577,15 @@
           "description": "A GitHub issue on template-core, where one tracks the member.",
           "title": "Issue"
         },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
         "stack": {
           "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
           "title": "Stack",
@@ -608,6 +662,15 @@
           "description": "A GitHub issue on template-core, where one tracks the member.",
           "title": "Issue"
         },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
         "stack": {
           "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
           "title": "Stack",
@@ -673,6 +736,15 @@
           "default": null,
           "description": "A GitHub issue on template-core, where one tracks the member.",
           "title": "Issue"
+        },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
         },
         "interface": {
           "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
@@ -750,6 +822,15 @@
           "description": "A GitHub issue on template-core, where one tracks the member.",
           "title": "Issue"
         },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
         "layer": {
           "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
           "title": "Layer",
@@ -822,6 +903,15 @@
           "default": null,
           "description": "A GitHub issue on template-core, where one tracks the member.",
           "title": "Issue"
+        },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
         },
         "kind": {
           "$ref": "#/$defs/InterfaceKind"
@@ -903,6 +993,15 @@
           "default": null,
           "description": "A GitHub issue on template-core, where one tracks the member.",
           "title": "Issue"
+        },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
         },
         "number": {
           "description": "The stable id in lifecycles.toml (L1, L13, ...), or \"new\" until it is numbered.",
@@ -1007,6 +1106,15 @@
           "description": "A GitHub issue on template-core, where one tracks the member.",
           "title": "Issue"
         },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
         "file": {
           "title": "File",
           "type": "string"
@@ -1060,6 +1168,15 @@
           "default": null,
           "description": "A GitHub issue on template-core, where one tracks the member.",
           "title": "Issue"
+        },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
         },
         "stack": {
           "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
@@ -1121,6 +1238,15 @@
           "default": null,
           "description": "A GitHub issue on template-core, where one tracks the member.",
           "title": "Issue"
+        },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
         },
         "stack": {
           "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
@@ -1208,6 +1334,15 @@
           "description": "A GitHub issue on template-core, where one tracks the member.",
           "title": "Issue"
         },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
         "stack": {
           "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
           "title": "Stack",
@@ -1268,6 +1403,15 @@
           "description": "A GitHub issue on template-core, where one tracks the member.",
           "title": "Issue"
         },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
         "where": {
           "title": "Where",
           "type": "string"
@@ -1303,6 +1447,16 @@
       "title": "OutOfBand",
       "type": "object"
     },
+    "Ownership": {
+      "description": "Who may edit a file (plan \u00a73).",
+      "enum": [
+        "owned",
+        "seeded",
+        "example"
+      ],
+      "title": "Ownership",
+      "type": "string"
+    },
     "PackageKind": {
       "additionalProperties": false,
       "description": "What a stack's package is: app, library or tool. Decides artifacts and allowed ports.",
@@ -1337,6 +1491,15 @@
           "description": "A GitHub issue on template-core, where one tracks the member.",
           "title": "Issue"
         },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
         "stack": {
           "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
           "title": "Stack",
@@ -1365,6 +1528,30 @@
         "release"
       ],
       "title": "PackageKind",
+      "type": "object"
+    },
+    "Part": {
+      "additionalProperties": false,
+      "description": "A file or directory an entity brings into a repo.",
+      "properties": {
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "ownership": {
+          "$ref": "#/$defs/Ownership",
+          "default": "owned"
+        },
+        "purpose": {
+          "default": "",
+          "title": "Purpose",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "title": "Part",
       "type": "object"
     },
     "Profile": {
@@ -1400,6 +1587,15 @@
           "default": null,
           "description": "A GitHub issue on template-core, where one tracks the member.",
           "title": "Issue"
+        },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
         },
         "purpose": {
           "title": "Purpose",
@@ -1488,6 +1684,15 @@
           "description": "A GitHub issue on template-core, where one tracks the member.",
           "title": "Issue"
         },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
         "interface": {
           "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
           "title": "Interface",
@@ -1572,6 +1777,15 @@
           "default": null,
           "description": "A GitHub issue on template-core, where one tracks the member.",
           "title": "Issue"
+        },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
         },
         "stack": {
           "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
@@ -1719,6 +1933,15 @@
           "description": "A GitHub issue on template-core, where one tracks the member.",
           "title": "Issue"
         },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
         "directory": {
           "title": "Directory",
           "type": "string"
@@ -1818,6 +2041,15 @@
           "description": "A GitHub issue on template-core, where one tracks the member.",
           "title": "Issue"
         },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
         "owner": {
           "description": "The layer or binding it belongs to.",
           "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
@@ -1867,6 +2099,15 @@
           "default": null,
           "description": "A GitHub issue on template-core, where one tracks the member.",
           "title": "Issue"
+        },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
         },
         "directory": {
           "title": "Directory",
@@ -2114,6 +2355,15 @@
           "description": "A GitHub issue on template-core, where one tracks the member.",
           "title": "Issue"
         },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
         "owner": {
           "description": "The layer or binding that defines it.",
           "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
@@ -2195,6 +2445,15 @@
           "default": null,
           "description": "A GitHub issue on template-core, where one tracks the member.",
           "title": "Issue"
+        },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
         },
         "stack": {
           "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",

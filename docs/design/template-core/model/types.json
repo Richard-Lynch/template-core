@@ -69,7 +69,8 @@
       "title": "<class 'str'>",
       "summary": "<class 'str'>",
       "status": "<enum 'Status'>",
-      "issue": "int | None"
+      "issue": "int | None",
+      "parts": "tuple[tools.model.abstract.Part, ...]"
     },
     "rules": [
       "(D) has a unique id, a title and a one-line summary",

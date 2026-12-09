@@ -11,6 +11,16 @@ from tools.model.model import TemplateModel
 from tools.model.ports import BackendKind
 
 
+class PathEntry(BaseModel):
+    """One file or directory in the repo, with who may edit it and which entity brings it."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    path: str
+    ownership: str
+    owner: str
+    purpose: str = ""
+
+
 class Manifest(BaseModel):
     """What a repo with this selection has. The shape of `.template/model.json`."""
 
@@ -28,7 +38,7 @@ class Manifest(BaseModel):
     lifecycles: tuple[str, ...]
     skills: tuple[str, ...]
     verbs: tuple[str, ...]
-    paths: tuple[str, ...]
+    paths: tuple[PathEntry, ...]
     problems: tuple[str, ...]
     """Why this selection can't be built as asked (empty for a supported setup)."""
     notes: tuple[str, ...]
@@ -147,6 +157,21 @@ def _dev_services(model: TemplateModel, workloads: list[str], d: _Draft) -> list
     return list(dict.fromkeys(found))
 
 
+def _parts(model: TemplateModel, owners: set[str]) -> list[PathEntry]:
+    found: dict[str, PathEntry] = {}
+    for e in model.collection("*owners"):
+        if e.id not in owners:
+            continue
+        for part in e.parts:
+            found.setdefault(
+                part.path,
+                PathEntry(
+                    path=part.path, ownership=part.ownership, owner=e.id, purpose=part.purpose
+                ),
+            )
+    return sorted(found.values(), key=lambda p: p.path)
+
+
 def _paths(model: TemplateModel, m: dict[str, list[str]]) -> list[str]:
     found: list[str] = []
     for layer in (*model.core, *model.stacks, *model.services):
@@ -164,6 +189,16 @@ def _paths(model: TemplateModel, m: dict[str, list[str]]) -> list[str]:
     found.extend(g.caller for g in model.gates if g.id in m["gates"])
     found.extend(lw.file for lw in model.lifecycle_workflows if lw.lifecycle in m["lifecycles"])
     return sorted(set(found))
+
+
+def _merge(parts: list[PathEntry], declared: list[str]) -> list[PathEntry]:
+    have = {p.path for p in parts}
+    extra = [
+        PathEntry(path=d, ownership="owned", owner="declared")
+        for d in declared
+        if d not in have and d not in {".", "python/", "web/", "db/"}
+    ]
+    return sorted([*parts, *extra], key=lambda p: p.path)
 
 
 def resolve(model: TemplateModel, profile: Profile) -> Manifest:
@@ -185,6 +220,7 @@ def resolve(model: TemplateModel, profile: Profile) -> Manifest:
     owners = set(d.layers) | bindings | set(workloads) | set(artifacts)
     owners |= {c.kind for c in sel.stacks.values()}
     owners |= {e.id for e in model.examples if e.stack in apps}
+    owners |= {k.id for k in model.module_kinds if k.stack in apps}
     m: dict[str, list[str]] = {
         "layers": d.layers,
         "capability_bindings": d.caps,
@@ -209,7 +245,7 @@ def resolve(model: TemplateModel, profile: Profile) -> Manifest:
         verbs=tuple(
             v.id for v in model.verbs if v.owner in owners and v.status is not Status.PLANNED
         ),
-        paths=tuple(_paths(model, m)),
+        paths=tuple(_merge(_parts(model, owners), _paths(model, m))),
         problems=tuple(d.problems),
         notes=tuple(dict.fromkeys(d.notes)),
     )
