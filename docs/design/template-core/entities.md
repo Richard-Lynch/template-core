@@ -609,3 +609,11 @@ Taken on the decision board (artifact X15FYFs2guLtJGaRbUvGco). Items marked **fo
 **Mechanics (12):**
 - Matching and statuses are accepted, and the manifest is produced by dogfood.
 - The bootstrap is decided by a spike, under the one-command rule above.
+
+**Follow-ups, answered 2026-12-09:**
+- **F1:** the line holds. v3 = model and correctness, plus building and publishing the python and web images. Environments, secrets and running deploys are v4.
+- **F2 = c:** `schedule` is its own capability. In v3 its only backend is `schedule_backend: queue` (procrastinate periodic tasks), so a scheduled worker needs queue and db for now. A `standalone` backend comes later as a new value.
+- **F3, F7, F8:** the explanations were clear, and the decisions stand.
+- **F4 = storage:** v3 builds hosted storage: the S3 API, MinIO as the dev stand-in, an adapter, a fake and a declared secret.
+- **F5 = a:** CI converges repo settings. No suitable token exists: the fleet repos have no secrets, and the host's `gh` OAuth token is too broad to store in CI. v3 needs a dedicated credential, designed alongside the required-check shape (see below).
+- **F6:** open. The owner asked for a plainer explanation.
