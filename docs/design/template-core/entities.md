@@ -617,3 +617,38 @@ Taken on the decision board (artifact X15FYFs2guLtJGaRbUvGco). Items marked **fo
 - **F4 = storage:** v3 builds hosted storage: the S3 API, MinIO as the dev stand-in, an adapter, a fake and a declared secret.
 - **F5 = a:** CI converges repo settings. No suitable token exists: the fleet repos have no secrets, and the host's `gh` OAuth token is too broad to store in CI. v3 needs a dedicated credential, designed alongside the required-check shape (see below).
 - **F6:** open. The owner asked for a plainer explanation.
+
+## 15. Bindings both ways, base classes, type hierarchy (owner, 2026-12-09)
+
+These came from reviewing the v3 matrix page (artifact QWM4FNFwo5czDCNSEGcxu5), and Fable reviewed them.
+
+- **A binding is a stack's implementation of a contract, in one of two directions.**
+  - **uses:** the stack relies on a service, a capability, or someone else's interface. Examples: python × db; web uses rest, through the generated client.
+  - **provides:** the stack offers an interface. Examples: python provides rest through FastAPI and the OpenAPI contract; web provides ui.
+
+  This replaces the one-directional binding of §2.5. Interfaces therefore get bindings too.
+- **Bindings are exhaustive.** Every stack × contract pair is declared, including planned stacks:
+  - `bound`;
+  - `planned`;
+  - `n/a`, with a reason (marked "by design" when no stack ever will).
+
+  A test fails on an undeclared pair. The coverage row flags any contract nothing can bind.
+- **Every type has a base class.** It lists what every member must declare and have: fields, parts, verbs, checks. The scorecard enforces it, the generators produce it, and the docs render it. Core satisfies the layer base class with the root as its directory.
+- **The type hierarchy:**
+  1. repo and answers;
+  2. layers (core, stack, service, plus the client role, areas and config dirs);
+  3. contracts (capability, backend and provider, interface);
+  4. bindings;
+  5. what a stack produces (package kind, workload, artifact, dev service, option);
+  6. code inside a stack;
+  7. operations (target, gate, lifecycle, lifecycle workflow, skill, scorecard);
+  8. fleet (tool repo, fleet repo, ownership).
+- **Corrections from the review:**
+  - library + db stays unbound, with no runner.
+  - `web-db` stays supported as an unbound db beside a static SPA; the browser never connects.
+  - A CLI is the image's entrypoint, not a workload.
+  - A hosted provider's dev stand-in (MinIO) is a dev service declared by its binding, not a service layer.
+- **Open questions for the owner:**
+  - Should python get a uses-binding for other teams' REST APIs, generating a client from a committed OpenAPI as web does? Today python calls other APIs from `integration` modules.
+  - Is SSR a `web_serving: ssr` value of web, or the separate web-next stack (#39)?
+  - Should there be one stable required check per repo, so renaming a job never blocks a PR (from the F5 discussion)?
