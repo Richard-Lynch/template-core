@@ -21,7 +21,7 @@ friction-triage: ## host: open `friction` issues grouped by layer and path, with
 	@python3 tools/triage.py $(ARGS)
 
 ifeq ($(IN_DEVCONTAINER),1)
-.PHONY: setup check fix lint types test e2e audit dogfood render upgrade
+.PHONY: setup check fix lint types test e2e audit dogfood model render upgrade
 
 setup: ## install dependencies and the git hooks (the devcontainer's postCreateCommand)
 	uv sync --all-groups
@@ -53,6 +53,9 @@ audit: ## known vulnerabilities in the locked dependencies (the reusable workflo
 
 dogfood: ## copy the files shared with generated repos from a fresh render; regenerate hello and the lifecycle docs
 	uv run python -m tools.dogfood
+
+model: ## export the entity model (tools/model) to docs/design/template-core/model/: JSON, schema, types, manifests
+	uv run python -m tools.model
 
 render: ## render a sample into .render/<name>: ARGS="kind=library has_docs=false"
 	uv run python tools/render.py $(ARGS)

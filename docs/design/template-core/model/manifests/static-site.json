@@ -1,0 +1,127 @@
+{
+  "profile": "static-site",
+  "answers": {
+    "stacks": [
+      "web"
+    ],
+    "services": [],
+    "web_kind": "app",
+    "web_capabilities": [
+      "web-app"
+    ],
+    "web_providers": {},
+    "web_workloads": []
+  },
+  "layers": [
+    "core",
+    "web"
+  ],
+  "capability_bindings": [
+    "web.web-app"
+  ],
+  "provider_bindings": [],
+  "backends": [],
+  "workloads": [
+    "web.static"
+  ],
+  "artifacts": [
+    "web.image"
+  ],
+  "dev_services": [
+    "dev",
+    "web"
+  ],
+  "gates": [
+    "core",
+    "web"
+  ],
+  "lifecycles": [
+    "create-repo",
+    "add-stack",
+    "remove-stack",
+    "take-release",
+    "add-module",
+    "remove-module",
+    "clean-checkout",
+    "keep-docs-valid",
+    "report-friction",
+    "upgrade-deps",
+    "develop-locally",
+    "change-answer",
+    "web-image"
+  ],
+  "skills": [
+    "template-stack",
+    "template-update",
+    "template-module",
+    "template-clean",
+    "template-docs",
+    "template-friction",
+    "template-web"
+  ],
+  "verbs": [
+    "setup",
+    "check",
+    "check-core",
+    "lint",
+    "fix",
+    "test",
+    "audit",
+    "upgrade",
+    "docs-index",
+    "drift",
+    "update",
+    "regenerate",
+    "template-why",
+    "add-stack",
+    "remove-stack",
+    "module",
+    "module-remove",
+    "bootstrap",
+    "up",
+    "down",
+    "clean",
+    "urls",
+    "repo-check",
+    "repo-apply",
+    "friction",
+    "help",
+    "scorecard",
+    "conform",
+    "update-check",
+    "web-setup",
+    "web-check",
+    "web-lint",
+    "web-types",
+    "web-test",
+    "web-fix",
+    "web-audit",
+    "web-upgrade",
+    "web-add",
+    "web-build",
+    "web-test-live",
+    "web-example-off",
+    "web-build-image",
+    "web-smoke",
+    "web-publish"
+  ],
+  "paths": [
+    ".",
+    ".github/workflows/core.yml",
+    ".github/workflows/drift.yml",
+    ".github/workflows/web.yml",
+    "Makefile",
+    "compose.yaml",
+    "docs/template/core.md",
+    "docs/template/web.md",
+    "layer.core.toml",
+    "web/",
+    "web/layer.mk",
+    "web/layer.toml",
+    "web/services.yaml",
+    "web/src/app/",
+    "web/src/modules/<m>/ui/"
+  ],
+  "problems": [],
+  "notes": []
+}

@@ -1,0 +1,128 @@
+{
+  "profile": "mcp-service",
+  "answers": {
+    "stacks": [
+      "python"
+    ],
+    "services": [],
+    "python_kind": "app",
+    "python_capabilities": [
+      "mcp"
+    ],
+    "python_providers": {},
+    "python_workloads": []
+  },
+  "layers": [
+    "core",
+    "python"
+  ],
+  "capability_bindings": [
+    "python.mcp"
+  ],
+  "provider_bindings": [],
+  "backends": [],
+  "workloads": [
+    "python.api"
+  ],
+  "artifacts": [
+    "python.image"
+  ],
+  "dev_services": [
+    "dev"
+  ],
+  "gates": [
+    "core",
+    "python"
+  ],
+  "lifecycles": [
+    "create-repo",
+    "add-stack",
+    "remove-stack",
+    "take-release",
+    "add-module",
+    "remove-module",
+    "clean-checkout",
+    "keep-docs-valid",
+    "report-friction",
+    "upgrade-deps",
+    "develop-locally",
+    "change-answer",
+    "example-off",
+    "module-deps"
+  ],
+  "skills": [
+    "template-stack",
+    "template-update",
+    "template-module",
+    "template-clean",
+    "template-docs",
+    "template-friction",
+    "template-python"
+  ],
+  "verbs": [
+    "setup",
+    "check",
+    "check-core",
+    "lint",
+    "fix",
+    "test",
+    "audit",
+    "upgrade",
+    "docs-index",
+    "drift",
+    "update",
+    "regenerate",
+    "template-why",
+    "add-stack",
+    "remove-stack",
+    "module",
+    "module-remove",
+    "bootstrap",
+    "up",
+    "down",
+    "clean",
+    "urls",
+    "repo-check",
+    "repo-apply",
+    "friction",
+    "help",
+    "scorecard",
+    "conform",
+    "update-check",
+    "python-setup",
+    "python-check",
+    "python-lint",
+    "python-types",
+    "python-test",
+    "python-fix",
+    "python-audit",
+    "python-upgrade",
+    "python-add",
+    "python-test-live",
+    "module-deps",
+    "module-deps-sync",
+    "python-serve",
+    "python-smoke",
+    "python-build-image",
+    "python-publish",
+    "python-example-off"
+  ],
+  "paths": [
+    ".",
+    ".github/workflows/core.yml",
+    ".github/workflows/drift.yml",
+    ".github/workflows/python.yml",
+    "Makefile",
+    "compose.yaml",
+    "docs/template/core.md",
+    "docs/template/python.md",
+    "layer.core.toml",
+    "python/",
+    "python/contracts/mcp-tools.json",
+    "python/layer.mk",
+    "python/layer.toml",
+    "python/src/<package>/modules/<m>/adapters/mcp.py"
+  ],
+  "problems": [],
+  "notes": []
+}

@@ -1,0 +1,133 @@
+{
+  "profile": "library-db",
+  "answers": {
+    "stacks": [
+      "python"
+    ],
+    "services": [
+      "db"
+    ],
+    "python_kind": "library",
+    "python_capabilities": [],
+    "python_providers": {},
+    "python_workloads": []
+  },
+  "layers": [
+    "core",
+    "python",
+    "db"
+  ],
+  "capability_bindings": [],
+  "provider_bindings": [],
+  "backends": [],
+  "workloads": [],
+  "artifacts": [
+    "python.wheel"
+  ],
+  "dev_services": [
+    "dev",
+    "db"
+  ],
+  "gates": [
+    "core",
+    "python"
+  ],
+  "lifecycles": [
+    "create-repo",
+    "add-stack",
+    "remove-stack",
+    "take-release",
+    "add-module",
+    "remove-module",
+    "clean-checkout",
+    "keep-docs-valid",
+    "report-friction",
+    "upgrade-deps",
+    "develop-locally",
+    "change-answer",
+    "module-deps",
+    "release-library",
+    "db-backup"
+  ],
+  "skills": [
+    "template-stack",
+    "template-update",
+    "template-module",
+    "template-clean",
+    "template-docs",
+    "template-friction",
+    "template-python"
+  ],
+  "verbs": [
+    "setup",
+    "check",
+    "check-core",
+    "lint",
+    "fix",
+    "test",
+    "audit",
+    "upgrade",
+    "docs-index",
+    "drift",
+    "update",
+    "regenerate",
+    "template-why",
+    "add-stack",
+    "remove-stack",
+    "module",
+    "module-remove",
+    "bootstrap",
+    "up",
+    "down",
+    "clean",
+    "urls",
+    "repo-check",
+    "repo-apply",
+    "friction",
+    "help",
+    "scorecard",
+    "conform",
+    "update-check",
+    "python-setup",
+    "python-check",
+    "python-lint",
+    "python-types",
+    "python-test",
+    "python-fix",
+    "python-audit",
+    "python-upgrade",
+    "python-add",
+    "python-test-live",
+    "module-deps",
+    "module-deps-sync",
+    "python-build",
+    "python-test-on",
+    "python-api-check",
+    "python-pypi-setup",
+    "db-shell",
+    "db-dump",
+    "db-restore"
+  ],
+  "paths": [
+    ".",
+    ".github/workflows/core.yml",
+    ".github/workflows/drift.yml",
+    ".github/workflows/python.yml",
+    ".github/workflows/release.yml",
+    "Makefile",
+    "compose.yaml",
+    "db/",
+    "db/layer.mk",
+    "db/layer.toml",
+    "db/services.yaml",
+    "docs/template/core.md",
+    "docs/template/db.md",
+    "docs/template/python.md",
+    "layer.core.toml",
+    "python/",
+    "python/layer.mk",
+    "python/layer.toml"
+  ],
+  "problems": [],
+  "notes": []
+}

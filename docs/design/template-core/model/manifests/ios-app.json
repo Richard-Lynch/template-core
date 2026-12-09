@@ -1,0 +1,103 @@
+{
+  "profile": "ios-app",
+  "answers": {
+    "stacks": [
+      "ios"
+    ],
+    "services": [],
+    "ios_kind": "app",
+    "ios_capabilities": [
+      "ios-app"
+    ],
+    "ios_providers": {},
+    "ios_workloads": []
+  },
+  "layers": [
+    "core",
+    "ios"
+  ],
+  "capability_bindings": [],
+  "provider_bindings": [],
+  "backends": [],
+  "workloads": [],
+  "artifacts": [
+    "ios.build"
+  ],
+  "dev_services": [
+    "dev"
+  ],
+  "gates": [
+    "core"
+  ],
+  "lifecycles": [
+    "create-repo",
+    "add-stack",
+    "remove-stack",
+    "take-release",
+    "add-module",
+    "remove-module",
+    "clean-checkout",
+    "keep-docs-valid",
+    "report-friction",
+    "upgrade-deps",
+    "develop-locally",
+    "change-answer"
+  ],
+  "skills": [
+    "template-stack",
+    "template-update",
+    "template-module",
+    "template-clean",
+    "template-docs",
+    "template-friction"
+  ],
+  "verbs": [
+    "setup",
+    "check",
+    "check-core",
+    "lint",
+    "fix",
+    "test",
+    "audit",
+    "upgrade",
+    "docs-index",
+    "drift",
+    "update",
+    "regenerate",
+    "template-why",
+    "add-stack",
+    "remove-stack",
+    "module",
+    "module-remove",
+    "bootstrap",
+    "up",
+    "down",
+    "clean",
+    "urls",
+    "repo-check",
+    "repo-apply",
+    "friction",
+    "help",
+    "scorecard",
+    "conform",
+    "update-check"
+  ],
+  "paths": [
+    ".",
+    ".github/workflows/core.yml",
+    ".github/workflows/drift.yml",
+    "Makefile",
+    "compose.yaml",
+    "docs/template/core.md",
+    "docs/template/ios.md",
+    "ios/",
+    "ios/layer.mk",
+    "ios/layer.toml",
+    "layer.core.toml"
+  ],
+  "problems": [],
+  "notes": [
+    "stack ios is planned",
+    "ios provides ios-app: planned"
+  ]
+}
