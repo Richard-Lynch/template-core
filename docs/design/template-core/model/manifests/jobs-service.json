@@ -1,0 +1,851 @@
+{
+  "profile": "jobs-service",
+  "answers": {
+    "stacks": [
+      "python"
+    ],
+    "services": [],
+    "python_kind": "app",
+    "python_capabilities": [
+      "rest"
+    ],
+    "python_providers": {
+      "db": "postgres-service",
+      "queue": "queue-postgres"
+    },
+    "python_workloads": [
+      "worker"
+    ]
+  },
+  "layers": [
+    "core",
+    "python",
+    "db"
+  ],
+  "capability_bindings": [
+    "python.rest"
+  ],
+  "provider_bindings": [
+    "python.db",
+    "python.queue"
+  ],
+  "backends": [
+    "postgres-service",
+    "queue-postgres"
+  ],
+  "workloads": [
+    "python.api",
+    "python.worker"
+  ],
+  "artifacts": [
+    "python.image"
+  ],
+  "dev_services": [
+    "dev",
+    "python-worker",
+    "db"
+  ],
+  "gates": [
+    "core",
+    "python"
+  ],
+  "lifecycles": [
+    "create-repo",
+    "add-stack",
+    "remove-stack",
+    "take-release",
+    "add-module",
+    "remove-module",
+    "clean-checkout",
+    "keep-docs-valid",
+    "report-friction",
+    "upgrade-deps",
+    "develop-locally",
+    "change-answer",
+    "example-off",
+    "module-deps",
+    "db-migrations",
+    "run-worker",
+    "db-backup"
+  ],
+  "skills": [
+    "template-stack",
+    "template-update",
+    "template-module",
+    "template-clean",
+    "template-docs",
+    "template-friction",
+    "template-python",
+    "template-python-db",
+    "template-python-queue"
+  ],
+  "verbs": [
+    "setup",
+    "check",
+    "check-core",
+    "lint",
+    "fix",
+    "test",
+    "audit",
+    "upgrade",
+    "docs-index",
+    "drift",
+    "update",
+    "regenerate",
+    "template-why",
+    "add-stack",
+    "remove-stack",
+    "module",
+    "module-remove",
+    "bootstrap",
+    "up",
+    "down",
+    "clean",
+    "urls",
+    "repo-check",
+    "repo-apply",
+    "friction",
+    "help",
+    "scorecard",
+    "conform",
+    "update-check",
+    "python-setup",
+    "python-check",
+    "python-lint",
+    "python-types",
+    "python-test",
+    "python-fix",
+    "python-audit",
+    "python-upgrade",
+    "python-add",
+    "python-test-live",
+    "module-deps",
+    "module-deps-sync",
+    "python-serve",
+    "python-smoke",
+    "python-build-image",
+    "python-publish",
+    "python-example-off",
+    "python-worker-ping",
+    "python-contract",
+    "db-migrate",
+    "db-revision",
+    "db-downgrade",
+    "db-reset",
+    "db-shell",
+    "db-dump",
+    "db-restore"
+  ],
+  "paths": [
+    {
+      "path": ".claude/settings.json",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".claude/skills/template-clean/SKILL.md",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".claude/skills/template-deps/SKILL.md",
+      "ownership": "owned",
+      "owner": "python.app",
+      "purpose": "folds into template-module in v3"
+    },
+    {
+      "path": ".claude/skills/template-docs/SKILL.md",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".claude/skills/template-friction/SKILL.md",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".claude/skills/template-module/SKILL.md",
+      "ownership": "owned",
+      "owner": "python.app",
+      "purpose": ""
+    },
+    {
+      "path": ".claude/skills/template-python-db/SKILL.md",
+      "ownership": "owned",
+      "owner": "python.db",
+      "purpose": "was template-db-migrations"
+    },
+    {
+      "path": ".claude/skills/template-stack/SKILL.md",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".claude/skills/template-update/SKILL.md",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".copier-answers.yml",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": "the answers"
+    },
+    {
+      "path": ".devcontainer/Dockerfile",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": "the dev image, with dk pinned"
+    },
+    {
+      "path": ".devcontainer/devcontainer-lock.json",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".devcontainer/devcontainer.json",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".editorconfig",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".gitattributes",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".githooks/pre-commit",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".githooks/pre-push",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".github/CODEOWNERS",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".github/repo-settings.json",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": "settings, environments, Pages"
+    },
+    {
+      "path": ".github/rulesets/ci-python.json",
+      "ownership": "owned",
+      "owner": "python",
+      "purpose": ""
+    },
+    {
+      "path": ".github/rulesets/tags.json",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".github/workflows/core.yml",
+      "ownership": "owned",
+      "owner": "declared",
+      "purpose": ""
+    },
+    {
+      "path": ".github/workflows/drift.yml",
+      "ownership": "owned",
+      "owner": "declared",
+      "purpose": ""
+    },
+    {
+      "path": ".github/workflows/python.yml",
+      "ownership": "owned",
+      "owner": "python",
+      "purpose": ""
+    },
+    {
+      "path": ".gitignore",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".hadolint.yaml",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".pre-commit-config.yaml",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": "the core's prek hooks"
+    },
+    {
+      "path": ".template/model.json",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": "the manifest (v3)"
+    },
+    {
+      "path": "AGENTS.md",
+      "ownership": "seeded",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "CLAUDE.md",
+      "ownership": "seeded",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "Makefile",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": "the composites and the make bridge's entry"
+    },
+    {
+      "path": "README.md",
+      "ownership": "seeded",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "REPO.md",
+      "ownership": "seeded",
+      "owner": "core",
+      "purpose": "the repo map and its generated index"
+    },
+    {
+      "path": "_typos.toml",
+      "ownership": "seeded",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "compose.yaml",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": "includes each layer's services.yaml"
+    },
+    {
+      "path": "data/PURPOSE.md",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "db/.env.example",
+      "ownership": "owned",
+      "owner": "db",
+      "purpose": "DATABASE_URL for tools outside the devcontainer"
+    },
+    {
+      "path": "db/PURPOSE.md",
+      "ownership": "owned",
+      "owner": "db",
+      "purpose": ""
+    },
+    {
+      "path": "db/layer.mk",
+      "ownership": "owned",
+      "owner": "db",
+      "purpose": "db-shell, db-dump, db-restore (v3)"
+    },
+    {
+      "path": "db/layer.toml",
+      "ownership": "owned",
+      "owner": "declared",
+      "purpose": ""
+    },
+    {
+      "path": "db/services.yaml",
+      "ownership": "owned",
+      "owner": "db",
+      "purpose": "Postgres, healthcheck, the pgdata volume"
+    },
+    {
+      "path": "docs/PURPOSE.md",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "docs/template/core.md",
+      "ownership": "owned",
+      "owner": "declared",
+      "purpose": ""
+    },
+    {
+      "path": "docs/template/db.md",
+      "ownership": "owned",
+      "owner": "declared",
+      "purpose": ""
+    },
+    {
+      "path": "docs/template/lifecycles.md",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "docs/template/python.md",
+      "ownership": "owned",
+      "owner": "declared",
+      "purpose": ""
+    },
+    {
+      "path": "layer.core.toml",
+      "ownership": "owned",
+      "owner": "declared",
+      "purpose": ""
+    },
+    {
+      "path": "logs/PURPOSE.md",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "make/PURPOSE.md",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "make/bridge.mk",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": "runs targets in the devcontainer from the host"
+    },
+    {
+      "path": "project.mk",
+      "ownership": "seeded",
+      "owner": "core",
+      "purpose": "the project's own targets"
+    },
+    {
+      "path": "python/.coveragerc.toml",
+      "ownership": "owned",
+      "owner": "python",
+      "purpose": ""
+    },
+    {
+      "path": "python/.dockerignore",
+      "ownership": "owned",
+      "owner": "python.app",
+      "purpose": ""
+    },
+    {
+      "path": "python/.gitignore",
+      "ownership": "owned",
+      "owner": "python",
+      "purpose": ""
+    },
+    {
+      "path": "python/.importlinter",
+      "ownership": "owned",
+      "owner": "python.app",
+      "purpose": "the module layer contracts"
+    },
+    {
+      "path": "python/.pre-commit-config.yaml",
+      "ownership": "owned",
+      "owner": "python",
+      "purpose": ""
+    },
+    {
+      "path": "python/.python-version",
+      "ownership": "owned",
+      "owner": "python",
+      "purpose": ""
+    },
+    {
+      "path": "python/Dockerfile",
+      "ownership": "owned",
+      "owner": "python.app",
+      "purpose": "the prod image"
+    },
+    {
+      "path": "python/PURPOSE.md",
+      "ownership": "owned",
+      "owner": "python",
+      "purpose": ""
+    },
+    {
+      "path": "python/README.md",
+      "ownership": "seeded",
+      "owner": "python",
+      "purpose": ""
+    },
+    {
+      "path": "python/astgrep/",
+      "ownership": "owned",
+      "owner": "python",
+      "purpose": "ast-grep rules and their tests"
+    },
+    {
+      "path": "python/conftest.py",
+      "ownership": "owned",
+      "owner": "python.app",
+      "purpose": ""
+    },
+    {
+      "path": "python/contracts/openapi.json",
+      "ownership": "owned",
+      "owner": "python.rest",
+      "purpose": "the committed contract (v3)"
+    },
+    {
+      "path": "python/db.mk",
+      "ownership": "owned",
+      "owner": "python.db",
+      "purpose": "the binding's targets (v3)"
+    },
+    {
+      "path": "python/importlinter.base.ini",
+      "ownership": "owned",
+      "owner": "python.app",
+      "purpose": ""
+    },
+    {
+      "path": "python/layer.mk",
+      "ownership": "owned",
+      "owner": "declared",
+      "purpose": ""
+    },
+    {
+      "path": "python/layer.toml",
+      "ownership": "owned",
+      "owner": "declared",
+      "purpose": ""
+    },
+    {
+      "path": "python/pyproject.toml",
+      "ownership": "owned",
+      "owner": "python",
+      "purpose": "dependencies and tool settings"
+    },
+    {
+      "path": "python/pyrefly.base.toml",
+      "ownership": "owned",
+      "owner": "python",
+      "purpose": ""
+    },
+    {
+      "path": "python/pyrefly.toml",
+      "ownership": "seeded",
+      "owner": "python",
+      "purpose": ""
+    },
+    {
+      "path": "python/pytest.toml",
+      "ownership": "owned",
+      "owner": "python",
+      "purpose": ""
+    },
+    {
+      "path": "python/queue.mk",
+      "ownership": "owned",
+      "owner": "python.queue",
+      "purpose": "the binding's targets (v3)"
+    },
+    {
+      "path": "python/ruff.base.toml",
+      "ownership": "owned",
+      "owner": "python",
+      "purpose": ""
+    },
+    {
+      "path": "python/ruff.toml",
+      "ownership": "seeded",
+      "owner": "python",
+      "purpose": ""
+    },
+    {
+      "path": "python/scaffold/cli/",
+      "ownership": "owned",
+      "owner": "python.mod-cli",
+      "purpose": ""
+    },
+    {
+      "path": "python/scaffold/feature/",
+      "ownership": "owned",
+      "owner": "python.mod-feature",
+      "purpose": "the module template"
+    },
+    {
+      "path": "python/scaffold/integration/",
+      "ownership": "owned",
+      "owner": "python.mod-integration",
+      "purpose": ""
+    },
+    {
+      "path": "python/services.yaml",
+      "ownership": "owned",
+      "owner": "python.queue",
+      "purpose": "the python-worker dev service"
+    },
+    {
+      "path": "python/sgconfig.yml",
+      "ownership": "owned",
+      "owner": "python",
+      "purpose": ""
+    },
+    {
+      "path": "python/src/<package>/__init__.py",
+      "ownership": "seeded",
+      "owner": "python",
+      "purpose": ""
+    },
+    {
+      "path": "python/src/<package>/main.py",
+      "ownership": "seeded",
+      "owner": "python.app",
+      "purpose": "the app: settings, logging, modules"
+    },
+    {
+      "path": "python/src/<package>/migrations/",
+      "ownership": "owned",
+      "owner": "declared",
+      "purpose": ""
+    },
+    {
+      "path": "python/src/<package>/migrations/env.py",
+      "ownership": "owned",
+      "owner": "python.db",
+      "purpose": ""
+    },
+    {
+      "path": "python/src/<package>/migrations/reset.py",
+      "ownership": "owned",
+      "owner": "python.db",
+      "purpose": ""
+    },
+    {
+      "path": "python/src/<package>/migrations/script.py.mako",
+      "ownership": "owned",
+      "owner": "python.db",
+      "purpose": ""
+    },
+    {
+      "path": "python/src/<package>/migrations/versions/__init__.py",
+      "ownership": "owned",
+      "owner": "python.db",
+      "purpose": ""
+    },
+    {
+      "path": "python/src/<package>/migrations/versions/hello_0001_echoes.py",
+      "ownership": "example",
+      "owner": "python.hello",
+      "purpose": "only with db"
+    },
+    {
+      "path": "python/src/<package>/module.py",
+      "ownership": "owned",
+      "owner": "python.app",
+      "purpose": "the Module base class"
+    },
+    {
+      "path": "python/src/<package>/modules/<m>/adapters/db.py",
+      "ownership": "owned",
+      "owner": "declared",
+      "purpose": ""
+    },
+    {
+      "path": "python/src/<package>/modules/<m>/adapters/jobs.py",
+      "ownership": "owned",
+      "owner": "declared",
+      "purpose": ""
+    },
+    {
+      "path": "python/src/<package>/modules/<m>/adapters/rest.py",
+      "ownership": "owned",
+      "owner": "declared",
+      "purpose": ""
+    },
+    {
+      "path": "python/src/<package>/modules/__init__.py",
+      "ownership": "seeded",
+      "owner": "python.app",
+      "purpose": ""
+    },
+    {
+      "path": "python/src/<package>/modules/common/",
+      "ownership": "seeded",
+      "owner": "python.app",
+      "purpose": "shared ports and adapters"
+    },
+    {
+      "path": "python/src/<package>/modules/hello/",
+      "ownership": "example",
+      "owner": "python.hello",
+      "purpose": "domain, ports, application, adapters, MODULE.md"
+    },
+    {
+      "path": "python/src/<package>/observability.py",
+      "ownership": "owned",
+      "owner": "python.app",
+      "purpose": ""
+    },
+    {
+      "path": "python/src/<package>/outbound/",
+      "ownership": "owned",
+      "owner": "python.app",
+      "purpose": "shared HTTP client and errors"
+    },
+    {
+      "path": "python/src/<package>/py.typed",
+      "ownership": "owned",
+      "owner": "python",
+      "purpose": ""
+    },
+    {
+      "path": "python/src/<package>/registry.py",
+      "ownership": "seeded",
+      "owner": "python.app",
+      "purpose": "the module registry"
+    },
+    {
+      "path": "python/src/<package>/settings.py",
+      "ownership": "seeded",
+      "owner": "python.app",
+      "purpose": ""
+    },
+    {
+      "path": "python/src/<package>/worker.py",
+      "ownership": "owned",
+      "owner": "python.queue",
+      "purpose": "the procrastinate app and worker entry"
+    },
+    {
+      "path": "python/tests/__init__.py",
+      "ownership": "seeded",
+      "owner": "python",
+      "purpose": ""
+    },
+    {
+      "path": "python/tests/conftest.py",
+      "ownership": "seeded",
+      "owner": "python",
+      "purpose": ""
+    },
+    {
+      "path": "python/tests/live.py",
+      "ownership": "owned",
+      "owner": "python",
+      "purpose": "the live-test marker"
+    },
+    {
+      "path": "python/tests/modules/__init__.py",
+      "ownership": "seeded",
+      "owner": "python.app",
+      "purpose": ""
+    },
+    {
+      "path": "python/tests/modules/common/",
+      "ownership": "seeded",
+      "owner": "python.app",
+      "purpose": ""
+    },
+    {
+      "path": "python/tests/modules/hello/",
+      "ownership": "example",
+      "owner": "python.hello",
+      "purpose": ""
+    },
+    {
+      "path": "python/tests/outbound.py",
+      "ownership": "owned",
+      "owner": "python.app",
+      "purpose": ""
+    },
+    {
+      "path": "python/tests/test_app.py",
+      "ownership": "seeded",
+      "owner": "python.app",
+      "purpose": ""
+    },
+    {
+      "path": "python/tests/test_live.py",
+      "ownership": "owned",
+      "owner": "python",
+      "purpose": ""
+    },
+    {
+      "path": "python/tests/test_migrations.py",
+      "ownership": "owned",
+      "owner": "python.db",
+      "purpose": ""
+    },
+    {
+      "path": "python/tests/test_outbound.py",
+      "ownership": "owned",
+      "owner": "python.app",
+      "purpose": ""
+    },
+    {
+      "path": "python/tests/test_worker.py",
+      "ownership": "owned",
+      "owner": "python.queue",
+      "purpose": ""
+    },
+    {
+      "path": "python/uv.lock",
+      "ownership": "owned",
+      "owner": "python",
+      "purpose": ""
+    },
+    {
+      "path": "renovate.json5",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "tools/PURPOSE.md",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "tools/dev.py",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": "the host side: bootstrap, devcontainer, host dk"
+    },
+    {
+      "path": "typos.base.toml",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "zizmor.yml",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    }
+  ],
+  "problems": [],
+  "notes": []
+}

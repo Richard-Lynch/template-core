@@ -1,0 +1,380 @@
+{
+  "profile": "android-app",
+  "answers": {
+    "stacks": [
+      "android"
+    ],
+    "services": [],
+    "android_kind": "app",
+    "android_capabilities": [
+      "android-app"
+    ],
+    "android_providers": {},
+    "android_workloads": []
+  },
+  "layers": [
+    "core",
+    "android"
+  ],
+  "capability_bindings": [],
+  "provider_bindings": [],
+  "backends": [],
+  "workloads": [],
+  "artifacts": [
+    "android.build"
+  ],
+  "dev_services": [
+    "dev"
+  ],
+  "gates": [
+    "core"
+  ],
+  "lifecycles": [
+    "create-repo",
+    "add-stack",
+    "remove-stack",
+    "take-release",
+    "add-module",
+    "remove-module",
+    "clean-checkout",
+    "keep-docs-valid",
+    "report-friction",
+    "upgrade-deps",
+    "develop-locally",
+    "change-answer"
+  ],
+  "skills": [
+    "template-stack",
+    "template-update",
+    "template-module",
+    "template-clean",
+    "template-docs",
+    "template-friction"
+  ],
+  "verbs": [
+    "setup",
+    "check",
+    "check-core",
+    "lint",
+    "fix",
+    "test",
+    "audit",
+    "upgrade",
+    "docs-index",
+    "drift",
+    "update",
+    "regenerate",
+    "template-why",
+    "add-stack",
+    "remove-stack",
+    "module",
+    "module-remove",
+    "bootstrap",
+    "up",
+    "down",
+    "clean",
+    "urls",
+    "repo-check",
+    "repo-apply",
+    "friction",
+    "help",
+    "scorecard",
+    "conform",
+    "update-check"
+  ],
+  "paths": [
+    {
+      "path": ".claude/settings.json",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".claude/skills/template-clean/SKILL.md",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".claude/skills/template-docs/SKILL.md",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".claude/skills/template-friction/SKILL.md",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".claude/skills/template-stack/SKILL.md",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".claude/skills/template-update/SKILL.md",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".copier-answers.yml",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": "the answers"
+    },
+    {
+      "path": ".devcontainer/Dockerfile",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": "the dev image, with dk pinned"
+    },
+    {
+      "path": ".devcontainer/devcontainer-lock.json",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".devcontainer/devcontainer.json",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".editorconfig",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".gitattributes",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".githooks/pre-commit",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".githooks/pre-push",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".github/CODEOWNERS",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".github/repo-settings.json",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": "settings, environments, Pages"
+    },
+    {
+      "path": ".github/rulesets/tags.json",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".github/workflows/core.yml",
+      "ownership": "owned",
+      "owner": "declared",
+      "purpose": ""
+    },
+    {
+      "path": ".github/workflows/drift.yml",
+      "ownership": "owned",
+      "owner": "declared",
+      "purpose": ""
+    },
+    {
+      "path": ".gitignore",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".hadolint.yaml",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".pre-commit-config.yaml",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": "the core's prek hooks"
+    },
+    {
+      "path": ".template/model.json",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": "the manifest (v3)"
+    },
+    {
+      "path": "AGENTS.md",
+      "ownership": "seeded",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "CLAUDE.md",
+      "ownership": "seeded",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "Makefile",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": "the composites and the make bridge's entry"
+    },
+    {
+      "path": "README.md",
+      "ownership": "seeded",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "REPO.md",
+      "ownership": "seeded",
+      "owner": "core",
+      "purpose": "the repo map and its generated index"
+    },
+    {
+      "path": "_typos.toml",
+      "ownership": "seeded",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "android/",
+      "ownership": "owned",
+      "owner": "declared",
+      "purpose": ""
+    },
+    {
+      "path": "android/layer.mk",
+      "ownership": "owned",
+      "owner": "declared",
+      "purpose": ""
+    },
+    {
+      "path": "android/layer.toml",
+      "ownership": "owned",
+      "owner": "declared",
+      "purpose": ""
+    },
+    {
+      "path": "compose.yaml",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": "includes each layer's services.yaml"
+    },
+    {
+      "path": "data/PURPOSE.md",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "docs/PURPOSE.md",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "docs/template/android.md",
+      "ownership": "owned",
+      "owner": "declared",
+      "purpose": ""
+    },
+    {
+      "path": "docs/template/core.md",
+      "ownership": "owned",
+      "owner": "declared",
+      "purpose": ""
+    },
+    {
+      "path": "docs/template/lifecycles.md",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "layer.core.toml",
+      "ownership": "owned",
+      "owner": "declared",
+      "purpose": ""
+    },
+    {
+      "path": "logs/PURPOSE.md",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "make/PURPOSE.md",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "make/bridge.mk",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": "runs targets in the devcontainer from the host"
+    },
+    {
+      "path": "project.mk",
+      "ownership": "seeded",
+      "owner": "core",
+      "purpose": "the project's own targets"
+    },
+    {
+      "path": "renovate.json5",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "tools/PURPOSE.md",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "tools/dev.py",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": "the host side: bootstrap, devcontainer, host dk"
+    },
+    {
+      "path": "typos.base.toml",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "zizmor.yml",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    }
+  ],
+  "problems": [],
+  "notes": [
+    "stack android is planned",
+    "android provides android-app: planned"
+  ]
+}

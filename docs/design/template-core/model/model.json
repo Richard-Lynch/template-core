@@ -1,0 +1,5074 @@
+{
+  "interfaces": [
+    {
+      "id": "rest",
+      "title": "REST API",
+      "summary": "HTTP and JSON, described by a committed OpenAPI document.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "kind": "api",
+      "directions": [
+        "consume",
+        "provide"
+      ],
+      "contract": "OpenAPI 3.1"
+    },
+    {
+      "id": "mcp",
+      "title": "MCP server",
+      "summary": "Tools for AI agents, described by committed tool schemas.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "kind": "api",
+      "directions": [
+        "consume",
+        "provide"
+      ],
+      "contract": "MCP tool schemas (JSON Schema)"
+    },
+    {
+      "id": "cli",
+      "title": "Command line",
+      "summary": "A command a person or script runs.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "kind": "command",
+      "directions": [
+        "provide"
+      ],
+      "contract": null
+    },
+    {
+      "id": "web-app",
+      "title": "Web app",
+      "summary": "An app people use in a browser.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "kind": "client-app",
+      "directions": [
+        "provide"
+      ],
+      "contract": null
+    },
+    {
+      "id": "ios-app",
+      "title": "iOS app",
+      "summary": "A native app on iPhone and iPad.",
+      "status": "planned",
+      "issue": null,
+      "parts": [],
+      "kind": "client-app",
+      "directions": [
+        "provide"
+      ],
+      "contract": null
+    },
+    {
+      "id": "android-app",
+      "title": "Android app",
+      "summary": "A native Android app.",
+      "status": "planned",
+      "issue": null,
+      "parts": [],
+      "kind": "client-app",
+      "directions": [
+        "provide"
+      ],
+      "contract": null
+    },
+    {
+      "id": "docs-site",
+      "title": "Docs site",
+      "summary": "Versioned documentation people read in a browser.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "kind": "client-app",
+      "directions": [
+        "provide"
+      ],
+      "contract": null
+    },
+    {
+      "id": "db",
+      "title": "SQL database",
+      "summary": "Relational data in Postgres.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "kind": "data",
+      "directions": [
+        "consume"
+      ],
+      "contract": "SQL (Postgres), with migrations"
+    },
+    {
+      "id": "datasets",
+      "title": "Local datasets",
+      "summary": "Files in the checkout's data/ area, queried with DuckDB and Polars.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "kind": "data",
+      "directions": [
+        "consume"
+      ],
+      "contract": null
+    },
+    {
+      "id": "storage",
+      "title": "Object storage",
+      "summary": "Files and blobs through the S3 API.",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "kind": "data",
+      "directions": [
+        "consume"
+      ],
+      "contract": "S3 API"
+    },
+    {
+      "id": "queue",
+      "title": "Job queue",
+      "summary": "Work handed to a worker to run later.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "kind": "messaging",
+      "directions": [
+        "consume"
+      ],
+      "contract": null
+    },
+    {
+      "id": "schedule",
+      "title": "Schedules",
+      "summary": "Work run on a timer.",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "kind": "messaging",
+      "directions": [
+        "consume"
+      ],
+      "contract": null
+    },
+    {
+      "id": "email",
+      "title": "Email",
+      "summary": "Messages sent to people's inboxes.",
+      "status": "planned",
+      "issue": null,
+      "parts": [],
+      "kind": "messaging",
+      "directions": [
+        "consume"
+      ],
+      "contract": null
+    },
+    {
+      "id": "payments",
+      "title": "Payments",
+      "summary": "Charging people money.",
+      "status": "planned",
+      "issue": null,
+      "parts": [],
+      "kind": "commerce",
+      "directions": [
+        "consume"
+      ],
+      "contract": null
+    }
+  ],
+  "core": [
+    {
+      "id": "core",
+      "title": "Core",
+      "summary": "What every repo has: make, compose, CI, the devcontainer, docs and skills.",
+      "status": "supported",
+      "issue": null,
+      "parts": [
+        {
+          "path": "Makefile",
+          "ownership": "owned",
+          "purpose": "the composites and the make bridge's entry"
+        },
+        {
+          "path": "make/bridge.mk",
+          "ownership": "owned",
+          "purpose": "runs targets in the devcontainer from the host"
+        },
+        {
+          "path": "make/PURPOSE.md",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "project.mk",
+          "ownership": "seeded",
+          "purpose": "the project's own targets"
+        },
+        {
+          "path": "compose.yaml",
+          "ownership": "owned",
+          "purpose": "includes each layer's services.yaml"
+        },
+        {
+          "path": "tools/dev.py",
+          "ownership": "owned",
+          "purpose": "the host side: bootstrap, devcontainer, host dk"
+        },
+        {
+          "path": "tools/PURPOSE.md",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".devcontainer/Dockerfile",
+          "ownership": "owned",
+          "purpose": "the dev image, with dk pinned"
+        },
+        {
+          "path": ".devcontainer/devcontainer.json",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".devcontainer/devcontainer-lock.json",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".githooks/pre-commit",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".githooks/pre-push",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".github/CODEOWNERS",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".github/repo-settings.json",
+          "ownership": "owned",
+          "purpose": "settings, environments, Pages"
+        },
+        {
+          "path": ".github/rulesets/tags.json",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".claude/settings.json",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".claude/skills/template-clean/SKILL.md",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".claude/skills/template-docs/SKILL.md",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".claude/skills/template-friction/SKILL.md",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".claude/skills/template-stack/SKILL.md",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".claude/skills/template-update/SKILL.md",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".copier-answers.yml",
+          "ownership": "owned",
+          "purpose": "the answers"
+        },
+        {
+          "path": ".template/model.json",
+          "ownership": "owned",
+          "purpose": "the manifest (v3)"
+        },
+        {
+          "path": ".editorconfig",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".gitattributes",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".gitignore",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".hadolint.yaml",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".pre-commit-config.yaml",
+          "ownership": "owned",
+          "purpose": "the core's prek hooks"
+        },
+        {
+          "path": "renovate.json5",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "typos.base.toml",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "_typos.toml",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "zizmor.yml",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "README.md",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "AGENTS.md",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "CLAUDE.md",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "REPO.md",
+          "ownership": "seeded",
+          "purpose": "the repo map and its generated index"
+        },
+        {
+          "path": "docs/PURPOSE.md",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "docs/template/lifecycles.md",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "data/PURPOSE.md",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "logs/PURPOSE.md",
+          "ownership": "owned",
+          "purpose": ""
+        }
+      ],
+      "directory": ".",
+      "declaration": "layer.core.toml",
+      "make_file": "Makefile",
+      "docs_page": "docs/template/core.md",
+      "shared_paths": [],
+      "verbs": [
+        "setup",
+        "check",
+        "check-core",
+        "lint",
+        "fix",
+        "test",
+        "audit",
+        "upgrade",
+        "docs-index",
+        "drift",
+        "update",
+        "regenerate",
+        "template-why",
+        "add-stack",
+        "remove-stack",
+        "module",
+        "module-remove",
+        "bootstrap",
+        "up",
+        "down",
+        "clean",
+        "urls",
+        "repo-check",
+        "repo-apply",
+        "friction",
+        "help",
+        "scorecard",
+        "conform",
+        "update-check"
+      ],
+      "areas": [
+        "docs/",
+        "tools/",
+        "make/",
+        "data/",
+        "logs/"
+      ],
+      "config_dirs": [
+        ".github/",
+        ".devcontainer/",
+        ".claude/"
+      ],
+      "gate": "core"
+    }
+  ],
+  "stacks": [
+    {
+      "id": "python",
+      "title": "python",
+      "summary": "Python with uv: apps, libraries and tools built from modules.",
+      "status": "supported",
+      "issue": null,
+      "parts": [
+        {
+          "path": "python/PURPOSE.md",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/README.md",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "python/pyproject.toml",
+          "ownership": "owned",
+          "purpose": "dependencies and tool settings"
+        },
+        {
+          "path": "python/uv.lock",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/.python-version",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/.gitignore",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/.pre-commit-config.yaml",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/.coveragerc.toml",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/ruff.base.toml",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/ruff.toml",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "python/pyrefly.base.toml",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/pyrefly.toml",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "python/pytest.toml",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/sgconfig.yml",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/astgrep/",
+          "ownership": "owned",
+          "purpose": "ast-grep rules and their tests"
+        },
+        {
+          "path": "python/src/<package>/__init__.py",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "python/src/<package>/py.typed",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/tests/__init__.py",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "python/tests/conftest.py",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "python/tests/live.py",
+          "ownership": "owned",
+          "purpose": "the live-test marker"
+        },
+        {
+          "path": "python/tests/test_live.py",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".github/workflows/python.yml",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".github/rulesets/ci-python.json",
+          "ownership": "owned",
+          "purpose": ""
+        }
+      ],
+      "directory": "python/",
+      "declaration": "python/layer.toml",
+      "make_file": "python/layer.mk",
+      "docs_page": "docs/template/python.md",
+      "shared_paths": [],
+      "verbs": [
+        "python-setup",
+        "python-check",
+        "python-lint",
+        "python-types",
+        "python-test",
+        "python-fix",
+        "python-audit",
+        "python-upgrade",
+        "python-add",
+        "python-test-live",
+        "module-deps",
+        "module-deps-sync"
+      ],
+      "language": "Python 3.14",
+      "toolchain": "uv, ruff, pyrefly, pytest, prek, import-linter, deptry",
+      "lockfile": "python/uv.lock",
+      "kinds": [
+        "python.app",
+        "python.library",
+        "python.tool"
+      ],
+      "module_kinds": [
+        "python.mod-feature",
+        "python.mod-cli",
+        "python.mod-integration"
+      ],
+      "capabilities": [
+        {
+          "id": "python.cap.rest",
+          "title": "rest",
+          "summary": "Serve a REST API.",
+          "status": "supported",
+          "issue": null,
+          "parts": [],
+          "interface": "rest",
+          "kinds": [
+            "python.app"
+          ],
+          "binding": "python.rest"
+        },
+        {
+          "id": "python.cap.mcp",
+          "title": "mcp",
+          "summary": "Serve MCP tools.",
+          "status": "supported",
+          "issue": null,
+          "parts": [],
+          "interface": "mcp",
+          "kinds": [
+            "python.app"
+          ],
+          "binding": "python.mcp"
+        },
+        {
+          "id": "python.cap.cli",
+          "title": "cli",
+          "summary": "Ship a command.",
+          "status": "supported",
+          "issue": null,
+          "parts": [],
+          "interface": "cli",
+          "kinds": [
+            "python.app",
+            "python.tool"
+          ],
+          "binding": "python.cli"
+        },
+        {
+          "id": "python.cap.docs-site",
+          "title": "docs-site",
+          "summary": "Publish a docs site.",
+          "status": "supported",
+          "issue": null,
+          "parts": [],
+          "interface": "docs-site",
+          "kinds": [],
+          "binding": "python.docs-site"
+        }
+      ],
+      "providers": [
+        {
+          "id": "python.prov.db",
+          "title": "db",
+          "summary": "Data in Postgres, with migrations.",
+          "status": "supported",
+          "issue": null,
+          "parts": [],
+          "interface": "db",
+          "kinds": [
+            "python.app"
+          ],
+          "binding": "python.db",
+          "flag": "python.flag-db"
+        },
+        {
+          "id": "python.prov.queue",
+          "title": "queue",
+          "summary": "Enqueue and run jobs.",
+          "status": "supported",
+          "issue": null,
+          "parts": [],
+          "interface": "queue",
+          "kinds": [
+            "python.app"
+          ],
+          "binding": "python.queue",
+          "flag": "python.flag-queue"
+        },
+        {
+          "id": "python.prov.schedule",
+          "title": "schedule",
+          "summary": "Run work on timers.",
+          "status": "new",
+          "issue": null,
+          "parts": [],
+          "interface": "schedule",
+          "kinds": [
+            "python.app"
+          ],
+          "binding": "python.schedule",
+          "flag": null
+        },
+        {
+          "id": "python.prov.storage",
+          "title": "storage",
+          "summary": "Store files in S3.",
+          "status": "new",
+          "issue": null,
+          "parts": [],
+          "interface": "storage",
+          "kinds": [
+            "python.app"
+          ],
+          "binding": "python.storage",
+          "flag": "python.flag-storage"
+        },
+        {
+          "id": "python.prov.datasets",
+          "title": "datasets",
+          "summary": "Analyse local files.",
+          "status": "supported",
+          "issue": null,
+          "parts": [],
+          "interface": "datasets",
+          "kinds": [],
+          "binding": "python.datasets",
+          "flag": null
+        },
+        {
+          "id": "python.prov.rest",
+          "title": "rest (client)",
+          "summary": "Call another API through a client generated from its OpenAPI (open question).",
+          "status": "planned",
+          "issue": null,
+          "parts": [],
+          "interface": "rest",
+          "kinds": [],
+          "binding": null,
+          "flag": null
+        },
+        {
+          "id": "python.prov.email",
+          "title": "email",
+          "summary": "Send email (v4).",
+          "status": "planned",
+          "issue": null,
+          "parts": [],
+          "interface": "email",
+          "kinds": [],
+          "binding": null,
+          "flag": null
+        },
+        {
+          "id": "python.prov.payments",
+          "title": "payments",
+          "summary": "Take payments (v4).",
+          "status": "planned",
+          "issue": null,
+          "parts": [],
+          "interface": "payments",
+          "kinds": [],
+          "binding": null,
+          "flag": null
+        }
+      ],
+      "not_provided": {
+        "web-app": "python serves no browser app; the web stack does.",
+        "ios-app": "a client stack's job.",
+        "android-app": "a client stack's job."
+      },
+      "not_consumed": {
+        "mcp": "apps aren't MCP clients; agents are."
+      },
+      "gate": "python",
+      "skill": "template-python",
+      "example": "python.hello"
+    },
+    {
+      "id": "web",
+      "title": "web",
+      "summary": "A browser app in TypeScript with React and Vite, built from modules.",
+      "status": "supported",
+      "issue": null,
+      "parts": [
+        {
+          "path": "web/PURPOSE.md",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "web/README.md",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "web/package.json",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "web/pnpm-lock.yaml",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "web/pnpm-workspace.yaml",
+          "ownership": "owned",
+          "purpose": "pnpm settings and accepted advisories"
+        },
+        {
+          "path": "web/.gitignore",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "web/.pre-commit-config.yaml",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "web/.prettierrc.json",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "web/.prettierignore",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "web/eslint.base.js",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "web/eslint.config.js",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "web/tsconfig.base.json",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "web/tsconfig.json",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "web/vite.base.ts",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "web/vite.config.ts",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "web/services.yaml",
+          "ownership": "owned",
+          "purpose": "the web dev service (Vite)"
+        },
+        {
+          "path": "web/index.html",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "web/src/main.tsx",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "web/src/App.tsx",
+          "ownership": "seeded",
+          "purpose": "finds the modules"
+        },
+        {
+          "path": "web/src/App.test.tsx",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "web/src/common/",
+          "ownership": "owned",
+          "purpose": "the module contract, HTTP helper, errors"
+        },
+        {
+          "path": "web/src/test/setup.ts",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".github/workflows/web.yml",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".github/rulesets/ci-web.json",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".claude/skills/template-web/SKILL.md",
+          "ownership": "owned",
+          "purpose": ""
+        }
+      ],
+      "directory": "web/",
+      "declaration": "web/layer.toml",
+      "make_file": "web/layer.mk",
+      "docs_page": "docs/template/web.md",
+      "shared_paths": [],
+      "verbs": [
+        "web-setup",
+        "web-check",
+        "web-lint",
+        "web-types",
+        "web-test",
+        "web-fix",
+        "web-audit",
+        "web-upgrade",
+        "web-add",
+        "web-test-live"
+      ],
+      "language": "TypeScript",
+      "toolchain": "pnpm, Vite, Vitest, ESLint, Prettier, tsc",
+      "lockfile": "web/pnpm-lock.yaml",
+      "kinds": [
+        "web.app"
+      ],
+      "module_kinds": [
+        "web.mod-feature",
+        "web.mod-integration"
+      ],
+      "capabilities": [
+        {
+          "id": "web.cap.web-app",
+          "title": "web-app",
+          "summary": "Serve a browser app.",
+          "status": "supported",
+          "issue": null,
+          "parts": [],
+          "interface": "web-app",
+          "kinds": [],
+          "binding": "web.web-app"
+        }
+      ],
+      "providers": [
+        {
+          "id": "web.prov.rest",
+          "title": "rest (client)",
+          "summary": "Call this repo's or a vendor's API.",
+          "status": "new",
+          "issue": null,
+          "parts": [],
+          "interface": "rest",
+          "kinds": [],
+          "binding": "web.rest",
+          "flag": null
+        },
+        {
+          "id": "web.prov.storage",
+          "title": "storage",
+          "summary": "Upload directly through presigned URLs (an idea for later).",
+          "status": "planned",
+          "issue": null,
+          "parts": [],
+          "interface": "storage",
+          "kinds": [],
+          "binding": null,
+          "flag": null
+        },
+        {
+          "id": "web.prov.payments",
+          "title": "payments",
+          "summary": "A provider's checkout in the browser (v4).",
+          "status": "planned",
+          "issue": null,
+          "parts": [],
+          "interface": "payments",
+          "kinds": [],
+          "binding": null,
+          "flag": null
+        }
+      ],
+      "not_provided": {
+        "rest": "static files can't serve an API.",
+        "mcp": "static files can't serve MCP.",
+        "cli": "no command.",
+        "docs-site": "docs come from python's docs option.",
+        "ios-app": "a separate client stack.",
+        "android-app": "a separate client stack."
+      },
+      "not_consumed": {
+        "mcp": "browsers aren't MCP clients.",
+        "db": "browser code can't reach Postgres; only server-side rendering could.",
+        "datasets": "no files on a user's browser to query.",
+        "queue": "enqueue through an API.",
+        "schedule": "nothing runs outside the browser.",
+        "email": "send through an API."
+      },
+      "gate": "web",
+      "skill": "template-web",
+      "example": "web.hello"
+    },
+    {
+      "id": "ios",
+      "title": "iOS",
+      "summary": "A iOS client: provides ios-app, relies on rest.",
+      "status": "planned",
+      "issue": null,
+      "parts": [],
+      "directory": "ios/",
+      "declaration": "ios/layer.toml",
+      "make_file": "ios/layer.mk",
+      "docs_page": "docs/template/ios.md",
+      "shared_paths": [],
+      "verbs": [],
+      "language": "Swift (SwiftUI)",
+      "toolchain": "to design",
+      "lockfile": "to design",
+      "kinds": [
+        "ios.app"
+      ],
+      "module_kinds": [],
+      "capabilities": [
+        {
+          "id": "ios.cap.ios-app",
+          "title": "ios-app",
+          "summary": "A native iOS app.",
+          "status": "planned",
+          "issue": null,
+          "parts": [],
+          "interface": "ios-app",
+          "kinds": [],
+          "binding": null
+        }
+      ],
+      "providers": [
+        {
+          "id": "ios.prov.rest",
+          "title": "rest (client)",
+          "summary": "A client generated from the committed OpenAPI.",
+          "status": "planned",
+          "issue": null,
+          "parts": [],
+          "interface": "rest",
+          "kinds": [],
+          "binding": null,
+          "flag": null
+        }
+      ],
+      "not_provided": {
+        "rest": "a client app reaches everything else through an API",
+        "mcp": "a client app reaches everything else through an API",
+        "cli": "a client app reaches everything else through an API",
+        "web-app": "a client app reaches everything else through an API",
+        "android-app": "a client app reaches everything else through an API",
+        "docs-site": "a client app reaches everything else through an API"
+      },
+      "not_consumed": {
+        "mcp": "a client app reaches everything else through an API",
+        "db": "a client app reaches everything else through an API",
+        "datasets": "a client app reaches everything else through an API",
+        "storage": "a client app reaches everything else through an API",
+        "queue": "a client app reaches everything else through an API",
+        "schedule": "a client app reaches everything else through an API",
+        "email": "a client app reaches everything else through an API",
+        "payments": "a client app reaches everything else through an API"
+      },
+      "gate": null,
+      "skill": null,
+      "example": null
+    },
+    {
+      "id": "android",
+      "title": "Android",
+      "summary": "A Android client: provides android-app, relies on rest.",
+      "status": "planned",
+      "issue": null,
+      "parts": [],
+      "directory": "android/",
+      "declaration": "android/layer.toml",
+      "make_file": "android/layer.mk",
+      "docs_page": "docs/template/android.md",
+      "shared_paths": [],
+      "verbs": [],
+      "language": "Kotlin",
+      "toolchain": "to design",
+      "lockfile": "to design",
+      "kinds": [
+        "android.app"
+      ],
+      "module_kinds": [],
+      "capabilities": [
+        {
+          "id": "android.cap.android-app",
+          "title": "android-app",
+          "summary": "A native Android app.",
+          "status": "planned",
+          "issue": null,
+          "parts": [],
+          "interface": "android-app",
+          "kinds": [],
+          "binding": null
+        }
+      ],
+      "providers": [
+        {
+          "id": "android.prov.rest",
+          "title": "rest (client)",
+          "summary": "A client generated from the committed OpenAPI.",
+          "status": "planned",
+          "issue": null,
+          "parts": [],
+          "interface": "rest",
+          "kinds": [],
+          "binding": null,
+          "flag": null
+        }
+      ],
+      "not_provided": {
+        "rest": "a client app reaches everything else through an API",
+        "mcp": "a client app reaches everything else through an API",
+        "cli": "a client app reaches everything else through an API",
+        "web-app": "a client app reaches everything else through an API",
+        "ios-app": "a client app reaches everything else through an API",
+        "docs-site": "a client app reaches everything else through an API"
+      },
+      "not_consumed": {
+        "mcp": "a client app reaches everything else through an API",
+        "db": "a client app reaches everything else through an API",
+        "datasets": "a client app reaches everything else through an API",
+        "storage": "a client app reaches everything else through an API",
+        "queue": "a client app reaches everything else through an API",
+        "schedule": "a client app reaches everything else through an API",
+        "email": "a client app reaches everything else through an API",
+        "payments": "a client app reaches everything else through an API"
+      },
+      "gate": null,
+      "skill": null,
+      "example": null
+    },
+    {
+      "id": "web-next",
+      "title": "web-next",
+      "summary": "Next.js with server rendering: pages, route handlers, server-side data (#39).",
+      "status": "planned",
+      "issue": 39,
+      "parts": [],
+      "directory": "web-next/",
+      "declaration": "web-next/layer.toml",
+      "make_file": "web-next/layer.mk",
+      "docs_page": "docs/template/web-next.md",
+      "shared_paths": [],
+      "verbs": [],
+      "language": "TypeScript",
+      "toolchain": "pnpm, Next.js",
+      "lockfile": "web-next/pnpm-lock.yaml",
+      "kinds": [
+        "web-next.app"
+      ],
+      "module_kinds": [],
+      "capabilities": [
+        {
+          "id": "web-next.cap.web-app",
+          "title": "web-app",
+          "summary": "Server-rendered pages.",
+          "status": "planned",
+          "issue": null,
+          "parts": [],
+          "interface": "web-app",
+          "kinds": [],
+          "binding": null
+        },
+        {
+          "id": "web-next.cap.rest",
+          "title": "rest",
+          "summary": "Route handlers.",
+          "status": "planned",
+          "issue": null,
+          "parts": [],
+          "interface": "rest",
+          "kinds": [],
+          "binding": null
+        }
+      ],
+      "providers": [
+        {
+          "id": "web-next.prov.rest",
+          "title": "rest (client)",
+          "summary": "A generated client.",
+          "status": "planned",
+          "issue": null,
+          "parts": [],
+          "interface": "rest",
+          "kinds": [],
+          "binding": null,
+          "flag": null
+        },
+        {
+          "id": "web-next.prov.db",
+          "title": "db",
+          "summary": "Server components query Postgres.",
+          "status": "planned",
+          "issue": null,
+          "parts": [],
+          "interface": "db",
+          "kinds": [],
+          "binding": null,
+          "flag": null
+        },
+        {
+          "id": "web-next.prov.storage",
+          "title": "storage",
+          "summary": "Server-side uploads.",
+          "status": "planned",
+          "issue": null,
+          "parts": [],
+          "interface": "storage",
+          "kinds": [],
+          "binding": null,
+          "flag": null
+        },
+        {
+          "id": "web-next.prov.email",
+          "title": "email",
+          "summary": "Server-side email.",
+          "status": "planned",
+          "issue": null,
+          "parts": [],
+          "interface": "email",
+          "kinds": [],
+          "binding": null,
+          "flag": null
+        }
+      ],
+      "not_provided": {
+        "mcp": "not planned for server rendering",
+        "cli": "not planned for server rendering",
+        "ios-app": "not planned for server rendering",
+        "android-app": "not planned for server rendering",
+        "docs-site": "not planned for server rendering"
+      },
+      "not_consumed": {
+        "mcp": "not planned for server rendering",
+        "datasets": "not planned for server rendering",
+        "queue": "not planned for server rendering",
+        "schedule": "not planned for server rendering",
+        "payments": "not planned for server rendering"
+      },
+      "gate": null,
+      "skill": null,
+      "example": null
+    },
+    {
+      "id": "ansible",
+      "title": "ansible",
+      "summary": "Ansible roles for machine config (#45). Its ports are still to design.",
+      "status": "planned",
+      "issue": 45,
+      "parts": [],
+      "directory": "ansible/",
+      "declaration": "ansible/layer.toml",
+      "make_file": "ansible/layer.mk",
+      "docs_page": "docs/template/ansible.md",
+      "shared_paths": [],
+      "verbs": [],
+      "language": "YAML (Ansible)",
+      "toolchain": "ansible-core, ansible-lint, molecule",
+      "lockfile": "to design",
+      "kinds": [
+        "ansible.roles"
+      ],
+      "module_kinds": [],
+      "capabilities": [],
+      "providers": [],
+      "not_provided": {
+        "rest": "Ansible roles configure machines; the contract is to design",
+        "mcp": "Ansible roles configure machines; the contract is to design",
+        "cli": "Ansible roles configure machines; the contract is to design",
+        "web-app": "Ansible roles configure machines; the contract is to design",
+        "ios-app": "Ansible roles configure machines; the contract is to design",
+        "android-app": "Ansible roles configure machines; the contract is to design",
+        "docs-site": "Ansible roles configure machines; the contract is to design"
+      },
+      "not_consumed": {
+        "rest": "Ansible roles configure machines; the contract is to design",
+        "mcp": "Ansible roles configure machines; the contract is to design",
+        "db": "Ansible roles configure machines; the contract is to design",
+        "datasets": "Ansible roles configure machines; the contract is to design",
+        "storage": "Ansible roles configure machines; the contract is to design",
+        "queue": "Ansible roles configure machines; the contract is to design",
+        "schedule": "Ansible roles configure machines; the contract is to design",
+        "email": "Ansible roles configure machines; the contract is to design",
+        "payments": "Ansible roles configure machines; the contract is to design"
+      },
+      "gate": null,
+      "skill": null,
+      "example": null
+    }
+  ],
+  "services": [
+    {
+      "id": "db",
+      "title": "db",
+      "summary": "Postgres for the checkout; usable unbound by any tool, or bound by a stack.",
+      "status": "supported",
+      "issue": null,
+      "parts": [
+        {
+          "path": "db/PURPOSE.md",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "db/services.yaml",
+          "ownership": "owned",
+          "purpose": "Postgres, healthcheck, the pgdata volume"
+        },
+        {
+          "path": "db/.env.example",
+          "ownership": "owned",
+          "purpose": "DATABASE_URL for tools outside the devcontainer"
+        },
+        {
+          "path": "db/layer.mk",
+          "ownership": "owned",
+          "purpose": "db-shell, db-dump, db-restore (v3)"
+        }
+      ],
+      "directory": "db/",
+      "declaration": "db/layer.toml",
+      "make_file": "db/layer.mk",
+      "docs_page": "docs/template/db.md",
+      "shared_paths": [],
+      "verbs": [
+        "db-shell",
+        "db-dump",
+        "db-restore"
+      ],
+      "dev_services": [
+        "db"
+      ],
+      "exports": {
+        "DATABASE_URL": "postgresql://.../<checkout>"
+      }
+    }
+  ],
+  "capability_bindings": [
+    {
+      "id": "python.rest",
+      "title": "python provides rest",
+      "summary": "FastAPI routes from each module's REST adapter, on the api workload.",
+      "status": "supported",
+      "issue": null,
+      "parts": [
+        {
+          "path": "python/contracts/openapi.json",
+          "ownership": "owned",
+          "purpose": "the committed contract (v3)"
+        }
+      ],
+      "stack": "python",
+      "interface": "rest",
+      "adapter": "FastAPI",
+      "paths": [
+        "python/src/<package>/main.py",
+        "python/src/<package>/modules/<m>/adapters/rest.py"
+      ],
+      "make_file": null,
+      "verbs": [
+        "python-contract"
+      ],
+      "hosted_by": "python.api",
+      "contract_file": "python/contracts/openapi.json",
+      "frontends": [
+        "web-rest-client",
+        "http-client"
+      ]
+    },
+    {
+      "id": "python.mcp",
+      "title": "python provides mcp",
+      "summary": "FastMCP tools from each module's MCP adapter, mounted on the api workload.",
+      "status": "supported",
+      "issue": null,
+      "parts": [
+        {
+          "path": ".mcp.json",
+          "ownership": "owned",
+          "purpose": "the dev MCP server for agents in this checkout"
+        },
+        {
+          "path": "python/contracts/mcp-tools.json",
+          "ownership": "owned",
+          "purpose": "the committed contract (v3)"
+        }
+      ],
+      "stack": "python",
+      "interface": "mcp",
+      "adapter": "FastMCP",
+      "paths": [
+        "python/src/<package>/modules/<m>/adapters/mcp.py"
+      ],
+      "make_file": null,
+      "verbs": [],
+      "hosted_by": "python.api",
+      "contract_file": "python/contracts/mcp-tools.json",
+      "frontends": [
+        "mcp-agent"
+      ]
+    },
+    {
+      "id": "python.cli",
+      "title": "python provides cli",
+      "summary": "A Typer command from the cli modules; the entrypoint when nothing is served.",
+      "status": "supported",
+      "issue": null,
+      "parts": [
+        {
+          "path": "python/src/<package>/cli.py",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "python/tests/test_cli.py",
+          "ownership": "seeded",
+          "purpose": ""
+        }
+      ],
+      "stack": "python",
+      "interface": "cli",
+      "adapter": "Typer",
+      "paths": [
+        "python/src/<package>/cli.py",
+        "python/src/<package>/modules/<m>/adapters/cli.py"
+      ],
+      "make_file": null,
+      "verbs": [],
+      "hosted_by": null,
+      "contract_file": null,
+      "frontends": [
+        "person-terminal"
+      ]
+    },
+    {
+      "id": "python.docs-site",
+      "title": "python provides docs-site",
+      "summary": "A versioned docs site built with Zensical and published to GitHub Pages.",
+      "status": "supported",
+      "issue": null,
+      "parts": [
+        {
+          "path": "python/zensical.toml",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/docs/index.md",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": ".github/workflows/docs.yml",
+          "ownership": "owned",
+          "purpose": ""
+        }
+      ],
+      "stack": "python",
+      "interface": "docs-site",
+      "adapter": "Zensical + mike",
+      "paths": [
+        "python/docs/",
+        "python/zensical.toml"
+      ],
+      "make_file": null,
+      "verbs": [
+        "python-docs",
+        "python-docs-build",
+        "python-docs-deploy"
+      ],
+      "hosted_by": null,
+      "contract_file": null,
+      "frontends": [
+        "person-reader"
+      ]
+    },
+    {
+      "id": "web.web-app",
+      "title": "web provides web-app",
+      "summary": "A React app from the web modules' ui, served by nginx in prod.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "stack": "web",
+      "interface": "web-app",
+      "adapter": "React + Vite; nginx in prod",
+      "paths": [
+        "web/src/app/",
+        "web/src/modules/<m>/ui/"
+      ],
+      "make_file": null,
+      "verbs": [
+        "web-build"
+      ],
+      "hosted_by": "web.static",
+      "contract_file": null,
+      "frontends": [
+        "person-browser"
+      ]
+    }
+  ],
+  "provider_bindings": [
+    {
+      "id": "python.db",
+      "title": "python relies on db",
+      "summary": "SQLAlchemy models and Alembic migrations; the database's migration runner.",
+      "status": "supported",
+      "issue": null,
+      "parts": [
+        {
+          "path": "python/src/<package>/migrations/env.py",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/src/<package>/migrations/reset.py",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/src/<package>/migrations/script.py.mako",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/src/<package>/migrations/versions/__init__.py",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/tests/test_migrations.py",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/db.mk",
+          "ownership": "owned",
+          "purpose": "the binding's targets (v3)"
+        },
+        {
+          "path": ".claude/skills/template-python-db/SKILL.md",
+          "ownership": "owned",
+          "purpose": "was template-db-migrations"
+        }
+      ],
+      "stack": "python",
+      "interface": "db",
+      "adapter": "SQLAlchemy + Alembic (psycopg)",
+      "paths": [
+        "python/src/<package>/migrations/",
+        "python/src/<package>/modules/<m>/adapters/db.py"
+      ],
+      "make_file": "python/db.mk",
+      "verbs": [
+        "db-migrate",
+        "db-revision",
+        "db-downgrade",
+        "db-reset"
+      ],
+      "backends": [
+        "postgres-service",
+        "postgres-hosted"
+      ],
+      "owns": [
+        "runner: applies every history",
+        "namespace: the app's tables"
+      ],
+      "fake": "a per-test transaction on the checkout's database"
+    },
+    {
+      "id": "python.queue",
+      "title": "python relies on queue",
+      "summary": "procrastinate: modules enqueue jobs; the worker runs them.",
+      "status": "supported",
+      "issue": null,
+      "parts": [
+        {
+          "path": "python/src/<package>/worker.py",
+          "ownership": "owned",
+          "purpose": "the procrastinate app and worker entry"
+        },
+        {
+          "path": "python/tests/test_worker.py",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/services.yaml",
+          "ownership": "owned",
+          "purpose": "the python-worker dev service"
+        },
+        {
+          "path": "python/queue.mk",
+          "ownership": "owned",
+          "purpose": "the binding's targets (v3)"
+        }
+      ],
+      "stack": "python",
+      "interface": "queue",
+      "adapter": "procrastinate",
+      "paths": [
+        "python/src/<package>/modules/<m>/adapters/jobs.py"
+      ],
+      "make_file": "python/queue.mk",
+      "verbs": [],
+      "backends": [
+        "queue-postgres"
+      ],
+      "owns": [
+        "namespace: procrastinate_* (a history in Alembic's format)"
+      ],
+      "fake": "procrastinate's in-memory connector"
+    },
+    {
+      "id": "python.schedule",
+      "title": "python relies on schedule",
+      "summary": "procrastinate periodic tasks on the worker (F2: queue-backed in v3).",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "stack": "python",
+      "interface": "schedule",
+      "adapter": "procrastinate periodic tasks",
+      "paths": [
+        "python/src/<package>/modules/<m>/adapters/schedules.py"
+      ],
+      "make_file": null,
+      "verbs": [],
+      "backends": [
+        "schedule-queue"
+      ],
+      "owns": [],
+      "fake": "call the task directly"
+    },
+    {
+      "id": "python.storage",
+      "title": "python relies on storage",
+      "summary": "An S3 client adapter, a fake for tests, MinIO in dev (F4).",
+      "status": "new",
+      "issue": null,
+      "parts": [
+        {
+          "path": "python/storage.mk",
+          "ownership": "owned",
+          "purpose": ""
+        }
+      ],
+      "stack": "python",
+      "interface": "storage",
+      "adapter": "S3 client (boto3)",
+      "paths": [
+        "python/src/<package>/modules/<m>/adapters/storage.py"
+      ],
+      "make_file": "python/storage.mk",
+      "verbs": [],
+      "backends": [
+        "s3-hosted"
+      ],
+      "owns": [],
+      "fake": "an in-memory object store"
+    },
+    {
+      "id": "python.datasets",
+      "title": "python relies on datasets",
+      "summary": "Polars and DuckDB over files in data/ (the data option).",
+      "status": "supported",
+      "issue": null,
+      "parts": [
+        {
+          "path": "python/src/<package>/data.py",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "python/tests/test_data.py",
+          "ownership": "seeded",
+          "purpose": ""
+        }
+      ],
+      "stack": "python",
+      "interface": "datasets",
+      "adapter": "Polars + DuckDB",
+      "paths": [
+        "data/"
+      ],
+      "make_file": null,
+      "verbs": [],
+      "backends": [
+        "data-dir"
+      ],
+      "owns": [],
+      "fake": "small fixture files"
+    },
+    {
+      "id": "web.rest",
+      "title": "web relies on rest",
+      "summary": "A typed client and zod schemas generated from a committed OpenAPI.",
+      "status": "new",
+      "issue": null,
+      "parts": [
+        {
+          "path": "web/src/api/",
+          "ownership": "owned",
+          "purpose": "the generated client and zod schemas (v3)"
+        },
+        {
+          "path": "web/contracts/",
+          "ownership": "owned",
+          "purpose": "a vendor's committed OpenAPI, for external"
+        }
+      ],
+      "stack": "web",
+      "interface": "rest",
+      "adapter": "openapi-typescript + openapi-fetch + zod",
+      "paths": [
+        "web/src/api/",
+        "web/contracts/"
+      ],
+      "make_file": null,
+      "verbs": [
+        "web-contract"
+      ],
+      "backends": [
+        "python-rest",
+        "vendor-rest"
+      ],
+      "owns": [],
+      "fake": "the module's fake adapter"
+    }
+  ],
+  "backends": [
+    {
+      "id": "postgres-service",
+      "title": "Postgres in the checkout",
+      "summary": "The db service's container in dev; a managed Postgres in prod.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "interface": "db",
+      "kind": "service",
+      "service": "db",
+      "capability_binding": null,
+      "stand_in": null,
+      "env_vars": null
+    },
+    {
+      "id": "postgres-hosted",
+      "title": "Hosted Postgres",
+      "summary": "A managed Postgres (Neon, RDS) with no checkout container (v4).",
+      "status": "planned",
+      "issue": null,
+      "parts": [],
+      "interface": "db",
+      "kind": "hosted",
+      "service": null,
+      "capability_binding": null,
+      "stand_in": null,
+      "env_vars": "DATABASE_URL"
+    },
+    {
+      "id": "queue-postgres",
+      "title": "Queue on Postgres",
+      "summary": "procrastinate's tables in the db service's Postgres.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "interface": "queue",
+      "kind": "service",
+      "service": "db",
+      "capability_binding": null,
+      "stand_in": null,
+      "env_vars": null
+    },
+    {
+      "id": "schedule-queue",
+      "title": "Schedules on the queue",
+      "summary": "Periodic tasks in procrastinate, so on Postgres; standalone later (F2).",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "interface": "schedule",
+      "kind": "service",
+      "service": "db",
+      "capability_binding": null,
+      "stand_in": null,
+      "env_vars": null
+    },
+    {
+      "id": "s3-hosted",
+      "title": "S3-compatible storage",
+      "summary": "A hosted bucket in prod; MinIO in dev; a fake in tests.",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "interface": "storage",
+      "kind": "hosted",
+      "service": null,
+      "capability_binding": null,
+      "stand_in": "minio",
+      "env_vars": "S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY"
+    },
+    {
+      "id": "data-dir",
+      "title": "The data/ area",
+      "summary": "Local files in the checkout, ignored by git.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "interface": "datasets",
+      "kind": "local",
+      "service": null,
+      "capability_binding": null,
+      "stand_in": null,
+      "env_vars": null
+    },
+    {
+      "id": "python-rest",
+      "title": "This repo's python API",
+      "summary": "web_api: own. The client is generated from python's committed OpenAPI.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "interface": "rest",
+      "kind": "stack",
+      "service": null,
+      "capability_binding": "python.rest",
+      "stand_in": null,
+      "env_vars": null
+    },
+    {
+      "id": "vendor-rest",
+      "title": "A vendor's API",
+      "summary": "web_api: external. Their OpenAPI is committed under web/contracts/.",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "interface": "rest",
+      "kind": "external",
+      "service": null,
+      "capability_binding": null,
+      "stand_in": null,
+      "env_vars": null
+    }
+  ],
+  "frontends": [
+    {
+      "id": "http-client",
+      "title": "Another service",
+      "summary": "Any program calling the REST API through its OpenAPI contract.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "interface": "rest",
+      "kind": "external",
+      "provider_binding": null
+    },
+    {
+      "id": "mcp-agent",
+      "title": "An AI agent",
+      "summary": "An MCP client such as Claude.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "interface": "mcp",
+      "kind": "agent",
+      "provider_binding": null
+    },
+    {
+      "id": "person-reader",
+      "title": "A person reading docs",
+      "summary": "Reads the published docs in a browser.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "interface": "docs-site",
+      "kind": "person",
+      "provider_binding": null
+    },
+    {
+      "id": "person-terminal",
+      "title": "A person at a terminal",
+      "summary": "Runs the command.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "interface": "cli",
+      "kind": "person",
+      "provider_binding": null
+    },
+    {
+      "id": "web-rest-client",
+      "title": "This repo's web app",
+      "summary": "web's rest provider, generated from python's contract.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "interface": "rest",
+      "kind": "stack",
+      "provider_binding": "web.rest"
+    },
+    {
+      "id": "person-browser",
+      "title": "A person in a browser",
+      "summary": "Uses the web app or reads the docs.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "interface": "web-app",
+      "kind": "person",
+      "provider_binding": null
+    }
+  ],
+  "package_kinds": [
+    {
+      "id": "python.app",
+      "title": "app",
+      "summary": "Runs: one pinned Python, an image, workloads.",
+      "status": "supported",
+      "issue": null,
+      "parts": [
+        {
+          "path": "python/Dockerfile",
+          "ownership": "owned",
+          "purpose": "the prod image"
+        },
+        {
+          "path": "python/.dockerignore",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/src/<package>/main.py",
+          "ownership": "seeded",
+          "purpose": "the app: settings, logging, modules"
+        },
+        {
+          "path": "python/src/<package>/settings.py",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "python/src/<package>/registry.py",
+          "ownership": "seeded",
+          "purpose": "the module registry"
+        },
+        {
+          "path": "python/src/<package>/module.py",
+          "ownership": "owned",
+          "purpose": "the Module base class"
+        },
+        {
+          "path": "python/src/<package>/observability.py",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/src/<package>/outbound/",
+          "ownership": "owned",
+          "purpose": "shared HTTP client and errors"
+        },
+        {
+          "path": "python/src/<package>/modules/__init__.py",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "python/src/<package>/modules/common/",
+          "ownership": "seeded",
+          "purpose": "shared ports and adapters"
+        },
+        {
+          "path": "python/conftest.py",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/.importlinter",
+          "ownership": "owned",
+          "purpose": "the module layer contracts"
+        },
+        {
+          "path": "python/importlinter.base.ini",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/tests/test_app.py",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "python/tests/modules/__init__.py",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "python/tests/modules/common/",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "python/tests/outbound.py",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/tests/test_outbound.py",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".claude/skills/template-module/SKILL.md",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".claude/skills/template-deps/SKILL.md",
+          "ownership": "owned",
+          "purpose": "folds into template-module in v3"
+        }
+      ],
+      "stack": "python",
+      "artifacts": [
+        "python.image"
+      ],
+      "release": "images to GHCR (#17)"
+    },
+    {
+      "id": "python.library",
+      "title": "library",
+      "summary": "Installed by others: a Python version window and api-check.",
+      "status": "supported",
+      "issue": null,
+      "parts": [
+        {
+          "path": "python/CHANGELOG.md",
+          "ownership": "seeded",
+          "purpose": "its sections are the releases"
+        },
+        {
+          "path": "python/tests/test_version.py",
+          "ownership": "seeded",
+          "purpose": ""
+        }
+      ],
+      "stack": "python",
+      "artifacts": [
+        "python.wheel"
+      ],
+      "release": "PyPI (release.yml)"
+    },
+    {
+      "id": "python.tool",
+      "title": "tool",
+      "summary": "A command installed with uv tool install (#68).",
+      "status": "new",
+      "issue": 68,
+      "parts": [
+        {
+          "path": "python/CHANGELOG.md",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "python/src/<package>/cli.py",
+          "ownership": "seeded",
+          "purpose": "the command"
+        }
+      ],
+      "stack": "python",
+      "artifacts": [
+        "python.tool-release"
+      ],
+      "release": "git tag"
+    },
+    {
+      "id": "web.app",
+      "title": "app",
+      "summary": "A browser app: a static bundle served by nginx.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "stack": "web",
+      "artifacts": [
+        "web.image"
+      ],
+      "release": "images to GHCR"
+    },
+    {
+      "id": "ios.app",
+      "title": "app",
+      "summary": "A native iOS app.",
+      "status": "planned",
+      "issue": null,
+      "parts": [],
+      "stack": "ios",
+      "artifacts": [
+        "ios.build"
+      ],
+      "release": "TestFlight / App Store"
+    },
+    {
+      "id": "android.app",
+      "title": "app",
+      "summary": "A native Android app.",
+      "status": "planned",
+      "issue": null,
+      "parts": [],
+      "stack": "android",
+      "artifacts": [
+        "android.build"
+      ],
+      "release": "Play Store"
+    },
+    {
+      "id": "web-next.app",
+      "title": "app",
+      "summary": "A server-rendered site.",
+      "status": "planned",
+      "issue": null,
+      "parts": [],
+      "stack": "web-next",
+      "artifacts": [
+        "web-next.image"
+      ],
+      "release": "images"
+    },
+    {
+      "id": "ansible.roles",
+      "title": "roles",
+      "summary": "A collection of roles.",
+      "status": "planned",
+      "issue": null,
+      "parts": [],
+      "stack": "ansible",
+      "artifacts": [
+        "ansible.collection"
+      ],
+      "release": "git tag"
+    }
+  ],
+  "artifacts": [
+    {
+      "id": "python.image",
+      "title": "python image",
+      "summary": "python/Dockerfile: one image, one command per workload.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "stack": "python",
+      "build": "python-build-image",
+      "publish": "python-publish",
+      "destination": "GHCR",
+      "workloads": [
+        "python.api",
+        "python.worker"
+      ]
+    },
+    {
+      "id": "python.wheel",
+      "title": "wheel and sdist",
+      "summary": "The library's distributions.",
+      "status": "supported",
+      "issue": null,
+      "parts": [
+        {
+          "path": ".github/workflows/release.yml",
+          "ownership": "owned",
+          "purpose": "publishes to PyPI"
+        }
+      ],
+      "stack": "python",
+      "build": "python-build",
+      "publish": null,
+      "destination": "PyPI, through release.yml",
+      "workloads": []
+    },
+    {
+      "id": "python.tool-release",
+      "title": "tool release",
+      "summary": "A tagged release installed with uv tool install.",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "stack": "python",
+      "build": "python-build",
+      "publish": null,
+      "destination": "git tag",
+      "workloads": []
+    },
+    {
+      "id": "web.image",
+      "title": "web image",
+      "summary": "nginx serving web/dist with SPA fallback (#85).",
+      "status": "new",
+      "issue": null,
+      "parts": [
+        {
+          "path": "web/Dockerfile",
+          "ownership": "owned",
+          "purpose": "nginx (v3, #85)"
+        },
+        {
+          "path": "web/nginx.conf",
+          "ownership": "owned",
+          "purpose": ""
+        }
+      ],
+      "stack": "web",
+      "build": "web-build-image",
+      "publish": "web-publish",
+      "destination": "GHCR",
+      "workloads": [
+        "web.static"
+      ]
+    },
+    {
+      "id": "ios.build",
+      "title": "build",
+      "summary": "An app build.",
+      "status": "planned",
+      "issue": null,
+      "parts": [],
+      "stack": "ios",
+      "build": "ios-build",
+      "publish": null,
+      "destination": "TestFlight",
+      "workloads": []
+    },
+    {
+      "id": "android.build",
+      "title": "build",
+      "summary": "An app bundle.",
+      "status": "planned",
+      "issue": null,
+      "parts": [],
+      "stack": "android",
+      "build": "android-build",
+      "publish": null,
+      "destination": "Play Console",
+      "workloads": []
+    },
+    {
+      "id": "web-next.image",
+      "title": "image",
+      "summary": "A Node server image.",
+      "status": "planned",
+      "issue": null,
+      "parts": [],
+      "stack": "web-next",
+      "build": "web-next-build",
+      "publish": null,
+      "destination": "GHCR",
+      "workloads": []
+    },
+    {
+      "id": "ansible.collection",
+      "title": "collection",
+      "summary": "An Ansible collection.",
+      "status": "planned",
+      "issue": null,
+      "parts": [],
+      "stack": "ansible",
+      "build": "ansible-build",
+      "publish": null,
+      "destination": "git tag",
+      "workloads": []
+    }
+  ],
+  "workloads": [
+    {
+      "id": "python.api",
+      "title": "api",
+      "summary": "uvicorn serving REST and MCP.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "stack": "python",
+      "command": "uvicorn <package>.main:app",
+      "hosts": [
+        "python.rest",
+        "python.mcp"
+      ],
+      "derived": true,
+      "health": "/healthz",
+      "smoke": "python-smoke",
+      "dev_service": null,
+      "dev_verb": "python-serve"
+    },
+    {
+      "id": "python.worker",
+      "title": "worker",
+      "summary": "The procrastinate worker: queued jobs and schedules.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "stack": "python",
+      "command": "procrastinate worker",
+      "hosts": [
+        "python.queue",
+        "python.schedule"
+      ],
+      "derived": false,
+      "health": null,
+      "smoke": "python-worker-ping",
+      "dev_service": "python-worker",
+      "dev_verb": null
+    },
+    {
+      "id": "web.static",
+      "title": "web static",
+      "summary": "nginx serving the bundle; proxies /api only with web_api: own.",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "stack": "web",
+      "command": "nginx",
+      "hosts": [
+        "web.web-app"
+      ],
+      "derived": true,
+      "health": "/",
+      "smoke": "web-smoke",
+      "dev_service": "web",
+      "dev_verb": null
+    }
+  ],
+  "dev_services": [
+    {
+      "id": "dev",
+      "title": "dev",
+      "summary": "The devcontainer every make target runs in.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "stack": "core",
+      "compose_file": "compose.yaml",
+      "image": ".devcontainer/Dockerfile",
+      "volumes": [
+        "uv-cache (shared)",
+        "pnpm-store (shared)"
+      ]
+    },
+    {
+      "id": "python-worker",
+      "title": "python-worker",
+      "summary": "The worker with reload, once setup has synced.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "stack": "python",
+      "compose_file": "python/services.yaml",
+      "image": "the dev image",
+      "volumes": []
+    },
+    {
+      "id": "minio",
+      "title": "minio",
+      "summary": "An S3 stand-in for the storage binding.",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "stack": "python",
+      "compose_file": "python/services.yaml",
+      "image": "minio/minio",
+      "volumes": [
+        "minio-data (checkout)"
+      ]
+    },
+    {
+      "id": "web",
+      "title": "web",
+      "summary": "Vite with hot reload.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "stack": "web",
+      "compose_file": "web/services.yaml",
+      "image": "the dev image",
+      "volumes": []
+    },
+    {
+      "id": "db",
+      "title": "db",
+      "summary": "Postgres with a healthcheck.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "stack": "db",
+      "compose_file": "db/services.yaml",
+      "image": "postgres (pinned by digest)",
+      "volumes": [
+        "pgdata (checkout)"
+      ]
+    }
+  ],
+  "module_layers": [
+    {
+      "id": "python.domain",
+      "title": "domain",
+      "summary": "Entities and rules; imports nothing of the module's.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "stack": "python",
+      "order": 1,
+      "holds": "domain models and pure logic"
+    },
+    {
+      "id": "python.ports",
+      "title": "ports",
+      "summary": "Interfaces the module's code calls.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "stack": "python",
+      "order": 2,
+      "holds": "protocols for each provider it uses"
+    },
+    {
+      "id": "python.application",
+      "title": "application",
+      "summary": "Use cases built on the ports.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "stack": "python",
+      "order": 3,
+      "holds": "services and use cases"
+    },
+    {
+      "id": "python.adapters",
+      "title": "adapters",
+      "summary": "Implementations: REST, MCP, CLI, db, jobs.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "stack": "python",
+      "order": 4,
+      "holds": "one adapter per capability served and provider used"
+    },
+    {
+      "id": "web.domain",
+      "title": "domain",
+      "summary": "Types and pure logic.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "stack": "web",
+      "order": 1,
+      "holds": "domain types"
+    },
+    {
+      "id": "web.ports",
+      "title": "ports",
+      "summary": "Interfaces the ui calls.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "stack": "web",
+      "order": 2,
+      "holds": "API ports"
+    },
+    {
+      "id": "web.adapters",
+      "title": "adapters",
+      "summary": "The API client adapter and fakes.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "stack": "web",
+      "order": 3,
+      "holds": "adapters over the generated client"
+    },
+    {
+      "id": "web.ui",
+      "title": "ui",
+      "summary": "React components and the module's page.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "stack": "web",
+      "order": 4,
+      "holds": "components"
+    }
+  ],
+  "module_kinds": [
+    {
+      "id": "python.mod-feature",
+      "title": "feature",
+      "summary": "A vertical slice of the domain.",
+      "status": "supported",
+      "issue": null,
+      "parts": [
+        {
+          "path": "python/scaffold/feature/",
+          "ownership": "owned",
+          "purpose": "the module template"
+        }
+      ],
+      "stack": "python",
+      "layers": [
+        "python.domain",
+        "python.ports",
+        "python.application",
+        "python.adapters"
+      ],
+      "optional_layers": [
+        "python.ports",
+        "python.adapters"
+      ],
+      "serves": [
+        "rest",
+        "mcp",
+        "cli"
+      ],
+      "flags": [
+        "python.flag-db",
+        "python.flag-queue",
+        "python.flag-storage"
+      ]
+    },
+    {
+      "id": "python.mod-cli",
+      "title": "cli",
+      "summary": "A command group (admin, ops, backfills).",
+      "status": "supported",
+      "issue": null,
+      "parts": [
+        {
+          "path": "python/scaffold/cli/",
+          "ownership": "owned",
+          "purpose": ""
+        }
+      ],
+      "stack": "python",
+      "layers": [
+        "python.application",
+        "python.adapters"
+      ],
+      "optional_layers": [],
+      "serves": [
+        "cli"
+      ],
+      "flags": []
+    },
+    {
+      "id": "python.mod-integration",
+      "title": "integration",
+      "summary": "An adapter to an external system.",
+      "status": "supported",
+      "issue": null,
+      "parts": [
+        {
+          "path": "python/scaffold/integration/",
+          "ownership": "owned",
+          "purpose": ""
+        }
+      ],
+      "stack": "python",
+      "layers": [
+        "python.ports",
+        "python.adapters"
+      ],
+      "optional_layers": [],
+      "serves": [],
+      "flags": []
+    },
+    {
+      "id": "web.mod-feature",
+      "title": "feature",
+      "summary": "A vertical slice: a page over the domain.",
+      "status": "supported",
+      "issue": null,
+      "parts": [
+        {
+          "path": "web/scaffold/feature/",
+          "ownership": "owned",
+          "purpose": ""
+        }
+      ],
+      "stack": "web",
+      "layers": [
+        "web.domain",
+        "web.ports",
+        "web.adapters",
+        "web.ui"
+      ],
+      "optional_layers": [
+        "web.ports",
+        "web.adapters"
+      ],
+      "serves": [
+        "web-app"
+      ],
+      "flags": []
+    },
+    {
+      "id": "web.mod-integration",
+      "title": "integration",
+      "summary": "An adapter to an external system, shared by features.",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "stack": "web",
+      "layers": [
+        "web.ports",
+        "web.adapters"
+      ],
+      "optional_layers": [],
+      "serves": [],
+      "flags": []
+    }
+  ],
+  "module_flags": [
+    {
+      "id": "python.flag-db",
+      "title": "DB=1",
+      "summary": "Give the module a db adapter and its models.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "stack": "python",
+      "flag": "DB=1",
+      "provider": "db"
+    },
+    {
+      "id": "python.flag-queue",
+      "title": "QUEUE=1",
+      "summary": "Give the module a jobs adapter to enqueue with.",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "stack": "python",
+      "flag": "QUEUE=1",
+      "provider": "queue"
+    },
+    {
+      "id": "python.flag-storage",
+      "title": "STORAGE=1",
+      "summary": "Give the module a storage adapter (name proposed).",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "stack": "python",
+      "flag": "STORAGE=1",
+      "provider": "storage"
+    }
+  ],
+  "examples": [
+    {
+      "id": "python.hello",
+      "title": "hello",
+      "summary": "Echo over every interface the app serves, and the db when it has one.",
+      "status": "supported",
+      "issue": null,
+      "parts": [
+        {
+          "path": "python/src/<package>/modules/hello/",
+          "ownership": "example",
+          "purpose": "domain, ports, application, adapters, MODULE.md"
+        },
+        {
+          "path": "python/tests/modules/hello/",
+          "ownership": "example",
+          "purpose": ""
+        },
+        {
+          "path": "python/src/<package>/migrations/versions/hello_0001_echoes.py",
+          "ownership": "example",
+          "purpose": "only with db"
+        }
+      ],
+      "stack": "python",
+      "module": "hello",
+      "kind": "python.mod-feature",
+      "off": "python-example-off"
+    },
+    {
+      "id": "web.hello",
+      "title": "hello",
+      "summary": "A page that echoes through the API (or a fake without one).",
+      "status": "supported",
+      "issue": null,
+      "parts": [
+        {
+          "path": "web/src/modules/hello/",
+          "ownership": "example",
+          "purpose": "domain, ports, adapters, ui, tests"
+        }
+      ],
+      "stack": "web",
+      "module": "hello",
+      "kind": "web.mod-feature",
+      "off": "web-example-off"
+    }
+  ],
+  "verbs": [
+    {
+      "id": "setup",
+      "title": "setup",
+      "summary": "Install every layer's dependencies and the git hooks (postCreate).",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "core",
+      "cls": "shared",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "check",
+      "title": "check",
+      "summary": "The gate: everything CI checks, for the core and each layer.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "core",
+      "cls": "shared",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "check-core",
+      "title": "check-core",
+      "summary": "The core's gate: its lint, then gitleaks over every commit.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "core",
+      "cls": "shared",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "lint",
+      "title": "lint",
+      "summary": "Every prek hook over every file, then each layer's lint.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "core",
+      "cls": "shared",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "fix",
+      "title": "fix",
+      "summary": "Format and autofix every layer.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "core",
+      "cls": "shared",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "test",
+      "title": "test",
+      "summary": "Every layer's tests.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "core",
+      "cls": "shared",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "audit",
+      "title": "audit",
+      "summary": "Known vulnerabilities in every layer's locked dependencies.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "core",
+      "cls": "shared",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "upgrade",
+      "title": "upgrade",
+      "summary": "Upgrade every layer's dependencies inside the cooldown, then the gate.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "core",
+      "cls": "shared",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "docs-index",
+      "title": "docs-index",
+      "summary": "Rewrite REPO.md's index from every PURPOSE.md and MODULE.md.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "core",
+      "cls": "shared",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "drift",
+      "title": "drift",
+      "summary": "Fail if a newer template-core version exists.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "core",
+      "cls": "shared",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "update",
+      "title": "update",
+      "summary": "Take a template-core version (VERSION=...), then the gate.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "core",
+      "cls": "shared",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "regenerate",
+      "title": "regenerate",
+      "summary": "Re-apply the template with the stored answers.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "core",
+      "cls": "shared",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "template-why",
+      "title": "template-why",
+      "summary": "Whose is this path: owned, seeded, example or project.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "core",
+      "cls": "shared",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "add-stack",
+      "title": "add-stack",
+      "summary": "Add a stack and its seeds: STACK=python.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "core",
+      "cls": "shared",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "remove-stack",
+      "title": "remove-stack",
+      "summary": "Remove a stack's directory and wiring: STACK=python.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "core",
+      "cls": "shared",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "module",
+      "title": "module",
+      "summary": "Add a module of a kind to a stack: NAME=notes [KIND=] [STACK=].",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "core",
+      "cls": "shared",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "module-remove",
+      "title": "module-remove",
+      "summary": "Remove a module and its tests: NAME=notes.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "core",
+      "cls": "shared",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "bootstrap",
+      "title": "bootstrap",
+      "summary": "A fresh copy to a GitHub repo with green CI.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "core",
+      "cls": "shared",
+      "host": true,
+      "v2_name": null
+    },
+    {
+      "id": "up",
+      "title": "up",
+      "summary": "Build and start this checkout's devcontainer.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "core",
+      "cls": "shared",
+      "host": true,
+      "v2_name": null
+    },
+    {
+      "id": "down",
+      "title": "down",
+      "summary": "Stop this checkout's containers (volumes kept).",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "core",
+      "cls": "shared",
+      "host": true,
+      "v2_name": null
+    },
+    {
+      "id": "clean",
+      "title": "clean",
+      "summary": "Remove everything this checkout made in Docker.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "core",
+      "cls": "shared",
+      "host": true,
+      "v2_name": null
+    },
+    {
+      "id": "urls",
+      "title": "urls",
+      "summary": "Where the dev servers' ports are.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "core",
+      "cls": "shared",
+      "host": true,
+      "v2_name": null
+    },
+    {
+      "id": "repo-check",
+      "title": "repo-check",
+      "summary": "Compare GitHub settings with .github/.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "core",
+      "cls": "shared",
+      "host": true,
+      "v2_name": null
+    },
+    {
+      "id": "repo-apply",
+      "title": "repo-apply",
+      "summary": "Apply .github/ rulesets, settings, environments, Pages.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "core",
+      "cls": "shared",
+      "host": true,
+      "v2_name": null
+    },
+    {
+      "id": "friction",
+      "title": "friction",
+      "summary": "Report a template problem on template-core.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "core",
+      "cls": "shared",
+      "host": true,
+      "v2_name": null
+    },
+    {
+      "id": "help",
+      "title": "help",
+      "summary": "List targets.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "core",
+      "cls": "shared",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "scorecard",
+      "title": "scorecard",
+      "summary": "Check an entity against its base class: TYPE= NAME=.",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "owner": "core",
+      "cls": "shared",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "conform",
+      "title": "conform",
+      "summary": "Check the repo against its manifest.",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "owner": "core",
+      "cls": "shared",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "update-check",
+      "title": "update-check",
+      "summary": "In an update PR: derived files unchanged, settings converged.",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "owner": "core",
+      "cls": "shared",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "python-setup",
+      "title": "python-setup",
+      "summary": "Install dependencies; creates or refreshes python/uv.lock.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "python",
+      "cls": "layer",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "python-check",
+      "title": "python-check",
+      "summary": "The stack's gate (CI's python job).",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "python",
+      "cls": "layer",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "python-lint",
+      "title": "python-lint",
+      "summary": "prek hooks over python/, ast-grep rule tests, deptry.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "python",
+      "cls": "layer",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "python-types",
+      "title": "python-types",
+      "summary": "pyrefly.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "python",
+      "cls": "layer",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "python-test",
+      "title": "python-test",
+      "summary": "pytest with coverage.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "python",
+      "cls": "layer",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "python-fix",
+      "title": "python-fix",
+      "summary": "Format and autofix.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "python",
+      "cls": "layer",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "python-audit",
+      "title": "python-audit",
+      "summary": "Known vulnerabilities in the locked dependencies.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "python",
+      "cls": "layer",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "python-upgrade",
+      "title": "python-upgrade",
+      "summary": "Upgrade every dependency inside the cooldown.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "python",
+      "cls": "layer",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "python-add",
+      "title": "python-add",
+      "summary": "Add dependencies inside the cooldown: ARGS=httpx2.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "python",
+      "cls": "layer",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "python-test-live",
+      "title": "python-test-live",
+      "summary": "Only the live tests, against real services.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "python",
+      "cls": "layer",
+      "host": false,
+      "v2_name": "test-live"
+    },
+    {
+      "id": "module-deps",
+      "title": "module-deps",
+      "summary": "Each module's declared and actual imports.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "python",
+      "cls": "layer",
+      "host": false,
+      "v2_name": "deps"
+    },
+    {
+      "id": "module-deps-sync",
+      "title": "module-deps-sync",
+      "summary": "Rewrite depends_on from the imports.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "python",
+      "cls": "layer",
+      "host": false,
+      "v2_name": "deps-sync"
+    },
+    {
+      "id": "python-serve",
+      "title": "python-serve",
+      "summary": "Dev server with reload.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "python.api",
+      "cls": "layer",
+      "host": false,
+      "v2_name": "serve"
+    },
+    {
+      "id": "python-smoke",
+      "title": "python-smoke",
+      "summary": "Build the prod image, start it, probe it.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "python.image",
+      "cls": "layer",
+      "host": false,
+      "v2_name": "smoke"
+    },
+    {
+      "id": "python-build-image",
+      "title": "python-build-image",
+      "summary": "Build the prod image.",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "owner": "python.image",
+      "cls": "layer",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "python-publish",
+      "title": "python-publish",
+      "summary": "Push the image to GHCR (#17).",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "owner": "python.image",
+      "cls": "layer",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "python-example-off",
+      "title": "python-example-off",
+      "summary": "Remove the hello example for good.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "python.hello",
+      "cls": "layer",
+      "host": false,
+      "v2_name": "example-off"
+    },
+    {
+      "id": "python-worker-ping",
+      "title": "python-worker-ping",
+      "summary": "Defer a ping job; wait for the worker.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "python.worker",
+      "cls": "layer",
+      "host": false,
+      "v2_name": "worker-ping"
+    },
+    {
+      "id": "python-build",
+      "title": "python-build",
+      "summary": "sdist and wheel into python/dist/.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "python.wheel",
+      "cls": "layer",
+      "host": false,
+      "v2_name": "build"
+    },
+    {
+      "id": "python-test-on",
+      "title": "python-test-on",
+      "summary": "Tests on another Python: PYTHON=3.13.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "python.library",
+      "cls": "layer",
+      "host": false,
+      "v2_name": "test-on"
+    },
+    {
+      "id": "python-api-check",
+      "title": "python-api-check",
+      "summary": "Fail on a breaking API change since the last tag.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "python.library",
+      "cls": "layer",
+      "host": false,
+      "v2_name": "api-check"
+    },
+    {
+      "id": "python-pypi-setup",
+      "title": "python-pypi-setup",
+      "summary": "Print the PyPI publisher form, filled in; check the name.",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "owner": "python.wheel",
+      "cls": "layer",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "python-contract",
+      "title": "python-contract",
+      "summary": "Write the committed contracts (OpenAPI, MCP tools).",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "owner": "python.rest",
+      "cls": "layer",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "python-docs",
+      "title": "python-docs",
+      "summary": "Docs with live reload.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "python.docs-site",
+      "cls": "layer",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "python-docs-build",
+      "title": "python-docs-build",
+      "summary": "Build the site, strict.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "python.docs-site",
+      "cls": "layer",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "python-docs-deploy",
+      "title": "python-docs-deploy",
+      "summary": "Commit a version to gh-pages; CI pushes it.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "python.docs-site",
+      "cls": "layer",
+      "host": false,
+      "v2_name": "docs-deploy"
+    },
+    {
+      "id": "db-migrate",
+      "title": "db-migrate",
+      "summary": "Migrate this checkout's database to every head.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "python.db",
+      "cls": "shared",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "db-revision",
+      "title": "db-revision",
+      "summary": "Write a revision for the models' changes.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "python.db",
+      "cls": "shared",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "db-downgrade",
+      "title": "db-downgrade",
+      "summary": "Migrate down to REV.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "python.db",
+      "cls": "shared",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "db-reset",
+      "title": "db-reset",
+      "summary": "Empty the database, then migrate to every head.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "python.db",
+      "cls": "shared",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "web-setup",
+      "title": "web-setup",
+      "summary": "Install dependencies; creates or refreshes web/pnpm-lock.yaml.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "web",
+      "cls": "layer",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "web-check",
+      "title": "web-check",
+      "summary": "The stack's gate (CI's web jobs).",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "web",
+      "cls": "layer",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "web-lint",
+      "title": "web-lint",
+      "summary": "Prettier and ESLint with the module layers.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "web",
+      "cls": "layer",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "web-types",
+      "title": "web-types",
+      "summary": "tsc.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "web",
+      "cls": "layer",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "web-test",
+      "title": "web-test",
+      "summary": "Vitest with coverage.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "web",
+      "cls": "layer",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "web-fix",
+      "title": "web-fix",
+      "summary": "Format and autofix.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "web",
+      "cls": "layer",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "web-audit",
+      "title": "web-audit",
+      "summary": "Known vulnerabilities in every locked dependency.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "web",
+      "cls": "layer",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "web-upgrade",
+      "title": "web-upgrade",
+      "summary": "Upgrade every dependency inside its range and the cooldown.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "web",
+      "cls": "layer",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "web-add",
+      "title": "web-add",
+      "summary": "Add dependencies inside the cooldown, exact versions.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "web",
+      "cls": "layer",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "web-build",
+      "title": "web-build",
+      "summary": "The production bundle into web/dist/.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "web.web-app",
+      "cls": "layer",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "web-test-live",
+      "title": "web-test-live",
+      "summary": "Only the live tests, against a real API.",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "owner": "web",
+      "cls": "layer",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "web-example-off",
+      "title": "web-example-off",
+      "summary": "Remove the hello example for good.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "web.hello",
+      "cls": "layer",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "web-build-image",
+      "title": "web-build-image",
+      "summary": "Build the nginx image serving web/dist.",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "owner": "web.image",
+      "cls": "layer",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "web-smoke",
+      "title": "web-smoke",
+      "summary": "Run the image; check / and a deep link.",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "owner": "web.image",
+      "cls": "layer",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "web-publish",
+      "title": "web-publish",
+      "summary": "Push the image to GHCR.",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "owner": "web.image",
+      "cls": "layer",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "web-contract",
+      "title": "web-contract",
+      "summary": "Regenerate the API client and zod schemas.",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "owner": "web.rest",
+      "cls": "layer",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "db-shell",
+      "title": "db-shell",
+      "summary": "A psql shell on this checkout's database.",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "owner": "db",
+      "cls": "layer",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "db-dump",
+      "title": "db-dump",
+      "summary": "Dump the database to a file: FILE=...",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "owner": "db",
+      "cls": "layer",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "db-restore",
+      "title": "db-restore",
+      "summary": "Restore the database from a file: FILE=...",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "owner": "db",
+      "cls": "layer",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "ios-build",
+      "title": "ios-build",
+      "summary": "Build the ios artifact (planned).",
+      "status": "planned",
+      "issue": null,
+      "parts": [],
+      "owner": "ios",
+      "cls": "layer",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "android-build",
+      "title": "android-build",
+      "summary": "Build the android artifact (planned).",
+      "status": "planned",
+      "issue": null,
+      "parts": [],
+      "owner": "android",
+      "cls": "layer",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "web-next-build",
+      "title": "web-next-build",
+      "summary": "Build the web-next artifact (planned).",
+      "status": "planned",
+      "issue": null,
+      "parts": [],
+      "owner": "web-next",
+      "cls": "layer",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "ansible-build",
+      "title": "ansible-build",
+      "summary": "Build the ansible artifact (planned).",
+      "status": "planned",
+      "issue": null,
+      "parts": [],
+      "owner": "ansible",
+      "cls": "layer",
+      "host": false,
+      "v2_name": null
+    }
+  ],
+  "gates": [
+    {
+      "id": "core",
+      "title": "Core gate",
+      "summary": "The core's checks: lint and secrets over every commit.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "layer": "core",
+      "caller": ".github/workflows/core.yml",
+      "workflow": "workflows/.github/workflows/core.yml",
+      "ruleset": ".github/rulesets/main.json",
+      "runs": [
+        "check-core"
+      ]
+    },
+    {
+      "id": "python",
+      "title": "python gate",
+      "summary": "The python stack's checks.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "layer": "python",
+      "caller": ".github/workflows/python.yml",
+      "workflow": "workflows/.github/workflows/python.yml",
+      "ruleset": ".github/rulesets/ci-python.json",
+      "runs": [
+        "python-check",
+        "python-audit"
+      ]
+    },
+    {
+      "id": "web",
+      "title": "web gate",
+      "summary": "The web stack's checks, one job per target.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "layer": "web",
+      "caller": ".github/workflows/web.yml",
+      "workflow": "workflows/.github/workflows/web.yml",
+      "ruleset": ".github/rulesets/ci-web.json",
+      "runs": [
+        "web-lint",
+        "web-types",
+        "web-test",
+        "web-build",
+        "web-audit"
+      ]
+    }
+  ],
+  "lifecycles": [
+    {
+      "id": "create-repo",
+      "title": "Create a repo",
+      "summary": "Copy the template and take it to a GitHub repo with green CI.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "number": "L1",
+      "owner": "core",
+      "type": "scripted",
+      "verbs": [
+        "bootstrap"
+      ],
+      "skill": null,
+      "out_of_band": [
+        "renovate-app"
+      ],
+      "verifies": "one commit, pushed, settings applied, first CI run green"
+    },
+    {
+      "id": "add-stack",
+      "title": "Add a stack",
+      "summary": "Add a stack to an existing repo.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "number": "L3",
+      "owner": "core",
+      "type": "scripted",
+      "verbs": [
+        "add-stack",
+        "repo-apply"
+      ],
+      "skill": "template-stack",
+      "out_of_band": [],
+      "verifies": "the stack's gate runs and passes"
+    },
+    {
+      "id": "remove-stack",
+      "title": "Remove a stack",
+      "summary": "Remove a stack and its wiring.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "number": "L9b",
+      "owner": "core",
+      "type": "scripted",
+      "verbs": [
+        "remove-stack",
+        "repo-apply"
+      ],
+      "skill": "template-stack",
+      "out_of_band": [],
+      "verifies": "no trace of the stack; the gate passes"
+    },
+    {
+      "id": "take-release",
+      "title": "Take a template release",
+      "summary": "Move to a newer template-core version; CI proves nothing is left to do.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "number": "L4",
+      "owner": "core",
+      "type": "scripted",
+      "verbs": [
+        "drift",
+        "update",
+        "update-check",
+        "repo-apply"
+      ],
+      "skill": "template-update",
+      "out_of_band": [],
+      "verifies": "update-check and the gate pass; settings converged"
+    },
+    {
+      "id": "add-module",
+      "title": "Add a module",
+      "summary": "Add a module, with a half in each stack that has its kind.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "number": "L2",
+      "owner": "core",
+      "type": "scripted",
+      "verbs": [
+        "module"
+      ],
+      "skill": "template-module",
+      "out_of_band": [],
+      "verifies": "the module is registered and passes lint and tests"
+    },
+    {
+      "id": "remove-module",
+      "title": "Remove a module",
+      "summary": "Remove a module and every half.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "number": "L9a",
+      "owner": "core",
+      "type": "scripted",
+      "verbs": [
+        "module-remove"
+      ],
+      "skill": "template-module",
+      "out_of_band": [],
+      "verifies": "no trace of the module; the gate passes"
+    },
+    {
+      "id": "clean-checkout",
+      "title": "Clean up a checkout",
+      "summary": "Remove what this checkout made in Docker.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "number": "L9d",
+      "owner": "core",
+      "type": "scripted",
+      "verbs": [
+        "clean"
+      ],
+      "skill": "template-clean",
+      "out_of_band": [],
+      "verifies": "no containers, volumes or images for the checkout"
+    },
+    {
+      "id": "keep-docs-valid",
+      "title": "Keep the docs valid",
+      "summary": "REPO.md, PURPOSE.md and MODULE.md valid, the index fresh.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "number": "L12",
+      "owner": "core",
+      "type": "scripted",
+      "verbs": [
+        "docs-index"
+      ],
+      "skill": "template-docs",
+      "out_of_band": [],
+      "verifies": "lint passes the docs check"
+    },
+    {
+      "id": "report-friction",
+      "title": "Report template friction",
+      "summary": "Report a problem that comes from the template.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "number": "L14",
+      "owner": "core",
+      "type": "scripted",
+      "verbs": [
+        "template-why",
+        "friction"
+      ],
+      "skill": "template-friction",
+      "out_of_band": [],
+      "verifies": "an issue on template-core, deduplicated"
+    },
+    {
+      "id": "upgrade-deps",
+      "title": "Upgrade dependencies",
+      "summary": "Upgrade every layer's dependencies inside the cooldown.",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "number": "new",
+      "owner": "core",
+      "type": "scripted",
+      "verbs": [
+        "upgrade"
+      ],
+      "skill": null,
+      "out_of_band": [],
+      "verifies": "lockfiles move; the gate passes"
+    },
+    {
+      "id": "develop-locally",
+      "title": "Develop locally",
+      "summary": "Start the devcontainer and dev servers, find their URLs.",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "number": "new",
+      "owner": "core",
+      "type": "scripted",
+      "verbs": [
+        "up",
+        "urls",
+        "down"
+      ],
+      "skill": null,
+      "out_of_band": [],
+      "verifies": "the dev servers answer at their URLs"
+    },
+    {
+      "id": "change-answer",
+      "title": "Change an answer",
+      "summary": "Change a selection after creation (a capability, provider or kind).",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "number": "new",
+      "owner": "core",
+      "type": "scripted",
+      "verbs": [
+        "update"
+      ],
+      "skill": "template-update",
+      "out_of_band": [],
+      "verifies": "the re-render passes update-check and the gate"
+    },
+    {
+      "id": "example-off",
+      "title": "Turn a layer's example off",
+      "summary": "Remove the hello example for good.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "number": "L9c",
+      "owner": "python.hello",
+      "type": "scripted",
+      "verbs": [
+        "python-example-off"
+      ],
+      "skill": "template-module",
+      "out_of_band": [],
+      "verifies": "no hello; the gate passes"
+    },
+    {
+      "id": "module-deps",
+      "title": "Maintain module dependencies",
+      "summary": "Keep each module's depends_on true to its imports.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "number": "L11",
+      "owner": "python",
+      "type": "scripted",
+      "verbs": [
+        "module-deps",
+        "module-deps-sync"
+      ],
+      "skill": "template-module",
+      "out_of_band": [],
+      "verifies": "lint's import contracts pass"
+    },
+    {
+      "id": "db-migrations",
+      "title": "Database migrations",
+      "summary": "Write, apply, undo or reset migrations.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "number": "L13",
+      "owner": "python.db",
+      "type": "scripted",
+      "verbs": [
+        "db-revision",
+        "db-migrate",
+        "db-downgrade",
+        "db-reset"
+      ],
+      "skill": "template-python-db",
+      "out_of_band": [],
+      "verifies": "migrations apply from empty, reset and downgrade"
+    },
+    {
+      "id": "run-worker",
+      "title": "Run the worker",
+      "summary": "Run and check the worker locally.",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "number": "new",
+      "owner": "python.worker",
+      "type": "scripted",
+      "verbs": [
+        "python-worker-ping"
+      ],
+      "skill": "template-python-queue",
+      "out_of_band": [],
+      "verifies": "the ping job runs"
+    },
+    {
+      "id": "release-library",
+      "title": "Release a library",
+      "summary": "Bump the version and CHANGELOG; CI publishes to TestPyPI and PyPI.",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "number": "new",
+      "owner": "python.wheel",
+      "type": "scripted",
+      "verbs": [
+        "python-pypi-setup",
+        "python-build"
+      ],
+      "skill": "template-python",
+      "out_of_band": [
+        "pypi-publishers"
+      ],
+      "verifies": "the version is on PyPI and tagged"
+    },
+    {
+      "id": "publish-docs",
+      "title": "Publish docs",
+      "summary": "Deploy a versioned docs site.",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "number": "new",
+      "owner": "python.docs-site",
+      "type": "scripted",
+      "verbs": [
+        "python-docs-build",
+        "python-docs-deploy"
+      ],
+      "skill": "template-python",
+      "out_of_band": [
+        "pages-source"
+      ],
+      "verifies": "the version is live on Pages"
+    },
+    {
+      "id": "web-image",
+      "title": "Build and publish the web image",
+      "summary": "Build, smoke and push the nginx image.",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "number": "new",
+      "owner": "web.image",
+      "type": "scripted",
+      "verbs": [
+        "web-build-image",
+        "web-smoke",
+        "web-publish"
+      ],
+      "skill": "template-web",
+      "out_of_band": [],
+      "verifies": "the image answers / and a deep link; it's on GHCR"
+    },
+    {
+      "id": "db-backup",
+      "title": "Back up and restore the database",
+      "summary": "Dump and restore this checkout's database.",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "number": "new",
+      "owner": "db",
+      "type": "scripted",
+      "verbs": [
+        "db-dump",
+        "db-restore"
+      ],
+      "skill": null,
+      "out_of_band": [],
+      "verifies": "a restored dump matches"
+    }
+  ],
+  "lifecycle_workflows": [
+    {
+      "id": "drift",
+      "title": "drift.yml",
+      "summary": "Opens an issue when a newer template is out.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "file": ".github/workflows/drift.yml",
+      "lifecycle": "take-release"
+    },
+    {
+      "id": "release",
+      "title": "release.yml",
+      "summary": "Publishes a library on a merged version bump.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "file": ".github/workflows/release.yml",
+      "lifecycle": "release-library"
+    },
+    {
+      "id": "docs",
+      "title": "docs.yml",
+      "summary": "Pushes the docs site.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "file": ".github/workflows/docs.yml",
+      "lifecycle": "publish-docs"
+    }
+  ],
+  "out_of_band": [
+    {
+      "id": "renovate-app",
+      "title": "Install the Renovate app",
+      "summary": "Renovate needs the GitHub app on the repo to open update PRs.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "where": "https://github.com/apps/renovate",
+      "values": [
+        "the repo"
+      ],
+      "check": null
+    },
+    {
+      "id": "settings-credential",
+      "title": "Settings credential for CI",
+      "summary": "Lets CI apply rulesets and settings on merge (F5); a GitHub App or scoped token.",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "where": "GitHub: Settings > Developer settings",
+      "values": [
+        "Administration: read and write",
+        "the fleet's repos"
+      ],
+      "check": null
+    },
+    {
+      "id": "pypi-publishers",
+      "title": "Register PyPI trusted publishers",
+      "summary": "Add pending publishers on PyPI and TestPyPI before the first release.",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "where": "https://pypi.org/manage/account/publishing/ and test.pypi.org",
+      "values": [
+        "owner Richard-Lynch",
+        "the repo",
+        "workflow release.yml",
+        "environments pypi / testpypi"
+      ],
+      "check": "python-pypi-setup"
+    },
+    {
+      "id": "pages-source",
+      "title": "Set the Pages source",
+      "summary": "Point GitHub Pages at the gh-pages branch.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "where": "GitHub: Settings > Pages",
+      "values": [
+        "branch gh-pages"
+      ],
+      "check": null
+    }
+  ],
+  "skills": [
+    {
+      "id": "template-stack",
+      "title": "template-stack",
+      "summary": "Add or remove a stack.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "core"
+    },
+    {
+      "id": "template-update",
+      "title": "template-update",
+      "summary": "Take a template release or change an answer.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "core"
+    },
+    {
+      "id": "template-module",
+      "title": "template-module",
+      "summary": "Add or remove modules, and their dependencies (module-deps).",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "core"
+    },
+    {
+      "id": "template-clean",
+      "title": "template-clean",
+      "summary": "Clean up Docker.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "core"
+    },
+    {
+      "id": "template-docs",
+      "title": "template-docs",
+      "summary": "Keep the docs valid.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "core"
+    },
+    {
+      "id": "template-friction",
+      "title": "template-friction",
+      "summary": "Report template problems.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "core"
+    },
+    {
+      "id": "template-python",
+      "title": "template-python",
+      "summary": "Work on the python stack: verbs, releases, docs.",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "owner": "python"
+    },
+    {
+      "id": "template-python-db",
+      "title": "template-python-db",
+      "summary": "Migrations (renamed from template-db-migrations).",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "owner": "python.db"
+    },
+    {
+      "id": "template-python-queue",
+      "title": "template-python-queue",
+      "summary": "Jobs, the worker and schedules.",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "owner": "python.queue"
+    },
+    {
+      "id": "template-python-storage",
+      "title": "template-python-storage",
+      "summary": "Storage: the adapter, fake and MinIO.",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "owner": "python.storage"
+    },
+    {
+      "id": "template-web",
+      "title": "template-web",
+      "summary": "Work on the web stack.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "owner": "web"
+    }
+  ],
+  "profiles": [
+    {
+      "id": "bare",
+      "title": "bare",
+      "summary": "A repo of config or docs.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "purpose": "A repo of config or docs.",
+      "differs": "No stack: only the core.",
+      "real_repo": "config-renovate",
+      "target_repo": null,
+      "selection": {
+        "stacks": {},
+        "services": []
+      },
+      "e2e": false
+    },
+    {
+      "id": "library",
+      "title": "library",
+      "summary": "A client library others install from PyPI.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "purpose": "A client library others install from PyPI.",
+      "differs": "Installed, not run.",
+      "real_repo": "devkit-core (until #68)",
+      "target_repo": null,
+      "selection": {
+        "stacks": {
+          "python": {
+            "kind": "python.library",
+            "capabilities": [],
+            "providers": {},
+            "workloads": []
+          }
+        },
+        "services": []
+      },
+      "e2e": true
+    },
+    {
+      "id": "library-docs",
+      "title": "library-docs",
+      "summary": "A library with a versioned docs site.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "purpose": "A library with a versioned docs site.",
+      "differs": "library + the docs-site capability.",
+      "real_repo": "agent-sessions",
+      "target_repo": null,
+      "selection": {
+        "stacks": {
+          "python": {
+            "kind": "python.library",
+            "capabilities": [
+              "docs-site"
+            ],
+            "providers": {},
+            "workloads": []
+          }
+        },
+        "services": []
+      },
+      "e2e": false
+    },
+    {
+      "id": "library-db",
+      "title": "library-db",
+      "summary": "A library whose tests use a real Postgres.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "purpose": "A library whose tests use a real Postgres.",
+      "differs": "library beside an unbound db.",
+      "real_repo": null,
+      "target_repo": null,
+      "selection": {
+        "stacks": {
+          "python": {
+            "kind": "python.library",
+            "capabilities": [],
+            "providers": {},
+            "workloads": []
+          }
+        },
+        "services": [
+          "db"
+        ]
+      },
+      "e2e": false
+    },
+    {
+      "id": "cli-tool",
+      "title": "cli-tool",
+      "summary": "A command installed with uv tool install.",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "purpose": "A command installed with uv tool install.",
+      "differs": "Installed, ships a command, released by tag (#68).",
+      "real_repo": null,
+      "target_repo": "devkit-core",
+      "selection": {
+        "stacks": {
+          "python": {
+            "kind": "python.tool",
+            "capabilities": [
+              "cli"
+            ],
+            "providers": {},
+            "workloads": []
+          }
+        },
+        "services": []
+      },
+      "e2e": false
+    },
+    {
+      "id": "empty-app",
+      "title": "empty-app",
+      "summary": "An app shell with nothing served yet.",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "purpose": "An app shell with nothing served yet.",
+      "differs": "Allowed (2.3): no special rule.",
+      "real_repo": null,
+      "target_repo": null,
+      "selection": {
+        "stacks": {
+          "python": {
+            "kind": "python.app",
+            "capabilities": [],
+            "providers": {},
+            "workloads": []
+          }
+        },
+        "services": []
+      },
+      "e2e": false
+    },
+    {
+      "id": "cli-app",
+      "title": "cli-app",
+      "summary": "A local command over the app's modules.",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "purpose": "A local command over the app's modules.",
+      "differs": "An app whose only capability is cli.",
+      "real_repo": null,
+      "target_repo": null,
+      "selection": {
+        "stacks": {
+          "python": {
+            "kind": "python.app",
+            "capabilities": [
+              "cli"
+            ],
+            "providers": {},
+            "workloads": []
+          }
+        },
+        "services": []
+      },
+      "e2e": false
+    },
+    {
+      "id": "rest-service",
+      "title": "rest-service",
+      "summary": "An internal HTTP API.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "purpose": "An internal HTTP API.",
+      "differs": "rest only; api is derived.",
+      "real_repo": null,
+      "target_repo": null,
+      "selection": {
+        "stacks": {
+          "python": {
+            "kind": "python.app",
+            "capabilities": [
+              "rest"
+            ],
+            "providers": {},
+            "workloads": []
+          }
+        },
+        "services": []
+      },
+      "e2e": false
+    },
+    {
+      "id": "mcp-service",
+      "title": "mcp-service",
+      "summary": "An MCP server for agents.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "purpose": "An MCP server for agents.",
+      "differs": "mcp only.",
+      "real_repo": null,
+      "target_repo": null,
+      "selection": {
+        "stacks": {
+          "python": {
+            "kind": "python.app",
+            "capabilities": [
+              "mcp"
+            ],
+            "providers": {},
+            "workloads": []
+          }
+        },
+        "services": []
+      },
+      "e2e": false
+    },
+    {
+      "id": "app-default",
+      "title": "app-default",
+      "summary": "One service for people and agents.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "purpose": "One service for people and agents.",
+      "differs": "rest and mcp.",
+      "real_repo": null,
+      "target_repo": null,
+      "selection": {
+        "stacks": {
+          "python": {
+            "kind": "python.app",
+            "capabilities": [
+              "rest",
+              "mcp"
+            ],
+            "providers": {},
+            "workloads": []
+          }
+        },
+        "services": []
+      },
+      "e2e": true
+    },
+    {
+      "id": "data-service",
+      "title": "data-service",
+      "summary": "Analytics over local files.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "purpose": "Analytics over local files.",
+      "differs": "app-default + datasets.",
+      "real_repo": null,
+      "target_repo": null,
+      "selection": {
+        "stacks": {
+          "python": {
+            "kind": "python.app",
+            "capabilities": [
+              "rest",
+              "mcp"
+            ],
+            "providers": {
+              "datasets": "data-dir"
+            },
+            "workloads": []
+          }
+        },
+        "services": []
+      },
+      "e2e": false
+    },
+    {
+      "id": "crud-service",
+      "title": "crud-service",
+      "summary": "A service with data in Postgres.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "purpose": "A service with data in Postgres.",
+      "differs": "python relies on db: the runner.",
+      "real_repo": null,
+      "target_repo": null,
+      "selection": {
+        "stacks": {
+          "python": {
+            "kind": "python.app",
+            "capabilities": [
+              "rest"
+            ],
+            "providers": {
+              "db": "postgres-service"
+            },
+            "workloads": []
+          }
+        },
+        "services": []
+      },
+      "e2e": false
+    },
+    {
+      "id": "storage-app",
+      "title": "storage-app",
+      "summary": "An app that stores files in S3.",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "purpose": "An app that stores files in S3.",
+      "differs": "The first hosted backend (F4).",
+      "real_repo": null,
+      "target_repo": null,
+      "selection": {
+        "stacks": {
+          "python": {
+            "kind": "python.app",
+            "capabilities": [
+              "rest"
+            ],
+            "providers": {
+              "storage": "s3-hosted"
+            },
+            "workloads": []
+          }
+        },
+        "services": []
+      },
+      "e2e": false
+    },
+    {
+      "id": "jobs-service",
+      "title": "jobs-service",
+      "summary": "A service with background jobs.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "purpose": "A service with background jobs.",
+      "differs": "API plus worker on the queue.",
+      "real_repo": null,
+      "target_repo": null,
+      "selection": {
+        "stacks": {
+          "python": {
+            "kind": "python.app",
+            "capabilities": [
+              "rest"
+            ],
+            "providers": {
+              "db": "postgres-service",
+              "queue": "queue-postgres"
+            },
+            "workloads": [
+              "worker"
+            ]
+          }
+        },
+        "services": []
+      },
+      "e2e": false
+    },
+    {
+      "id": "enqueue-only",
+      "title": "enqueue-only",
+      "summary": "An API that enqueues for another repo's worker.",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "purpose": "An API that enqueues for another repo's worker.",
+      "differs": "queue without a worker.",
+      "real_repo": null,
+      "target_repo": null,
+      "selection": {
+        "stacks": {
+          "python": {
+            "kind": "python.app",
+            "capabilities": [
+              "rest"
+            ],
+            "providers": {
+              "db": "postgres-service",
+              "queue": "queue-postgres"
+            },
+            "workloads": []
+          }
+        },
+        "services": []
+      },
+      "e2e": false
+    },
+    {
+      "id": "worker-app",
+      "title": "worker-app",
+      "summary": "A background processor with no API.",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "purpose": "A background processor with no API.",
+      "differs": "worker without api.",
+      "real_repo": null,
+      "target_repo": null,
+      "selection": {
+        "stacks": {
+          "python": {
+            "kind": "python.app",
+            "capabilities": [],
+            "providers": {
+              "db": "postgres-service",
+              "queue": "queue-postgres"
+            },
+            "workloads": [
+              "worker"
+            ]
+          }
+        },
+        "services": []
+      },
+      "e2e": false
+    },
+    {
+      "id": "scheduled-worker",
+      "title": "scheduled-worker",
+      "summary": "A scheduled sync with no API.",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "purpose": "A scheduled sync with no API.",
+      "differs": "schedules on the queue (F2).",
+      "real_repo": null,
+      "target_repo": null,
+      "selection": {
+        "stacks": {
+          "python": {
+            "kind": "python.app",
+            "capabilities": [],
+            "providers": {
+              "db": "postgres-service",
+              "queue": "queue-postgres",
+              "schedule": "schedule-queue"
+            },
+            "workloads": [
+              "worker"
+            ]
+          }
+        },
+        "services": []
+      },
+      "e2e": false
+    },
+    {
+      "id": "db-only",
+      "title": "db-only",
+      "summary": "A Postgres for any tool.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "purpose": "A Postgres for any tool.",
+      "differs": "db unbound: verbs, docs, DATABASE_URL.",
+      "real_repo": null,
+      "target_repo": null,
+      "selection": {
+        "stacks": {},
+        "services": [
+          "db"
+        ]
+      },
+      "e2e": true
+    },
+    {
+      "id": "spa",
+      "title": "spa",
+      "summary": "A frontend on a vendor's API.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "purpose": "A frontend on a vendor's API.",
+      "differs": "web relies on rest from a vendor.",
+      "real_repo": null,
+      "target_repo": null,
+      "selection": {
+        "stacks": {
+          "web": {
+            "kind": "web.app",
+            "capabilities": [
+              "web-app"
+            ],
+            "providers": {
+              "rest": "vendor-rest"
+            },
+            "workloads": []
+          }
+        },
+        "services": []
+      },
+      "e2e": false
+    },
+    {
+      "id": "static-site",
+      "title": "static-site",
+      "summary": "A site with no API.",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "purpose": "A site with no API.",
+      "differs": "web with no provider.",
+      "real_repo": null,
+      "target_repo": null,
+      "selection": {
+        "stacks": {
+          "web": {
+            "kind": "web.app",
+            "capabilities": [
+              "web-app"
+            ],
+            "providers": {},
+            "workloads": []
+          }
+        },
+        "services": []
+      },
+      "e2e": false
+    },
+    {
+      "id": "web-db",
+      "title": "web-db",
+      "summary": "A frontend beside a Postgres other tools use.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "purpose": "A frontend beside a Postgres other tools use.",
+      "differs": "spa + an unbound db.",
+      "real_repo": null,
+      "target_repo": null,
+      "selection": {
+        "stacks": {
+          "web": {
+            "kind": "web.app",
+            "capabilities": [
+              "web-app"
+            ],
+            "providers": {},
+            "workloads": []
+          }
+        },
+        "services": [
+          "db"
+        ]
+      },
+      "e2e": false
+    },
+    {
+      "id": "full-stack",
+      "title": "full-stack",
+      "summary": "A UI over its own API.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "purpose": "A UI over its own API.",
+      "differs": "web's rest backed by python's rest.",
+      "real_repo": null,
+      "target_repo": null,
+      "selection": {
+        "stacks": {
+          "python": {
+            "kind": "python.app",
+            "capabilities": [
+              "rest"
+            ],
+            "providers": {},
+            "workloads": []
+          },
+          "web": {
+            "kind": "web.app",
+            "capabilities": [
+              "web-app"
+            ],
+            "providers": {
+              "rest": "python-rest"
+            },
+            "workloads": []
+          }
+        },
+        "services": []
+      },
+      "e2e": true
+    },
+    {
+      "id": "full-stack-db",
+      "title": "full-stack-db",
+      "summary": "A card-game engine with an API, MCP, a CLI and a UI.",
+      "status": "supported",
+      "issue": null,
+      "parts": [],
+      "purpose": "A card-game engine with an API, MCP, a CLI and a UI.",
+      "differs": "Everything at once.",
+      "real_repo": "app-any-deck",
+      "target_repo": null,
+      "selection": {
+        "stacks": {
+          "python": {
+            "kind": "python.app",
+            "capabilities": [
+              "rest",
+              "mcp",
+              "cli"
+            ],
+            "providers": {
+              "db": "postgres-service",
+              "datasets": "data-dir"
+            },
+            "workloads": []
+          },
+          "web": {
+            "kind": "web.app",
+            "capabilities": [
+              "web-app"
+            ],
+            "providers": {
+              "rest": "python-rest"
+            },
+            "workloads": []
+          }
+        },
+        "services": []
+      },
+      "e2e": false
+    },
+    {
+      "id": "ui-on-vendor-plus-mcp",
+      "title": "ui-on-vendor-plus-mcp",
+      "summary": "A UI on a vendor's API, agents on your MCP tools.",
+      "status": "new",
+      "issue": null,
+      "parts": [],
+      "purpose": "A UI on a vendor's API, agents on your MCP tools.",
+      "differs": "Both stacks, wired to different APIs.",
+      "real_repo": null,
+      "target_repo": null,
+      "selection": {
+        "stacks": {
+          "python": {
+            "kind": "python.app",
+            "capabilities": [
+              "mcp"
+            ],
+            "providers": {},
+            "workloads": []
+          },
+          "web": {
+            "kind": "web.app",
+            "capabilities": [
+              "web-app"
+            ],
+            "providers": {
+              "rest": "vendor-rest"
+            },
+            "workloads": []
+          }
+        },
+        "services": []
+      },
+      "e2e": false
+    },
+    {
+      "id": "ios-app",
+      "title": "ios-app",
+      "summary": "A native iOS app.",
+      "status": "planned",
+      "issue": null,
+      "parts": [],
+      "purpose": "A native iOS app.",
+      "differs": "A second client stack.",
+      "real_repo": null,
+      "target_repo": null,
+      "selection": {
+        "stacks": {
+          "ios": {
+            "kind": "ios.app",
+            "capabilities": [
+              "ios-app"
+            ],
+            "providers": {},
+            "workloads": []
+          }
+        },
+        "services": []
+      },
+      "e2e": false
+    },
+    {
+      "id": "android-app",
+      "title": "android-app",
+      "summary": "An Android app.",
+      "status": "planned",
+      "issue": null,
+      "parts": [],
+      "purpose": "An Android app.",
+      "differs": "A client stack like iOS.",
+      "real_repo": null,
+      "target_repo": null,
+      "selection": {
+        "stacks": {
+          "android": {
+            "kind": "android.app",
+            "capabilities": [
+              "android-app"
+            ],
+            "providers": {},
+            "workloads": []
+          }
+        },
+        "services": []
+      },
+      "e2e": false
+    },
+    {
+      "id": "next-app",
+      "title": "next-app",
+      "summary": "A server-rendered Next.js site.",
+      "status": "planned",
+      "issue": null,
+      "parts": [],
+      "purpose": "A server-rendered Next.js site.",
+      "differs": "Server rendering (#39).",
+      "real_repo": null,
+      "target_repo": null,
+      "selection": {
+        "stacks": {
+          "web-next": {
+            "kind": "web-next.app",
+            "capabilities": [
+              "web-app"
+            ],
+            "providers": {},
+            "workloads": []
+          }
+        },
+        "services": []
+      },
+      "e2e": false
+    },
+    {
+      "id": "ansible-role",
+      "title": "ansible-role",
+      "summary": "Ansible roles for machine config.",
+      "status": "planned",
+      "issue": null,
+      "parts": [],
+      "purpose": "Ansible roles for machine config.",
+      "differs": "Roles, not an app (#45).",
+      "real_repo": null,
+      "target_repo": "ansible-mac",
+      "selection": {
+        "stacks": {
+          "ansible": {
+            "kind": "ansible.roles",
+            "capabilities": [],
+            "providers": {},
+            "workloads": []
+          }
+        },
+        "services": []
+      },
+      "e2e": false
+    }
+  ]
+}

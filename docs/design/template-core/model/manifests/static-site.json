@@ -1,0 +1,580 @@
+{
+  "profile": "static-site",
+  "answers": {
+    "stacks": [
+      "web"
+    ],
+    "services": [],
+    "web_kind": "app",
+    "web_capabilities": [
+      "web-app"
+    ],
+    "web_providers": {},
+    "web_workloads": []
+  },
+  "layers": [
+    "core",
+    "web"
+  ],
+  "capability_bindings": [
+    "web.web-app"
+  ],
+  "provider_bindings": [],
+  "backends": [],
+  "workloads": [
+    "web.static"
+  ],
+  "artifacts": [
+    "web.image"
+  ],
+  "dev_services": [
+    "dev",
+    "web"
+  ],
+  "gates": [
+    "core",
+    "web"
+  ],
+  "lifecycles": [
+    "create-repo",
+    "add-stack",
+    "remove-stack",
+    "take-release",
+    "add-module",
+    "remove-module",
+    "clean-checkout",
+    "keep-docs-valid",
+    "report-friction",
+    "upgrade-deps",
+    "develop-locally",
+    "change-answer",
+    "web-image"
+  ],
+  "skills": [
+    "template-stack",
+    "template-update",
+    "template-module",
+    "template-clean",
+    "template-docs",
+    "template-friction",
+    "template-web"
+  ],
+  "verbs": [
+    "setup",
+    "check",
+    "check-core",
+    "lint",
+    "fix",
+    "test",
+    "audit",
+    "upgrade",
+    "docs-index",
+    "drift",
+    "update",
+    "regenerate",
+    "template-why",
+    "add-stack",
+    "remove-stack",
+    "module",
+    "module-remove",
+    "bootstrap",
+    "up",
+    "down",
+    "clean",
+    "urls",
+    "repo-check",
+    "repo-apply",
+    "friction",
+    "help",
+    "scorecard",
+    "conform",
+    "update-check",
+    "web-setup",
+    "web-check",
+    "web-lint",
+    "web-types",
+    "web-test",
+    "web-fix",
+    "web-audit",
+    "web-upgrade",
+    "web-add",
+    "web-build",
+    "web-test-live",
+    "web-example-off",
+    "web-build-image",
+    "web-smoke",
+    "web-publish"
+  ],
+  "paths": [
+    {
+      "path": ".claude/settings.json",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".claude/skills/template-clean/SKILL.md",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".claude/skills/template-docs/SKILL.md",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".claude/skills/template-friction/SKILL.md",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".claude/skills/template-stack/SKILL.md",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".claude/skills/template-update/SKILL.md",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".claude/skills/template-web/SKILL.md",
+      "ownership": "owned",
+      "owner": "web",
+      "purpose": ""
+    },
+    {
+      "path": ".copier-answers.yml",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": "the answers"
+    },
+    {
+      "path": ".devcontainer/Dockerfile",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": "the dev image, with dk pinned"
+    },
+    {
+      "path": ".devcontainer/devcontainer-lock.json",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".devcontainer/devcontainer.json",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".editorconfig",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".gitattributes",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".githooks/pre-commit",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".githooks/pre-push",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".github/CODEOWNERS",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".github/repo-settings.json",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": "settings, environments, Pages"
+    },
+    {
+      "path": ".github/rulesets/ci-web.json",
+      "ownership": "owned",
+      "owner": "web",
+      "purpose": ""
+    },
+    {
+      "path": ".github/rulesets/tags.json",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".github/workflows/core.yml",
+      "ownership": "owned",
+      "owner": "declared",
+      "purpose": ""
+    },
+    {
+      "path": ".github/workflows/drift.yml",
+      "ownership": "owned",
+      "owner": "declared",
+      "purpose": ""
+    },
+    {
+      "path": ".github/workflows/web.yml",
+      "ownership": "owned",
+      "owner": "web",
+      "purpose": ""
+    },
+    {
+      "path": ".gitignore",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".hadolint.yaml",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".pre-commit-config.yaml",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": "the core's prek hooks"
+    },
+    {
+      "path": ".template/model.json",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": "the manifest (v3)"
+    },
+    {
+      "path": "AGENTS.md",
+      "ownership": "seeded",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "CLAUDE.md",
+      "ownership": "seeded",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "Makefile",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": "the composites and the make bridge's entry"
+    },
+    {
+      "path": "README.md",
+      "ownership": "seeded",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "REPO.md",
+      "ownership": "seeded",
+      "owner": "core",
+      "purpose": "the repo map and its generated index"
+    },
+    {
+      "path": "_typos.toml",
+      "ownership": "seeded",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "compose.yaml",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": "includes each layer's services.yaml"
+    },
+    {
+      "path": "data/PURPOSE.md",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "docs/PURPOSE.md",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "docs/template/core.md",
+      "ownership": "owned",
+      "owner": "declared",
+      "purpose": ""
+    },
+    {
+      "path": "docs/template/lifecycles.md",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "docs/template/web.md",
+      "ownership": "owned",
+      "owner": "declared",
+      "purpose": ""
+    },
+    {
+      "path": "layer.core.toml",
+      "ownership": "owned",
+      "owner": "declared",
+      "purpose": ""
+    },
+    {
+      "path": "logs/PURPOSE.md",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "make/PURPOSE.md",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "make/bridge.mk",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": "runs targets in the devcontainer from the host"
+    },
+    {
+      "path": "project.mk",
+      "ownership": "seeded",
+      "owner": "core",
+      "purpose": "the project's own targets"
+    },
+    {
+      "path": "renovate.json5",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "tools/PURPOSE.md",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "tools/dev.py",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": "the host side: bootstrap, devcontainer, host dk"
+    },
+    {
+      "path": "typos.base.toml",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "web/.gitignore",
+      "ownership": "owned",
+      "owner": "web",
+      "purpose": ""
+    },
+    {
+      "path": "web/.pre-commit-config.yaml",
+      "ownership": "owned",
+      "owner": "web",
+      "purpose": ""
+    },
+    {
+      "path": "web/.prettierignore",
+      "ownership": "owned",
+      "owner": "web",
+      "purpose": ""
+    },
+    {
+      "path": "web/.prettierrc.json",
+      "ownership": "owned",
+      "owner": "web",
+      "purpose": ""
+    },
+    {
+      "path": "web/Dockerfile",
+      "ownership": "owned",
+      "owner": "web.image",
+      "purpose": "nginx (v3, #85)"
+    },
+    {
+      "path": "web/PURPOSE.md",
+      "ownership": "owned",
+      "owner": "web",
+      "purpose": ""
+    },
+    {
+      "path": "web/README.md",
+      "ownership": "seeded",
+      "owner": "web",
+      "purpose": ""
+    },
+    {
+      "path": "web/eslint.base.js",
+      "ownership": "owned",
+      "owner": "web",
+      "purpose": ""
+    },
+    {
+      "path": "web/eslint.config.js",
+      "ownership": "seeded",
+      "owner": "web",
+      "purpose": ""
+    },
+    {
+      "path": "web/index.html",
+      "ownership": "seeded",
+      "owner": "web",
+      "purpose": ""
+    },
+    {
+      "path": "web/layer.mk",
+      "ownership": "owned",
+      "owner": "declared",
+      "purpose": ""
+    },
+    {
+      "path": "web/layer.toml",
+      "ownership": "owned",
+      "owner": "declared",
+      "purpose": ""
+    },
+    {
+      "path": "web/nginx.conf",
+      "ownership": "owned",
+      "owner": "web.image",
+      "purpose": ""
+    },
+    {
+      "path": "web/package.json",
+      "ownership": "owned",
+      "owner": "web",
+      "purpose": ""
+    },
+    {
+      "path": "web/pnpm-lock.yaml",
+      "ownership": "owned",
+      "owner": "web",
+      "purpose": ""
+    },
+    {
+      "path": "web/pnpm-workspace.yaml",
+      "ownership": "owned",
+      "owner": "web",
+      "purpose": "pnpm settings and accepted advisories"
+    },
+    {
+      "path": "web/scaffold/feature/",
+      "ownership": "owned",
+      "owner": "web.mod-feature",
+      "purpose": ""
+    },
+    {
+      "path": "web/services.yaml",
+      "ownership": "owned",
+      "owner": "web",
+      "purpose": "the web dev service (Vite)"
+    },
+    {
+      "path": "web/src/App.test.tsx",
+      "ownership": "seeded",
+      "owner": "web",
+      "purpose": ""
+    },
+    {
+      "path": "web/src/App.tsx",
+      "ownership": "seeded",
+      "owner": "web",
+      "purpose": "finds the modules"
+    },
+    {
+      "path": "web/src/app/",
+      "ownership": "owned",
+      "owner": "declared",
+      "purpose": ""
+    },
+    {
+      "path": "web/src/common/",
+      "ownership": "owned",
+      "owner": "web",
+      "purpose": "the module contract, HTTP helper, errors"
+    },
+    {
+      "path": "web/src/main.tsx",
+      "ownership": "seeded",
+      "owner": "web",
+      "purpose": ""
+    },
+    {
+      "path": "web/src/modules/<m>/ui/",
+      "ownership": "owned",
+      "owner": "declared",
+      "purpose": ""
+    },
+    {
+      "path": "web/src/modules/hello/",
+      "ownership": "example",
+      "owner": "web.hello",
+      "purpose": "domain, ports, adapters, ui, tests"
+    },
+    {
+      "path": "web/src/test/setup.ts",
+      "ownership": "owned",
+      "owner": "web",
+      "purpose": ""
+    },
+    {
+      "path": "web/tsconfig.base.json",
+      "ownership": "owned",
+      "owner": "web",
+      "purpose": ""
+    },
+    {
+      "path": "web/tsconfig.json",
+      "ownership": "seeded",
+      "owner": "web",
+      "purpose": ""
+    },
+    {
+      "path": "web/vite.base.ts",
+      "ownership": "owned",
+      "owner": "web",
+      "purpose": ""
+    },
+    {
+      "path": "web/vite.config.ts",
+      "ownership": "seeded",
+      "owner": "web",
+      "purpose": ""
+    },
+    {
+      "path": "zizmor.yml",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    }
+  ],
+  "problems": [],
+  "notes": []
+}

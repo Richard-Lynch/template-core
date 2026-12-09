@@ -1,0 +1,2731 @@
+{
+  "$defs": {
+    "Artifact": {
+      "additionalProperties": false,
+      "description": "What a build produces.",
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/Status",
+          "default": "supported"
+        },
+        "issue": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A GitHub issue on template-core, where one tracks the member.",
+          "title": "Issue"
+        },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
+        "stack": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Stack",
+          "type": "string"
+        },
+        "build": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Build",
+          "type": "string"
+        },
+        "publish": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Publish"
+        },
+        "destination": {
+          "title": "Destination",
+          "type": "string"
+        },
+        "workloads": {
+          "default": [],
+          "description": "The workloads this artifact can run (an image runs one per command).",
+          "items": {
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+            "type": "string"
+          },
+          "title": "Workloads",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "summary",
+        "stack",
+        "build",
+        "destination"
+      ],
+      "title": "Artifact",
+      "type": "object"
+    },
+    "Backend": {
+      "additionalProperties": false,
+      "description": "What a provider binding talks to.",
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/Status",
+          "default": "supported"
+        },
+        "issue": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A GitHub issue on template-core, where one tracks the member.",
+          "title": "Issue"
+        },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
+        "interface": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Interface",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/BackendKind"
+        },
+        "service": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Service"
+        },
+        "capability_binding": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Capability Binding"
+        },
+        "stand_in": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stand In"
+        },
+        "env_vars": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The environment variables that carry its connection settings and credentials.",
+          "title": "Env Vars"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "summary",
+        "interface",
+        "kind"
+      ],
+      "title": "Backend",
+      "type": "object"
+    },
+    "BackendKind": {
+      "enum": [
+        "service",
+        "hosted",
+        "stack",
+        "external",
+        "local"
+      ],
+      "title": "BackendKind",
+      "type": "string"
+    },
+    "Capability": {
+      "additionalProperties": false,
+      "description": "An interface a stack can provide: an inbound port the app code implements.",
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/Status",
+          "default": "supported"
+        },
+        "issue": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A GitHub issue on template-core, where one tracks the member.",
+          "title": "Issue"
+        },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
+        "interface": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Interface",
+          "type": "string"
+        },
+        "kinds": {
+          "default": [],
+          "description": "The package kinds that may use this port; empty means every kind of the stack.",
+          "items": {
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+            "type": "string"
+          },
+          "title": "Kinds",
+          "type": "array"
+        },
+        "binding": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Binding"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "summary",
+        "interface"
+      ],
+      "title": "Capability",
+      "type": "object"
+    },
+    "CapabilityBinding": {
+      "additionalProperties": false,
+      "description": "The adapter that offers an interface, e.g. FastAPI for rest.",
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/Status",
+          "default": "supported"
+        },
+        "issue": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A GitHub issue on template-core, where one tracks the member.",
+          "title": "Issue"
+        },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
+        "stack": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Stack",
+          "type": "string"
+        },
+        "interface": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Interface",
+          "type": "string"
+        },
+        "adapter": {
+          "description": "The library or framework the adapter is built on.",
+          "title": "Adapter",
+          "type": "string"
+        },
+        "paths": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Paths",
+          "type": "array"
+        },
+        "make_file": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Make File"
+        },
+        "verbs": {
+          "default": [],
+          "items": {
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+            "type": "string"
+          },
+          "title": "Verbs",
+          "type": "array"
+        },
+        "hosted_by": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Hosted By"
+        },
+        "contract_file": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Contract File"
+        },
+        "frontends": {
+          "default": [],
+          "items": {
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+            "type": "string"
+          },
+          "title": "Frontends",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "summary",
+        "stack",
+        "interface",
+        "adapter"
+      ],
+      "title": "CapabilityBinding",
+      "type": "object"
+    },
+    "Core": {
+      "additionalProperties": false,
+      "description": "The layer every repo has: make, compose, CI, the devcontainer, docs and skills.",
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/Status",
+          "default": "supported"
+        },
+        "issue": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A GitHub issue on template-core, where one tracks the member.",
+          "title": "Issue"
+        },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
+        "directory": {
+          "title": "Directory",
+          "type": "string"
+        },
+        "declaration": {
+          "title": "Declaration",
+          "type": "string"
+        },
+        "make_file": {
+          "title": "Make File",
+          "type": "string"
+        },
+        "docs_page": {
+          "title": "Docs Page",
+          "type": "string"
+        },
+        "shared_paths": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Shared Paths",
+          "type": "array"
+        },
+        "verbs": {
+          "default": [],
+          "description": "The verbs this layer defines (its own, not its bindings').",
+          "items": {
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+            "type": "string"
+          },
+          "title": "Verbs",
+          "type": "array"
+        },
+        "areas": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Areas",
+          "type": "array"
+        },
+        "config_dirs": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Config Dirs",
+          "type": "array"
+        },
+        "gate": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Gate",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "summary",
+        "directory",
+        "declaration",
+        "make_file",
+        "docs_page",
+        "areas",
+        "config_dirs",
+        "gate"
+      ],
+      "title": "Core",
+      "type": "object"
+    },
+    "DevService": {
+      "additionalProperties": false,
+      "description": "A container in the checkout's compose: a workload's or a backend's dev form.",
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/Status",
+          "default": "supported"
+        },
+        "issue": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A GitHub issue on template-core, where one tracks the member.",
+          "title": "Issue"
+        },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
+        "stack": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Stack",
+          "type": "string"
+        },
+        "compose_file": {
+          "title": "Compose File",
+          "type": "string"
+        },
+        "image": {
+          "title": "Image",
+          "type": "string"
+        },
+        "volumes": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Volumes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "summary",
+        "stack",
+        "compose_file",
+        "image"
+      ],
+      "title": "DevService",
+      "type": "object"
+    },
+    "Direction": {
+      "description": "Which way a stack meets an interface.",
+      "enum": [
+        "provide",
+        "consume"
+      ],
+      "title": "Direction",
+      "type": "string"
+    },
+    "Example": {
+      "additionalProperties": false,
+      "description": "The working module a stack ships to show the shape, and the verb that removes it.",
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/Status",
+          "default": "supported"
+        },
+        "issue": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A GitHub issue on template-core, where one tracks the member.",
+          "title": "Issue"
+        },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
+        "stack": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Stack",
+          "type": "string"
+        },
+        "module": {
+          "title": "Module",
+          "type": "string"
+        },
+        "kind": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Kind",
+          "type": "string"
+        },
+        "off": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Off",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "summary",
+        "stack",
+        "module",
+        "kind",
+        "off"
+      ],
+      "title": "Example",
+      "type": "object"
+    },
+    "Frontend": {
+      "additionalProperties": false,
+      "description": "What talks to a capability binding.",
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/Status",
+          "default": "supported"
+        },
+        "issue": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A GitHub issue on template-core, where one tracks the member.",
+          "title": "Issue"
+        },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
+        "interface": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Interface",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/FrontendKind"
+        },
+        "provider_binding": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Provider Binding"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "summary",
+        "interface",
+        "kind"
+      ],
+      "title": "Frontend",
+      "type": "object"
+    },
+    "FrontendKind": {
+      "enum": [
+        "stack",
+        "agent",
+        "person",
+        "external"
+      ],
+      "title": "FrontendKind",
+      "type": "string"
+    },
+    "Gate": {
+      "additionalProperties": false,
+      "description": "The CI checks that must pass for a layer: caller, shared workflow, ruleset.",
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/Status",
+          "default": "supported"
+        },
+        "issue": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A GitHub issue on template-core, where one tracks the member.",
+          "title": "Issue"
+        },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
+        "layer": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Layer",
+          "type": "string"
+        },
+        "caller": {
+          "title": "Caller",
+          "type": "string"
+        },
+        "workflow": {
+          "title": "Workflow",
+          "type": "string"
+        },
+        "ruleset": {
+          "title": "Ruleset",
+          "type": "string"
+        },
+        "runs": {
+          "items": {
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+            "type": "string"
+          },
+          "title": "Runs",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "summary",
+        "layer",
+        "caller",
+        "workflow",
+        "ruleset",
+        "runs"
+      ],
+      "title": "Gate",
+      "type": "object"
+    },
+    "Interface": {
+      "additionalProperties": false,
+      "description": "A contract between two parties, independent of how either side implements it.",
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/Status",
+          "default": "supported"
+        },
+        "issue": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A GitHub issue on template-core, where one tracks the member.",
+          "title": "Issue"
+        },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
+        "kind": {
+          "$ref": "#/$defs/InterfaceKind"
+        },
+        "directions": {
+          "items": {
+            "$ref": "#/$defs/Direction"
+          },
+          "title": "Directions",
+          "type": "array",
+          "uniqueItems": true
+        },
+        "contract": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The committed contract format, when there is one (e.g. \"OpenAPI 3.1\").",
+          "title": "Contract"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "summary",
+        "kind",
+        "directions"
+      ],
+      "title": "Interface",
+      "type": "object"
+    },
+    "InterfaceKind": {
+      "enum": [
+        "api",
+        "command",
+        "client-app",
+        "data",
+        "messaging",
+        "commerce"
+      ],
+      "title": "InterfaceKind",
+      "type": "string"
+    },
+    "Lifecycle": {
+      "additionalProperties": false,
+      "description": "A critical action with exact steps.",
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/Status",
+          "default": "supported"
+        },
+        "issue": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A GitHub issue on template-core, where one tracks the member.",
+          "title": "Issue"
+        },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
+        "number": {
+          "description": "The stable id in lifecycles.toml (L1, L13, ...), or \"new\" until it is numbered.",
+          "title": "Number",
+          "type": "string"
+        },
+        "owner": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Owner",
+          "type": "string"
+        },
+        "type": {
+          "$ref": "#/$defs/LifecycleType",
+          "default": "scripted"
+        },
+        "verbs": {
+          "default": [],
+          "items": {
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+            "type": "string"
+          },
+          "title": "Verbs",
+          "type": "array"
+        },
+        "skill": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Skill"
+        },
+        "out_of_band": {
+          "default": [],
+          "items": {
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+            "type": "string"
+          },
+          "title": "Out Of Band",
+          "type": "array"
+        },
+        "verifies": {
+          "title": "Verifies",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "summary",
+        "number",
+        "owner",
+        "verifies"
+      ],
+      "title": "Lifecycle",
+      "type": "object"
+    },
+    "LifecycleType": {
+      "enum": [
+        "scripted",
+        "checklist"
+      ],
+      "title": "LifecycleType",
+      "type": "string"
+    },
+    "LifecycleWorkflow": {
+      "additionalProperties": false,
+      "description": "A CI workflow that belongs to a lifecycle rather than a gate.",
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/Status",
+          "default": "supported"
+        },
+        "issue": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A GitHub issue on template-core, where one tracks the member.",
+          "title": "Issue"
+        },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
+        "file": {
+          "title": "File",
+          "type": "string"
+        },
+        "lifecycle": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Lifecycle",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "summary",
+        "file",
+        "lifecycle"
+      ],
+      "title": "LifecycleWorkflow",
+      "type": "object"
+    },
+    "ModuleFlag": {
+      "additionalProperties": false,
+      "description": "An option on `make module` that wires a module to one of the stack's providers.",
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/Status",
+          "default": "supported"
+        },
+        "issue": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A GitHub issue on template-core, where one tracks the member.",
+          "title": "Issue"
+        },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
+        "stack": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Stack",
+          "type": "string"
+        },
+        "flag": {
+          "title": "Flag",
+          "type": "string"
+        },
+        "provider": {
+          "description": "The interface whose provider port the module gets an adapter for.",
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Provider",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "summary",
+        "stack",
+        "flag",
+        "provider"
+      ],
+      "title": "ModuleFlag",
+      "type": "object"
+    },
+    "ModuleKind": {
+      "additionalProperties": false,
+      "description": "A scaffold shape for a module: feature, cli, integration.",
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/Status",
+          "default": "supported"
+        },
+        "issue": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A GitHub issue on template-core, where one tracks the member.",
+          "title": "Issue"
+        },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
+        "stack": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Stack",
+          "type": "string"
+        },
+        "layers": {
+          "items": {
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+            "type": "string"
+          },
+          "title": "Layers",
+          "type": "array"
+        },
+        "optional_layers": {
+          "default": [],
+          "items": {
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+            "type": "string"
+          },
+          "title": "Optional Layers",
+          "type": "array"
+        },
+        "serves": {
+          "default": [],
+          "description": "Interfaces (the stack's capabilities) a module of this kind can expose.",
+          "items": {
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+            "type": "string"
+          },
+          "title": "Serves",
+          "type": "array"
+        },
+        "flags": {
+          "default": [],
+          "items": {
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+            "type": "string"
+          },
+          "title": "Flags",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "summary",
+        "stack",
+        "layers"
+      ],
+      "title": "ModuleKind",
+      "type": "object"
+    },
+    "ModuleLayer": {
+      "additionalProperties": false,
+      "description": "A layer inside a module (hexagonal): inner layers never import outer ones.",
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/Status",
+          "default": "supported"
+        },
+        "issue": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A GitHub issue on template-core, where one tracks the member.",
+          "title": "Issue"
+        },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
+        "stack": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Stack",
+          "type": "string"
+        },
+        "order": {
+          "title": "Order",
+          "type": "integer"
+        },
+        "holds": {
+          "description": "What code goes here, e.g. \"ports: the interfaces the module's code calls\".",
+          "title": "Holds",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "summary",
+        "stack",
+        "order",
+        "holds"
+      ],
+      "title": "ModuleLayer",
+      "type": "object"
+    },
+    "OutOfBand": {
+      "additionalProperties": false,
+      "description": "A step outside the repo a lifecycle needs.\n\nThe setup commands print it with the exact values, and check it where they can.",
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/Status",
+          "default": "supported"
+        },
+        "issue": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A GitHub issue on template-core, where one tracks the member.",
+          "title": "Issue"
+        },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
+        "where": {
+          "title": "Where",
+          "type": "string"
+        },
+        "values": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Values",
+          "type": "array"
+        },
+        "check": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Check"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "summary",
+        "where"
+      ],
+      "title": "OutOfBand",
+      "type": "object"
+    },
+    "Ownership": {
+      "description": "Who may edit a file (plan \u00a73).",
+      "enum": [
+        "owned",
+        "seeded",
+        "example"
+      ],
+      "title": "Ownership",
+      "type": "string"
+    },
+    "PackageKind": {
+      "additionalProperties": false,
+      "description": "What a stack's package is: app, library or tool. Decides artifacts and allowed ports.",
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/Status",
+          "default": "supported"
+        },
+        "issue": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A GitHub issue on template-core, where one tracks the member.",
+          "title": "Issue"
+        },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
+        "stack": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Stack",
+          "type": "string"
+        },
+        "artifacts": {
+          "items": {
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+            "type": "string"
+          },
+          "title": "Artifacts",
+          "type": "array"
+        },
+        "release": {
+          "description": "Where it ships, e.g. \"GHCR images\", \"PyPI\", \"git tag\".",
+          "title": "Release",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "summary",
+        "stack",
+        "artifacts",
+        "release"
+      ],
+      "title": "PackageKind",
+      "type": "object"
+    },
+    "Part": {
+      "additionalProperties": false,
+      "description": "A file or directory an entity brings into a repo.",
+      "properties": {
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "ownership": {
+          "$ref": "#/$defs/Ownership",
+          "default": "owned"
+        },
+        "purpose": {
+          "default": "",
+          "title": "Purpose",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "title": "Part",
+      "type": "object"
+    },
+    "Profile": {
+      "additionalProperties": false,
+      "description": "An example setup: a named, purposeful selection with a real repo where one exists.",
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/Status",
+          "default": "supported"
+        },
+        "issue": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A GitHub issue on template-core, where one tracks the member.",
+          "title": "Issue"
+        },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
+        "purpose": {
+          "title": "Purpose",
+          "type": "string"
+        },
+        "differs": {
+          "title": "Differs",
+          "type": "string"
+        },
+        "real_repo": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Real Repo"
+        },
+        "target_repo": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A repo this setup is the intended shape for, though it doesn't match yet.",
+          "title": "Target Repo"
+        },
+        "selection": {
+          "$ref": "#/$defs/Selection"
+        },
+        "e2e": {
+          "default": false,
+          "title": "E2E",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "summary",
+        "purpose",
+        "differs",
+        "selection"
+      ],
+      "title": "Profile",
+      "type": "object"
+    },
+    "Provider": {
+      "additionalProperties": false,
+      "description": "An interface a stack can rely on: an outbound port the app code calls.",
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/Status",
+          "default": "supported"
+        },
+        "issue": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A GitHub issue on template-core, where one tracks the member.",
+          "title": "Issue"
+        },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
+        "interface": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Interface",
+          "type": "string"
+        },
+        "kinds": {
+          "default": [],
+          "description": "The package kinds that may use this port; empty means every kind of the stack.",
+          "items": {
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+            "type": "string"
+          },
+          "title": "Kinds",
+          "type": "array"
+        },
+        "binding": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Binding"
+        },
+        "flag": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Flag"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "summary",
+        "interface"
+      ],
+      "title": "Provider",
+      "type": "object"
+    },
+    "ProviderBinding": {
+      "additionalProperties": false,
+      "description": "The adapter that relies on an interface, e.g. SQLAlchemy and Alembic for db.",
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/Status",
+          "default": "supported"
+        },
+        "issue": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A GitHub issue on template-core, where one tracks the member.",
+          "title": "Issue"
+        },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
+        "stack": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Stack",
+          "type": "string"
+        },
+        "interface": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Interface",
+          "type": "string"
+        },
+        "adapter": {
+          "description": "The library or framework the adapter is built on.",
+          "title": "Adapter",
+          "type": "string"
+        },
+        "paths": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Paths",
+          "type": "array"
+        },
+        "make_file": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Make File"
+        },
+        "verbs": {
+          "default": [],
+          "items": {
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+            "type": "string"
+          },
+          "title": "Verbs",
+          "type": "array"
+        },
+        "backends": {
+          "items": {
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+            "type": "string"
+          },
+          "title": "Backends",
+          "type": "array"
+        },
+        "owns": {
+          "default": [],
+          "description": "What this binding owns in its backend, e.g. \"runner\", \"namespace: app tables\".",
+          "items": {
+            "type": "string"
+          },
+          "title": "Owns",
+          "type": "array"
+        },
+        "fake": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fake"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "summary",
+        "stack",
+        "interface",
+        "adapter",
+        "backends"
+      ],
+      "title": "ProviderBinding",
+      "type": "object"
+    },
+    "Selection": {
+      "additionalProperties": false,
+      "description": "The answers, as a structure. Everything else in a repo is derived from it.",
+      "properties": {
+        "stacks": {
+          "patternProperties": {
+            "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$": {
+              "$ref": "#/$defs/StackChoice"
+            }
+          },
+          "title": "Stacks",
+          "type": "object"
+        },
+        "services": {
+          "default": [],
+          "items": {
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+            "type": "string"
+          },
+          "title": "Services",
+          "type": "array"
+        }
+      },
+      "title": "Selection",
+      "type": "object"
+    },
+    "Service": {
+      "additionalProperties": false,
+      "description": "Infrastructure the checkout runs: containers and volumes, no toolchain, no gate.",
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/Status",
+          "default": "supported"
+        },
+        "issue": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A GitHub issue on template-core, where one tracks the member.",
+          "title": "Issue"
+        },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
+        "directory": {
+          "title": "Directory",
+          "type": "string"
+        },
+        "declaration": {
+          "title": "Declaration",
+          "type": "string"
+        },
+        "make_file": {
+          "title": "Make File",
+          "type": "string"
+        },
+        "docs_page": {
+          "title": "Docs Page",
+          "type": "string"
+        },
+        "shared_paths": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Shared Paths",
+          "type": "array"
+        },
+        "verbs": {
+          "default": [],
+          "description": "The verbs this layer defines (its own, not its bindings').",
+          "items": {
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+            "type": "string"
+          },
+          "title": "Verbs",
+          "type": "array"
+        },
+        "dev_services": {
+          "items": {
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+            "type": "string"
+          },
+          "title": "Dev Services",
+          "type": "array"
+        },
+        "exports": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Environment variables given to every stack, e.g. DATABASE_URL.",
+          "title": "Exports",
+          "type": "object"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "summary",
+        "directory",
+        "declaration",
+        "make_file",
+        "docs_page",
+        "dev_services",
+        "exports"
+      ],
+      "title": "Service",
+      "type": "object"
+    },
+    "Skill": {
+      "additionalProperties": false,
+      "description": "Agent instructions that drive lifecycles.",
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/Status",
+          "default": "supported"
+        },
+        "issue": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A GitHub issue on template-core, where one tracks the member.",
+          "title": "Issue"
+        },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
+        "owner": {
+          "description": "The layer or binding it belongs to.",
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Owner",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "summary",
+        "owner"
+      ],
+      "title": "Skill",
+      "type": "object"
+    },
+    "Stack": {
+      "additionalProperties": false,
+      "description": "An independent directory with one language and toolchain inside.\n\nIt provides key verbs, a gate and lifecycles. Its ports say which interfaces it can offer\n(capabilities) and rely on (providers); every interface the stack doesn't port is declared\nn/a with a reason, so the binding table is exhaustive.",
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/Status",
+          "default": "supported"
+        },
+        "issue": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A GitHub issue on template-core, where one tracks the member.",
+          "title": "Issue"
+        },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
+        "directory": {
+          "title": "Directory",
+          "type": "string"
+        },
+        "declaration": {
+          "title": "Declaration",
+          "type": "string"
+        },
+        "make_file": {
+          "title": "Make File",
+          "type": "string"
+        },
+        "docs_page": {
+          "title": "Docs Page",
+          "type": "string"
+        },
+        "shared_paths": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Shared Paths",
+          "type": "array"
+        },
+        "verbs": {
+          "default": [],
+          "description": "The verbs this layer defines (its own, not its bindings').",
+          "items": {
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+            "type": "string"
+          },
+          "title": "Verbs",
+          "type": "array"
+        },
+        "language": {
+          "title": "Language",
+          "type": "string"
+        },
+        "toolchain": {
+          "description": "Package manager and tools, e.g. \"uv, ruff, pyrefly, pytest\".",
+          "title": "Toolchain",
+          "type": "string"
+        },
+        "lockfile": {
+          "title": "Lockfile",
+          "type": "string"
+        },
+        "kinds": {
+          "items": {
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+            "type": "string"
+          },
+          "title": "Kinds",
+          "type": "array"
+        },
+        "module_kinds": {
+          "default": [],
+          "items": {
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+            "type": "string"
+          },
+          "title": "Module Kinds",
+          "type": "array"
+        },
+        "capabilities": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Capability"
+          },
+          "title": "Capabilities",
+          "type": "array"
+        },
+        "providers": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Provider"
+          },
+          "title": "Providers",
+          "type": "array"
+        },
+        "not_provided": {
+          "description": "Interfaces this stack will never offer, with the reason.",
+          "patternProperties": {
+            "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$": {
+              "type": "string"
+            }
+          },
+          "title": "Not Provided",
+          "type": "object"
+        },
+        "not_consumed": {
+          "description": "Interfaces this stack will never rely on, with the reason.",
+          "patternProperties": {
+            "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$": {
+              "type": "string"
+            }
+          },
+          "title": "Not Consumed",
+          "type": "object"
+        },
+        "gate": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gate"
+        },
+        "skill": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Skill"
+        },
+        "example": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Example"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "summary",
+        "directory",
+        "declaration",
+        "make_file",
+        "docs_page",
+        "language",
+        "toolchain",
+        "lockfile",
+        "kinds"
+      ],
+      "title": "Stack",
+      "type": "object"
+    },
+    "StackChoice": {
+      "additionalProperties": false,
+      "description": "What a repo selects in one stack.",
+      "properties": {
+        "kind": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Kind",
+          "type": "string"
+        },
+        "capabilities": {
+          "default": [],
+          "items": {
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+            "type": "string"
+          },
+          "title": "Capabilities",
+          "type": "array"
+        },
+        "providers": {
+          "patternProperties": {
+            "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$": {
+              "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+              "type": "string"
+            }
+          },
+          "title": "Providers",
+          "type": "object"
+        },
+        "workloads": {
+          "default": [],
+          "items": {
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+            "type": "string"
+          },
+          "title": "Workloads",
+          "type": "array"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "StackChoice",
+      "type": "object"
+    },
+    "Status": {
+      "description": "Where a member stands. The catalog uses the first four; `new` marks v3 additions.",
+      "enum": [
+        "supported",
+        "new",
+        "planned",
+        "deferred",
+        "refused"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "Verb": {
+      "additionalProperties": false,
+      "description": "A make target: the only entrypoint.",
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/Status",
+          "default": "supported"
+        },
+        "issue": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A GitHub issue on template-core, where one tracks the member.",
+          "title": "Issue"
+        },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
+        "owner": {
+          "description": "The layer or binding that defines it.",
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Owner",
+          "type": "string"
+        },
+        "cls": {
+          "$ref": "#/$defs/VerbClass"
+        },
+        "host": {
+          "default": false,
+          "title": "Host",
+          "type": "boolean"
+        },
+        "v2_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The v2 name, when v3 renames it.",
+          "title": "V2 Name"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "summary",
+        "owner",
+        "cls"
+      ],
+      "title": "Verb",
+      "type": "object"
+    },
+    "VerbClass": {
+      "enum": [
+        "layer",
+        "binding",
+        "shared",
+        "project"
+      ],
+      "title": "VerbClass",
+      "type": "string"
+    },
+    "Workload": {
+      "additionalProperties": false,
+      "description": "A process that runs in production. It hosts capability bindings or consumes providers.",
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/Status",
+          "default": "supported"
+        },
+        "issue": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A GitHub issue on template-core, where one tracks the member.",
+          "title": "Issue"
+        },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
+        "stack": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Stack",
+          "type": "string"
+        },
+        "command": {
+          "title": "Command",
+          "type": "string"
+        },
+        "hosts": {
+          "description": "Capability or provider bindings this process runs.",
+          "items": {
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+            "type": "string"
+          },
+          "title": "Hosts",
+          "type": "array"
+        },
+        "derived": {
+          "description": "True when it exists because a hosted binding is selected (api), false when chosen.",
+          "title": "Derived",
+          "type": "boolean"
+        },
+        "health": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Health"
+        },
+        "smoke": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Smoke",
+          "type": "string"
+        },
+        "dev_service": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dev Service"
+        },
+        "dev_verb": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dev Verb"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "summary",
+        "stack",
+        "command",
+        "hosts",
+        "derived",
+        "smoke"
+      ],
+      "title": "Workload",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Everything template-core knows about the repos it makes.",
+  "properties": {
+    "interfaces": {
+      "items": {
+        "$ref": "#/$defs/Interface"
+      },
+      "title": "Interfaces",
+      "type": "array"
+    },
+    "core": {
+      "items": {
+        "$ref": "#/$defs/Core"
+      },
+      "title": "Core",
+      "type": "array"
+    },
+    "stacks": {
+      "items": {
+        "$ref": "#/$defs/Stack"
+      },
+      "title": "Stacks",
+      "type": "array"
+    },
+    "services": {
+      "items": {
+        "$ref": "#/$defs/Service"
+      },
+      "title": "Services",
+      "type": "array"
+    },
+    "capability_bindings": {
+      "items": {
+        "$ref": "#/$defs/CapabilityBinding"
+      },
+      "title": "Capability Bindings",
+      "type": "array"
+    },
+    "provider_bindings": {
+      "items": {
+        "$ref": "#/$defs/ProviderBinding"
+      },
+      "title": "Provider Bindings",
+      "type": "array"
+    },
+    "backends": {
+      "items": {
+        "$ref": "#/$defs/Backend"
+      },
+      "title": "Backends",
+      "type": "array"
+    },
+    "frontends": {
+      "items": {
+        "$ref": "#/$defs/Frontend"
+      },
+      "title": "Frontends",
+      "type": "array"
+    },
+    "package_kinds": {
+      "items": {
+        "$ref": "#/$defs/PackageKind"
+      },
+      "title": "Package Kinds",
+      "type": "array"
+    },
+    "artifacts": {
+      "items": {
+        "$ref": "#/$defs/Artifact"
+      },
+      "title": "Artifacts",
+      "type": "array"
+    },
+    "workloads": {
+      "items": {
+        "$ref": "#/$defs/Workload"
+      },
+      "title": "Workloads",
+      "type": "array"
+    },
+    "dev_services": {
+      "items": {
+        "$ref": "#/$defs/DevService"
+      },
+      "title": "Dev Services",
+      "type": "array"
+    },
+    "module_layers": {
+      "items": {
+        "$ref": "#/$defs/ModuleLayer"
+      },
+      "title": "Module Layers",
+      "type": "array"
+    },
+    "module_kinds": {
+      "items": {
+        "$ref": "#/$defs/ModuleKind"
+      },
+      "title": "Module Kinds",
+      "type": "array"
+    },
+    "module_flags": {
+      "items": {
+        "$ref": "#/$defs/ModuleFlag"
+      },
+      "title": "Module Flags",
+      "type": "array"
+    },
+    "examples": {
+      "items": {
+        "$ref": "#/$defs/Example"
+      },
+      "title": "Examples",
+      "type": "array"
+    },
+    "verbs": {
+      "items": {
+        "$ref": "#/$defs/Verb"
+      },
+      "title": "Verbs",
+      "type": "array"
+    },
+    "gates": {
+      "items": {
+        "$ref": "#/$defs/Gate"
+      },
+      "title": "Gates",
+      "type": "array"
+    },
+    "lifecycles": {
+      "items": {
+        "$ref": "#/$defs/Lifecycle"
+      },
+      "title": "Lifecycles",
+      "type": "array"
+    },
+    "lifecycle_workflows": {
+      "items": {
+        "$ref": "#/$defs/LifecycleWorkflow"
+      },
+      "title": "Lifecycle Workflows",
+      "type": "array"
+    },
+    "out_of_band": {
+      "items": {
+        "$ref": "#/$defs/OutOfBand"
+      },
+      "title": "Out Of Band",
+      "type": "array"
+    },
+    "skills": {
+      "items": {
+        "$ref": "#/$defs/Skill"
+      },
+      "title": "Skills",
+      "type": "array"
+    },
+    "profiles": {
+      "items": {
+        "$ref": "#/$defs/Profile"
+      },
+      "title": "Profiles",
+      "type": "array"
+    }
+  },
+  "required": [
+    "interfaces",
+    "core",
+    "stacks",
+    "services",
+    "capability_bindings",
+    "provider_bindings",
+    "backends",
+    "frontends",
+    "package_kinds",
+    "artifacts",
+    "workloads",
+    "dev_services",
+    "module_layers",
+    "module_kinds",
+    "module_flags",
+    "examples",
+    "verbs",
+    "gates",
+    "lifecycles",
+    "lifecycle_workflows",
+    "out_of_band",
+    "skills",
+    "profiles"
+  ],
+  "title": "TemplateModel",
+  "type": "object"
+}
