@@ -124,7 +124,7 @@ STACK = Stack(
     make_file="web/layer.mk",
     docs_page="docs/template/web.md",
     kinds=("web.app",),
-    module_kinds=("web.feature", "web.integration"),
+    module_kinds=("web.mod-feature", "web.mod-integration"),
     capabilities=(
         Capability(
             id="web.cap.web-app",
@@ -269,7 +269,7 @@ MODULE_LAYERS = (
 
 MODULE_KINDS = (
     ModuleKind(
-        id="web.feature",
+        id="web.mod-feature",
         title="feature",
         summary="A vertical slice: a page over the domain.",
         stack="web",
@@ -278,7 +278,7 @@ MODULE_KINDS = (
         serves=("web-app",),
     ),
     ModuleKind(
-        id="web.integration",
+        id="web.mod-integration",
         title="integration",
         summary="An adapter to an external system, shared by features.",
         stack="web",
@@ -294,7 +294,7 @@ EXAMPLES = (
         summary="A page that echoes through the API (or a fake without one).",
         stack="web",
         module="hello",
-        kind="web.feature",
+        kind="web.mod-feature",
         off="web-example-off",
     ),
 )

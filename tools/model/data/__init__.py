@@ -1,7 +1,9 @@
 """The real metadata: every interface, layer, binding and operation template-core has or plans."""
 
+from tools.model.abstract import Entity
 from tools.model.data import catalog, core, interfaces, planned, python, services, web
-from tools.model.model import TemplateModel
+from tools.model.data.parts import PARTS
+from tools.model.model import VIRTUAL, TemplateModel
 
 
 def build() -> TemplateModel:
@@ -11,7 +13,7 @@ def build() -> TemplateModel:
         The model, checked for unique ids, resolving references and exhaustive ports.
     """
     parts = (core, python, web, services, planned)
-    return TemplateModel(
+    model = TemplateModel(
         interfaces=interfaces.INTERFACES,
         core=(core.CORE,),
         stacks=tuple(p.STACK for p in (python, web)) + planned.STACKS,
@@ -36,3 +38,24 @@ def build() -> TemplateModel:
         skills=sum((p.SKILLS for p in parts), ()),
         profiles=catalog.PROFILES,
     )
+    return _with_parts(model)
+
+
+def _with_parts(model: TemplateModel) -> TemplateModel:
+    """Attach each entity's files from PARTS, refusing any owner the model doesn't have.
+
+    Returns:
+        A new model whose entities carry their parts.
+    """
+    known = {e.id for e in model.collection("*owners")}
+    unknown = sorted(set(PARTS) - known)
+    if unknown:
+        msg = f"PARTS names entities the model doesn't have: {unknown}"
+        raise ValueError(msg)
+    update: dict[str, tuple[Entity, ...]] = {}
+    for name in VIRTUAL["*owners"]:
+        items: tuple[Entity, ...] = getattr(model, name)
+        update[name] = tuple(
+            e.model_copy(update={"parts": PARTS[e.id]}) if e.id in PARTS else e for e in items
+        )
+    return model.model_copy(update=update)

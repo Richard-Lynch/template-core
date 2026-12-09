@@ -6,6 +6,7 @@
       "summary": "HTTP and JSON, described by a committed OpenAPI document.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "kind": "api",
       "directions": [
         "consume",
@@ -19,6 +20,7 @@
       "summary": "Tools for AI agents, described by committed tool schemas.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "kind": "api",
       "directions": [
         "consume",
@@ -32,6 +34,7 @@
       "summary": "A command a person or script runs.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "kind": "command",
       "directions": [
         "provide"
@@ -44,6 +47,7 @@
       "summary": "An app people use in a browser.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "kind": "client-app",
       "directions": [
         "provide"
@@ -56,6 +60,7 @@
       "summary": "A native app on iPhone and iPad.",
       "status": "planned",
       "issue": null,
+      "parts": [],
       "kind": "client-app",
       "directions": [
         "provide"
@@ -68,6 +73,7 @@
       "summary": "A native Android app.",
       "status": "planned",
       "issue": null,
+      "parts": [],
       "kind": "client-app",
       "directions": [
         "provide"
@@ -80,6 +86,7 @@
       "summary": "Versioned documentation people read in a browser.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "kind": "client-app",
       "directions": [
         "provide"
@@ -92,6 +99,7 @@
       "summary": "Relational data in Postgres.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "kind": "data",
       "directions": [
         "consume"
@@ -104,6 +112,7 @@
       "summary": "Files in the checkout's data/ area, queried with DuckDB and Polars.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "kind": "data",
       "directions": [
         "consume"
@@ -116,6 +125,7 @@
       "summary": "Files and blobs through the S3 API.",
       "status": "new",
       "issue": null,
+      "parts": [],
       "kind": "data",
       "directions": [
         "consume"
@@ -128,6 +138,7 @@
       "summary": "Work handed to a worker to run later.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "kind": "messaging",
       "directions": [
         "consume"
@@ -140,6 +151,7 @@
       "summary": "Work run on a timer.",
       "status": "new",
       "issue": null,
+      "parts": [],
       "kind": "messaging",
       "directions": [
         "consume"
@@ -152,6 +164,7 @@
       "summary": "Messages sent to people's inboxes.",
       "status": "planned",
       "issue": null,
+      "parts": [],
       "kind": "messaging",
       "directions": [
         "consume"
@@ -164,6 +177,7 @@
       "summary": "Charging people money.",
       "status": "planned",
       "issue": null,
+      "parts": [],
       "kind": "commerce",
       "directions": [
         "consume"
@@ -178,6 +192,208 @@
       "summary": "What every repo has: make, compose, CI, the devcontainer, docs and skills.",
       "status": "supported",
       "issue": null,
+      "parts": [
+        {
+          "path": "Makefile",
+          "ownership": "owned",
+          "purpose": "the composites and the make bridge's entry"
+        },
+        {
+          "path": "make/bridge.mk",
+          "ownership": "owned",
+          "purpose": "runs targets in the devcontainer from the host"
+        },
+        {
+          "path": "make/PURPOSE.md",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "project.mk",
+          "ownership": "seeded",
+          "purpose": "the project's own targets"
+        },
+        {
+          "path": "compose.yaml",
+          "ownership": "owned",
+          "purpose": "includes each layer's services.yaml"
+        },
+        {
+          "path": "tools/dev.py",
+          "ownership": "owned",
+          "purpose": "the host side: bootstrap, devcontainer, host dk"
+        },
+        {
+          "path": "tools/PURPOSE.md",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".devcontainer/Dockerfile",
+          "ownership": "owned",
+          "purpose": "the dev image, with dk pinned"
+        },
+        {
+          "path": ".devcontainer/devcontainer.json",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".devcontainer/devcontainer-lock.json",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".githooks/pre-commit",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".githooks/pre-push",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".github/CODEOWNERS",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".github/repo-settings.json",
+          "ownership": "owned",
+          "purpose": "settings, environments, Pages"
+        },
+        {
+          "path": ".github/rulesets/tags.json",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".claude/settings.json",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".claude/skills/template-clean/SKILL.md",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".claude/skills/template-docs/SKILL.md",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".claude/skills/template-friction/SKILL.md",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".claude/skills/template-stack/SKILL.md",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".claude/skills/template-update/SKILL.md",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".copier-answers.yml",
+          "ownership": "owned",
+          "purpose": "the answers"
+        },
+        {
+          "path": ".template/model.json",
+          "ownership": "owned",
+          "purpose": "the manifest (v3)"
+        },
+        {
+          "path": ".editorconfig",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".gitattributes",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".gitignore",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".hadolint.yaml",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".pre-commit-config.yaml",
+          "ownership": "owned",
+          "purpose": "the core's prek hooks"
+        },
+        {
+          "path": "renovate.json5",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "typos.base.toml",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "_typos.toml",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "zizmor.yml",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "README.md",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "AGENTS.md",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "CLAUDE.md",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "REPO.md",
+          "ownership": "seeded",
+          "purpose": "the repo map and its generated index"
+        },
+        {
+          "path": "docs/PURPOSE.md",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "docs/template/lifecycles.md",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "data/PURPOSE.md",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "logs/PURPOSE.md",
+          "ownership": "owned",
+          "purpose": ""
+        }
+      ],
       "directory": ".",
       "declaration": "layer.core.toml",
       "make_file": "Makefile",
@@ -236,6 +452,123 @@
       "summary": "Python with uv: apps, libraries and tools built from modules.",
       "status": "supported",
       "issue": null,
+      "parts": [
+        {
+          "path": "python/PURPOSE.md",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/README.md",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "python/pyproject.toml",
+          "ownership": "owned",
+          "purpose": "dependencies and tool settings"
+        },
+        {
+          "path": "python/uv.lock",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/.python-version",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/.gitignore",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/.pre-commit-config.yaml",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/.coveragerc.toml",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/ruff.base.toml",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/ruff.toml",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "python/pyrefly.base.toml",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/pyrefly.toml",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "python/pytest.toml",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/sgconfig.yml",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/astgrep/",
+          "ownership": "owned",
+          "purpose": "ast-grep rules and their tests"
+        },
+        {
+          "path": "python/src/<package>/__init__.py",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "python/src/<package>/py.typed",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/tests/__init__.py",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "python/tests/conftest.py",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "python/tests/live.py",
+          "ownership": "owned",
+          "purpose": "the live-test marker"
+        },
+        {
+          "path": "python/tests/test_live.py",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".github/workflows/python.yml",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".github/rulesets/ci-python.json",
+          "ownership": "owned",
+          "purpose": ""
+        }
+      ],
       "directory": "python/",
       "declaration": "python/layer.toml",
       "make_file": "python/layer.mk",
@@ -264,9 +597,9 @@
         "python.tool"
       ],
       "module_kinds": [
-        "python.feature",
-        "python.cli",
-        "python.integration"
+        "python.mod-feature",
+        "python.mod-cli",
+        "python.mod-integration"
       ],
       "capabilities": [
         {
@@ -275,6 +608,7 @@
           "summary": "Serve a REST API.",
           "status": "supported",
           "issue": null,
+          "parts": [],
           "interface": "rest",
           "kinds": [
             "python.app"
@@ -287,6 +621,7 @@
           "summary": "Serve MCP tools.",
           "status": "supported",
           "issue": null,
+          "parts": [],
           "interface": "mcp",
           "kinds": [
             "python.app"
@@ -299,6 +634,7 @@
           "summary": "Ship a command.",
           "status": "supported",
           "issue": null,
+          "parts": [],
           "interface": "cli",
           "kinds": [
             "python.app",
@@ -312,6 +648,7 @@
           "summary": "Publish a docs site.",
           "status": "supported",
           "issue": null,
+          "parts": [],
           "interface": "docs-site",
           "kinds": [],
           "binding": "python.docs-site"
@@ -324,6 +661,7 @@
           "summary": "Data in Postgres, with migrations.",
           "status": "supported",
           "issue": null,
+          "parts": [],
           "interface": "db",
           "kinds": [
             "python.app"
@@ -337,6 +675,7 @@
           "summary": "Enqueue and run jobs.",
           "status": "supported",
           "issue": null,
+          "parts": [],
           "interface": "queue",
           "kinds": [
             "python.app"
@@ -350,6 +689,7 @@
           "summary": "Run work on timers.",
           "status": "new",
           "issue": null,
+          "parts": [],
           "interface": "schedule",
           "kinds": [
             "python.app"
@@ -363,6 +703,7 @@
           "summary": "Store files in S3.",
           "status": "new",
           "issue": null,
+          "parts": [],
           "interface": "storage",
           "kinds": [
             "python.app"
@@ -376,6 +717,7 @@
           "summary": "Analyse local files.",
           "status": "supported",
           "issue": null,
+          "parts": [],
           "interface": "datasets",
           "kinds": [],
           "binding": "python.datasets",
@@ -387,6 +729,7 @@
           "summary": "Call another API through a client generated from its OpenAPI (open question).",
           "status": "planned",
           "issue": null,
+          "parts": [],
           "interface": "rest",
           "kinds": [],
           "binding": null,
@@ -398,6 +741,7 @@
           "summary": "Send email (v4).",
           "status": "planned",
           "issue": null,
+          "parts": [],
           "interface": "email",
           "kinds": [],
           "binding": null,
@@ -409,6 +753,7 @@
           "summary": "Take payments (v4).",
           "status": "planned",
           "issue": null,
+          "parts": [],
           "interface": "payments",
           "kinds": [],
           "binding": null,
@@ -433,6 +778,133 @@
       "summary": "A browser app in TypeScript with React and Vite, built from modules.",
       "status": "supported",
       "issue": null,
+      "parts": [
+        {
+          "path": "web/PURPOSE.md",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "web/README.md",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "web/package.json",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "web/pnpm-lock.yaml",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "web/pnpm-workspace.yaml",
+          "ownership": "owned",
+          "purpose": "pnpm settings and accepted advisories"
+        },
+        {
+          "path": "web/.gitignore",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "web/.pre-commit-config.yaml",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "web/.prettierrc.json",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "web/.prettierignore",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "web/eslint.base.js",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "web/eslint.config.js",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "web/tsconfig.base.json",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "web/tsconfig.json",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "web/vite.base.ts",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "web/vite.config.ts",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "web/services.yaml",
+          "ownership": "owned",
+          "purpose": "the web dev service (Vite)"
+        },
+        {
+          "path": "web/index.html",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "web/src/main.tsx",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "web/src/App.tsx",
+          "ownership": "seeded",
+          "purpose": "finds the modules"
+        },
+        {
+          "path": "web/src/App.test.tsx",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "web/src/common/",
+          "ownership": "owned",
+          "purpose": "the module contract, HTTP helper, errors"
+        },
+        {
+          "path": "web/src/test/setup.ts",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".github/workflows/web.yml",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".github/rulesets/ci-web.json",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".claude/skills/template-web/SKILL.md",
+          "ownership": "owned",
+          "purpose": ""
+        }
+      ],
       "directory": "web/",
       "declaration": "web/layer.toml",
       "make_file": "web/layer.mk",
@@ -457,8 +929,8 @@
         "web.app"
       ],
       "module_kinds": [
-        "web.feature",
-        "web.integration"
+        "web.mod-feature",
+        "web.mod-integration"
       ],
       "capabilities": [
         {
@@ -467,6 +939,7 @@
           "summary": "Serve a browser app.",
           "status": "supported",
           "issue": null,
+          "parts": [],
           "interface": "web-app",
           "kinds": [],
           "binding": "web.web-app"
@@ -479,6 +952,7 @@
           "summary": "Call this repo's or a vendor's API.",
           "status": "new",
           "issue": null,
+          "parts": [],
           "interface": "rest",
           "kinds": [],
           "binding": "web.rest",
@@ -490,6 +964,7 @@
           "summary": "Upload directly through presigned URLs (an idea for later).",
           "status": "planned",
           "issue": null,
+          "parts": [],
           "interface": "storage",
           "kinds": [],
           "binding": null,
@@ -501,6 +976,7 @@
           "summary": "A provider's checkout in the browser (v4).",
           "status": "planned",
           "issue": null,
+          "parts": [],
           "interface": "payments",
           "kinds": [],
           "binding": null,
@@ -533,6 +1009,7 @@
       "summary": "A iOS client: provides ios-app, relies on rest.",
       "status": "planned",
       "issue": null,
+      "parts": [],
       "directory": "ios/",
       "declaration": "ios/layer.toml",
       "make_file": "ios/layer.mk",
@@ -553,6 +1030,7 @@
           "summary": "A native iOS app.",
           "status": "planned",
           "issue": null,
+          "parts": [],
           "interface": "ios-app",
           "kinds": [],
           "binding": null
@@ -565,6 +1043,7 @@
           "summary": "A client generated from the committed OpenAPI.",
           "status": "planned",
           "issue": null,
+          "parts": [],
           "interface": "rest",
           "kinds": [],
           "binding": null,
@@ -599,6 +1078,7 @@
       "summary": "A Android client: provides android-app, relies on rest.",
       "status": "planned",
       "issue": null,
+      "parts": [],
       "directory": "android/",
       "declaration": "android/layer.toml",
       "make_file": "android/layer.mk",
@@ -619,6 +1099,7 @@
           "summary": "A native Android app.",
           "status": "planned",
           "issue": null,
+          "parts": [],
           "interface": "android-app",
           "kinds": [],
           "binding": null
@@ -631,6 +1112,7 @@
           "summary": "A client generated from the committed OpenAPI.",
           "status": "planned",
           "issue": null,
+          "parts": [],
           "interface": "rest",
           "kinds": [],
           "binding": null,
@@ -665,6 +1147,7 @@
       "summary": "Next.js with server rendering: pages, route handlers, server-side data (#39).",
       "status": "planned",
       "issue": 39,
+      "parts": [],
       "directory": "web-next/",
       "declaration": "web-next/layer.toml",
       "make_file": "web-next/layer.mk",
@@ -685,6 +1168,7 @@
           "summary": "Server-rendered pages.",
           "status": "planned",
           "issue": null,
+          "parts": [],
           "interface": "web-app",
           "kinds": [],
           "binding": null
@@ -695,6 +1179,7 @@
           "summary": "Route handlers.",
           "status": "planned",
           "issue": null,
+          "parts": [],
           "interface": "rest",
           "kinds": [],
           "binding": null
@@ -707,6 +1192,7 @@
           "summary": "A generated client.",
           "status": "planned",
           "issue": null,
+          "parts": [],
           "interface": "rest",
           "kinds": [],
           "binding": null,
@@ -718,6 +1204,7 @@
           "summary": "Server components query Postgres.",
           "status": "planned",
           "issue": null,
+          "parts": [],
           "interface": "db",
           "kinds": [],
           "binding": null,
@@ -729,6 +1216,7 @@
           "summary": "Server-side uploads.",
           "status": "planned",
           "issue": null,
+          "parts": [],
           "interface": "storage",
           "kinds": [],
           "binding": null,
@@ -740,6 +1228,7 @@
           "summary": "Server-side email.",
           "status": "planned",
           "issue": null,
+          "parts": [],
           "interface": "email",
           "kinds": [],
           "binding": null,
@@ -770,6 +1259,7 @@
       "summary": "Ansible roles for machine config (#45). Its ports are still to design.",
       "status": "planned",
       "issue": 45,
+      "parts": [],
       "directory": "ansible/",
       "declaration": "ansible/layer.toml",
       "make_file": "ansible/layer.mk",
@@ -817,6 +1307,28 @@
       "summary": "Postgres for the checkout; usable unbound by any tool, or bound by a stack.",
       "status": "supported",
       "issue": null,
+      "parts": [
+        {
+          "path": "db/PURPOSE.md",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "db/services.yaml",
+          "ownership": "owned",
+          "purpose": "Postgres, healthcheck, the pgdata volume"
+        },
+        {
+          "path": "db/.env.example",
+          "ownership": "owned",
+          "purpose": "DATABASE_URL for tools outside the devcontainer"
+        },
+        {
+          "path": "db/layer.mk",
+          "ownership": "owned",
+          "purpose": "db-shell, db-dump, db-restore (v3)"
+        }
+      ],
       "directory": "db/",
       "declaration": "db/layer.toml",
       "make_file": "db/layer.mk",
@@ -842,6 +1354,13 @@
       "summary": "FastAPI routes from each module's REST adapter, on the api workload.",
       "status": "supported",
       "issue": null,
+      "parts": [
+        {
+          "path": "python/contracts/openapi.json",
+          "ownership": "owned",
+          "purpose": "the committed contract (v3)"
+        }
+      ],
       "stack": "python",
       "interface": "rest",
       "adapter": "FastAPI",
@@ -866,6 +1385,18 @@
       "summary": "FastMCP tools from each module's MCP adapter, mounted on the api workload.",
       "status": "supported",
       "issue": null,
+      "parts": [
+        {
+          "path": ".mcp.json",
+          "ownership": "owned",
+          "purpose": "the dev MCP server for agents in this checkout"
+        },
+        {
+          "path": "python/contracts/mcp-tools.json",
+          "ownership": "owned",
+          "purpose": "the committed contract (v3)"
+        }
+      ],
       "stack": "python",
       "interface": "mcp",
       "adapter": "FastMCP",
@@ -886,6 +1417,18 @@
       "summary": "A Typer command from the cli modules; the entrypoint when nothing is served.",
       "status": "supported",
       "issue": null,
+      "parts": [
+        {
+          "path": "python/src/<package>/cli.py",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "python/tests/test_cli.py",
+          "ownership": "seeded",
+          "purpose": ""
+        }
+      ],
       "stack": "python",
       "interface": "cli",
       "adapter": "Typer",
@@ -907,6 +1450,23 @@
       "summary": "A versioned docs site built with Zensical and published to GitHub Pages.",
       "status": "supported",
       "issue": null,
+      "parts": [
+        {
+          "path": "python/zensical.toml",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/docs/index.md",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": ".github/workflows/docs.yml",
+          "ownership": "owned",
+          "purpose": ""
+        }
+      ],
       "stack": "python",
       "interface": "docs-site",
       "adapter": "Zensical + mike",
@@ -932,6 +1492,7 @@
       "summary": "A React app from the web modules' ui, served by nginx in prod.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "stack": "web",
       "interface": "web-app",
       "adapter": "React + Vite; nginx in prod",
@@ -957,6 +1518,43 @@
       "summary": "SQLAlchemy models and Alembic migrations; the database's migration runner.",
       "status": "supported",
       "issue": null,
+      "parts": [
+        {
+          "path": "python/src/<package>/migrations/env.py",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/src/<package>/migrations/reset.py",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/src/<package>/migrations/script.py.mako",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/src/<package>/migrations/versions/__init__.py",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/tests/test_migrations.py",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/db.mk",
+          "ownership": "owned",
+          "purpose": "the binding's targets (v3)"
+        },
+        {
+          "path": ".claude/skills/template-python-db/SKILL.md",
+          "ownership": "owned",
+          "purpose": "was template-db-migrations"
+        }
+      ],
       "stack": "python",
       "interface": "db",
       "adapter": "SQLAlchemy + Alembic (psycopg)",
@@ -987,6 +1585,28 @@
       "summary": "procrastinate: modules enqueue jobs; the worker runs them.",
       "status": "supported",
       "issue": null,
+      "parts": [
+        {
+          "path": "python/src/<package>/worker.py",
+          "ownership": "owned",
+          "purpose": "the procrastinate app and worker entry"
+        },
+        {
+          "path": "python/tests/test_worker.py",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/services.yaml",
+          "ownership": "owned",
+          "purpose": "the python-worker dev service"
+        },
+        {
+          "path": "python/queue.mk",
+          "ownership": "owned",
+          "purpose": "the binding's targets (v3)"
+        }
+      ],
       "stack": "python",
       "interface": "queue",
       "adapter": "procrastinate",
@@ -1009,6 +1629,7 @@
       "summary": "procrastinate periodic tasks on the worker (F2: queue-backed in v3).",
       "status": "new",
       "issue": null,
+      "parts": [],
       "stack": "python",
       "interface": "schedule",
       "adapter": "procrastinate periodic tasks",
@@ -1029,6 +1650,13 @@
       "summary": "An S3 client adapter, a fake for tests, MinIO in dev (F4).",
       "status": "new",
       "issue": null,
+      "parts": [
+        {
+          "path": "python/storage.mk",
+          "ownership": "owned",
+          "purpose": ""
+        }
+      ],
       "stack": "python",
       "interface": "storage",
       "adapter": "S3 client (boto3)",
@@ -1049,6 +1677,18 @@
       "summary": "Polars and DuckDB over files in data/ (the data option).",
       "status": "supported",
       "issue": null,
+      "parts": [
+        {
+          "path": "python/src/<package>/data.py",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "python/tests/test_data.py",
+          "ownership": "seeded",
+          "purpose": ""
+        }
+      ],
       "stack": "python",
       "interface": "datasets",
       "adapter": "Polars + DuckDB",
@@ -1069,6 +1709,18 @@
       "summary": "A typed client and zod schemas generated from a committed OpenAPI.",
       "status": "new",
       "issue": null,
+      "parts": [
+        {
+          "path": "web/src/api/",
+          "ownership": "owned",
+          "purpose": "the generated client and zod schemas (v3)"
+        },
+        {
+          "path": "web/contracts/",
+          "ownership": "owned",
+          "purpose": "a vendor's committed OpenAPI, for external"
+        }
+      ],
       "stack": "web",
       "interface": "rest",
       "adapter": "openapi-typescript + openapi-fetch + zod",
@@ -1095,6 +1747,7 @@
       "summary": "The db service's container in dev; a managed Postgres in prod.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "interface": "db",
       "kind": "service",
       "service": "db",
@@ -1108,6 +1761,7 @@
       "summary": "A managed Postgres (Neon, RDS) with no checkout container (v4).",
       "status": "planned",
       "issue": null,
+      "parts": [],
       "interface": "db",
       "kind": "hosted",
       "service": null,
@@ -1121,6 +1775,7 @@
       "summary": "procrastinate's tables in the db service's Postgres.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "interface": "queue",
       "kind": "service",
       "service": "db",
@@ -1134,6 +1789,7 @@
       "summary": "Periodic tasks in procrastinate, so on Postgres; standalone later (F2).",
       "status": "new",
       "issue": null,
+      "parts": [],
       "interface": "schedule",
       "kind": "service",
       "service": "db",
@@ -1147,6 +1803,7 @@
       "summary": "A hosted bucket in prod; MinIO in dev; a fake in tests.",
       "status": "new",
       "issue": null,
+      "parts": [],
       "interface": "storage",
       "kind": "hosted",
       "service": null,
@@ -1160,6 +1817,7 @@
       "summary": "Local files in the checkout, ignored by git.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "interface": "datasets",
       "kind": "local",
       "service": null,
@@ -1173,6 +1831,7 @@
       "summary": "web_api: own. The client is generated from python's committed OpenAPI.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "interface": "rest",
       "kind": "stack",
       "service": null,
@@ -1186,6 +1845,7 @@
       "summary": "web_api: external. Their OpenAPI is committed under web/contracts/.",
       "status": "new",
       "issue": null,
+      "parts": [],
       "interface": "rest",
       "kind": "external",
       "service": null,
@@ -1201,6 +1861,7 @@
       "summary": "Any program calling the REST API through its OpenAPI contract.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "interface": "rest",
       "kind": "external",
       "provider_binding": null
@@ -1211,6 +1872,7 @@
       "summary": "An MCP client such as Claude.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "interface": "mcp",
       "kind": "agent",
       "provider_binding": null
@@ -1221,6 +1883,7 @@
       "summary": "Reads the published docs in a browser.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "interface": "docs-site",
       "kind": "person",
       "provider_binding": null
@@ -1231,6 +1894,7 @@
       "summary": "Runs the command.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "interface": "cli",
       "kind": "person",
       "provider_binding": null
@@ -1241,6 +1905,7 @@
       "summary": "web's rest provider, generated from python's contract.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "interface": "rest",
       "kind": "stack",
       "provider_binding": "web.rest"
@@ -1251,6 +1916,7 @@
       "summary": "Uses the web app or reads the docs.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "interface": "web-app",
       "kind": "person",
       "provider_binding": null
@@ -1263,6 +1929,108 @@
       "summary": "Runs: one pinned Python, an image, workloads.",
       "status": "supported",
       "issue": null,
+      "parts": [
+        {
+          "path": "python/Dockerfile",
+          "ownership": "owned",
+          "purpose": "the prod image"
+        },
+        {
+          "path": "python/.dockerignore",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/src/<package>/main.py",
+          "ownership": "seeded",
+          "purpose": "the app: settings, logging, modules"
+        },
+        {
+          "path": "python/src/<package>/settings.py",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "python/src/<package>/registry.py",
+          "ownership": "seeded",
+          "purpose": "the module registry"
+        },
+        {
+          "path": "python/src/<package>/module.py",
+          "ownership": "owned",
+          "purpose": "the Module base class"
+        },
+        {
+          "path": "python/src/<package>/observability.py",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/src/<package>/outbound/",
+          "ownership": "owned",
+          "purpose": "shared HTTP client and errors"
+        },
+        {
+          "path": "python/src/<package>/modules/__init__.py",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "python/src/<package>/modules/common/",
+          "ownership": "seeded",
+          "purpose": "shared ports and adapters"
+        },
+        {
+          "path": "python/conftest.py",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/.importlinter",
+          "ownership": "owned",
+          "purpose": "the module layer contracts"
+        },
+        {
+          "path": "python/importlinter.base.ini",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/tests/test_app.py",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "python/tests/modules/__init__.py",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "python/tests/modules/common/",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "python/tests/outbound.py",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": "python/tests/test_outbound.py",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".claude/skills/template-module/SKILL.md",
+          "ownership": "owned",
+          "purpose": ""
+        },
+        {
+          "path": ".claude/skills/template-deps/SKILL.md",
+          "ownership": "owned",
+          "purpose": "folds into template-module in v3"
+        }
+      ],
       "stack": "python",
       "artifacts": [
         "python.image"
@@ -1275,6 +2043,18 @@
       "summary": "Installed by others: a Python version window and api-check.",
       "status": "supported",
       "issue": null,
+      "parts": [
+        {
+          "path": "python/CHANGELOG.md",
+          "ownership": "seeded",
+          "purpose": "its sections are the releases"
+        },
+        {
+          "path": "python/tests/test_version.py",
+          "ownership": "seeded",
+          "purpose": ""
+        }
+      ],
       "stack": "python",
       "artifacts": [
         "python.wheel"
@@ -1287,6 +2067,18 @@
       "summary": "A command installed with uv tool install (#68).",
       "status": "new",
       "issue": 68,
+      "parts": [
+        {
+          "path": "python/CHANGELOG.md",
+          "ownership": "seeded",
+          "purpose": ""
+        },
+        {
+          "path": "python/src/<package>/cli.py",
+          "ownership": "seeded",
+          "purpose": "the command"
+        }
+      ],
       "stack": "python",
       "artifacts": [
         "python.tool-release"
@@ -1299,6 +2091,7 @@
       "summary": "A browser app: a static bundle served by nginx.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "stack": "web",
       "artifacts": [
         "web.image"
@@ -1311,6 +2104,7 @@
       "summary": "A native iOS app.",
       "status": "planned",
       "issue": null,
+      "parts": [],
       "stack": "ios",
       "artifacts": [
         "ios.build"
@@ -1323,6 +2117,7 @@
       "summary": "A native Android app.",
       "status": "planned",
       "issue": null,
+      "parts": [],
       "stack": "android",
       "artifacts": [
         "android.build"
@@ -1335,6 +2130,7 @@
       "summary": "A server-rendered site.",
       "status": "planned",
       "issue": null,
+      "parts": [],
       "stack": "web-next",
       "artifacts": [
         "web-next.image"
@@ -1347,6 +2143,7 @@
       "summary": "A collection of roles.",
       "status": "planned",
       "issue": null,
+      "parts": [],
       "stack": "ansible",
       "artifacts": [
         "ansible.collection"
@@ -1361,6 +2158,7 @@
       "summary": "python/Dockerfile: one image, one command per workload.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "stack": "python",
       "build": "python-build-image",
       "publish": "python-publish",
@@ -1376,6 +2174,13 @@
       "summary": "The library's distributions.",
       "status": "supported",
       "issue": null,
+      "parts": [
+        {
+          "path": ".github/workflows/release.yml",
+          "ownership": "owned",
+          "purpose": "publishes to PyPI"
+        }
+      ],
       "stack": "python",
       "build": "python-build",
       "publish": null,
@@ -1388,6 +2193,7 @@
       "summary": "A tagged release installed with uv tool install.",
       "status": "new",
       "issue": null,
+      "parts": [],
       "stack": "python",
       "build": "python-build",
       "publish": null,
@@ -1400,6 +2206,18 @@
       "summary": "nginx serving web/dist with SPA fallback (#85).",
       "status": "new",
       "issue": null,
+      "parts": [
+        {
+          "path": "web/Dockerfile",
+          "ownership": "owned",
+          "purpose": "nginx (v3, #85)"
+        },
+        {
+          "path": "web/nginx.conf",
+          "ownership": "owned",
+          "purpose": ""
+        }
+      ],
       "stack": "web",
       "build": "web-build-image",
       "publish": "web-publish",
@@ -1414,6 +2232,7 @@
       "summary": "An app build.",
       "status": "planned",
       "issue": null,
+      "parts": [],
       "stack": "ios",
       "build": "ios-build",
       "publish": null,
@@ -1426,6 +2245,7 @@
       "summary": "An app bundle.",
       "status": "planned",
       "issue": null,
+      "parts": [],
       "stack": "android",
       "build": "android-build",
       "publish": null,
@@ -1438,6 +2258,7 @@
       "summary": "A Node server image.",
       "status": "planned",
       "issue": null,
+      "parts": [],
       "stack": "web-next",
       "build": "web-next-build",
       "publish": null,
@@ -1450,6 +2271,7 @@
       "summary": "An Ansible collection.",
       "status": "planned",
       "issue": null,
+      "parts": [],
       "stack": "ansible",
       "build": "ansible-build",
       "publish": null,
@@ -1464,6 +2286,7 @@
       "summary": "uvicorn serving REST and MCP.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "stack": "python",
       "command": "uvicorn <package>.main:app",
       "hosts": [
@@ -1482,6 +2305,7 @@
       "summary": "The procrastinate worker: queued jobs and schedules.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "stack": "python",
       "command": "procrastinate worker",
       "hosts": [
@@ -1500,6 +2324,7 @@
       "summary": "nginx serving the bundle; proxies /api only with web_api: own.",
       "status": "new",
       "issue": null,
+      "parts": [],
       "stack": "web",
       "command": "nginx",
       "hosts": [
@@ -1519,6 +2344,7 @@
       "summary": "The devcontainer every make target runs in.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "stack": "core",
       "compose_file": "compose.yaml",
       "image": ".devcontainer/Dockerfile",
@@ -1533,6 +2359,7 @@
       "summary": "The worker with reload, once setup has synced.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "stack": "python",
       "compose_file": "python/services.yaml",
       "image": "the dev image",
@@ -1544,6 +2371,7 @@
       "summary": "An S3 stand-in for the storage binding.",
       "status": "new",
       "issue": null,
+      "parts": [],
       "stack": "python",
       "compose_file": "python/services.yaml",
       "image": "minio/minio",
@@ -1557,6 +2385,7 @@
       "summary": "Vite with hot reload.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "stack": "web",
       "compose_file": "web/services.yaml",
       "image": "the dev image",
@@ -1568,6 +2397,7 @@
       "summary": "Postgres with a healthcheck.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "stack": "db",
       "compose_file": "db/services.yaml",
       "image": "postgres (pinned by digest)",
@@ -1583,6 +2413,7 @@
       "summary": "Entities and rules; imports nothing of the module's.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "stack": "python",
       "order": 1,
       "holds": "domain models and pure logic"
@@ -1593,6 +2424,7 @@
       "summary": "Interfaces the module's code calls.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "stack": "python",
       "order": 2,
       "holds": "protocols for each provider it uses"
@@ -1603,6 +2435,7 @@
       "summary": "Use cases built on the ports.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "stack": "python",
       "order": 3,
       "holds": "services and use cases"
@@ -1613,6 +2446,7 @@
       "summary": "Implementations: REST, MCP, CLI, db, jobs.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "stack": "python",
       "order": 4,
       "holds": "one adapter per capability served and provider used"
@@ -1623,6 +2457,7 @@
       "summary": "Types and pure logic.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "stack": "web",
       "order": 1,
       "holds": "domain types"
@@ -1633,6 +2468,7 @@
       "summary": "Interfaces the ui calls.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "stack": "web",
       "order": 2,
       "holds": "API ports"
@@ -1643,6 +2479,7 @@
       "summary": "The API client adapter and fakes.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "stack": "web",
       "order": 3,
       "holds": "adapters over the generated client"
@@ -1653,6 +2490,7 @@
       "summary": "React components and the module's page.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "stack": "web",
       "order": 4,
       "holds": "components"
@@ -1660,11 +2498,18 @@
   ],
   "module_kinds": [
     {
-      "id": "python.feature",
+      "id": "python.mod-feature",
       "title": "feature",
       "summary": "A vertical slice of the domain.",
       "status": "supported",
       "issue": null,
+      "parts": [
+        {
+          "path": "python/scaffold/feature/",
+          "ownership": "owned",
+          "purpose": "the module template"
+        }
+      ],
       "stack": "python",
       "layers": [
         "python.domain",
@@ -1688,11 +2533,18 @@
       ]
     },
     {
-      "id": "python.cli",
+      "id": "python.mod-cli",
       "title": "cli",
       "summary": "A command group (admin, ops, backfills).",
       "status": "supported",
       "issue": null,
+      "parts": [
+        {
+          "path": "python/scaffold/cli/",
+          "ownership": "owned",
+          "purpose": ""
+        }
+      ],
       "stack": "python",
       "layers": [
         "python.application",
@@ -1705,11 +2557,18 @@
       "flags": []
     },
     {
-      "id": "python.integration",
+      "id": "python.mod-integration",
       "title": "integration",
       "summary": "An adapter to an external system.",
       "status": "supported",
       "issue": null,
+      "parts": [
+        {
+          "path": "python/scaffold/integration/",
+          "ownership": "owned",
+          "purpose": ""
+        }
+      ],
       "stack": "python",
       "layers": [
         "python.ports",
@@ -1720,11 +2579,18 @@
       "flags": []
     },
     {
-      "id": "web.feature",
+      "id": "web.mod-feature",
       "title": "feature",
       "summary": "A vertical slice: a page over the domain.",
       "status": "supported",
       "issue": null,
+      "parts": [
+        {
+          "path": "web/scaffold/feature/",
+          "ownership": "owned",
+          "purpose": ""
+        }
+      ],
       "stack": "web",
       "layers": [
         "web.domain",
@@ -1742,11 +2608,12 @@
       "flags": []
     },
     {
-      "id": "web.integration",
+      "id": "web.mod-integration",
       "title": "integration",
       "summary": "An adapter to an external system, shared by features.",
       "status": "new",
       "issue": null,
+      "parts": [],
       "stack": "web",
       "layers": [
         "web.ports",
@@ -1764,6 +2631,7 @@
       "summary": "Give the module a db adapter and its models.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "stack": "python",
       "flag": "DB=1",
       "provider": "db"
@@ -1774,6 +2642,7 @@
       "summary": "Give the module a jobs adapter to enqueue with.",
       "status": "new",
       "issue": null,
+      "parts": [],
       "stack": "python",
       "flag": "QUEUE=1",
       "provider": "queue"
@@ -1784,6 +2653,7 @@
       "summary": "Give the module a storage adapter (name proposed).",
       "status": "new",
       "issue": null,
+      "parts": [],
       "stack": "python",
       "flag": "STORAGE=1",
       "provider": "storage"
@@ -1796,9 +2666,26 @@
       "summary": "Echo over every interface the app serves, and the db when it has one.",
       "status": "supported",
       "issue": null,
+      "parts": [
+        {
+          "path": "python/src/<package>/modules/hello/",
+          "ownership": "example",
+          "purpose": "domain, ports, application, adapters, MODULE.md"
+        },
+        {
+          "path": "python/tests/modules/hello/",
+          "ownership": "example",
+          "purpose": ""
+        },
+        {
+          "path": "python/src/<package>/migrations/versions/hello_0001_echoes.py",
+          "ownership": "example",
+          "purpose": "only with db"
+        }
+      ],
       "stack": "python",
       "module": "hello",
-      "kind": "python.feature",
+      "kind": "python.mod-feature",
       "off": "python-example-off"
     },
     {
@@ -1807,9 +2694,16 @@
       "summary": "A page that echoes through the API (or a fake without one).",
       "status": "supported",
       "issue": null,
+      "parts": [
+        {
+          "path": "web/src/modules/hello/",
+          "ownership": "example",
+          "purpose": "domain, ports, adapters, ui, tests"
+        }
+      ],
       "stack": "web",
       "module": "hello",
-      "kind": "web.feature",
+      "kind": "web.mod-feature",
       "off": "web-example-off"
     }
   ],
@@ -1820,6 +2714,7 @@
       "summary": "Install every layer's dependencies and the git hooks (postCreate).",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "core",
       "cls": "shared",
       "host": false,
@@ -1831,6 +2726,7 @@
       "summary": "The gate: everything CI checks, for the core and each layer.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "core",
       "cls": "shared",
       "host": false,
@@ -1842,6 +2738,7 @@
       "summary": "The core's gate: its lint, then gitleaks over every commit.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "core",
       "cls": "shared",
       "host": false,
@@ -1853,6 +2750,7 @@
       "summary": "Every prek hook over every file, then each layer's lint.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "core",
       "cls": "shared",
       "host": false,
@@ -1864,6 +2762,7 @@
       "summary": "Format and autofix every layer.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "core",
       "cls": "shared",
       "host": false,
@@ -1875,6 +2774,7 @@
       "summary": "Every layer's tests.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "core",
       "cls": "shared",
       "host": false,
@@ -1886,6 +2786,7 @@
       "summary": "Known vulnerabilities in every layer's locked dependencies.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "core",
       "cls": "shared",
       "host": false,
@@ -1897,6 +2798,7 @@
       "summary": "Upgrade every layer's dependencies inside the cooldown, then the gate.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "core",
       "cls": "shared",
       "host": false,
@@ -1908,6 +2810,7 @@
       "summary": "Rewrite REPO.md's index from every PURPOSE.md and MODULE.md.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "core",
       "cls": "shared",
       "host": false,
@@ -1919,6 +2822,7 @@
       "summary": "Fail if a newer template-core version exists.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "core",
       "cls": "shared",
       "host": false,
@@ -1930,6 +2834,7 @@
       "summary": "Take a template-core version (VERSION=...), then the gate.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "core",
       "cls": "shared",
       "host": false,
@@ -1941,6 +2846,7 @@
       "summary": "Re-apply the template with the stored answers.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "core",
       "cls": "shared",
       "host": false,
@@ -1952,6 +2858,7 @@
       "summary": "Whose is this path: owned, seeded, example or project.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "core",
       "cls": "shared",
       "host": false,
@@ -1963,6 +2870,7 @@
       "summary": "Add a stack and its seeds: STACK=python.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "core",
       "cls": "shared",
       "host": false,
@@ -1974,6 +2882,7 @@
       "summary": "Remove a stack's directory and wiring: STACK=python.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "core",
       "cls": "shared",
       "host": false,
@@ -1985,6 +2894,7 @@
       "summary": "Add a module of a kind to a stack: NAME=notes [KIND=] [STACK=].",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "core",
       "cls": "shared",
       "host": false,
@@ -1996,6 +2906,7 @@
       "summary": "Remove a module and its tests: NAME=notes.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "core",
       "cls": "shared",
       "host": false,
@@ -2007,6 +2918,7 @@
       "summary": "A fresh copy to a GitHub repo with green CI.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "core",
       "cls": "shared",
       "host": true,
@@ -2018,6 +2930,7 @@
       "summary": "Build and start this checkout's devcontainer.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "core",
       "cls": "shared",
       "host": true,
@@ -2029,6 +2942,7 @@
       "summary": "Stop this checkout's containers (volumes kept).",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "core",
       "cls": "shared",
       "host": true,
@@ -2040,6 +2954,7 @@
       "summary": "Remove everything this checkout made in Docker.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "core",
       "cls": "shared",
       "host": true,
@@ -2051,6 +2966,7 @@
       "summary": "Where the dev servers' ports are.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "core",
       "cls": "shared",
       "host": true,
@@ -2062,6 +2978,7 @@
       "summary": "Compare GitHub settings with .github/.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "core",
       "cls": "shared",
       "host": true,
@@ -2073,6 +2990,7 @@
       "summary": "Apply .github/ rulesets, settings, environments, Pages.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "core",
       "cls": "shared",
       "host": true,
@@ -2084,6 +3002,7 @@
       "summary": "Report a template problem on template-core.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "core",
       "cls": "shared",
       "host": true,
@@ -2095,6 +3014,7 @@
       "summary": "List targets.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "core",
       "cls": "shared",
       "host": false,
@@ -2106,6 +3026,7 @@
       "summary": "Check an entity against its base class: TYPE= NAME=.",
       "status": "new",
       "issue": null,
+      "parts": [],
       "owner": "core",
       "cls": "shared",
       "host": false,
@@ -2117,6 +3038,7 @@
       "summary": "Check the repo against its manifest.",
       "status": "new",
       "issue": null,
+      "parts": [],
       "owner": "core",
       "cls": "shared",
       "host": false,
@@ -2128,6 +3050,7 @@
       "summary": "In an update PR: derived files unchanged, settings converged.",
       "status": "new",
       "issue": null,
+      "parts": [],
       "owner": "core",
       "cls": "shared",
       "host": false,
@@ -2139,6 +3062,7 @@
       "summary": "Install dependencies; creates or refreshes python/uv.lock.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "python",
       "cls": "layer",
       "host": false,
@@ -2150,6 +3074,7 @@
       "summary": "The stack's gate (CI's python job).",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "python",
       "cls": "layer",
       "host": false,
@@ -2161,6 +3086,7 @@
       "summary": "prek hooks over python/, ast-grep rule tests, deptry.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "python",
       "cls": "layer",
       "host": false,
@@ -2172,6 +3098,7 @@
       "summary": "pyrefly.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "python",
       "cls": "layer",
       "host": false,
@@ -2183,6 +3110,7 @@
       "summary": "pytest with coverage.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "python",
       "cls": "layer",
       "host": false,
@@ -2194,6 +3122,7 @@
       "summary": "Format and autofix.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "python",
       "cls": "layer",
       "host": false,
@@ -2205,6 +3134,7 @@
       "summary": "Known vulnerabilities in the locked dependencies.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "python",
       "cls": "layer",
       "host": false,
@@ -2216,6 +3146,7 @@
       "summary": "Upgrade every dependency inside the cooldown.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "python",
       "cls": "layer",
       "host": false,
@@ -2227,6 +3158,7 @@
       "summary": "Add dependencies inside the cooldown: ARGS=httpx2.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "python",
       "cls": "layer",
       "host": false,
@@ -2238,6 +3170,7 @@
       "summary": "Only the live tests, against real services.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "python",
       "cls": "layer",
       "host": false,
@@ -2249,6 +3182,7 @@
       "summary": "Each module's declared and actual imports.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "python",
       "cls": "layer",
       "host": false,
@@ -2260,6 +3194,7 @@
       "summary": "Rewrite depends_on from the imports.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "python",
       "cls": "layer",
       "host": false,
@@ -2271,6 +3206,7 @@
       "summary": "Dev server with reload.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "python.api",
       "cls": "layer",
       "host": false,
@@ -2282,6 +3218,7 @@
       "summary": "Build the prod image, start it, probe it.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "python.image",
       "cls": "layer",
       "host": false,
@@ -2293,6 +3230,7 @@
       "summary": "Build the prod image.",
       "status": "new",
       "issue": null,
+      "parts": [],
       "owner": "python.image",
       "cls": "layer",
       "host": false,
@@ -2304,6 +3242,7 @@
       "summary": "Push the image to GHCR (#17).",
       "status": "new",
       "issue": null,
+      "parts": [],
       "owner": "python.image",
       "cls": "layer",
       "host": false,
@@ -2315,6 +3254,7 @@
       "summary": "Remove the hello example for good.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "python.hello",
       "cls": "layer",
       "host": false,
@@ -2326,6 +3266,7 @@
       "summary": "Defer a ping job; wait for the worker.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "python.worker",
       "cls": "layer",
       "host": false,
@@ -2337,6 +3278,7 @@
       "summary": "sdist and wheel into python/dist/.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "python.wheel",
       "cls": "layer",
       "host": false,
@@ -2348,6 +3290,7 @@
       "summary": "Tests on another Python: PYTHON=3.13.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "python.library",
       "cls": "layer",
       "host": false,
@@ -2359,6 +3302,7 @@
       "summary": "Fail on a breaking API change since the last tag.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "python.library",
       "cls": "layer",
       "host": false,
@@ -2370,6 +3314,7 @@
       "summary": "Print the PyPI publisher form, filled in; check the name.",
       "status": "new",
       "issue": null,
+      "parts": [],
       "owner": "python.wheel",
       "cls": "layer",
       "host": false,
@@ -2381,6 +3326,7 @@
       "summary": "Write the committed contracts (OpenAPI, MCP tools).",
       "status": "new",
       "issue": null,
+      "parts": [],
       "owner": "python.rest",
       "cls": "layer",
       "host": false,
@@ -2392,6 +3338,7 @@
       "summary": "Docs with live reload.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "python.docs-site",
       "cls": "layer",
       "host": false,
@@ -2403,6 +3350,7 @@
       "summary": "Build the site, strict.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "python.docs-site",
       "cls": "layer",
       "host": false,
@@ -2414,6 +3362,7 @@
       "summary": "Commit a version to gh-pages; CI pushes it.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "python.docs-site",
       "cls": "layer",
       "host": false,
@@ -2425,6 +3374,7 @@
       "summary": "Migrate this checkout's database to every head.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "python.db",
       "cls": "shared",
       "host": false,
@@ -2436,6 +3386,7 @@
       "summary": "Write a revision for the models' changes.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "python.db",
       "cls": "shared",
       "host": false,
@@ -2447,6 +3398,7 @@
       "summary": "Migrate down to REV.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "python.db",
       "cls": "shared",
       "host": false,
@@ -2458,6 +3410,7 @@
       "summary": "Empty the database, then migrate to every head.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "python.db",
       "cls": "shared",
       "host": false,
@@ -2469,6 +3422,7 @@
       "summary": "Install dependencies; creates or refreshes web/pnpm-lock.yaml.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "web",
       "cls": "layer",
       "host": false,
@@ -2480,6 +3434,7 @@
       "summary": "The stack's gate (CI's web jobs).",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "web",
       "cls": "layer",
       "host": false,
@@ -2491,6 +3446,7 @@
       "summary": "Prettier and ESLint with the module layers.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "web",
       "cls": "layer",
       "host": false,
@@ -2502,6 +3458,7 @@
       "summary": "tsc.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "web",
       "cls": "layer",
       "host": false,
@@ -2513,6 +3470,7 @@
       "summary": "Vitest with coverage.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "web",
       "cls": "layer",
       "host": false,
@@ -2524,6 +3482,7 @@
       "summary": "Format and autofix.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "web",
       "cls": "layer",
       "host": false,
@@ -2535,6 +3494,7 @@
       "summary": "Known vulnerabilities in every locked dependency.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "web",
       "cls": "layer",
       "host": false,
@@ -2546,6 +3506,7 @@
       "summary": "Upgrade every dependency inside its range and the cooldown.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "web",
       "cls": "layer",
       "host": false,
@@ -2557,6 +3518,7 @@
       "summary": "Add dependencies inside the cooldown, exact versions.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "web",
       "cls": "layer",
       "host": false,
@@ -2568,6 +3530,7 @@
       "summary": "The production bundle into web/dist/.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "web.web-app",
       "cls": "layer",
       "host": false,
@@ -2579,6 +3542,7 @@
       "summary": "Only the live tests, against a real API.",
       "status": "new",
       "issue": null,
+      "parts": [],
       "owner": "web",
       "cls": "layer",
       "host": false,
@@ -2590,6 +3554,7 @@
       "summary": "Remove the hello example for good.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "web.hello",
       "cls": "layer",
       "host": false,
@@ -2601,6 +3566,7 @@
       "summary": "Build the nginx image serving web/dist.",
       "status": "new",
       "issue": null,
+      "parts": [],
       "owner": "web.image",
       "cls": "layer",
       "host": false,
@@ -2612,6 +3578,7 @@
       "summary": "Run the image; check / and a deep link.",
       "status": "new",
       "issue": null,
+      "parts": [],
       "owner": "web.image",
       "cls": "layer",
       "host": false,
@@ -2623,6 +3590,7 @@
       "summary": "Push the image to GHCR.",
       "status": "new",
       "issue": null,
+      "parts": [],
       "owner": "web.image",
       "cls": "layer",
       "host": false,
@@ -2634,6 +3602,7 @@
       "summary": "Regenerate the API client and zod schemas.",
       "status": "new",
       "issue": null,
+      "parts": [],
       "owner": "web.rest",
       "cls": "layer",
       "host": false,
@@ -2645,6 +3614,7 @@
       "summary": "A psql shell on this checkout's database.",
       "status": "new",
       "issue": null,
+      "parts": [],
       "owner": "db",
       "cls": "layer",
       "host": false,
@@ -2656,6 +3626,7 @@
       "summary": "Dump the database to a file: FILE=...",
       "status": "new",
       "issue": null,
+      "parts": [],
       "owner": "db",
       "cls": "layer",
       "host": false,
@@ -2667,6 +3638,7 @@
       "summary": "Restore the database from a file: FILE=...",
       "status": "new",
       "issue": null,
+      "parts": [],
       "owner": "db",
       "cls": "layer",
       "host": false,
@@ -2678,6 +3650,7 @@
       "summary": "Build the ios artifact (planned).",
       "status": "planned",
       "issue": null,
+      "parts": [],
       "owner": "ios",
       "cls": "layer",
       "host": false,
@@ -2689,6 +3662,7 @@
       "summary": "Build the android artifact (planned).",
       "status": "planned",
       "issue": null,
+      "parts": [],
       "owner": "android",
       "cls": "layer",
       "host": false,
@@ -2700,6 +3674,7 @@
       "summary": "Build the web-next artifact (planned).",
       "status": "planned",
       "issue": null,
+      "parts": [],
       "owner": "web-next",
       "cls": "layer",
       "host": false,
@@ -2711,6 +3686,7 @@
       "summary": "Build the ansible artifact (planned).",
       "status": "planned",
       "issue": null,
+      "parts": [],
       "owner": "ansible",
       "cls": "layer",
       "host": false,
@@ -2724,6 +3700,7 @@
       "summary": "The core's checks: lint and secrets over every commit.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "layer": "core",
       "caller": ".github/workflows/core.yml",
       "workflow": "workflows/.github/workflows/core.yml",
@@ -2738,6 +3715,7 @@
       "summary": "The python stack's checks.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "layer": "python",
       "caller": ".github/workflows/python.yml",
       "workflow": "workflows/.github/workflows/python.yml",
@@ -2753,6 +3731,7 @@
       "summary": "The web stack's checks, one job per target.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "layer": "web",
       "caller": ".github/workflows/web.yml",
       "workflow": "workflows/.github/workflows/web.yml",
@@ -2773,6 +3752,7 @@
       "summary": "Copy the template and take it to a GitHub repo with green CI.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "number": "L1",
       "owner": "core",
       "type": "scripted",
@@ -2791,6 +3771,7 @@
       "summary": "Add a stack to an existing repo.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "number": "L3",
       "owner": "core",
       "type": "scripted",
@@ -2808,6 +3789,7 @@
       "summary": "Remove a stack and its wiring.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "number": "L9b",
       "owner": "core",
       "type": "scripted",
@@ -2825,6 +3807,7 @@
       "summary": "Move to a newer template-core version; CI proves nothing is left to do.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "number": "L4",
       "owner": "core",
       "type": "scripted",
@@ -2844,6 +3827,7 @@
       "summary": "Add a module, with a half in each stack that has its kind.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "number": "L2",
       "owner": "core",
       "type": "scripted",
@@ -2860,6 +3844,7 @@
       "summary": "Remove a module and every half.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "number": "L9a",
       "owner": "core",
       "type": "scripted",
@@ -2876,6 +3861,7 @@
       "summary": "Remove what this checkout made in Docker.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "number": "L9d",
       "owner": "core",
       "type": "scripted",
@@ -2892,6 +3878,7 @@
       "summary": "REPO.md, PURPOSE.md and MODULE.md valid, the index fresh.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "number": "L12",
       "owner": "core",
       "type": "scripted",
@@ -2908,6 +3895,7 @@
       "summary": "Report a problem that comes from the template.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "number": "L14",
       "owner": "core",
       "type": "scripted",
@@ -2925,6 +3913,7 @@
       "summary": "Upgrade every layer's dependencies inside the cooldown.",
       "status": "new",
       "issue": null,
+      "parts": [],
       "number": "new",
       "owner": "core",
       "type": "scripted",
@@ -2941,6 +3930,7 @@
       "summary": "Start the devcontainer and dev servers, find their URLs.",
       "status": "new",
       "issue": null,
+      "parts": [],
       "number": "new",
       "owner": "core",
       "type": "scripted",
@@ -2959,6 +3949,7 @@
       "summary": "Change a selection after creation (a capability, provider or kind).",
       "status": "new",
       "issue": null,
+      "parts": [],
       "number": "new",
       "owner": "core",
       "type": "scripted",
@@ -2975,6 +3966,7 @@
       "summary": "Remove the hello example for good.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "number": "L9c",
       "owner": "python.hello",
       "type": "scripted",
@@ -2991,6 +3983,7 @@
       "summary": "Keep each module's depends_on true to its imports.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "number": "L11",
       "owner": "python",
       "type": "scripted",
@@ -3008,6 +4001,7 @@
       "summary": "Write, apply, undo or reset migrations.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "number": "L13",
       "owner": "python.db",
       "type": "scripted",
@@ -3027,6 +4021,7 @@
       "summary": "Run and check the worker locally.",
       "status": "new",
       "issue": null,
+      "parts": [],
       "number": "new",
       "owner": "python.worker",
       "type": "scripted",
@@ -3043,6 +4038,7 @@
       "summary": "Bump the version and CHANGELOG; CI publishes to TestPyPI and PyPI.",
       "status": "new",
       "issue": null,
+      "parts": [],
       "number": "new",
       "owner": "python.wheel",
       "type": "scripted",
@@ -3062,6 +4058,7 @@
       "summary": "Deploy a versioned docs site.",
       "status": "new",
       "issue": null,
+      "parts": [],
       "number": "new",
       "owner": "python.docs-site",
       "type": "scripted",
@@ -3081,6 +4078,7 @@
       "summary": "Build, smoke and push the nginx image.",
       "status": "new",
       "issue": null,
+      "parts": [],
       "number": "new",
       "owner": "web.image",
       "type": "scripted",
@@ -3099,6 +4097,7 @@
       "summary": "Dump and restore this checkout's database.",
       "status": "new",
       "issue": null,
+      "parts": [],
       "number": "new",
       "owner": "db",
       "type": "scripted",
@@ -3118,6 +4117,7 @@
       "summary": "Opens an issue when a newer template is out.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "file": ".github/workflows/drift.yml",
       "lifecycle": "take-release"
     },
@@ -3127,6 +4127,7 @@
       "summary": "Publishes a library on a merged version bump.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "file": ".github/workflows/release.yml",
       "lifecycle": "release-library"
     },
@@ -3136,6 +4137,7 @@
       "summary": "Pushes the docs site.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "file": ".github/workflows/docs.yml",
       "lifecycle": "publish-docs"
     }
@@ -3147,6 +4149,7 @@
       "summary": "Renovate needs the GitHub app on the repo to open update PRs.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "where": "https://github.com/apps/renovate",
       "values": [
         "the repo"
@@ -3159,6 +4162,7 @@
       "summary": "Lets CI apply rulesets and settings on merge (F5); a GitHub App or scoped token.",
       "status": "new",
       "issue": null,
+      "parts": [],
       "where": "GitHub: Settings > Developer settings",
       "values": [
         "Administration: read and write",
@@ -3172,6 +4176,7 @@
       "summary": "Add pending publishers on PyPI and TestPyPI before the first release.",
       "status": "new",
       "issue": null,
+      "parts": [],
       "where": "https://pypi.org/manage/account/publishing/ and test.pypi.org",
       "values": [
         "owner Richard-Lynch",
@@ -3187,6 +4192,7 @@
       "summary": "Point GitHub Pages at the gh-pages branch.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "where": "GitHub: Settings > Pages",
       "values": [
         "branch gh-pages"
@@ -3201,6 +4207,7 @@
       "summary": "Add or remove a stack.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "core"
     },
     {
@@ -3209,6 +4216,7 @@
       "summary": "Take a template release or change an answer.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "core"
     },
     {
@@ -3217,6 +4225,7 @@
       "summary": "Add or remove modules, and their dependencies (module-deps).",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "core"
     },
     {
@@ -3225,6 +4234,7 @@
       "summary": "Clean up Docker.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "core"
     },
     {
@@ -3233,6 +4243,7 @@
       "summary": "Keep the docs valid.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "core"
     },
     {
@@ -3241,6 +4252,7 @@
       "summary": "Report template problems.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "core"
     },
     {
@@ -3249,6 +4261,7 @@
       "summary": "Work on the python stack: verbs, releases, docs.",
       "status": "new",
       "issue": null,
+      "parts": [],
       "owner": "python"
     },
     {
@@ -3257,6 +4270,7 @@
       "summary": "Migrations (renamed from template-db-migrations).",
       "status": "new",
       "issue": null,
+      "parts": [],
       "owner": "python.db"
     },
     {
@@ -3265,6 +4279,7 @@
       "summary": "Jobs, the worker and schedules.",
       "status": "new",
       "issue": null,
+      "parts": [],
       "owner": "python.queue"
     },
     {
@@ -3273,6 +4288,7 @@
       "summary": "Storage: the adapter, fake and MinIO.",
       "status": "new",
       "issue": null,
+      "parts": [],
       "owner": "python.storage"
     },
     {
@@ -3281,6 +4297,7 @@
       "summary": "Work on the web stack.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "owner": "web"
     }
   ],
@@ -3291,6 +4308,7 @@
       "summary": "A repo of config or docs.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "purpose": "A repo of config or docs.",
       "differs": "No stack: only the core.",
       "real_repo": "config-renovate",
@@ -3307,6 +4325,7 @@
       "summary": "A client library others install from PyPI.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "purpose": "A client library others install from PyPI.",
       "differs": "Installed, not run.",
       "real_repo": "devkit-core (until #68)",
@@ -3330,6 +4349,7 @@
       "summary": "A library with a versioned docs site.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "purpose": "A library with a versioned docs site.",
       "differs": "library + the docs-site capability.",
       "real_repo": "agent-sessions",
@@ -3355,6 +4375,7 @@
       "summary": "A library whose tests use a real Postgres.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "purpose": "A library whose tests use a real Postgres.",
       "differs": "library beside an unbound db.",
       "real_repo": null,
@@ -3380,6 +4401,7 @@
       "summary": "A command installed with uv tool install.",
       "status": "new",
       "issue": null,
+      "parts": [],
       "purpose": "A command installed with uv tool install.",
       "differs": "Installed, ships a command, released by tag (#68).",
       "real_repo": null,
@@ -3405,6 +4427,7 @@
       "summary": "An app shell with nothing served yet.",
       "status": "new",
       "issue": null,
+      "parts": [],
       "purpose": "An app shell with nothing served yet.",
       "differs": "Allowed (2.3): no special rule.",
       "real_repo": null,
@@ -3428,6 +4451,7 @@
       "summary": "A local command over the app's modules.",
       "status": "new",
       "issue": null,
+      "parts": [],
       "purpose": "A local command over the app's modules.",
       "differs": "An app whose only capability is cli.",
       "real_repo": null,
@@ -3453,6 +4477,7 @@
       "summary": "An internal HTTP API.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "purpose": "An internal HTTP API.",
       "differs": "rest only; api is derived.",
       "real_repo": null,
@@ -3478,6 +4503,7 @@
       "summary": "An MCP server for agents.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "purpose": "An MCP server for agents.",
       "differs": "mcp only.",
       "real_repo": null,
@@ -3503,6 +4529,7 @@
       "summary": "One service for people and agents.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "purpose": "One service for people and agents.",
       "differs": "rest and mcp.",
       "real_repo": null,
@@ -3529,6 +4556,7 @@
       "summary": "Analytics over local files.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "purpose": "Analytics over local files.",
       "differs": "app-default + datasets.",
       "real_repo": null,
@@ -3557,6 +4585,7 @@
       "summary": "A service with data in Postgres.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "purpose": "A service with data in Postgres.",
       "differs": "python relies on db: the runner.",
       "real_repo": null,
@@ -3584,6 +4613,7 @@
       "summary": "An app that stores files in S3.",
       "status": "new",
       "issue": null,
+      "parts": [],
       "purpose": "An app that stores files in S3.",
       "differs": "The first hosted backend (F4).",
       "real_repo": null,
@@ -3611,6 +4641,7 @@
       "summary": "A service with background jobs.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "purpose": "A service with background jobs.",
       "differs": "API plus worker on the queue.",
       "real_repo": null,
@@ -3641,6 +4672,7 @@
       "summary": "An API that enqueues for another repo's worker.",
       "status": "new",
       "issue": null,
+      "parts": [],
       "purpose": "An API that enqueues for another repo's worker.",
       "differs": "queue without a worker.",
       "real_repo": null,
@@ -3669,6 +4701,7 @@
       "summary": "A background processor with no API.",
       "status": "new",
       "issue": null,
+      "parts": [],
       "purpose": "A background processor with no API.",
       "differs": "worker without api.",
       "real_repo": null,
@@ -3697,6 +4730,7 @@
       "summary": "A scheduled sync with no API.",
       "status": "new",
       "issue": null,
+      "parts": [],
       "purpose": "A scheduled sync with no API.",
       "differs": "schedules on the queue (F2).",
       "real_repo": null,
@@ -3726,6 +4760,7 @@
       "summary": "A Postgres for any tool.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "purpose": "A Postgres for any tool.",
       "differs": "db unbound: verbs, docs, DATABASE_URL.",
       "real_repo": null,
@@ -3744,6 +4779,7 @@
       "summary": "A frontend on a vendor's API.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "purpose": "A frontend on a vendor's API.",
       "differs": "web relies on rest from a vendor.",
       "real_repo": null,
@@ -3771,6 +4807,7 @@
       "summary": "A site with no API.",
       "status": "new",
       "issue": null,
+      "parts": [],
       "purpose": "A site with no API.",
       "differs": "web with no provider.",
       "real_repo": null,
@@ -3796,6 +4833,7 @@
       "summary": "A frontend beside a Postgres other tools use.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "purpose": "A frontend beside a Postgres other tools use.",
       "differs": "spa + an unbound db.",
       "real_repo": null,
@@ -3823,6 +4861,7 @@
       "summary": "A UI over its own API.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "purpose": "A UI over its own API.",
       "differs": "web's rest backed by python's rest.",
       "real_repo": null,
@@ -3858,6 +4897,7 @@
       "summary": "A card-game engine with an API, MCP, a CLI and a UI.",
       "status": "supported",
       "issue": null,
+      "parts": [],
       "purpose": "A card-game engine with an API, MCP, a CLI and a UI.",
       "differs": "Everything at once.",
       "real_repo": "app-any-deck",
@@ -3898,6 +4938,7 @@
       "summary": "A UI on a vendor's API, agents on your MCP tools.",
       "status": "new",
       "issue": null,
+      "parts": [],
       "purpose": "A UI on a vendor's API, agents on your MCP tools.",
       "differs": "Both stacks, wired to different APIs.",
       "real_repo": null,
@@ -3933,6 +4974,7 @@
       "summary": "A native iOS app.",
       "status": "planned",
       "issue": null,
+      "parts": [],
       "purpose": "A native iOS app.",
       "differs": "A second client stack.",
       "real_repo": null,
@@ -3958,6 +5000,7 @@
       "summary": "An Android app.",
       "status": "planned",
       "issue": null,
+      "parts": [],
       "purpose": "An Android app.",
       "differs": "A client stack like iOS.",
       "real_repo": null,
@@ -3983,6 +5026,7 @@
       "summary": "A server-rendered Next.js site.",
       "status": "planned",
       "issue": null,
+      "parts": [],
       "purpose": "A server-rendered Next.js site.",
       "differs": "Server rendering (#39).",
       "real_repo": null,
@@ -4008,6 +5052,7 @@
       "summary": "Ansible roles for machine config.",
       "status": "planned",
       "issue": null,
+      "parts": [],
       "purpose": "Ansible roles for machine config.",
       "differs": "Roles, not an app (#45).",
       "real_repo": null,

@@ -34,7 +34,16 @@ def test_a_setup_resolves_to_its_layers_bindings_and_runtime() -> None:
     assert m.layers == ("core", "python", "web", "db")  # db implied by the chosen backend
     assert set(m.capability_bindings) == {"python.rest", "python.mcp", "python.cli", "web.web-app"}
     assert set(m.workloads) == {"python.api", "web.static"}  # api derived from rest and mcp
-    assert "python/contracts/openapi.json" in m.paths
+    assert "python/contracts/openapi.json" in {p.path for p in m.paths}
+
+
+def test_a_library_gets_its_real_files_with_their_ownership() -> None:
+    library = next(p for p in MODEL.profiles if p.id == "library")
+    paths = {p.path: (p.ownership, p.owner) for p in resolve(MODEL, library).paths}
+    assert paths["python/pyproject.toml"] == ("owned", "python")
+    assert paths["python/CHANGELOG.md"] == ("seeded", "python.library")
+    assert paths[".github/workflows/release.yml"] == ("owned", "python.wheel")
+    assert "python/Dockerfile" not in paths  # an app's, not a library's
 
 
 def test_a_choice_the_stack_cannot_make_is_a_problem() -> None:

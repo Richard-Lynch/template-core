@@ -83,17 +83,294 @@
     "update-check"
   ],
   "paths": [
-    ".",
-    ".github/workflows/core.yml",
-    ".github/workflows/drift.yml",
-    "Makefile",
-    "compose.yaml",
-    "docs/template/core.md",
-    "docs/template/web-next.md",
-    "layer.core.toml",
-    "web-next/",
-    "web-next/layer.mk",
-    "web-next/layer.toml"
+    {
+      "path": ".claude/settings.json",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".claude/skills/template-clean/SKILL.md",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".claude/skills/template-docs/SKILL.md",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".claude/skills/template-friction/SKILL.md",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".claude/skills/template-stack/SKILL.md",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".claude/skills/template-update/SKILL.md",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".copier-answers.yml",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": "the answers"
+    },
+    {
+      "path": ".devcontainer/Dockerfile",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": "the dev image, with dk pinned"
+    },
+    {
+      "path": ".devcontainer/devcontainer-lock.json",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".devcontainer/devcontainer.json",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".editorconfig",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".gitattributes",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".githooks/pre-commit",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".githooks/pre-push",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".github/CODEOWNERS",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".github/repo-settings.json",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": "settings, environments, Pages"
+    },
+    {
+      "path": ".github/rulesets/tags.json",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".github/workflows/core.yml",
+      "ownership": "owned",
+      "owner": "declared",
+      "purpose": ""
+    },
+    {
+      "path": ".github/workflows/drift.yml",
+      "ownership": "owned",
+      "owner": "declared",
+      "purpose": ""
+    },
+    {
+      "path": ".gitignore",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".hadolint.yaml",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": ".pre-commit-config.yaml",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": "the core's prek hooks"
+    },
+    {
+      "path": ".template/model.json",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": "the manifest (v3)"
+    },
+    {
+      "path": "AGENTS.md",
+      "ownership": "seeded",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "CLAUDE.md",
+      "ownership": "seeded",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "Makefile",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": "the composites and the make bridge's entry"
+    },
+    {
+      "path": "README.md",
+      "ownership": "seeded",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "REPO.md",
+      "ownership": "seeded",
+      "owner": "core",
+      "purpose": "the repo map and its generated index"
+    },
+    {
+      "path": "_typos.toml",
+      "ownership": "seeded",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "compose.yaml",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": "includes each layer's services.yaml"
+    },
+    {
+      "path": "data/PURPOSE.md",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "docs/PURPOSE.md",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "docs/template/core.md",
+      "ownership": "owned",
+      "owner": "declared",
+      "purpose": ""
+    },
+    {
+      "path": "docs/template/lifecycles.md",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "docs/template/web-next.md",
+      "ownership": "owned",
+      "owner": "declared",
+      "purpose": ""
+    },
+    {
+      "path": "layer.core.toml",
+      "ownership": "owned",
+      "owner": "declared",
+      "purpose": ""
+    },
+    {
+      "path": "logs/PURPOSE.md",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "make/PURPOSE.md",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "make/bridge.mk",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": "runs targets in the devcontainer from the host"
+    },
+    {
+      "path": "project.mk",
+      "ownership": "seeded",
+      "owner": "core",
+      "purpose": "the project's own targets"
+    },
+    {
+      "path": "renovate.json5",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "tools/PURPOSE.md",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "tools/dev.py",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": "the host side: bootstrap, devcontainer, host dk"
+    },
+    {
+      "path": "typos.base.toml",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    },
+    {
+      "path": "web-next/",
+      "ownership": "owned",
+      "owner": "declared",
+      "purpose": ""
+    },
+    {
+      "path": "web-next/layer.mk",
+      "ownership": "owned",
+      "owner": "declared",
+      "purpose": ""
+    },
+    {
+      "path": "web-next/layer.toml",
+      "ownership": "owned",
+      "owner": "declared",
+      "purpose": ""
+    },
+    {
+      "path": "zizmor.yml",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": ""
+    }
   ],
   "problems": [],
   "notes": [

@@ -33,6 +33,7 @@ VIRTUAL = {
         "artifacts",
         "workloads",
         "examples",
+        "module_kinds",
     ),
 }
 
@@ -98,6 +99,12 @@ class TemplateModel(BaseModel):
         return self
 
     def _unique(self) -> Iterator[str]:
+        for group, names in VIRTUAL.items():
+            owner: dict[str, str] = {}
+            for name in names:
+                for e in getattr(self, name):
+                    if owner.setdefault(e.id, name) != name:
+                        yield f"{group}: id {e.id} is used by both {owner[e.id]} and {name}"
         for name in type(self).model_fields:
             seen: set[str] = set()
             for e in getattr(self, name):
