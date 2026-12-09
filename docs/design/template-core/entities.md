@@ -652,3 +652,34 @@ These came from reviewing the v3 matrix page (artifact QWM4FNFwo5czDCNSEGcxu5), 
   - Should python get a uses-binding for other teams' REST APIs, generating a client from a committed OpenAPI as web does? Today python calls other APIs from `integration` modules.
   - Is SSR a `web_serving: ssr` value of web, or the separate web-next stack (#39)?
   - Should there be one stable required check per repo, so renaming a job never blocks a PR (from the F5 discussion)?
+
+## 16. The model as code (owner's restructure, 2026-12-09)
+
+The owner restructured the types, and the model is now typed code: `tools/model/` (pydantic). `make model` exports it to `docs/design/template-core/model/`:
+- `model.json`: every entity;
+- `model.schema.json`: the model's JSON Schema;
+- `types.json`: every class, abstract or concrete, with its fields and base-class rules;
+- `manifests/<setup>.json`: each example setup resolved into the repo it describes.
+
+`tests/test_model.py` keeps the model whole and the export current. Browse it in the model explorer (artifact YPXEUMLRQc4yraCBGf4erg).
+
+**The structure:**
+- **Layers:** core (provided by the infra) and stacks. A stack is an independent directory with one language and toolchain, its own verbs, a gate and lifecycles. Services (db) remain a layer type for checkout infrastructure; this is an open question below.
+- **Interfaces:** one class for every contract a stack can provide or consume. This includes client apps (web-app, ios-app, android-app, docs-site) and data and messaging contracts (db, storage, queue, schedule, datasets, email, payments).
+- **Ports:** a stack declares capabilities (interfaces it can provide: inbound ports) and providers (interfaces it can rely on: outbound ports). Every other interface is declared n/a with a reason, per direction, and the model refuses to build otherwise.
+- **Bindings:** a capability binding is the adapter that offers an interface (FastAPI for rest). A provider binding is the adapter that relies on one (SQLAlchemy and Alembic for db).
+- **Dependencies of bindings:**
+  - A provider binding lists its **backends**: a service, hosted, another stack's capability (web's rest backed by python's rest), external, or local.
+  - A capability binding lists its **frontends**: another stack's provider, an agent, a person, or external.
+- **Folded in:**
+  - The client role becomes "provides a client-app interface".
+  - The docs option becomes the docs-site capability.
+  - The data option becomes the datasets provider.
+  - Module flags map to providers.
+  - Workloads host bindings, and a workload such as api is derived when a binding it hosts is selected.
+- **Answers:** a repo's answers become one structure, the `Selection`. For each stack it holds the kind, its capabilities, and its providers with the chosen backend; unbound services sit alongside. Everything else is resolved from it: layers (a service backend implies its service), workloads, artifacts, dev services, gates, lifecycles, skills, verbs and paths.
+
+**Open questions:**
+- Does `service` stay a layer type, or become just a kind of backend whose dev service lives in the core?
+- Should `frontend` stay an entity, or be derived from interfaces?
+- How does the per-stack `Selection` map onto copier questions?

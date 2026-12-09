@@ -1,0 +1,177 @@
+{
+  "profile": "ui-on-vendor-plus-mcp",
+  "answers": {
+    "stacks": [
+      "python",
+      "web"
+    ],
+    "services": [],
+    "python_kind": "app",
+    "python_capabilities": [
+      "mcp"
+    ],
+    "python_providers": {},
+    "python_workloads": [],
+    "web_kind": "app",
+    "web_capabilities": [
+      "web-app"
+    ],
+    "web_providers": {
+      "rest": "vendor-rest"
+    },
+    "web_workloads": []
+  },
+  "layers": [
+    "core",
+    "python",
+    "web"
+  ],
+  "capability_bindings": [
+    "python.mcp",
+    "web.web-app"
+  ],
+  "provider_bindings": [
+    "web.rest"
+  ],
+  "backends": [
+    "vendor-rest"
+  ],
+  "workloads": [
+    "python.api",
+    "web.static"
+  ],
+  "artifacts": [
+    "python.image",
+    "web.image"
+  ],
+  "dev_services": [
+    "dev",
+    "web"
+  ],
+  "gates": [
+    "core",
+    "python",
+    "web"
+  ],
+  "lifecycles": [
+    "create-repo",
+    "add-stack",
+    "remove-stack",
+    "take-release",
+    "add-module",
+    "remove-module",
+    "clean-checkout",
+    "keep-docs-valid",
+    "report-friction",
+    "upgrade-deps",
+    "develop-locally",
+    "change-answer",
+    "example-off",
+    "module-deps",
+    "web-image"
+  ],
+  "skills": [
+    "template-stack",
+    "template-update",
+    "template-module",
+    "template-clean",
+    "template-docs",
+    "template-friction",
+    "template-python",
+    "template-web"
+  ],
+  "verbs": [
+    "setup",
+    "check",
+    "check-core",
+    "lint",
+    "fix",
+    "test",
+    "audit",
+    "upgrade",
+    "docs-index",
+    "drift",
+    "update",
+    "regenerate",
+    "template-why",
+    "add-stack",
+    "remove-stack",
+    "module",
+    "module-remove",
+    "bootstrap",
+    "up",
+    "down",
+    "clean",
+    "urls",
+    "repo-check",
+    "repo-apply",
+    "friction",
+    "help",
+    "scorecard",
+    "conform",
+    "update-check",
+    "python-setup",
+    "python-check",
+    "python-lint",
+    "python-types",
+    "python-test",
+    "python-fix",
+    "python-audit",
+    "python-upgrade",
+    "python-add",
+    "python-test-live",
+    "module-deps",
+    "module-deps-sync",
+    "python-serve",
+    "python-smoke",
+    "python-build-image",
+    "python-publish",
+    "python-example-off",
+    "web-setup",
+    "web-check",
+    "web-lint",
+    "web-types",
+    "web-test",
+    "web-fix",
+    "web-audit",
+    "web-upgrade",
+    "web-add",
+    "web-build",
+    "web-test-live",
+    "web-example-off",
+    "web-build-image",
+    "web-smoke",
+    "web-publish",
+    "web-contract"
+  ],
+  "paths": [
+    ".",
+    ".github/workflows/core.yml",
+    ".github/workflows/drift.yml",
+    ".github/workflows/python.yml",
+    ".github/workflows/web.yml",
+    "Makefile",
+    "compose.yaml",
+    "docs/template/core.md",
+    "docs/template/python.md",
+    "docs/template/web.md",
+    "layer.core.toml",
+    "python/",
+    "python/contracts/mcp-tools.json",
+    "python/layer.mk",
+    "python/layer.toml",
+    "python/src/<package>/modules/<m>/adapters/mcp.py",
+    "web/",
+    "web/contracts/",
+    "web/layer.mk",
+    "web/layer.toml",
+    "web/services.yaml",
+    "web/src/api/",
+    "web/src/app/",
+    "web/src/modules/<m>/ui/"
+  ],
+  "problems": [],
+  "notes": [
+    "web relies on rest: new"
+  ]
+}

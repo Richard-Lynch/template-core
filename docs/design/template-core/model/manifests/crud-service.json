@@ -1,0 +1,156 @@
+{
+  "profile": "crud-service",
+  "answers": {
+    "stacks": [
+      "python"
+    ],
+    "services": [],
+    "python_kind": "app",
+    "python_capabilities": [
+      "rest"
+    ],
+    "python_providers": {
+      "db": "postgres-service"
+    },
+    "python_workloads": []
+  },
+  "layers": [
+    "core",
+    "python",
+    "db"
+  ],
+  "capability_bindings": [
+    "python.rest"
+  ],
+  "provider_bindings": [
+    "python.db"
+  ],
+  "backends": [
+    "postgres-service"
+  ],
+  "workloads": [
+    "python.api"
+  ],
+  "artifacts": [
+    "python.image"
+  ],
+  "dev_services": [
+    "dev",
+    "db"
+  ],
+  "gates": [
+    "core",
+    "python"
+  ],
+  "lifecycles": [
+    "create-repo",
+    "add-stack",
+    "remove-stack",
+    "take-release",
+    "add-module",
+    "remove-module",
+    "clean-checkout",
+    "keep-docs-valid",
+    "report-friction",
+    "upgrade-deps",
+    "develop-locally",
+    "change-answer",
+    "example-off",
+    "module-deps",
+    "db-migrations",
+    "db-backup"
+  ],
+  "skills": [
+    "template-stack",
+    "template-update",
+    "template-module",
+    "template-clean",
+    "template-docs",
+    "template-friction",
+    "template-python",
+    "template-python-db"
+  ],
+  "verbs": [
+    "setup",
+    "check",
+    "check-core",
+    "lint",
+    "fix",
+    "test",
+    "audit",
+    "upgrade",
+    "docs-index",
+    "drift",
+    "update",
+    "regenerate",
+    "template-why",
+    "add-stack",
+    "remove-stack",
+    "module",
+    "module-remove",
+    "bootstrap",
+    "up",
+    "down",
+    "clean",
+    "urls",
+    "repo-check",
+    "repo-apply",
+    "friction",
+    "help",
+    "scorecard",
+    "conform",
+    "update-check",
+    "python-setup",
+    "python-check",
+    "python-lint",
+    "python-types",
+    "python-test",
+    "python-fix",
+    "python-audit",
+    "python-upgrade",
+    "python-add",
+    "python-test-live",
+    "module-deps",
+    "module-deps-sync",
+    "python-serve",
+    "python-smoke",
+    "python-build-image",
+    "python-publish",
+    "python-example-off",
+    "python-contract",
+    "db-migrate",
+    "db-revision",
+    "db-downgrade",
+    "db-reset",
+    "db-shell",
+    "db-dump",
+    "db-restore"
+  ],
+  "paths": [
+    ".",
+    ".github/workflows/core.yml",
+    ".github/workflows/drift.yml",
+    ".github/workflows/python.yml",
+    "Makefile",
+    "compose.yaml",
+    "db/",
+    "db/layer.mk",
+    "db/layer.toml",
+    "db/services.yaml",
+    "docs/template/core.md",
+    "docs/template/db.md",
+    "docs/template/python.md",
+    "layer.core.toml",
+    "python/",
+    "python/contracts/openapi.json",
+    "python/db.mk",
+    "python/layer.mk",
+    "python/layer.toml",
+    "python/src/<package>/main.py",
+    "python/src/<package>/migrations/",
+    "python/src/<package>/modules/<m>/adapters/db.py",
+    "python/src/<package>/modules/<m>/adapters/rest.py"
+  ],
+  "problems": [],
+  "notes": []
+}

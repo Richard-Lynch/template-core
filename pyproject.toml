@@ -16,6 +16,7 @@ dev = [
   "json5>=0.12", # reads the rendered renovate.json5 and JSONC files
   "nodejs-wheel>=24.19", # node + npx for the devcontainer CLI in `make e2e`, pinned by uv.lock
   "prek>=0.5",
+  "pydantic>=2.12", # the entity model (tools/model)
   "pyrefly>=1.5",
   "pytest>=9.2",
   "pytest-randomly>=5.1",
