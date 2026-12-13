@@ -1,5 +1,7 @@
 # 7. External backends
 
+> **Owner decision (2026-12-08/09):** The owner overrode 7.1: v3 builds one hosted capability to prove the `provider` shape (b), not just a reserved slot. F4: that capability is storage, with the S3 API, MinIO as the dev stand-in, an adapter, a fake and a declared secret. Not "hosted backends are v4" as recommended below. See [entities.md §14](../entities.md).
+
 ## Question
 
 How does the model represent a capability provided by a hosted service (email through Resend, storage through Vercel Blob or S3, payments through Stripe), and does any of it go into v3?

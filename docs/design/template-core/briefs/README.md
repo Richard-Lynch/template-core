@@ -4,7 +4,7 @@ There is one brief per topic in [../open-threads.md](../open-threads.md), in the
 same sections: question, context, options, recommendation, what it changes, and decide.
 
 To answer a brief, reply with its **Decide** items, for example "1a, 2b, 3: yes". The answers go into
-[../entities.md](../entities.md), and the topic is marked done in open-threads.md.
+[../entities.md](../entities.md), and the topic is marked done in open-threads.md. The owner has answered all twelve (entities.md §14). Each brief keeps its original recommendation; where the owner chose differently, it opens with an "Owner decision" note.
 
 | #   | Brief                                                    | Recommendation in one line                                                                        |
 | --- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |

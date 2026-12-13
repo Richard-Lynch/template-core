@@ -1,5 +1,7 @@
 # Codex review of entities.md, round 3 (2026-12-04): what happened to each finding
 
+> Codex has not reviewed entities.md §15–§16 or `tools/model/` (the model as code). That review is Q18 in the decision agenda.
+
 The review ran read-only, over entities.md, matrix-review.md, open-threads.md, DECISIONS.md, README.md and the lifecycles. Each finding had one of three outcomes:
 - **fixed**: entities.md was edited;
 - **question**: it became an open question in a brief;

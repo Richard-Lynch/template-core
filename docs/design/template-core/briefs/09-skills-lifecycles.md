@@ -1,5 +1,7 @@
 # 9. Skills, lifecycles and scorecards
 
+> **Owner decision (2026-12-08/09):** The owner overrode the live-state option in 9.6: CI converges repo settings in v3 (F5 = a), not "the PR fails until `repo-apply` is run". No suitable token exists yet, so v3 designs a dedicated credential alongside the required-check shape. The rest is accepted; evals are v4. See [entities.md §14](../entities.md).
+
 ## Questions
 
 1. What makes a skill "consistent, measured, validated and enforced" (§13)?

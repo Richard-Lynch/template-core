@@ -1,5 +1,7 @@
 # 2. Answers and entity shape
 
+> **Owner decision (2026-12-08/09):** The owner overrode 2.3: an app with nothing is allowed (b), with no special-case validator. F2 = c: `schedule` is its own capability (v3 backend `schedule_backend: queue`), not just procrastinate periodic tasks. 2.1, 2.2, 2.5 and 2.6 follow the recommendation. See [entities.md §14](../entities.md).
+
 ## Question
 
 Is the v3 answer set in entities.md §6 right, now that apps can be CLI-only or worker-only and capabilities are separate?

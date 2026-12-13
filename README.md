@@ -7,12 +7,14 @@ Compose, the make bridge, hooks, CI callers, rulesets, Renovate, Claude Code con
 later). It owns the tooling; each repo owns its code. A new template tag reaches every repo as a
 Renovate PR, and that repo's CI decides whether it merges. (It was `template-python-app` until v2.)
 
+**Status:** v2 is shipped (v2.0.5); v3 is in design (entities.md, PR #96).
+
 | ID  | Read                                                     | For                                                      |
 | --- | -------------------------------------------------------- | -------------------------------------------------------- |
 | R1  | This file                                                | Using and changing the template; where every action runs |
 | R2  | [DECISIONS.md](DECISIONS.md)                             | Every decision, with why                                 |
 | R3  | [AGENTS.md](AGENTS.md)                                   | Rules for agents working in this repo                    |
-| R4  | [docs/design/template-core/](docs/design/template-core/) | The v2 design: spec, plan (§0 binding), spikes           |
+| R4  | [docs/design/template-core/](docs/design/template-core/) | The v2 design (spec, plan §0 binding, spikes) and the v3 design (entities.md) |
 
 Behaviour is [`devkit-core`](https://github.com/Richard-Lynch/devkit-core)'s `dk` (pinned by
 commit in the dev image): `make help`, `docs-index` and the docs check in `lint`, `deps`, `module`,
