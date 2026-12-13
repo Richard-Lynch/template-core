@@ -6,7 +6,9 @@ versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by 
 
 ## [Unreleased]
 
-Take it with `make update` (Renovate opens the PR). Then, once, in the repo:
+## [2.1.0] - 2026-12-13
+
+Take it with `make update VERSION=v2.1.0` (Renovate opens the PR). Then, once, in the repo:
 
 1. After `make update` (or on Renovate's copier PR's branch), run `make docs-index` again and
    commit REPO.md: dk v0.8's `make lint` fails until REPO.md has its required-checks table
@@ -52,6 +54,12 @@ Take it with `make update` (Renovate opens the PR). Then, once, in the repo:
 - **devkit-core v0.8.1** (94823e3): `dk repo checks`, `dk repo check --rulesets-only --contexts`,
   the REPO.md checks block, and `dk release fragment|prepare|pr|check-fragments` (which finds the
   PR through gh in the devcontainer CI job).
+- **Node toolchain** updated (#112, Renovate).
+
+### Fixed
+
+- The worker and worker-ping wait until procrastinate's migrations reach its head, so a worker
+  started mid-migration no longer crashes (#105, #135).
 
 ## [2.0.5] - 2026-12-05
 
