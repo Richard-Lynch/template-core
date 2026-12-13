@@ -3,6 +3,7 @@
 The template's releases: `v*` tags on main. Generated repos move to one with
 `make update VERSION=vX.Y.Z`. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by their tags' commits.
+PRs add fragments to `changelog.d/` (`make fragment`); `make release-pr` writes each section (D146).
 
 ## [Unreleased]
 

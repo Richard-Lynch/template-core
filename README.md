@@ -135,7 +135,7 @@ plugin in [cc-marketplace](https://github.com/Richard-Lynch/cc-marketplace).
 | L5 | Release a tool repo to every downstream repo | each tool repo (devkit-core, workflows-python, workflows-web, config-renovate) | `make release` | `make release VERSION=vX.Y.Z` in the tool repo; template-core's Renovate opens the pin PR | Renovate PRs bump its pin in template-core, then (after a template release) in every repo; each CI passes | `release` |
 | L6 | Add or change a layer | template-core | `make check` | `template/<layer>/` with layer.toml, copier.<layer>.yml, PURPOSE.md, stack.mk, lifecycles.toml; include it in copier.yml; `make check` | the tiers cover its axes; the layer contracts pass | `template-layer` |
 | L7 | Change the module template | template-core | `make dogfood` | edit `template/python/scaffold/feature/`, then `make dogfood` (also after changing a shared file or this table) | the hello example is the module template rendered | `template-dogfood` |
-| L8 | Release template-core | template-core | `make release` | `make release VERSION=vX.Y.Z` on the host, from a clean main that CI passed (`ARGS=--dry-run` first) | the tag is on a green main; a removed template file means a major; Renovate's copier PRs follow | `template-release` |
+| L8 | Release template-core | template-core | `make release-pr` `make release` | `make release-pr` on the host (it rebuilds release/next and opens the PR), merge it once green, then `make release VERSION=vX.Y.Z` on the host from that main (`ARGS=--dry-run` first for both) | feature PRs add only fragments; the release PR's version and section come from them; the tag is on a green main; a removed template file means a major; Renovate's copier PRs follow | `template-release` |
 | L9a | Remove a module | a generated repo | `make module-remove` | `make module-remove NAME=<name> [ARGS=--keep-code]` | its code, tests, registry lines and index entry are gone; the gate passes | `template-module` |
 | L9b | Remove a stack | a generated repo | `make remove-stack` `make repo-apply` | `make remove-stack STACK=<stack>` on a clean tree, commit, open the PR, then `make repo-apply` from that branch: it deletes the stack's ruleset, whose checks the PR no longer runs | the stack's directory and wiring are gone; the gate passes; its ruleset is gone, so no PR waits on its checks | `template-stack` |
 | L9c | Turn the example off | a generated repo | `make example-off` | `make example-off` on a clean tree (move what you want out of hello first) | hello and its registry lines are gone for good; the gate passes | `template-module` |
@@ -173,7 +173,10 @@ plugin in [cc-marketplace](https://github.com/Richard-Lynch/cc-marketplace).
    versioned docs and API-break check. Each is removed by `make clean`, which must leave nothing.
 4. `make dogfood` after changing a file this repo shares (`tools/dogfood.py` names them) or the
    module template (the `hello` example is generated from it).
-5. PR (CI runs gate + e2e), squash merge. `make release VERSION=vX.Y.Z` (L8): Renovate opens the copier PR everywhere.
+5. If the PR changes `template/` or `copier.yml`: `make fragment TYPE=fixed TEXT="..."`
+   (`changelog.d/README.md` lists the types), or label the PR `no-changelog` when generated repos
+   see no change. Never bump the version or add a CHANGELOG section in a feature PR (D146).
+6. PR (CI runs gate + e2e), squash merge. Release when the coordinator chooses (L8, below).
 
 | ID  | Change                                  | Do                                                                                                                                                    |
 | --- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -186,6 +189,22 @@ plugin in [cc-marketplace](https://github.com/Richard-Lynch/cc-marketplace).
 | H7  | Required checks                         | Job names in `workflows-python` and the rulesets (`main.json`: the core's; `ci-<stack>.json`: a stack's) move together, and with `template/REPO.md.jinja`'s `dk:checks` rows (D141) |
 
 Keep the template free of `_tasks`, `_migrations` and Jinja extensions (D23).
+
+### Release template-core (L8)
+
+Feature PRs only add fragments to `changelog.d/`, so parallel PRs never conflict on the version or
+CHANGELOG.md (D146). One release PR collects them, with devkit-core's `dk release` (the flow
+generated libraries use, D143), Python at the root:
+
+1. `make release-pr` on the host (`ARGS=--dry-run` first): rebuilds `release/next` from
+   origin/main (never a rebase; it force-pushes), bumps `[project].version` from the newest `v*`
+   tag by the strongest fragment, writes the `## [x.y.z]` section with each fragment's PR, deletes
+   the fragments, runs `uv lock`, and opens or updates the PR.
+2. On that branch, add the section's "Take it with `make update VERSION=vX.Y.Z`" line and any
+   upgrade steps as a commit (a rerun of `make release-pr` drops them). Merge it once green.
+3. `make release VERSION=vX.Y.Z` on the host from that green main (`ARGS=--dry-run` first): the
+   tag. A removed template file still needs a major, which it enforces. Renovate opens the copier
+   PR everywhere.
 
 ## Releasing a library to PyPI
 
@@ -212,6 +231,7 @@ tests/                test_template (every combination), test_contracts, test_up
 lifecycles.toml       every lifecycle L1-L12 (a layer adds rows in template/<layer>/lifecycles.toml)
 tools/                dev.py (shared with generated repos), render.py, lint_jinja.py, dogfood.py,
                       lifecycles.py (the lifecycle docs), triage.py (`make friction-triage`)
+changelog.d/          changelog fragments waiting for the next release PR (D146)
 docs/design/          the design this implements
 ```
 

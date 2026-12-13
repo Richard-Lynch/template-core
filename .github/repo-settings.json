@@ -11,5 +11,12 @@
     "squash_merge_commit_title": "PR_TITLE"
   },
   "environments": {},
-  "pages": null
+  "pages": null,
+  "labels": [
+    {
+      "name": "no-changelog",
+      "color": "ededed",
+      "description": "Generated repos see no change: the changelog fragments check skips this PR"
+    }
+  ]
 }

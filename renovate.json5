@@ -20,6 +20,9 @@
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
   extends: ["github>Richard-Lynch/config-renovate:default.json5"],
   minimumReleaseAge: "7 days", // equals [tool.uv] exclude-newer and the copier cooldown_days constant
+  // Renovate writes no changelog fragment, so its PRs carry the label `make fragments` skips (D146);
+  // a pin worth a release note gets a fragment in the release PR's lead-up by hand.
+  addLabels: ["no-changelog"],
   "docker-compose": {
     managerFilePatterns: ["/(^|/)template/[^/]+/services\\.yaml$/"], // a stack's services (Postgres's digest)
   },

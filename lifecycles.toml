@@ -106,12 +106,14 @@ tests = ["tests/test_repo.py::test_the_hello_example_is_the_module_template_rend
 id = "L8"
 name = "Release template-core"
 runs = "template"
-targets = ["release"]
-verifies = "the tag is on a green main; a removed template file means a major; Renovate's copier PRs follow"
+targets = ["release-pr", "release"]
+verifies = "feature PRs add only fragments; the release PR's version and section come from them; the tag is on a green main; a removed template file means a major; Renovate's copier PRs follow"
 skill = "template-release"
-ask = ["release"]
-how = "`make release VERSION=vX.Y.Z` on the host, from a clean main that CI passed (`ARGS=--dry-run` first)"
+ask = ["release-pr", "release"]
+how = "`make release-pr` on the host (it rebuilds release/next and opens the PR), merge it once green, then `make release VERSION=vX.Y.Z` on the host from that main (`ARGS=--dry-run` first for both)"
 tests = [
+  "tests/test_release.py::test_a_shipped_change_needs_a_fragment",
+  "tests/test_release.py::test_the_release_pr_collects_the_fragments_at_the_root",
   "tests/test_release.py::test_release_ships_the_template_and_not_template_cores_own_tools",
   "tests/test_release.py::test_removing_a_template_file_needs_a_major",
 ]
