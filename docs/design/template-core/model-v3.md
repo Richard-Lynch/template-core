@@ -159,14 +159,15 @@ own. Two tests render them over the same v2 rows and check them:
 
 Keys whose name and values v3 keeps need no default, because copier keeps the stored answer.
 
-**Open: `stacks`.** It keeps its name but loses the value `db`, and a stored answer beats a default,
-so a v2 `stacks: [python, db]` would reach v3's question unchanged. Options:
+**Moved and retired values.** Copier 9.19.1 silently drops a stored value that is no longer a
+choice, and validators see only the filtered list. So v2's `stacks: [python, db]` arrives in v3's
+`stacks` as `[python]`, while the raw list is still `_external_data.old.stacks`. The rule:
 
-1. v3's `stacks` still accepts `db` as a deprecated choice, and the manifest ignores it until v4;
-2. `dk answers upgrade` strips it after copier;
-3. the key is renamed (it is the owner's key).
-
-The spike should check what copier does with a stored choice that is no longer offered.
+- **A moved value comes through `_external_data.old`.** `db` moves to `python_uses: [db]` for a
+  python app, else to `services: [db]`. Both defaults read the raw old `stacks`, and test rows
+  cover both cases.
+- **A truly retired choice gets an `_external_data` validator.** It stops the update and names the
+  owned removal target (for example the example-off verb), so nothing is dropped silently.
 
 ## 6. Q4: the generation plan (not built in this stream)
 

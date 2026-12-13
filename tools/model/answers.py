@@ -173,8 +173,9 @@ V2_KEYS: dict[str, str] = {
 # key's default is a pure function of the old keys. On a fresh copy `old` is empty and these fall
 # back to v3's own defaults. Keys whose name and values v3 keeps (project_name, description,
 # package_name, python_version, python_example, web_example) need none: copier keeps the stored
-# answer. `stacks` keeps its name but loses `db`, and a stored answer beats a default: see
-# model-v3.md §5.
+# answer. A stored value that is no longer a choice is dropped by copier (`stacks: [python, db]`
+# arrives as `[python]`), so a moved value is read from the raw `_external_data.old` (model-v3.md
+# §5).
 _OLD = (
     "{% set o = _external_data.old or {} %}"
     "{% set py = 'python' in o.get('stacks', ['python']) %}"

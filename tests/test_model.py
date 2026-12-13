@@ -316,6 +316,20 @@ V2: list[tuple[Answers, Answers]] = [
             "services": [],
         },
     ),
+    # copier drops `db` from the stored `stacks` (no longer a choice); it moves through the raw
+    # `_external_data.old.stacks`: to `services` beside a library, to `python_uses` for an app
+    (
+        {"project_name": "svc", "stacks": ["python", "db"], "kind": "app", "interfaces": ["rest"]},
+        {
+            "project_name": "svc",
+            "stacks": ["python"],
+            "python_kind": "app",
+            "python_offers": ["rest"],
+            "python_uses": ["db"],
+            "python_example": True,
+            "services": [],
+        },
+    ),
     (
         {"project_name": "lib", "stacks": ["python", "db"], "kind": "library", "has_docs": True},
         {
