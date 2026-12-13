@@ -388,7 +388,6 @@ def test_host_commits_and_worktrees_run_their_own_checkouts_hooks(workspace: Pat
         assert_cleaned(worktree)
 
 
-@pytest.mark.parametrize("workspace", ["library"], indirect=True)
 def check_fragments(dc: Devcontainer, workspace: Path) -> None:
     """L16 (D144): on a branch off a pushed main, `make check-core` fails a shipped change without
     a changelog fragment, and a version bump outside release/*; `make fragment` passes it. The
@@ -419,6 +418,7 @@ def check_fragments(dc: Devcontainer, workspace: Path) -> None:
         git(workspace, "update-ref", "-d", "refs/remotes/origin/main")
 
 
+@pytest.mark.parametrize("workspace", ["library"], indirect=True)
 def test_library(workspace: Path) -> None:
     dc = Devcontainer(workspace)
     gate(dc)
