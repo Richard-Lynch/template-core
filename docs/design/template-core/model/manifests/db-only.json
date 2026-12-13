@@ -1,6 +1,6 @@
 {
-  "profile": "db-only",
   "answers": {
+    "project_name": "db-only",
     "stacks": [],
     "services": [
       "db"
@@ -10,37 +10,35 @@
     "core",
     "db"
   ],
-  "capability_bindings": [],
-  "provider_bindings": [],
+  "capabilities": [],
+  "providers": [],
   "backends": [],
+  "frontends": {},
   "workloads": [],
   "artifacts": [],
   "dev_services": [
-    "dev",
-    "db"
+    "core.dev",
+    "db.postgres"
   ],
   "gates": [
-    "core"
+    "core.gate"
   ],
   "lifecycles": [
-    "create-repo",
-    "add-stack",
-    "remove-stack",
-    "take-release",
-    "add-module",
-    "remove-module",
-    "clean-checkout",
-    "keep-docs-valid",
-    "report-friction",
-    "upgrade-deps",
-    "develop-locally",
-    "change-answer",
-    "db-backup"
+    "core.create-repo",
+    "core.add-stack",
+    "core.remove-stack",
+    "core.take-release",
+    "core.clean-checkout",
+    "core.keep-docs-valid",
+    "core.report-friction",
+    "core.upgrade-deps",
+    "core.develop-locally",
+    "core.change-answer",
+    "db.backup"
   ],
   "skills": [
     "template-stack",
     "template-update",
-    "template-module",
     "template-clean",
     "template-docs",
     "template-friction"
@@ -61,8 +59,6 @@
     "template-why",
     "add-stack",
     "remove-stack",
-    "module",
-    "module-remove",
     "bootstrap",
     "up",
     "down",
@@ -84,301 +80,344 @@
       "path": ".claude/settings.json",
       "ownership": "owned",
       "owner": "core",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": ".claude/skills/template-clean/SKILL.md",
       "ownership": "owned",
-      "owner": "core",
-      "purpose": ""
+      "owner": "template-clean",
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": ".claude/skills/template-docs/SKILL.md",
       "ownership": "owned",
-      "owner": "core",
-      "purpose": ""
+      "owner": "template-docs",
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": ".claude/skills/template-friction/SKILL.md",
       "ownership": "owned",
-      "owner": "core",
-      "purpose": ""
+      "owner": "template-friction",
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": ".claude/skills/template-stack/SKILL.md",
       "ownership": "owned",
-      "owner": "core",
-      "purpose": ""
+      "owner": "template-stack",
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": ".claude/skills/template-update/SKILL.md",
       "ownership": "owned",
-      "owner": "core",
-      "purpose": ""
+      "owner": "template-update",
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": ".copier-answers.yml",
       "ownership": "owned",
       "owner": "core",
-      "purpose": "the answers"
+      "purpose": "the answers",
+      "excludes": []
     },
     {
       "path": ".devcontainer/Dockerfile",
       "ownership": "owned",
       "owner": "core",
-      "purpose": "the dev image, with dk pinned"
+      "purpose": "the dev image, with dk pinned",
+      "excludes": []
     },
     {
       "path": ".devcontainer/devcontainer-lock.json",
       "ownership": "owned",
       "owner": "core",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": ".devcontainer/devcontainer.json",
       "ownership": "owned",
       "owner": "core",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": ".editorconfig",
       "ownership": "owned",
       "owner": "core",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": ".gitattributes",
       "ownership": "owned",
       "owner": "core",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": ".githooks/pre-commit",
       "ownership": "owned",
       "owner": "core",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": ".githooks/pre-push",
       "ownership": "owned",
       "owner": "core",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": ".github/CODEOWNERS",
       "ownership": "owned",
       "owner": "core",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": ".github/repo-settings.json",
       "ownership": "owned",
       "owner": "core",
-      "purpose": "settings, environments, Pages"
+      "purpose": "settings, environments, Pages",
+      "excludes": []
+    },
+    {
+      "path": ".github/rulesets/main.json",
+      "ownership": "owned",
+      "owner": "core.gate",
+      "purpose": "requires `gate`, and nothing else",
+      "excludes": []
     },
     {
       "path": ".github/rulesets/tags.json",
       "ownership": "owned",
       "owner": "core",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
-      "path": ".github/workflows/core.yml",
+      "path": ".github/workflows/ci.yml",
       "ownership": "owned",
-      "owner": "declared",
-      "purpose": ""
+      "owner": "core.gate",
+      "purpose": "the repo's one CI workflow: a job per selected gate, and `gate`, which needs them",
+      "excludes": []
     },
     {
       "path": ".github/workflows/drift.yml",
       "ownership": "owned",
-      "owner": "declared",
-      "purpose": ""
+      "owner": "core.take-release",
+      "purpose": "opens an issue when a newer template is out",
+      "excludes": []
     },
     {
       "path": ".gitignore",
       "ownership": "owned",
       "owner": "core",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": ".hadolint.yaml",
       "ownership": "owned",
       "owner": "core",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": ".pre-commit-config.yaml",
       "ownership": "owned",
       "owner": "core",
-      "purpose": "the core's prek hooks"
+      "purpose": "the core's prek hooks",
+      "excludes": []
     },
     {
       "path": ".template/model.json",
       "ownership": "owned",
       "owner": "core",
-      "purpose": "the manifest (v3)"
+      "purpose": "the manifest (v3)",
+      "excludes": []
     },
     {
       "path": "AGENTS.md",
       "ownership": "seeded",
       "owner": "core",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": "CLAUDE.md",
       "ownership": "seeded",
       "owner": "core",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": "Makefile",
       "ownership": "owned",
       "owner": "core",
-      "purpose": "the composites and the make bridge's entry"
+      "purpose": "the composites and the make bridge's entry",
+      "excludes": []
     },
     {
       "path": "README.md",
       "ownership": "seeded",
       "owner": "core",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": "REPO.md",
       "ownership": "seeded",
       "owner": "core",
-      "purpose": "the repo map and its generated index"
+      "purpose": "the repo map and its generated index",
+      "excludes": []
     },
     {
       "path": "_typos.toml",
       "ownership": "seeded",
       "owner": "core",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": "compose.yaml",
       "ownership": "owned",
       "owner": "core",
-      "purpose": "includes each layer's services.yaml"
+      "purpose": "includes each layer's services.yaml",
+      "excludes": []
     },
     {
       "path": "data/PURPOSE.md",
       "ownership": "owned",
       "owner": "core",
-      "purpose": ""
+      "purpose": "the data/ area: local files, ignored by git",
+      "excludes": []
     },
     {
       "path": "db/.env.example",
       "ownership": "owned",
       "owner": "db",
-      "purpose": "DATABASE_URL for tools outside the devcontainer"
+      "purpose": "DATABASE_URL for tools outside the devcontainer",
+      "excludes": []
     },
     {
       "path": "db/PURPOSE.md",
       "ownership": "owned",
       "owner": "db",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": "db/layer.mk",
       "ownership": "owned",
       "owner": "db",
-      "purpose": "db-shell, db-dump, db-restore (v3)"
-    },
-    {
-      "path": "db/layer.toml",
-      "ownership": "owned",
-      "owner": "declared",
-      "purpose": ""
+      "purpose": "db-shell, db-dump, db-restore (v3)",
+      "excludes": []
     },
     {
       "path": "db/services.yaml",
       "ownership": "owned",
       "owner": "db",
-      "purpose": "Postgres, healthcheck, the pgdata volume"
+      "purpose": "Postgres, healthcheck, the pgdata volume",
+      "excludes": []
     },
     {
       "path": "docs/PURPOSE.md",
       "ownership": "owned",
       "owner": "core",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": "docs/template/core.md",
       "ownership": "owned",
-      "owner": "declared",
-      "purpose": ""
+      "owner": "core",
+      "purpose": "the core's docs page (v3)",
+      "excludes": []
     },
     {
       "path": "docs/template/db.md",
       "ownership": "owned",
-      "owner": "declared",
-      "purpose": ""
+      "owner": "db",
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": "docs/template/lifecycles.md",
       "ownership": "owned",
       "owner": "core",
-      "purpose": ""
-    },
-    {
-      "path": "layer.core.toml",
-      "ownership": "owned",
-      "owner": "declared",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": "logs/PURPOSE.md",
       "ownership": "owned",
       "owner": "core",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": "make/PURPOSE.md",
       "ownership": "owned",
       "owner": "core",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": "make/bridge.mk",
       "ownership": "owned",
       "owner": "core",
-      "purpose": "runs targets in the devcontainer from the host"
+      "purpose": "runs targets in the devcontainer from the host",
+      "excludes": []
     },
     {
       "path": "project.mk",
       "ownership": "seeded",
       "owner": "core",
-      "purpose": "the project's own targets"
+      "purpose": "the project's own targets",
+      "excludes": []
     },
     {
       "path": "renovate.json5",
       "ownership": "owned",
       "owner": "core",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": "tools/PURPOSE.md",
       "ownership": "owned",
       "owner": "core",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": "tools/dev.py",
       "ownership": "owned",
       "owner": "core",
-      "purpose": "the host side: bootstrap, devcontainer, host dk"
+      "purpose": "the host side: bootstrap, devcontainer, host dk",
+      "excludes": []
     },
     {
       "path": "typos.base.toml",
       "ownership": "owned",
       "owner": "core",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": "zizmor.yml",
       "ownership": "owned",
       "owner": "core",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     }
   ],
   "problems": [],

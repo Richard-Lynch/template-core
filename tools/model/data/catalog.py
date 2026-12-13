@@ -1,34 +1,35 @@
 """Example setups: each one a selection, with what it's for and how it differs."""
 
 from tools.model.abstract import Status
-from tools.model.catalog import Profile, Selection, StackChoice
+from tools.model.selection import Profile, Selection, StackChoice
 
-S, N, PL = Status.SUPPORTED, Status.NEW, Status.PLANNED
+S, PL, DF = Status.SUPPORTED, Status.PLANNED, Status.DEFERRED
 
 
 def py(
     kind: str,
-    caps: tuple[str, ...] = (),
-    provs: dict[str, str] | None = None,
-    workloads: tuple[str, ...] = (),
+    offers: tuple[str, ...] = (),
+    uses: dict[str, str] | None = None,
+    off: tuple[str, ...] = (),
 ) -> tuple[str, StackChoice]:
-    return "python", StackChoice(
-        kind=f"python.{kind}", capabilities=caps, providers=provs or {}, workloads=workloads
-    )
+    return "python", StackChoice(kind=f"python.{kind}", offers=offers, uses=uses or {}, off=off)
 
 
-def web(api: str | None = None) -> tuple[str, StackChoice]:
-    return "web", StackChoice(
-        kind="web.app", capabilities=("web-app",), providers={"rest": api} if api else {}
-    )
+def web(rest: str | None = None) -> tuple[str, StackChoice]:
+    """The web app, using rest on `rest` (a backend id) when given."""
+    return "web", StackChoice(kind="web.app", uses={"rest": rest} if rest else {})
 
 
-def sel(*stacks: tuple[str, StackChoice], services: tuple[str, ...] = ()) -> Selection:
-    return Selection(stacks=dict(stacks), services=services)
+def sel(
+    *stacks: tuple[str, StackChoice],
+    services: tuple[str, ...] = (),
+    parameters: dict[str, str] | None = None,
+) -> Selection:
+    return Selection(parameters=parameters or {}, stacks=dict(stacks), services=services)
 
 
-DB = {"db": "postgres-service"}
-JOBS = {"db": "postgres-service", "queue": "queue-postgres"}
+DB = {"sql": "postgres-service"}
+JOBS = {"sql": "postgres-service", "queue": "queue-postgres"}
 
 
 def p(  # ruff: ignore[too-many-arguments] a catalog row reads best as one call
@@ -41,15 +42,23 @@ def p(  # ruff: ignore[too-many-arguments] a catalog row reads best as one call
     real: str | None = None,
     target: str | None = None,
     e2e: bool = False,
+    since: str | None = None,
 ) -> Profile:
+    """A profile; its selection names the project after it.
+
+    Returns:
+        The profile.
+    """
+    params = {"project_name": pid, **selection.parameters}
     return Profile(
         id=pid,
         title=pid,
         summary=purpose,
         status=status,
+        since=since,
         purpose=purpose,
         differs=differs,
-        selection=selection,
+        selection=selection.model_copy(update={"parameters": params}),
         real_repo=real,
         target_repo=target,
         e2e=e2e,
@@ -69,7 +78,7 @@ PROFILES = (
         "library",
         S,
         "A client library others install from PyPI.",
-        "Installed, not run.",
+        "Installed, not run; offers its package.",
         sel(py("library")),
         real="devkit-core (until #68)",
         e2e=True,
@@ -78,7 +87,7 @@ PROFILES = (
         "library-docs",
         S,
         "A library with a versioned docs site.",
-        "library + the docs-site capability.",
+        "library + docs-site: a second offer.",
         sel(py("library", ("docs-site",))),
         real="agent-sessions",
     ),
@@ -90,91 +99,106 @@ PROFILES = (
         sel(py("library"), services=("db",)),
     ),
     p(
+        "api-client",
+        S,
+        "A client library for another party's REST API.",
+        "library + rest used through a client generated from their OpenAPI (Q2).",
+        sel(py("library", uses={"rest": "rest-external"})),
+        since="v3",
+    ),
+    p(
         "cli-tool",
-        N,
+        S,
         "A command installed with uv tool install.",
-        "Installed, ships a command, released by tag (#68).",
-        sel(py("tool", ("cli",))),
+        "Installed, offers a command and its package, released by tag (#68).",
+        sel(py("tool")),
         target="devkit-core",
+        since="v3",
     ),
     p(
         "empty-app",
-        N,
-        "An app shell with nothing served yet.",
+        S,
+        "An app shell with nothing offered yet.",
         "Allowed (2.3): no special rule.",
         sel(py("app")),
+        since="v3",
     ),
     p(
         "cli-app",
-        N,
+        S,
         "A local command over the app's modules.",
-        "An app whose only capability is cli.",
+        "An app whose only offer is cli.",
         sel(py("app", ("cli",))),
+        since="v3",
     ),
     p(
-        "rest-service",
+        "rest-app",
         S,
         "An internal HTTP API.",
-        "rest only; api is derived.",
+        "rest only; api runs because rest is offered.",
         sel(py("app", ("rest",))),
     ),
-    p("mcp-service", S, "An MCP server for agents.", "mcp only.", sel(py("app", ("mcp",)))),
+    p("mcp-app", S, "An MCP server for agents.", "mcp only.", sel(py("app", ("mcp",)))),
     p(
         "app-default",
         S,
-        "One service for people and agents.",
+        "One app for people and agents.",
         "rest and mcp.",
         sel(py("app", ("rest", "mcp"))),
         e2e=True,
     ),
     p(
-        "data-service",
+        "data-app",
         S,
         "Analytics over local files.",
         "app-default + datasets.",
         sel(py("app", ("rest", "mcp"), {"datasets": "data-dir"})),
     ),
     p(
-        "crud-service",
+        "crud-app",
         S,
-        "A service with data in Postgres.",
-        "python relies on db: the runner.",
+        "An app with its data in Postgres.",
+        "python uses db: the runner.",
         sel(py("app", ("rest",), DB)),
     ),
     p(
         "storage-app",
-        N,
-        "An app that stores files in S3.",
-        "The first hosted backend (F4).",
-        sel(py("app", ("rest",), {"storage": "s3-hosted"})),
-    ),
-    p(
-        "jobs-service",
         S,
-        "A service with background jobs.",
-        "API plus worker on the queue.",
-        sel(py("app", ("rest",), JOBS, ("worker",))),
+        "An app that stores files in S3.",
+        "The first vendor backend (F4); its binding is generated from the S3 contract.",
+        sel(py("app", ("rest",), {"storage": "s3-vendor"})),
+        since="v3",
     ),
     p(
-        "enqueue-only",
-        N,
-        "An API that enqueues for another repo's worker.",
-        "queue without a worker.",
+        "jobs-app",
+        S,
+        "An app with background jobs.",
+        "API plus worker on the queue.",
         sel(py("app", ("rest",), JOBS)),
     ),
     p(
+        "enqueue-only",
+        S,
+        "An API that enqueues for another repo's worker.",
+        "queue with the worker turned off.",
+        sel(py("app", ("rest",), JOBS, off=("python.worker",))),
+        since="v3",
+    ),
+    p(
         "worker-app",
-        N,
+        S,
         "A background processor with no API.",
         "worker without api.",
-        sel(py("app", (), JOBS, ("worker",))),
+        sel(py("app", (), JOBS)),
+        since="v3",
     ),
     p(
         "scheduled-worker",
-        N,
+        S,
         "A scheduled sync with no API.",
         "schedules on the queue (F2).",
-        sel(py("app", (), {**JOBS, "schedule": "schedule-queue"}, ("worker",))),
+        sel(py("app", (), {**JOBS, "schedule": "schedule-queue"})),
+        since="v3",
     ),
     p(
         "db-only",
@@ -187,16 +211,23 @@ PROFILES = (
     p(
         "spa",
         S,
-        "A frontend on a vendor's API.",
-        "web relies on rest from a vendor.",
-        sel(web("vendor-rest")),
+        "A UI on another party's API.",
+        "web uses rest on an external backend.",
+        sel(web("rest-external")),
     ),
-    p("static-site", N, "A site with no API.", "web with no provider.", sel(web())),
+    p(
+        "static-site",
+        S,
+        "A site with no API.",
+        "web with nothing used.",
+        sel(web()),
+        since="v3",
+    ),
     p(
         "web-db",
         S,
-        "A frontend beside a Postgres other tools use.",
-        "spa + an unbound db.",
+        "A UI beside a Postgres other tools use.",
+        "static-site + an unbound db.",
         sel(web(), services=("db",)),
     ),
     p(
@@ -204,7 +235,7 @@ PROFILES = (
         S,
         "A UI over its own API.",
         "web's rest backed by python's rest.",
-        sel(py("app", ("rest",)), web("python-rest")),
+        sel(py("app", ("rest",)), web("rest-own")),
         e2e=True,
     ),
     p(
@@ -212,36 +243,40 @@ PROFILES = (
         S,
         "A card-game engine with an API, MCP, a CLI and a UI.",
         "Everything at once.",
-        sel(py("app", ("rest", "mcp", "cli"), {**DB, "datasets": "data-dir"}), web("python-rest")),
+        sel(
+            py("app", ("rest", "mcp", "cli"), {**DB, "datasets": "data-dir"}),
+            web("rest-own"),
+        ),
         real="app-any-deck",
     ),
     p(
         "ui-on-vendor-plus-mcp",
-        N,
-        "A UI on a vendor's API, agents on your MCP tools.",
+        S,
+        "A UI on another party's API, agents on your MCP tools.",
         "Both stacks, wired to different APIs.",
-        sel(py("app", ("mcp",)), web("vendor-rest")),
+        sel(py("app", ("mcp",)), web("rest-external")),
+        since="v3",
     ),
     p(
-        "ios-app",
+        "ssr-app",
+        DF,
+        "A server-rendered site.",
+        "web with web_serving: ssr (Q3), not a separate stack.",
+        sel(web(), parameters={"web_serving": "ssr"}),
+    ),
+    p(
+        "ios-client",
         PL,
         "A native iOS app.",
         "A second client stack.",
-        sel(("ios", StackChoice(kind="ios.app", capabilities=("ios-app",)))),
+        sel(("ios", StackChoice(kind="ios.app"))),
     ),
     p(
-        "android-app",
+        "android-client",
         PL,
         "An Android app.",
         "A client stack like iOS.",
-        sel(("android", StackChoice(kind="android.app", capabilities=("android-app",)))),
-    ),
-    p(
-        "next-app",
-        PL,
-        "A server-rendered Next.js site.",
-        "Server rendering (#39).",
-        sel(("web-next", StackChoice(kind="web-next.app", capabilities=("web-app",)))),
+        sel(("android", StackChoice(kind="android.app"))),
     ),
     p(
         "ansible-role",

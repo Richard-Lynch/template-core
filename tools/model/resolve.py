@@ -1,14 +1,14 @@
-"""Resolve an example setup into the repo it describes: every entity it has, all derived."""
-
-from dataclasses import dataclass, field
+"""Resolve a selection into the repo it describes: every entity it has, all derived."""
 
 from pydantic import BaseModel, ConfigDict
 
-from tools.model.abstract import Status
-from tools.model.catalog import Profile, Selection, StackChoice
-from tools.model.layers import Stack
+from tools.model.abstract import Entity, Ownership, Part, Status
+from tools.model.answers import to_answers
+from tools.model.canonical import active_ports, implied_services, kind_of, offered, parameter
+from tools.model.contracts import Audience
 from tools.model.model import TemplateModel
-from tools.model.ports import BackendKind
+from tools.model.ports import BackendSource, Provider
+from tools.model.selection import Selection
 
 
 class PathEntry(BaseModel):
@@ -16,21 +16,34 @@ class PathEntry(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
     path: str
-    ownership: str
+    ownership: Ownership
     owner: str
     purpose: str = ""
+    excludes: tuple[str, ...] = ()
+    """For a directory: the paths under it that are not its owner's (whether present or not)."""
+
+
+class Reach(BaseModel):
+    """Who reaches a capability: from outside the repo, and from its other stacks."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    audience: tuple[Audience, ...]
+    """Its interface's audience."""
+    providers: tuple[str, ...]
+    """Providers of other stacks in this repo whose backend it is."""
 
 
 class Manifest(BaseModel):
     """What a repo with this selection has. The shape of `.template/model.json`."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
-    profile: str
     answers: dict[str, object]
     layers: tuple[str, ...]
-    capability_bindings: tuple[str, ...]
-    provider_bindings: tuple[str, ...]
+    capabilities: tuple[str, ...]
+    providers: tuple[str, ...]
     backends: tuple[str, ...]
+    frontends: dict[str, Reach]
+    """Capability -> who reaches it (derived, Q7)."""
     workloads: tuple[str, ...]
     artifacts: tuple[str, ...]
     dev_services: tuple[str, ...]
@@ -40,212 +53,187 @@ class Manifest(BaseModel):
     verbs: tuple[str, ...]
     paths: tuple[PathEntry, ...]
     problems: tuple[str, ...]
-    """Why this selection can't be built as asked (empty for a supported setup)."""
+    """Why this selection can't be built as asked; when there are any, nothing else is set."""
     notes: tuple[str, ...]
-    """Members it uses that aren't supported yet (planned, deferred, new)."""
+    """Members it uses that aren't supported yet."""
 
 
-@dataclass
-class _Draft:
-    """What resolving has found so far."""
-
-    layers: list[str] = field(default_factory=lambda: ["core"])
-    caps: list[str] = field(default_factory=list)
-    provs: list[str] = field(default_factory=list)
-    backends: list[str] = field(default_factory=list)
-    services: list[str] = field(default_factory=list)
-    problems: list[str] = field(default_factory=list)
-    notes: list[str] = field(default_factory=list)
-    answers: dict[str, object] = field(default_factory=dict)
-
-
-def _capabilities(stack: Stack, choice: StackChoice, d: _Draft) -> None:
-    ports = {c.interface: c for c in stack.capabilities}
-    for iface in choice.capabilities:
-        port = ports.get(iface)
-        if port is None:
-            d.problems.append(f"{stack.id} can't provide {iface}")
-            continue
-        if port.kinds and choice.kind not in port.kinds:
-            d.problems.append(f"{stack.id}: {iface} isn't allowed for {choice.kind}")
-        if port.status is not Status.SUPPORTED:
-            d.notes.append(f"{stack.id} provides {iface}: {port.status}")
-        if port.binding:
-            d.caps.append(port.binding)
+def _refused(problems: list[str]) -> Manifest:
+    return Manifest(
+        answers={},
+        layers=(),
+        capabilities=(),
+        providers=(),
+        backends=(),
+        frontends={},
+        workloads=(),
+        artifacts=(),
+        dev_services=(),
+        gates=(),
+        lifecycles=(),
+        skills=(),
+        verbs=(),
+        paths=(),
+        problems=tuple(problems),
+        notes=(),
+    )
 
 
-def _providers(model: TemplateModel, stack: Stack, sel: Selection, d: _Draft) -> None:
-    choice = sel.stacks[stack.id]
-    ports = {p.interface: p for p in stack.providers}
-    pbind = {b.id: b for b in model.provider_bindings}
-    cbind = {b.id: b for b in model.capability_bindings}
-    backends = {b.id: b for b in model.backends}
-    for iface, backend in choice.providers.items():
-        port = ports.get(iface)
-        if port is None:
-            d.problems.append(f"{stack.id} can't rely on {iface}")
-            continue
-        if port.kinds and choice.kind not in port.kinds:
-            d.problems.append(f"{stack.id}: relying on {iface} isn't allowed for {choice.kind}")
-        if port.status is not Status.SUPPORTED:
-            d.notes.append(f"{stack.id} relies on {iface}: {port.status}")
-        if not port.binding:
-            continue
-        d.provs.append(port.binding)
-        if backend not in pbind[port.binding].backends:
-            d.problems.append(f"{stack.id}: {iface} can't use backend {backend}")
-            continue
-        d.backends.append(backend)
-        b = backends[backend]
-        if b.kind is BackendKind.SERVICE and b.service and b.service not in d.services:
-            d.services.append(b.service)
-        if b.kind is BackendKind.STACK and b.capability_binding:
-            owner = cbind[b.capability_binding]
-            other = sel.stacks.get(owner.stack)
-            if other is None or owner.interface not in other.capabilities:
-                d.problems.append(
-                    f"{stack.id}: {iface} uses {owner.stack}'s {owner.interface}, not selected"
-                )
-
-
-def _stacks(model: TemplateModel, sel: Selection, d: _Draft) -> None:
-    stacks = {s.id: s for s in model.stacks}
+def _ports(model: TemplateModel, sel: Selection) -> tuple[list[str], dict[Provider, str]]:
+    """The selected capabilities' ids, and each selected provider with its backend."""
+    caps: list[str] = []
+    provs: dict[Provider, str] = {}
     for sid, choice in sel.stacks.items():
-        stack = stacks.get(sid)
-        if stack is None:
-            d.problems.append(f"unknown stack {sid}")
-            continue
-        d.layers.append(sid)
-        if stack.status is not Status.SUPPORTED:
-            d.notes.append(f"stack {sid} is {stack.status}")
-        if choice.kind not in stack.kinds:
-            d.problems.append(f"{sid}: kind {choice.kind} is not one of {list(stack.kinds)}")
-        d.answers |= {
-            f"{sid}_kind": choice.kind.split(".")[-1],
-            f"{sid}_capabilities": list(choice.capabilities),
-            f"{sid}_providers": dict(choice.providers),
-            f"{sid}_workloads": list(choice.workloads),
+        offers = offered(model, sid, choice)
+        caps += [
+            c.id for i in offers for c in model.capabilities if c.stack == sid and c.interface == i
+        ]
+        provs |= {
+            p: choice.uses[p.interface]
+            for p in model.providers
+            if p.stack == sid and p.interface in choice.uses
         }
-        _capabilities(stack, choice, d)
-        _providers(model, stack, sel, d)
+    return caps, provs
 
 
-def _workloads(model: TemplateModel, sel: Selection, bindings: set[str], d: _Draft) -> list[str]:
-    found: list[str] = []
-    for w in model.workloads:
-        choice = sel.stacks.get(w.stack)
-        if choice is None:
+def _parts(
+    model: TemplateModel, owners: set[str], provs: dict[Provider, str], package: str
+) -> list[PathEntry]:
+    """Every selected owner's parts, its generated bindings' and its backends', each once.
+
+    `when` filters them all alike; `<package>` becomes the package name.
+    """
+    found: list[tuple[Part, str]] = [
+        (part, e.id)
+        for name, e in model.entities()
+        if e.id in owners and name != "backends"
+        for part in e.parts
+    ]
+    for port, backend in provs.items():
+        found += model.brought(port, backend)
+    paths: dict[str, PathEntry] = {}
+    for part, owner in found:
+        if part.when and not owners & set(part.when):
             continue
-        hosted = bindings & set(w.hosts)
-        if w.derived and hosted:
-            found.append(w.id)
-        elif w.id.split(".")[-1] in choice.workloads:
-            found.append(w.id)
-            if not hosted:
-                d.problems.append(f"workload {w.id} chosen but none of {list(w.hosts)} selected")
+        path = part.path.replace("<package>", package)
+        paths.setdefault(
+            path,
+            PathEntry(
+                path=path,
+                ownership=part.ownership,
+                owner=owner,
+                purpose=part.purpose,
+                excludes=tuple(x.replace("<package>", package) for x in part.excludes),
+            ),
+        )
+    return sorted(paths.values(), key=lambda p: p.path)
+
+
+def _frontends(
+    model: TemplateModel, caps: list[str], provs: dict[Provider, str]
+) -> dict[str, Reach]:
+    """Who reaches each selected capability: derived, never declared (Q7)."""
+    interfaces = {i.id: i for i in model.interfaces}
+    backends = {b.id: b for b in model.backends}
+    found: dict[str, Reach] = {}
+    for c in (c for c in model.capabilities if c.id in caps):
+        others = tuple(
+            p.id
+            for p, b in provs.items()
+            if backends[b].source is BackendSource.STACK and backends[b].capability == c.id
+        )
+        found[c.id] = Reach(audience=interfaces[c.interface].audience, providers=others)
     return found
 
 
-def _dev_services(model: TemplateModel, workloads: list[str], d: _Draft) -> list[str]:
-    stand_ins = {b.id: b.stand_in for b in model.backends}
-    found = ["dev"]
-    found.extend(w.dev_service for w in model.workloads if w.id in workloads and w.dev_service)
-    for s in model.services:
-        if s.id in d.services:
-            found.extend(s.dev_services)
-    found.extend(s for b in d.backends if (s := stand_ins[b]))
-    return list(dict.fromkeys(found))
-
-
-def _parts(model: TemplateModel, owners: set[str]) -> list[PathEntry]:
-    found: dict[str, PathEntry] = {}
-    for e in model.collection("*owners"):
-        if e.id not in owners:
-            continue
-        for part in e.parts:
-            found.setdefault(
-                part.path,
-                PathEntry(
-                    path=part.path, ownership=part.ownership, owner=e.id, purpose=part.purpose
-                ),
-            )
-    return sorted(found.values(), key=lambda p: p.path)
-
-
-def _paths(model: TemplateModel, m: dict[str, list[str]]) -> list[str]:
-    found: list[str] = []
-    for layer in (*model.core, *model.stacks, *model.services):
-        if layer.id in m["layers"]:
-            found.extend((layer.directory, layer.declaration, layer.make_file, layer.docs_page))
-    bindings = set(m["capability_bindings"]) | set(m["provider_bindings"])
-    for b in (*model.capability_bindings, *model.provider_bindings):
-        if b.id in bindings:
-            found.extend(b.paths)
-            found.extend(p for p in (b.make_file,) if p)
-    found.extend(
-        b.contract_file for b in model.capability_bindings if b.id in bindings and b.contract_file
-    )
-    found.extend(d.compose_file for d in model.dev_services if d.id in m["dev_services"])
-    found.extend(g.caller for g in model.gates if g.id in m["gates"])
-    found.extend(lw.file for lw in model.lifecycle_workflows if lw.lifecycle in m["lifecycles"])
-    return sorted(set(found))
-
-
-def _merge(parts: list[PathEntry], declared: list[str]) -> list[PathEntry]:
-    have = {p.path for p in parts}
-    extra = [
-        PathEntry(path=d, ownership="owned", owner="declared")
-        for d in declared
-        if d not in have and d not in {".", "python/", "web/", "db/"}
+def _notes(model: TemplateModel, owners: set[str], sel: Selection) -> list[str]:
+    notes = [
+        f"{e.id} is {e.status}"
+        for _, e in model.entities()
+        if e.id in owners and e.status is not Status.SUPPORTED
     ]
-    return sorted([*parts, *extra], key=lambda p: p.path)
+    params = {p.key: p for p in model.parameters}
+    for key, value in sel.parameters.items():
+        c = next((c for c in params[key].choices if c.value == value), None)
+        if c and c.status is not Status.SUPPORTED:
+            notes.append(f"{key}: {value} is {c.status}")
+    return notes
 
 
-def resolve(model: TemplateModel, profile: Profile) -> Manifest:
-    """Derive the repo a profile describes.
+def _when(e: Entity, owners: set[str]) -> bool:
+    when = getattr(e, "when", ())
+    return not when or bool(owners & set(when))
+
+
+def _runtime(
+    model: TemplateModel, sel: Selection, layers: list[str], provs: dict[Provider, str]
+) -> tuple[list[str], list[str]]:
+    """The workloads that run, and the dev services the checkout starts."""
+    workloads = [
+        w.id
+        for w in model.workloads
+        if w.stack in sel.stacks
+        and active_ports(model, w.stack, sel.stacks[w.stack]) & set(w.hosts)
+        and w.id not in sel.stacks[w.stack].off
+    ]
+    interfaces = {i.id: i for i in model.interfaces}
+    backends = {b.id: b for b in model.backends}
+    named = {w.dev_service for w in model.workloads if w.id in workloads and w.dev_service}
+    for p, b in provs.items():
+        contract = interfaces[p.interface].contract
+        if backends[b].source is BackendSource.VENDOR and contract and contract.stand_in:
+            named.add(contract.stand_in)
+    dev_services = [
+        d.id for d in model.dev_services if d.id in named or (not d.on_demand and d.layer in layers)
+    ]
+    return workloads, dev_services
+
+
+def resolve(model: TemplateModel, sel: Selection) -> Manifest:
+    """Derive the repo a selection describes. It never raises on a bad selection.
 
     Returns:
-        The manifest: layers, bindings, runtime, operations and paths, with any problems.
+        The manifest: layers, ports, runtime, operations and paths; or, for a selection that
+        isn't canonical, only its problems.
     """
-    sel = profile.selection
-    d = _Draft(services=list(sel.services))
-    d.answers = {"stacks": sorted(sel.stacks), "services": list(sel.services)}
-    _stacks(model, sel, d)
-    d.layers.extend(sorted(set(d.services)))
-    bindings = set(d.caps) | set(d.provs)
-    workloads = _workloads(model, sel, bindings, d)
-    kinds = {k.id: k for k in model.package_kinds}
-    artifacts = [a for c in sel.stacks.values() if c.kind in kinds for a in kinds[c.kind].artifacts]
-    apps = {s for s, c in sel.stacks.items() if c.kind.endswith(".app")}
-    owners = set(d.layers) | bindings | set(workloads) | set(artifacts)
-    owners |= {c.kind for c in sel.stacks.values()}
-    owners |= {e.id for e in model.examples if e.stack in apps}
-    owners |= {k.id for k in model.module_kinds if k.stack in apps}
-    m: dict[str, list[str]] = {
-        "layers": d.layers,
-        "capability_bindings": d.caps,
-        "provider_bindings": d.provs,
-        "dev_services": _dev_services(model, workloads, d),
-        "gates": [g.id for g in model.gates if g.layer in d.layers],
-        "lifecycles": [lc.id for lc in model.lifecycles if lc.owner in owners],
-    }
+    answers, problems = to_answers(model, sel)
+    if problems:
+        return _refused(problems)
+    layers = ["core", *sel.stacks, *dict.fromkeys((*implied_services(model, sel), *sel.services))]
+    caps, provs = _ports(model, sel)
+    workloads, dev_services = _runtime(model, sel, layers, provs)
+    kinds = [k for sid, c in sel.stacks.items() if (k := kind_of(model, sid, c))]
+    artifacts = list(dict.fromkeys(a for k in kinds for a in k.artifacts))
+    modular = {k.stack for k in kinds if k.has_modules}
+    owners = {*layers, *caps, *(p.id for p in provs), *provs.values(), *workloads, *artifacts}
+    owners |= {k.id for k in kinds} | set(dev_services)
+    owners |= {e.id for e in model.examples if e.stack in modular and sel.stacks[e.stack].example}
+    owners |= {s.id for s in model.scaffolds if s.stack in modular}
+    gates = [g.id for g in model.gates if g.layer in layers and _when(g, owners)]
+    lifecycles = [x.id for x in model.lifecycles if x.owner in owners and _when(x, owners)]
+    skills = [x.id for x in model.skills if x.owner in owners and _when(x, owners)]
+    verbs = [
+        v.id
+        for v in model.verbs
+        if v.owner in owners and _when(v, owners) and v.status is Status.SUPPORTED
+    ]
+    package = parameter(model, sel, "package_name") or ""
+    paths = _parts(model, owners | {*gates, *lifecycles, *skills}, provs, package)
     return Manifest(
-        profile=profile.id,
-        answers=d.answers,
-        layers=tuple(d.layers),
-        capability_bindings=tuple(d.caps),
-        provider_bindings=tuple(d.provs),
-        backends=tuple(d.backends),
+        answers=answers,
+        layers=tuple(layers),
+        capabilities=tuple(caps),
+        providers=tuple(p.id for p in provs),
+        backends=tuple(dict.fromkeys(provs.values())),
+        frontends=_frontends(model, caps, provs),
         workloads=tuple(workloads),
         artifacts=tuple(artifacts),
-        dev_services=tuple(m["dev_services"]),
-        gates=tuple(m["gates"]),
-        lifecycles=tuple(m["lifecycles"]),
-        skills=tuple(s.id for s in model.skills if s.owner in owners),
-        verbs=tuple(
-            v.id for v in model.verbs if v.owner in owners and v.status is not Status.PLANNED
-        ),
-        paths=tuple(_merge(_parts(model, owners), _paths(model, m))),
-        problems=tuple(d.problems),
-        notes=tuple(dict.fromkeys(d.notes)),
+        dev_services=tuple(dev_services),
+        gates=tuple(gates),
+        lifecycles=tuple(lifecycles),
+        skills=tuple(skills),
+        verbs=tuple(verbs),
+        paths=tuple(paths),
+        problems=(),
+        notes=tuple(dict.fromkeys(_notes(model, owners, sel))),
     )

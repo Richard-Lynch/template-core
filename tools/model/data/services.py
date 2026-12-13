@@ -1,15 +1,13 @@
 """Service layers: infrastructure the checkout runs."""
 
-from tools.model.abstract import Status
+from tools.model.abstract import owned
 from tools.model.layers import Service
 from tools.model.operations import Lifecycle, Verb, VerbClass
 from tools.model.runtime import DevService
 
 
 def _v(name: str, summary: str) -> Verb:
-    return Verb(
-        id=name, title=name, summary=summary, owner="db", cls=VerbClass.LAYER, status=Status.NEW
-    )
+    return Verb(id=name, title=name, summary=summary, owner="db", cls=VerbClass.LAYER, since="v3")
 
 
 VERBS = (
@@ -22,24 +20,26 @@ SERVICES = (
     Service(
         id="db",
         title="db",
-        summary="Postgres for the checkout; usable unbound by any tool, or bound by a stack.",
+        summary="Postgres for the checkout; usable unbound by any tool, or a stack's backend.",
         directory="db/",
-        declaration="db/layer.toml",
-        make_file="db/layer.mk",
-        docs_page="docs/template/db.md",
-        dev_services=("db",),
         exports={"DATABASE_URL": "postgresql://.../<checkout>"},
-        verbs=tuple(v.id for v in VERBS),
+        parts=(
+            owned("db/PURPOSE.md"),
+            owned("db/services.yaml", "Postgres, healthcheck, the pgdata volume"),
+            owned("db/.env.example", "DATABASE_URL for tools outside the devcontainer"),
+            owned("db/layer.mk", "db-shell, db-dump, db-restore (v3)"),
+            owned("docs/template/db.md"),
+        ),
     ),
 )
 
 DEV_SERVICES = (
     DevService(
-        id="db",
+        id="db.postgres",
         title="db",
         summary="Postgres with a healthcheck.",
-        stack="db",
-        compose_file="db/services.yaml",
+        layer="db",
+        name="db",
         image="postgres (pinned by digest)",
         volumes=("pgdata (checkout)",),
     ),
@@ -47,29 +47,12 @@ DEV_SERVICES = (
 
 LIFECYCLES = (
     Lifecycle(
-        id="db-backup",
-        number="new",
+        id="db.backup",
         title="Back up and restore the database",
         summary="Dump and restore this checkout's database.",
         owner="db",
         verbs=("db-dump", "db-restore"),
         verifies="a restored dump matches",
-        status=Status.NEW,
+        since="v3",
     ),
 )
-
-CAPABILITY_BINDINGS = ()
-PROVIDER_BINDINGS = ()
-BACKENDS = ()
-FRONTENDS = ()
-PACKAGE_KINDS = ()
-ARTIFACTS = ()
-WORKLOADS = ()
-MODULE_LAYERS = ()
-MODULE_KINDS = ()
-MODULE_FLAGS = ()
-EXAMPLES = ()
-GATES = ()
-LIFECYCLE_WORKFLOWS = ()
-OUT_OF_BAND = ()
-SKILLS = ()

@@ -1,26 +1,20 @@
-"""The core layer: what every repo has, its verbs, gate, lifecycles and skills."""
+"""The core layer: what every repo has, its parameters, verbs, gate, lifecycles and skills."""
 
-from tools.model.abstract import Status
+from tools.model.abstract import owned, seeded
 from tools.model.layers import Core
-from tools.model.operations import (
-    Gate,
-    Lifecycle,
-    LifecycleWorkflow,
-    OutOfBand,
-    Skill,
-    Verb,
-    VerbClass,
-)
+from tools.model.operations import Gate, Lifecycle, OutOfBand, Skill, Verb, VerbClass
 from tools.model.runtime import DevService
+from tools.model.selection import Constant, Parameter
 
 
-def _v(
+def _v(  # ruff: ignore[too-many-arguments] a verb row reads best as one call
     name: str,
     summary: str,
     *,
     host: bool = False,
-    status: Status = Status.SUPPORTED,
+    since: str | None = None,
     v2: str | None = None,
+    when: tuple[str, ...] = (),
 ) -> Verb:
     return Verb(
         id=name,
@@ -29,10 +23,91 @@ def _v(
         owner="core",
         cls=VerbClass.SHARED,
         host=host,
-        status=status,
+        since=since,
         v2_name=v2,
+        when=when,
     )
 
+
+MODULAR = ("python.app", "web.app")
+"""The kinds built from modules: the module verbs, lifecycles and skill come only with one."""
+
+
+def skill(sid: str, summary: str, owner: str, when: tuple[str, ...] = (), **kw: object) -> Skill:
+    """A skill and its one part, `.claude/skills/<id>/SKILL.md`.
+
+    Returns:
+        The skill.
+    """
+    part = owned(f".claude/skills/{sid}/SKILL.md")
+    return Skill.model_validate(
+        {
+            "id": sid,
+            "title": sid,
+            "summary": summary,
+            "owner": owner,
+            "when": when,
+            "parts": (part,),
+            **kw,
+        }
+    )
+
+
+def constant(
+    layer: str, key: str, value: object, summary: str, renovate: str | None = None
+) -> Constant:
+    """A fleet constant, its id scoped by its layer.
+
+    Returns:
+        The constant.
+    """
+    return Constant.model_validate(
+        {
+            "id": f"{layer}.{key.replace('_', '-')}",
+            "title": key,
+            "summary": summary,
+            "layer": layer,
+            "key": key,
+            "value": value,
+            "renovate": renovate,
+        }
+    )
+
+
+CONSTANTS = (
+    constant("core", "github_owner", "Richard-Lynch", "The fleet's GitHub owner."),
+    constant(
+        "core", "workflows_repo", "workflows-python", "The reusable workflows, called by exact tag."
+    ),
+    constant(
+        "core",
+        "workflows_ref",
+        "v3.2.1",
+        "The workflows tag every gate calls.",
+        "datasource=github-tags depName=Richard-Lynch/workflows-python",
+    ),
+    constant("core", "renovate_repo", "config-renovate", "The shared Renovate presets."),
+    constant("core", "cooldown_days", 7, "uv exclude-newer and Renovate minimumReleaseAge (D2)."),
+)
+
+PARAMETERS = (
+    Parameter(
+        id="core.project-name",
+        title="project_name",
+        summary="The repo's name.",
+        layer="core",
+        key="project_name",
+        pattern=r"[a-z][a-z0-9-]+",
+    ),
+    Parameter(
+        id="core.description",
+        title="description",
+        summary="One line on what the repo is for.",
+        layer="core",
+        key="description",
+        default="{{ project_name }}",
+    ),
+)
 
 VERBS = (
     _v("setup", "Install every layer's dependencies and the git hooks (postCreate)."),
@@ -50,8 +125,8 @@ VERBS = (
     _v("template-why", "Whose is this path: owned, seeded, example or project."),
     _v("add-stack", "Add a stack and its seeds: STACK=python."),
     _v("remove-stack", "Remove a stack's directory and wiring: STACK=python."),
-    _v("module", "Add a module of a kind to a stack: NAME=notes [KIND=] [STACK=]."),
-    _v("module-remove", "Remove a module and its tests: NAME=notes."),
+    _v("module", "Add a module to a stack: NAME=notes [KIND=] [STACK=].", when=MODULAR),
+    _v("module-remove", "Remove a module and its tests: NAME=notes.", when=MODULAR),
     _v("bootstrap", "A fresh copy to a GitHub repo with green CI.", host=True),
     _v("up", "Build and start this checkout's devcontainer.", host=True),
     _v("down", "Stop this checkout's containers (volumes kept).", host=True),
@@ -61,13 +136,9 @@ VERBS = (
     _v("repo-apply", "Apply .github/ rulesets, settings, environments, Pages.", host=True),
     _v("friction", "Report a template problem on template-core.", host=True),
     _v("help", "List targets."),
-    _v("scorecard", "Check an entity against its base class: TYPE= NAME=.", status=Status.NEW),
-    _v("conform", "Check the repo against its manifest.", status=Status.NEW),
-    _v(
-        "update-check",
-        "In an update PR: derived files unchanged, settings converged.",
-        status=Status.NEW,
-    ),
+    _v("scorecard", "Check an entity against its base class: TYPE= NAME=.", since="v3"),
+    _v("conform", "Check the repo against its manifest.", since="v3"),
+    _v("update-check", "In an update PR: derived files unchanged, settings converged.", since="v3"),
 )
 
 CORE = Core(
@@ -75,37 +146,88 @@ CORE = Core(
     title="Core",
     summary="What every repo has: make, compose, CI, the devcontainer, docs and skills.",
     directory=".",
-    declaration="layer.core.toml",
-    make_file="Makefile",
-    docs_page="docs/template/core.md",
     areas=("docs/", "tools/", "make/", "data/", "logs/"),
     config_dirs=(".github/", ".devcontainer/", ".claude/"),
-    gate="core",
-    verbs=tuple(v.id for v in VERBS),
+    parts=(
+        owned("Makefile", "the composites and the make bridge's entry"),
+        owned("make/bridge.mk", "runs targets in the devcontainer from the host"),
+        owned("make/PURPOSE.md"),
+        seeded("project.mk", "the project's own targets"),
+        owned("compose.yaml", "includes each layer's services.yaml"),
+        owned("tools/dev.py", "the host side: bootstrap, devcontainer, host dk"),
+        owned("tools/PURPOSE.md"),
+        owned(".devcontainer/Dockerfile", "the dev image, with dk pinned"),
+        owned(".devcontainer/devcontainer.json"),
+        owned(".devcontainer/devcontainer-lock.json"),
+        owned(".githooks/pre-commit"),
+        owned(".githooks/pre-push"),
+        owned(".github/CODEOWNERS"),
+        owned(".github/repo-settings.json", "settings, environments, Pages"),
+        owned(".github/rulesets/tags.json"),
+        owned(".claude/settings.json"),
+        owned(".copier-answers.yml", "the answers"),
+        owned(".template/model.json", "the manifest (v3)"),
+        owned(".editorconfig"),
+        owned(".gitattributes"),
+        owned(".gitignore"),
+        owned(".hadolint.yaml"),
+        owned(".pre-commit-config.yaml", "the core's prek hooks"),
+        owned("renovate.json5"),
+        owned("typos.base.toml"),
+        seeded("_typos.toml"),
+        owned("zizmor.yml"),
+        seeded("README.md"),
+        seeded("AGENTS.md"),
+        seeded("CLAUDE.md"),
+        seeded("REPO.md", "the repo map and its generated index"),
+        owned("docs/PURPOSE.md"),
+        owned("docs/template/core.md", "the core's docs page (v3)"),
+        owned("docs/template/lifecycles.md"),
+        owned("data/PURPOSE.md", "the data/ area: local files, ignored by git"),
+        owned("logs/PURPOSE.md"),
+    ),
 )
 
 GATES = (
     Gate(
-        id="core",
+        id="core.gate",
         title="Core gate",
-        summary="The core's checks: lint and secrets over every commit.",
+        summary="The core's checks, and the repo's one required check over every gate (Q17).",
         layer="core",
-        caller=".github/workflows/core.yml",
-        workflow="workflows/.github/workflows/core.yml",
-        ruleset=".github/rulesets/main.json",
+        ref="core.workflows-ref",
+        workflow=".github/workflows/core.yml",
         runs=("check-core",),
+        check="gate",
+        parts=(
+            owned(
+                ".github/workflows/ci.yml",
+                "the repo's one CI workflow: a job per selected gate, and `gate`, which needs them",
+            ),
+            owned(".github/rulesets/main.json", "requires `gate`, and nothing else"),
+        ),
     ),
 )
 
 DEV_SERVICES = (
     DevService(
-        id="dev",
+        id="core.dev",
         title="dev",
         summary="The devcontainer every make target runs in.",
-        stack="core",
-        compose_file="compose.yaml",
+        layer="core",
+        name="dev",
         image=".devcontainer/Dockerfile",
         volumes=("uv-cache (shared)", "pnpm-store (shared)"),
+    ),
+    DevService(
+        id="core.minio",
+        title="minio",
+        summary="MinIO: the S3 contract's stand-in, for any stack that uses storage on a vendor.",
+        layer="core",
+        name="minio",
+        image="minio/minio",
+        volumes=("minio-data (checkout)",),
+        on_demand=True,
+        since="v3",
     ),
 )
 
@@ -123,13 +245,13 @@ OUT_OF_BAND = (
         summary="Lets CI apply rulesets and settings on merge (F5); a GitHub App or scoped token.",
         where="GitHub: Settings > Developer settings",
         values=("Administration: read and write", "the fleet's repos"),
-        status=Status.NEW,
+        since="v3",
     ),
 )
 
 LIFECYCLES = (
     Lifecycle(
-        id="create-repo",
+        id="core.create-repo",
         number="L1",
         title="Create a repo",
         summary="Copy the template and take it to a GitHub repo with green CI.",
@@ -139,7 +261,7 @@ LIFECYCLES = (
         verifies="one commit, pushed, settings applied, first CI run green",
     ),
     Lifecycle(
-        id="add-stack",
+        id="core.add-stack",
         number="L3",
         title="Add a stack",
         summary="Add a stack to an existing repo.",
@@ -149,7 +271,7 @@ LIFECYCLES = (
         verifies="the stack's gate runs and passes",
     ),
     Lifecycle(
-        id="remove-stack",
+        id="core.remove-stack",
         number="L9b",
         title="Remove a stack",
         summary="Remove a stack and its wiring.",
@@ -159,7 +281,7 @@ LIFECYCLES = (
         verifies="no trace of the stack; the gate passes",
     ),
     Lifecycle(
-        id="take-release",
+        id="core.take-release",
         number="L4",
         title="Take a template release",
         summary="Move to a newer template-core version; CI proves nothing is left to do.",
@@ -167,9 +289,13 @@ LIFECYCLES = (
         verbs=("drift", "update", "update-check", "repo-apply"),
         skill="template-update",
         verifies="update-check and the gate pass; settings converged",
+        parts=(
+            owned(".github/workflows/drift.yml", "opens an issue when a newer template is out"),
+        ),
     ),
     Lifecycle(
-        id="add-module",
+        id="core.add-module",
+        when=MODULAR,
         number="L2",
         title="Add a module",
         summary="Add a module, with a half in each stack that has its kind.",
@@ -179,7 +305,8 @@ LIFECYCLES = (
         verifies="the module is registered and passes lint and tests",
     ),
     Lifecycle(
-        id="remove-module",
+        id="core.remove-module",
+        when=MODULAR,
         number="L9a",
         title="Remove a module",
         summary="Remove a module and every half.",
@@ -189,7 +316,7 @@ LIFECYCLES = (
         verifies="no trace of the module; the gate passes",
     ),
     Lifecycle(
-        id="clean-checkout",
+        id="core.clean-checkout",
         number="L9d",
         title="Clean up a checkout",
         summary="Remove what this checkout made in Docker.",
@@ -199,7 +326,7 @@ LIFECYCLES = (
         verifies="no containers, volumes or images for the checkout",
     ),
     Lifecycle(
-        id="keep-docs-valid",
+        id="core.keep-docs-valid",
         number="L12",
         title="Keep the docs valid",
         summary="REPO.md, PURPOSE.md and MODULE.md valid, the index fresh.",
@@ -209,7 +336,7 @@ LIFECYCLES = (
         verifies="lint passes the docs check",
     ),
     Lifecycle(
-        id="report-friction",
+        id="core.report-friction",
         number="L14",
         title="Report template friction",
         summary="Report a problem that comes from the template.",
@@ -219,85 +346,45 @@ LIFECYCLES = (
         verifies="an issue on template-core, deduplicated",
     ),
     Lifecycle(
-        id="upgrade-deps",
-        number="new",
+        id="core.upgrade-deps",
         title="Upgrade dependencies",
         summary="Upgrade every layer's dependencies inside the cooldown.",
         owner="core",
         verbs=("upgrade",),
         verifies="lockfiles move; the gate passes",
-        status=Status.NEW,
+        since="v3",
     ),
     Lifecycle(
-        id="develop-locally",
-        number="new",
+        id="core.develop-locally",
         title="Develop locally",
         summary="Start the devcontainer and dev servers, find their URLs.",
         owner="core",
         verbs=("up", "urls", "down"),
         verifies="the dev servers answer at their URLs",
-        status=Status.NEW,
+        since="v3",
     ),
     Lifecycle(
-        id="change-answer",
-        number="new",
+        id="core.change-answer",
         title="Change an answer",
-        summary="Change a selection after creation (a capability, provider or kind).",
+        summary="Change a selection after creation (a kind, an offer, a use, a backend).",
         owner="core",
         verbs=("update",),
         skill="template-update",
         verifies="the re-render passes update-check and the gate",
-        status=Status.NEW,
-    ),
-)
-
-LIFECYCLE_WORKFLOWS = (
-    LifecycleWorkflow(
-        id="drift",
-        title="drift.yml",
-        summary="Opens an issue when a newer template is out.",
-        file=".github/workflows/drift.yml",
-        lifecycle="take-release",
+        since="v3",
     ),
 )
 
 SKILLS = (
-    Skill(
-        id="template-stack",
-        title="template-stack",
-        summary="Add or remove a stack.",
-        owner="core",
+    skill("template-stack", "Add or remove a stack.", "core"),
+    skill("template-update", "Take a template release or change an answer.", "core"),
+    skill(
+        "template-module",
+        "Add or remove modules, and their dependencies (module-deps); was also template-deps.",
+        "core",
+        when=MODULAR,
     ),
-    Skill(
-        id="template-update",
-        title="template-update",
-        summary="Take a template release or change an answer.",
-        owner="core",
-    ),
-    Skill(
-        id="template-module",
-        title="template-module",
-        summary="Add or remove modules, and their dependencies (module-deps).",
-        owner="core",
-    ),
-    Skill(id="template-clean", title="template-clean", summary="Clean up Docker.", owner="core"),
-    Skill(id="template-docs", title="template-docs", summary="Keep the docs valid.", owner="core"),
-    Skill(
-        id="template-friction",
-        title="template-friction",
-        summary="Report template problems.",
-        owner="core",
-    ),
+    skill("template-clean", "Clean up Docker.", "core"),
+    skill("template-docs", "Keep the docs valid.", "core"),
+    skill("template-friction", "Report template problems.", "core"),
 )
-
-CAPABILITY_BINDINGS = ()
-PROVIDER_BINDINGS = ()
-BACKENDS = ()
-FRONTENDS = ()
-PACKAGE_KINDS = ()
-ARTIFACTS = ()
-WORKLOADS = ()
-MODULE_LAYERS = ()
-MODULE_KINDS = ()
-MODULE_FLAGS = ()
-EXAMPLES = ()
