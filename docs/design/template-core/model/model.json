@@ -9,8 +9,8 @@
       "parts": [],
       "kind": "api",
       "directions": [
-        "consume",
-        "provide"
+        "provide",
+        "consume"
       ],
       "contract": "OpenAPI 3.1"
     },
@@ -23,8 +23,8 @@
       "parts": [],
       "kind": "api",
       "directions": [
-        "consume",
-        "provide"
+        "provide",
+        "consume"
       ],
       "contract": "MCP tool schemas (JSON Schema)"
     },

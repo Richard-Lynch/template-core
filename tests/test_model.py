@@ -1,6 +1,9 @@
 """The entity model (tools/model): whole, exhaustive, resolvable, and its export current."""
 
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -102,3 +105,25 @@ def test_the_export_is_current() -> None:
     """`make model` writes these; a change to the model without re-exporting fails here."""
     committed = json.loads(Path(OUT / "model.json").read_text())
     assert committed == MODEL.model_dump(mode="json"), "run `make model`"
+
+
+def test_the_export_is_the_same_in_every_process() -> None:
+    """Sets dump in hash order, which PYTHONHASHSEED varies per process: the export must not."""
+    dump = (
+        "import json; from tools.model.data import build; "
+        "print(json.dumps(build().model_dump(mode='json')))"
+    )
+
+    def export(seed: str) -> str:
+        env = {**os.environ, "PYTHONHASHSEED": seed}
+        root = Path(__file__).resolve().parents[1]
+        return subprocess.run(
+            [sys.executable, "-c", dump],
+            cwd=root,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+
+    assert len({export(seed) for seed in ("0", "1", "2", "3")}) == 1

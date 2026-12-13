@@ -3,6 +3,8 @@
 from enum import StrEnum
 from typing import ClassVar
 
+from pydantic import field_serializer
+
 from tools.model.abstract import Entity, Rule, rule
 
 
@@ -44,3 +46,8 @@ class Interface(Entity):
     directions: frozenset[Direction]
     contract: str | None = None
     """The committed contract format, when there is one (e.g. "OpenAPI 3.1")."""
+
+    @field_serializer("directions")
+    def _directions_in_order(self, directions: frozenset[Direction]) -> list[Direction]:
+        """A set dumps in hash order, which varies per process: dump in declaration order."""
+        return [d for d in Direction if d in directions]
