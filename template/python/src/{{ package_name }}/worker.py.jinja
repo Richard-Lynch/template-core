@@ -14,8 +14,10 @@ import pkgutil
 import sys
 import time
 from collections.abc import Awaitable, Callable
+from importlib import resources
 
 import procrastinate
+from alembic.script import ScriptDirectory
 
 import {{ package_name }}.modules
 from {{ package_name }}.modules.common.adapters.db import (
@@ -48,7 +50,7 @@ def add_module_tasks(worker: procrastinate.App) -> list[str]:
 
 
 PING_TIMEOUT_S = 30.0  # for the ping job, once a worker is alive
-# For the queue's tables and a live worker: the compose worker waits for `make setup`, and
+# For the queue's migrations and a live worker: the compose worker waits for `make setup`, and
 # watchfiles restarts it after each change under src/.
 READY_TIMEOUT_S = 120.0
 QUEUE_POLL_S = 2.0
@@ -59,6 +61,8 @@ LIVE_WORKERS = """
 SELECT count(*) AS live FROM procrastinate_workers
 WHERE last_heartbeat > now() - make_interval(secs => %(seconds)s)
 """
+STAMPED = "SELECT to_regclass('alembic_version') IS NOT NULL AS stamped"
+AT_HEAD = "SELECT count(*) AS at_head FROM alembic_version WHERE version_num = %(head)s"
 
 
 @app.task(name="ping", queue="smoke")
@@ -69,6 +73,35 @@ async def ping() -> str:
         A fixed reply.
     """
     return "pong"
+
+
+def queue_head() -> str:
+    """The last revision of procrastinate's Alembic branch, as the installed procrastinate ships it.
+
+    Returns:
+        Its revision id.
+
+    Raises:
+        LookupError: procrastinate ships no revisions.
+    """
+    head = ScriptDirectory(str(resources.files("procrastinate.contrib.alembic"))).get_current_head()
+    if head is None:
+        msg = "procrastinate ships no Alembic revisions"
+        raise LookupError(msg)
+    return head
+
+
+async def queue_is_migrated() -> bool:
+    """Whether the database is at procrastinate's head, not only partway (#105).
+
+    Its tables are not enough: each of its revisions commits on its own, so ``procrastinate_jobs``
+    exists long before the functions a worker calls (``make db-migrate`` still running).
+    """
+    stamped = await app.connector.execute_query_one_async(STAMPED)
+    if not stamped["stamped"]:
+        return False
+    row = await app.connector.execute_query_one_async(AT_HEAD, head=queue_head())
+    return int(row["at_head"]) > 0
 
 
 async def has_a_live_worker() -> bool:
@@ -94,7 +127,7 @@ async def until(
 async def ping_a_worker(
     timeout_s: float = PING_TIMEOUT_S, poll_s: float = 0.5, ready_s: float = READY_TIMEOUT_S
 ) -> str:
-    """Once the queue's tables exist and a worker is alive, defer ``ping`` and wait for it.
+    """Once the queue is migrated and a worker is alive, defer ``ping`` and wait for it.
 
     Each step has its own explicit deadline, so a slow start says which step is missing instead
     of a job deferred too early timing out.
@@ -107,8 +140,8 @@ async def ping_a_worker(
     """
     ready = time.monotonic() + ready_s
     await until(
-        app.job_manager.check_connection_async,
-        f"the queue's tables are missing after {ready_s:.0f}s: run `make db-migrate`",
+        queue_is_migrated,
+        f"the queue is not migrated after {ready_s:.0f}s: run `make db-migrate`",
         ready,
         poll_s,
     )
@@ -134,9 +167,12 @@ add_module_tasks(app)
 
 
 async def wait_for_the_queue(poll_s: float = QUEUE_POLL_S) -> None:
-    """Wait until the queue's tables exist: `make db-migrate` (in `make setup`) adds them."""
-    waiting = "worker: waiting for the queue's tables (make db-migrate)"
-    while not await app.job_manager.check_connection_async():
+    """Wait until the queue is migrated: `make db-migrate` (in `make setup`) does it.
+
+    A worker started partway crashes on a missing function, and watchfiles never restarts it (#105).
+    """
+    waiting = "worker: waiting for the queue's migrations (make db-migrate)"
+    while not await queue_is_migrated():
         print(waiting, file=sys.stderr)  # ruff: ignore[print] the worker's log
         await asyncio.sleep(poll_s)
 

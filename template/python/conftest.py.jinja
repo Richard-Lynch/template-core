@@ -92,6 +92,13 @@ async def db_sessions(database_url: str) -> AsyncGenerator[async_sessionmaker[As
 {%- if 'worker' in interfaces %}
 
 
+@pytest.fixture
+def empty_database(worker_id: str) -> Iterator[Config]:
+    """A new, empty database for this test, to migrate step by step: Alembic's config."""
+    with scratch_database(f"empty_{worker_id}") as url:
+        yield alembic_config(url)
+
+
 @pytest.fixture(autouse=True)
 def jobs() -> Iterator[InMemoryConnector]:
     """The worker's queue, in memory for this test: what was deferred, and a worker to run it."""
