@@ -2,7 +2,7 @@
 
 The working record for issue #12: decomposing the template into layers that compose into one template,
 `template-core`. Everything decided or found goes here as it happens, so nothing lives only in a
-conversation. Status: **plan approved; spikes done (all GO, see spikes.md); step 2, the foundation, built (PR #31; plan.md §0 build deviations, §11 progress).**
+conversation. Status: **v2 is shipped (v2.0.5); v3 is in design on PR #96.** The v2 history: plan approved, spikes done (all GO, see spikes.md), step 2, the foundation, built (PR #31; plan.md §0 build deviations, §11 progress).
 
 | File                         | What it holds                                                                                            |
 | ---------------------------- | -------------------------------------------------------------------------------------------------------- |
@@ -10,7 +10,12 @@ conversation. Status: **plan approved; spikes done (all GO, see spikes.md); step
 | [research.md](research.md)   | Condensed findings of each research stream, with evidence and risks                                      |
 | [prior-art.md](prior-art.md) | The April 2026 attempt (`~/code/templates/`) and ansible-devkit: lessons, and what each had that we lack |
 | [spikes.md](spikes.md)       | Spike results S1–S11 (all GO) with corrections; reference code in `spikes/` |
-| [plan.md](plan.md)           | The plan built from the spec and research; reviewed by Fable, then the owner                             |
+| [plan.md](plan.md)           | The v2 plan built from the spec and research; reviewed by Fable, then the owner                          |
+| [entities.md](entities.md) | **The v3 design** (#95): glossary, entities, relationships, naming, catalog, enforcement; §14 holds the owner's decisions on the briefs |
+| [open-threads.md](open-threads.md) | The status of the twelve v3 planning topics: decided (with the section) or open |
+| [briefs/](briefs/README.md) | One brief per v3 topic: question, options, recommendation; an "Owner decision" note where the owner chose differently |
+| [matrix-review.md](matrix-review.md) | The review of the stack × interface matrix: the v2 defects P1–P8 that v3 fixes |
+| [model/](model/) | The model as code, exported by `make model` (§16): `model.json`, schema, `types.json`, manifests |
 
 ## Process log
 

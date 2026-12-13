@@ -1,4 +1,4 @@
-# Plan: template-core (#12)
+# Plan: template-core (#12), the v2 plan (the v3 design is [entities.md](entities.md))
 
 Built from [spec.md](spec.md) (R1–R12, AC1–AC9), [research.md](research.md) and
 [reviews.md](reviews.md): Fable's plan review plus the app-mr-potato-head friction log. **Revision 2**
@@ -526,6 +526,8 @@ No intermediate releases. Work happens on the renamed repo's `main` behind a `v2
    Owner sign-off makes it **stable** (OD-2).
 
 ### Progress (2026-11-29)
+
+> Current status (2026-12-13): v2 is shipped at v2.0.5. This is the v2 plan; the v3 design is [entities.md](entities.md), in design on PR #96. The notes below are the step-2 record.
 
 - **Step 2, the foundation: built** on `feat/v2-foundation` (PR #31): the rename; layers, `_exclude`,
   `layer.toml`, `!include`; the ownership model and its contracts; compose devcontainer + guard +

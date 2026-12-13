@@ -1,0 +1,617 @@
+[
+  {
+    "type": "CodeUnit",
+    "module": "abstract",
+    "abstract": true,
+    "bases": [
+      "Entity"
+    ],
+    "doc": "A shape for code inside a stack.",
+    "fields": {
+      "stack": "<class 'str'>"
+    },
+    "rules": [
+      "(D) has an id unique in the model, a title and a one-line summary",
+      "(R) planned, deferred and refused members name an issue or a reason"
+    ]
+  },
+  {
+    "type": "Entity",
+    "module": "abstract",
+    "abstract": true,
+    "bases": [
+      "BaseModel"
+    ],
+    "doc": "The root of every type: an id, a name, what it is, where it stands, and its files.",
+    "fields": {
+      "id": "<class 'str'>",
+      "title": "<class 'str'>",
+      "summary": "<class 'str'>",
+      "status": "<enum 'Status'>",
+      "since": "str | None",
+      "issue": "int | None",
+      "parts": "tuple[tools.model.abstract.Part, ...]"
+    },
+    "rules": [
+      "(D) has an id unique in the model, a title and a one-line summary",
+      "(R) planned, deferred and refused members name an issue or a reason"
+    ]
+  },
+  {
+    "type": "Layer",
+    "module": "abstract",
+    "abstract": true,
+    "bases": [
+      "Entity"
+    ],
+    "doc": "A self-contained part of a repo: its own directory, make file and docs.",
+    "fields": {
+      "directory": "<class 'str'>"
+    },
+    "rules": [
+      "(D) has an id unique in the model, a title and a one-line summary",
+      "(R) planned, deferred and refused members name an issue or a reason",
+      "(D) owns one directory with a PURPOSE.md (core: the root and its areas)",
+      "(D) has a make file (`<l>/layer.mk`; core: the Makefile) that appends its verbs",
+      "(D) has a docs page `docs/template/<l>.md` and a README index line",
+      "(D) has one CODEOWNERS line",
+      "(B) writes nothing outside its directory but the parts it declares"
+    ]
+  },
+  {
+    "type": "Operation",
+    "module": "abstract",
+    "abstract": true,
+    "bases": [
+      "Entity"
+    ],
+    "doc": "How a repo is worked with and checked.",
+    "fields": {
+      "when": "tuple[Annotated[str, StringConstraints(strip_whitespace=None, to_upper=None, to_lower=None, strict=None, min_length=None, max_length=None, pattern='^[a-z][a-z0-9-]*(\\\\.[a-z0-9-]+)*$', ascii_only=None)], ...]"
+    },
+    "rules": [
+      "(D) has an id unique in the model, a title and a one-line summary",
+      "(R) planned, deferred and refused members name an issue or a reason"
+    ]
+  },
+  {
+    "type": "Port",
+    "module": "abstract",
+    "abstract": true,
+    "bases": [
+      "Entity"
+    ],
+    "doc": "A stack's declared meeting with an interface, in one direction.\n\nThe app code relies on the port; its binding is the adapter that implements it.",
+    "fields": {
+      "stack": "<class 'str'>",
+      "interface": "<class 'str'>",
+      "kinds": "tuple[Annotated[str, StringConstraints(strip_whitespace=None, to_upper=None, to_lower=None, strict=None, min_length=None, max_length=None, pattern='^[a-z][a-z0-9-]*(\\\\.[a-z0-9-]+)*$', ascii_only=None)], ...]",
+      "binding": "str | None"
+    },
+    "rules": [
+      "(D) has an id unique in the model, a title and a one-line summary",
+      "(R) planned, deferred and refused members name an issue or a reason",
+      "(D) names one interface that allows its direction",
+      "(D) is supported only with a binding (a provider's may be generated)",
+      "(D) has a skill section and docs",
+      "(B) is proved by at least one example setup that selects it"
+    ]
+  },
+  {
+    "type": "RuntimeUnit",
+    "module": "abstract",
+    "abstract": true,
+    "bases": [
+      "Entity"
+    ],
+    "doc": "Something a stack produces or runs.",
+    "fields": {
+      "stack": "<class 'str'>"
+    },
+    "rules": [
+      "(D) has an id unique in the model, a title and a one-line summary",
+      "(R) planned, deferred and refused members name an issue or a reason"
+    ]
+  },
+  {
+    "type": "Interface",
+    "module": "contracts",
+    "abstract": false,
+    "bases": [
+      "Entity"
+    ],
+    "doc": "A contract between two parties, independent of how either side implements it.",
+    "fields": {
+      "family": "<enum 'InterfaceFamily'>",
+      "directions": "frozenset[tools.model.contracts.Direction]",
+      "audience": "tuple[tools.model.contracts.Audience, ...]",
+      "contract": "tools.model.contracts.Contract | None"
+    },
+    "rules": [
+      "(D) has an id unique in the model, a title and a one-line summary",
+      "(R) planned, deferred and refused members name an issue or a reason",
+      "(D) allows at least one direction",
+      "(D) an offered interface names its audience",
+      "(D) structures its contract where it has a wire format (OpenAPI, S3, SQL)",
+      "(D) at least one stack has a port for it, or it is planned"
+    ]
+  },
+  {
+    "type": "Core",
+    "module": "layers",
+    "abstract": false,
+    "bases": [
+      "Layer"
+    ],
+    "doc": "The layer every repo has: make, compose, CI, the devcontainer, docs and skills.",
+    "fields": {
+      "areas": "tuple[str, ...]",
+      "config_dirs": "tuple[str, ...]"
+    },
+    "rules": [
+      "(D) has an id unique in the model, a title and a one-line summary",
+      "(R) planned, deferred and refused members name an issue or a reason",
+      "(D) owns one directory with a PURPOSE.md (core: the root and its areas)",
+      "(D) has a make file (`<l>/layer.mk`; core: the Makefile) that appends its verbs",
+      "(D) has a docs page `docs/template/<l>.md` and a README index line",
+      "(D) has one CODEOWNERS line",
+      "(B) writes nothing outside its directory but the parts it declares",
+      "(D) defines the composite verbs that dispatch to every layer's list",
+      "(D) has the core gate",
+      "(D) declares its areas and config dirs; nothing undeclared at the top level"
+    ]
+  },
+  {
+    "type": "Service",
+    "module": "layers",
+    "abstract": false,
+    "bases": [
+      "Layer"
+    ],
+    "doc": "Infrastructure the checkout runs: containers and volumes, no toolchain, no gate.",
+    "fields": {
+      "exports": "dict[str, str]"
+    },
+    "rules": [
+      "(D) has an id unique in the model, a title and a one-line summary",
+      "(R) planned, deferred and refused members name an issue or a reason",
+      "(D) owns one directory with a PURPOSE.md (core: the root and its areas)",
+      "(D) has a make file (`<l>/layer.mk`; core: the Makefile) that appends its verbs",
+      "(D) has a docs page `docs/template/<l>.md` and a README index line",
+      "(D) has one CODEOWNERS line",
+      "(B) writes nothing outside its directory but the parts it declares",
+      "(D) defines its dev services in `<v>/services.yaml`, each with a healthcheck",
+      "(D) declares every volume as checkout or shared",
+      "(D) exports its connection settings to every stack",
+      "(D) has service verbs and docs that start with using it unbound"
+    ]
+  },
+  {
+    "type": "Stack",
+    "module": "layers",
+    "abstract": false,
+    "bases": [
+      "Layer"
+    ],
+    "doc": "An independent directory with one language and toolchain inside.\n\nIts ports say which interfaces it can offer (capabilities) and use (providers). A supported\nstack declares every other interface n/a with a reason, per direction, so its port table is\nexhaustive; a planned stack declares only the ports it intends.",
+    "fields": {
+      "language": "<class 'str'>",
+      "toolchain": "<class 'str'>",
+      "not_offered": "dict[Annotated[str, StringConstraints(strip_whitespace=None, to_upper=None, to_lower=None, strict=None, min_length=None, max_length=None, pattern='^[a-z][a-z0-9-]*(\\\\.[a-z0-9-]+)*$', ascii_only=None)], str]",
+      "not_used": "dict[Annotated[str, StringConstraints(strip_whitespace=None, to_upper=None, to_lower=None, strict=None, min_length=None, max_length=None, pattern='^[a-z][a-z0-9-]*(\\\\.[a-z0-9-]+)*$', ascii_only=None)], str]"
+    },
+    "rules": [
+      "(D) has an id unique in the model, a title and a one-line summary",
+      "(R) planned, deferred and refused members name an issue or a reason",
+      "(D) owns one directory with a PURPOSE.md (core: the root and its areas)",
+      "(D) has a make file (`<l>/layer.mk`; core: the Makefile) that appends its verbs",
+      "(D) has a docs page `docs/template/<l>.md` and a README index line",
+      "(D) has one CODEOWNERS line",
+      "(B) writes nothing outside its directory but the parts it declares",
+      "(D) has the standard verbs <s>-setup|check|lint|types|test|fix|audit|upgrade|add",
+      "(D) has a gate, a skill `template-<s>` and a Renovate manager for its lockfile",
+      "(D) has at least one package kind",
+      "(D) supported: declares every interface: a port, or n/a with a reason",
+      "(B) ships an example module that exercises its capabilities"
+    ]
+  },
+  {
+    "type": "PackageKind",
+    "module": "kinds",
+    "abstract": false,
+    "bases": [
+      "RuntimeUnit"
+    ],
+    "doc": "What a stack's package is: app, library or tool.",
+    "fields": {
+      "name": "<class 'str'>",
+      "artifacts": "tuple[Annotated[str, StringConstraints(strip_whitespace=None, to_upper=None, to_lower=None, strict=None, min_length=None, max_length=None, pattern='^[a-z][a-z0-9-]*(\\\\.[a-z0-9-]+)*$', ascii_only=None)], ...]",
+      "release": "<class 'str'>",
+      "has_modules": "<class 'bool'>",
+      "offers": "tuple[Annotated[str, StringConstraints(strip_whitespace=None, to_upper=None, to_lower=None, strict=None, min_length=None, max_length=None, pattern='^[a-z][a-z0-9-]*(\\\\.[a-z0-9-]+)*$', ascii_only=None)], ...]"
+    },
+    "rules": [
+      "(D) has an id unique in the model, a title and a one-line summary",
+      "(R) planned, deferred and refused members name an issue or a reason",
+      "(D) lists the artifacts it produces and its release path",
+      "(B) is covered by at least one supported example setup"
+    ]
+  },
+  {
+    "type": "Backend",
+    "module": "ports",
+    "abstract": false,
+    "bases": [
+      "Entity"
+    ],
+    "doc": "What a provider talks to.",
+    "fields": {
+      "interface": "<class 'str'>",
+      "source": "<enum 'BackendSource'>",
+      "choice": "<class 'str'>",
+      "service": "Annotated[str, StringConstraints(strip_whitespace=None, to_upper=None, to_lower=None, strict=None, min_length=None, max_length=None, pattern='^[a-z][a-z0-9-]*(\\\\.[a-z0-9-]+)*$', ascii_only=None)] | None",
+      "capability": "Annotated[str, StringConstraints(strip_whitespace=None, to_upper=None, to_lower=None, strict=None, min_length=None, max_length=None, pattern='^[a-z][a-z0-9-]*(\\\\.[a-z0-9-]+)*$', ascii_only=None)] | None",
+      "requires": "tuple[Annotated[str, StringConstraints(strip_whitespace=None, to_upper=None, to_lower=None, strict=None, min_length=None, max_length=None, pattern='^[a-z][a-z0-9-]*(\\\\.[a-z0-9-]+)*$', ascii_only=None)], ...]"
+    },
+    "rules": [
+      "(D) has an id unique in the model, a title and a one-line summary",
+      "(R) planned, deferred and refused members name an issue or a reason",
+      "(D) service backends name their service layer, stack backends the capability",
+      "(D) a stack backend's capability speaks its interface",
+      "(D) supported vendor and external backends' interfaces have a contract",
+      "(D) supported: what it names is supported"
+    ]
+  },
+  {
+    "type": "Capability",
+    "module": "ports",
+    "abstract": false,
+    "bases": [
+      "Port"
+    ],
+    "doc": "An interface a stack can offer: an inbound port the app code implements.",
+    "fields": {},
+    "rules": [
+      "(D) has an id unique in the model, a title and a one-line summary",
+      "(R) planned, deferred and refused members name an issue or a reason",
+      "(D) names one interface that allows its direction",
+      "(D) is supported only with a binding (a provider's may be generated)",
+      "(D) has a skill section and docs",
+      "(B) is proved by at least one example setup that selects it",
+      "(D) is hosted by a workload when its interface is served over a network (api)",
+      "(D) commits its contract under `<s>/contracts/` when the interface has one",
+      "(D) has a smoke probe"
+    ]
+  },
+  {
+    "type": "Provider",
+    "module": "ports",
+    "abstract": false,
+    "bases": [
+      "Port"
+    ],
+    "doc": "An interface a stack can use: an outbound port the app code calls.\n\nA supported provider with no binding has a generated one: the interface's contract must\nhave a generator for the stack's language.",
+    "fields": {
+      "backends": "tuple[Annotated[str, StringConstraints(strip_whitespace=None, to_upper=None, to_lower=None, strict=None, min_length=None, max_length=None, pattern='^[a-z][a-z0-9-]*(\\\\.[a-z0-9-]+)*$', ascii_only=None)], ...]",
+      "owns": "tuple[str, ...]",
+      "fake": "str | None",
+      "module_flag": "str | None"
+    },
+    "rules": [
+      "(D) has an id unique in the model, a title and a one-line summary",
+      "(R) planned, deferred and refused members name an issue or a reason",
+      "(D) names one interface that allows its direction",
+      "(D) is supported only with a binding (a provider's may be generated)",
+      "(D) has a skill section and docs",
+      "(B) is proved by at least one example setup that selects it",
+      "(D) its binding is hand-declared, or generated for its stack's language",
+      "(D) supported: its interface is supported, and it has a supported backend",
+      "(D) lists the backends it can use; choosing among supported ones is an answer",
+      "(D) has a fake for tests: its own, or its contract's",
+      "(D) declares what it owns in its backend (e.g. table namespaces and the runner)"
+    ]
+  },
+  {
+    "type": "Artifact",
+    "module": "runtime",
+    "abstract": false,
+    "bases": [
+      "RuntimeUnit"
+    ],
+    "doc": "What a build produces.",
+    "fields": {
+      "destination": "<class 'str'>"
+    },
+    "rules": [
+      "(D) has an id unique in the model, a title and a one-line summary",
+      "(R) planned, deferred and refused members name an issue or a reason",
+      "(D) owns one build verb and, unless local-only, one publish verb (`Verb.role`)",
+      "(D) an image owns a smoke verb, run after it is built"
+    ]
+  },
+  {
+    "type": "DevService",
+    "module": "runtime",
+    "abstract": false,
+    "bases": [
+      "Entity"
+    ],
+    "doc": "A container in the checkout's compose: a layer's, a workload's or a stand-in's.",
+    "fields": {
+      "layer": "<class 'str'>",
+      "name": "<class 'str'>",
+      "image": "<class 'str'>",
+      "volumes": "tuple[str, ...]",
+      "on_demand": "<class 'bool'>"
+    },
+    "rules": [
+      "(D) has an id unique in the model, a title and a one-line summary",
+      "(R) planned, deferred and refused members name an issue or a reason",
+      "(D) is defined only in its layer's compose file",
+      "(D) is named `<l>` or `<l>-<role>` (the core's: its role)",
+      "(D) has a healthcheck and declares its volumes"
+    ]
+  },
+  {
+    "type": "Workload",
+    "module": "runtime",
+    "abstract": false,
+    "bases": [
+      "RuntimeUnit"
+    ],
+    "doc": "A process that runs in production. It runs whenever a port it hosts is selected.",
+    "fields": {
+      "artifact": "<class 'str'>",
+      "name": "<class 'str'>",
+      "command": "<class 'str'>",
+      "hosts": "tuple[Annotated[str, StringConstraints(strip_whitespace=None, to_upper=None, to_lower=None, strict=None, min_length=None, max_length=None, pattern='^[a-z][a-z0-9-]*(\\\\.[a-z0-9-]+)*$', ascii_only=None)], ...]",
+      "switchable": "<class 'bool'>",
+      "health": "str | None",
+      "dev_service": "Annotated[str, StringConstraints(strip_whitespace=None, to_upper=None, to_lower=None, strict=None, min_length=None, max_length=None, pattern='^[a-z][a-z0-9-]*(\\\\.[a-z0-9-]+)*$', ascii_only=None)] | None"
+    },
+    "rules": [
+      "(D) has an id unique in the model, a title and a one-line summary",
+      "(R) planned, deferred and refused members name an issue or a reason",
+      "(D) has a command, and a health check when it serves a network interface",
+      "(D) hosts at least one port of its stack",
+      "(D) runs from an artifact, and has a dev form (a dev service or a serve verb)"
+    ]
+  },
+  {
+    "type": "Example",
+    "module": "code",
+    "abstract": false,
+    "bases": [
+      "CodeUnit"
+    ],
+    "doc": "The working module a stack ships to show the shape. Its off verb has `role: off`.",
+    "fields": {
+      "module": "<class 'str'>",
+      "scaffold": "<class 'str'>"
+    },
+    "rules": [
+      "(D) has an id unique in the model, a title and a one-line summary",
+      "(R) planned, deferred and refused members name an issue or a reason",
+      "(D) is generated from the module scaffold, never hand-edited",
+      "(B) offers every capability the repo selects",
+      "(D) owns one off verb that removes it and cleans up"
+    ]
+  },
+  {
+    "type": "Ring",
+    "module": "code",
+    "abstract": false,
+    "bases": [
+      "CodeUnit"
+    ],
+    "doc": "A ring inside a module (hexagonal): inner rings never import outer ones.",
+    "fields": {
+      "order": "<class 'int'>",
+      "holds": "<class 'str'>"
+    },
+    "rules": [
+      "(D) has an id unique in the model, a title and a one-line summary",
+      "(R) planned, deferred and refused members name an issue or a reason",
+      "(B) has a position; the lint contract is rendered from the order"
+    ]
+  },
+  {
+    "type": "Scaffold",
+    "module": "code",
+    "abstract": false,
+    "bases": [
+      "CodeUnit"
+    ],
+    "doc": "A shape `make module` can give a module: feature, cli, integration.",
+    "fields": {
+      "rings": "tuple[Annotated[str, StringConstraints(strip_whitespace=None, to_upper=None, to_lower=None, strict=None, min_length=None, max_length=None, pattern='^[a-z][a-z0-9-]*(\\\\.[a-z0-9-]+)*$', ascii_only=None)], ...]",
+      "optional_rings": "tuple[Annotated[str, StringConstraints(strip_whitespace=None, to_upper=None, to_lower=None, strict=None, min_length=None, max_length=None, pattern='^[a-z][a-z0-9-]*(\\\\.[a-z0-9-]+)*$', ascii_only=None)], ...]",
+      "offers": "tuple[Annotated[str, StringConstraints(strip_whitespace=None, to_upper=None, to_lower=None, strict=None, min_length=None, max_length=None, pattern='^[a-z][a-z0-9-]*(\\\\.[a-z0-9-]+)*$', ascii_only=None)], ...]",
+      "uses": "tuple[Annotated[str, StringConstraints(strip_whitespace=None, to_upper=None, to_lower=None, strict=None, min_length=None, max_length=None, pattern='^[a-z][a-z0-9-]*(\\\\.[a-z0-9-]+)*$', ascii_only=None)], ...]"
+    },
+    "rules": [
+      "(D) has an id unique in the model, a title and a one-line summary",
+      "(R) planned, deferred and refused members name an issue or a reason",
+      "(D) lists its rings in order, optional ones marked",
+      "(D) names the interfaces its modules can offer and use",
+      "(R) the same scaffold name means the same purpose on every stack"
+    ]
+  },
+  {
+    "type": "Gate",
+    "module": "operations",
+    "abstract": false,
+    "bases": [
+      "Operation"
+    ],
+    "doc": "A layer's CI: jobs in the repo's one CI workflow, calling a shared workflow (Q17).",
+    "fields": {
+      "layer": "<class 'str'>",
+      "ref": "<class 'str'>",
+      "workflow": "<class 'str'>",
+      "runs": "tuple[Annotated[str, StringConstraints(strip_whitespace=None, to_upper=None, to_lower=None, strict=None, min_length=None, max_length=None, pattern='^[a-z][a-z0-9-]*(\\\\.[a-z0-9-]+)*$', ascii_only=None)], ...]",
+      "check": "str | None"
+    },
+    "rules": [
+      "(D) has an id unique in the model, a title and a one-line summary",
+      "(R) planned, deferred and refused members name an issue or a reason",
+      "(D) its jobs call the shared workflows by the exact tag its `ref` constant pins",
+      "(B) every job runs one make target",
+      "(D) the core gate holds the repo's one required check; no other gate has one"
+    ]
+  },
+  {
+    "type": "Lifecycle",
+    "module": "operations",
+    "abstract": false,
+    "bases": [
+      "Operation"
+    ],
+    "doc": "A critical action with exact steps. Its parts are the CI workflows that run it.",
+    "fields": {
+      "number": "Annotated[str, StringConstraints(strip_whitespace=None, to_upper=None, to_lower=None, strict=None, min_length=None, max_length=None, pattern='^L[0-9]+[a-z]?$', ascii_only=None)] | None",
+      "owner": "<class 'str'>",
+      "type": "<enum 'LifecycleType'>",
+      "verbs": "tuple[Annotated[str, StringConstraints(strip_whitespace=None, to_upper=None, to_lower=None, strict=None, min_length=None, max_length=None, pattern='^[a-z][a-z0-9-]*(\\\\.[a-z0-9-]+)*$', ascii_only=None)], ...]",
+      "skill": "Annotated[str, StringConstraints(strip_whitespace=None, to_upper=None, to_lower=None, strict=None, min_length=None, max_length=None, pattern='^[a-z][a-z0-9-]*(\\\\.[a-z0-9-]+)*$', ascii_only=None)] | None",
+      "out_of_band": "tuple[Annotated[str, StringConstraints(strip_whitespace=None, to_upper=None, to_lower=None, strict=None, min_length=None, max_length=None, pattern='^[a-z][a-z0-9-]*(\\\\.[a-z0-9-]+)*$', ascii_only=None)], ...]",
+      "verifies": "<class 'str'>"
+    },
+    "rules": [
+      "(D) has an id unique in the model, a title and a one-line summary",
+      "(R) planned, deferred and refused members name an issue or a reason",
+      "(D) scripted: has verbs, a skill and tests; checklist: has steps and a verification",
+      "(D) declares its out-of-band steps",
+      "(R) its docs stay current with the model (scorecard)"
+    ]
+  },
+  {
+    "type": "OutOfBand",
+    "module": "operations",
+    "abstract": false,
+    "bases": [
+      "Operation"
+    ],
+    "doc": "A step outside the repo a lifecycle needs.\n\nThe setup commands print it with the exact values, and check it where they can.",
+    "fields": {
+      "where": "<class 'str'>",
+      "values": "tuple[str, ...]",
+      "check": "Annotated[str, StringConstraints(strip_whitespace=None, to_upper=None, to_lower=None, strict=None, min_length=None, max_length=None, pattern='^[a-z][a-z0-9-]*(\\\\.[a-z0-9-]+)*$', ascii_only=None)] | None"
+    },
+    "rules": [
+      "(D) has an id unique in the model, a title and a one-line summary",
+      "(R) planned, deferred and refused members name an issue or a reason"
+    ]
+  },
+  {
+    "type": "Skill",
+    "module": "operations",
+    "abstract": false,
+    "bases": [
+      "Operation"
+    ],
+    "doc": "Agent instructions that drive lifecycles. Its part is `.claude/skills/<id>/SKILL.md`.",
+    "fields": {
+      "owner": "<class 'str'>"
+    },
+    "rules": [
+      "(D) has an id unique in the model, a title and a one-line summary",
+      "(R) planned, deferred and refused members name an issue or a reason",
+      "(D) its name matches its directory; its description says when to use it",
+      "(D) every target it mentions exists",
+      "(R) follows the shared section order: when, steps, verify, out-of-band"
+    ]
+  },
+  {
+    "type": "Verb",
+    "module": "operations",
+    "abstract": false,
+    "bases": [
+      "Operation"
+    ],
+    "doc": "A make target: the only entrypoint.",
+    "fields": {
+      "owner": "<class 'str'>",
+      "cls": "<enum 'VerbClass'>",
+      "role": "tools.model.operations.VerbRole | None",
+      "host": "<class 'bool'>",
+      "v2_name": "str | None"
+    },
+    "rules": [
+      "(D) has an id unique in the model, a title and a one-line summary",
+      "(R) planned, deferred and refused members name an issue or a reason",
+      "(D) its name follows the grammar for its class",
+      "(D) has a `## ` description",
+      "(D) runs in the devcontainer unless declared host"
+    ]
+  },
+  {
+    "type": "Constant",
+    "module": "selection",
+    "abstract": false,
+    "bases": [
+      "Entity"
+    ],
+    "doc": "A fleet-wide value: the same in every repo, never asked or stored (D22).",
+    "fields": {
+      "layer": "<class 'str'>",
+      "key": "<class 'str'>",
+      "value": "str | int | tuple[str, ...]",
+      "renovate": "str | None"
+    },
+    "rules": [
+      "(D) has an id unique in the model, a title and a one-line summary",
+      "(R) planned, deferred and refused members name an issue or a reason",
+      "(D) is rendered as a `when: false` question of its layer",
+      "(D) a pinned version names its Renovate datasource"
+    ]
+  },
+  {
+    "type": "Parameter",
+    "module": "selection",
+    "abstract": false,
+    "bases": [
+      "Entity"
+    ],
+    "doc": "A value a repo gives that isn't a selection: its name, its package, a version.",
+    "fields": {
+      "layer": "<class 'str'>",
+      "key": "<class 'str'>",
+      "kinds": "tuple[Annotated[str, StringConstraints(strip_whitespace=None, to_upper=None, to_lower=None, strict=None, min_length=None, max_length=None, pattern='^[a-z][a-z0-9-]*(\\\\.[a-z0-9-]+)*$', ascii_only=None)], ...]",
+      "pattern": "str | None",
+      "default": "str | None",
+      "choices": "tuple[tools.model.selection.Choice, ...]"
+    },
+    "rules": [
+      "(D) has an id unique in the model, a title and a one-line summary",
+      "(R) planned, deferred and refused members name an issue or a reason",
+      "(D) is asked only when its layer (and kind) is selected",
+      "(D) has a pattern, a default or choices",
+      "(D) is asked only when there is a real choice"
+    ]
+  },
+  {
+    "type": "Profile",
+    "module": "selection",
+    "abstract": false,
+    "bases": [
+      "Entity"
+    ],
+    "doc": "An example setup: a named, purposeful selection with a real repo where one exists.",
+    "fields": {
+      "purpose": "<class 'str'>",
+      "differs": "<class 'str'>",
+      "real_repo": "str | None",
+      "target_repo": "str | None",
+      "selection": "<class 'tools.model.selection.Selection'>",
+      "e2e": "<class 'bool'>"
+    },
+    "rules": [
+      "(D) has an id unique in the model, a title and a one-line summary",
+      "(R) planned, deferred and refused members name an issue or a reason",
+      "(R) says what it's for and how it differs from its neighbours",
+      "(D) supported setups resolve with no problems and render",
+      "(B) e2e setups pass the gate in `make e2e`"
+    ]
+  }
+]
