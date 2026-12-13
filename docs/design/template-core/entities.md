@@ -2,9 +2,9 @@
 
 **Status:** v3.0.0 design, revision 3 (2026-12-13). The owner decisions in the decision log (§12) are binding,
 and §1–§11 state the model they add up to, once, in the vocabulary of the owner's restructure (2026-12-09), which
-is also the typed model in `tools/model/`. What is still undecided is in §13, numbered as the v3 decision agenda
-(Q1–Q22). Nothing in §1–§11 pre-empts it: a passage that depends on an open question is marked **pending Qn**,
-keeps the current terms, and gets a second pass once the owner answers.
+is also the typed model in `tools/model/`. The owner answered the v3 decision agenda (Q1–Q24) on
+2026-12-13 (§12.8). Where an answer changes a passage of §1–§11, the passage carries a short **Qn** note; the full
+rewrite of §1–§11 waits for the model simplification and its review (Q18).
 
 ## The goal (owner, 2026-12-04)
 
@@ -23,7 +23,7 @@ with a definition of done that a machine can check.**
   tests and `make conform` enforce, shown per entity (§9).
 
 The owner has also asked for a **simpler, more integrated** model than the one below, reviewed by Codex and
-Fable before it is built (§13, Q18).
+Fable before it is built (§12.8, Q18).
 
 ## How to read this document
 
@@ -64,18 +64,18 @@ Fable before it is built (§13, Q18).
 | **area**       | a top-level directory of the core with a `PURPOSE.md` and an owner (`make/`, `tools/`, `docs/`, `data/`, `logs/`)             |                                 |
 | **config dir** | a top-level tool directory the core owns parts of (`.github/`, `.devcontainer/`, `.claude/`)                                  | an area                         |
 
-**Contracts and how stacks meet them** (the names of the two port directions are pending Q5; whether a port
-and its binding are one entity is pending Q6)
+**Contracts and how stacks meet them** (Q5 = b keeps the names capability and provider; Q6 = a makes a binding
+the adapter fields of its port rather than a separate entity, applied by the model simplification)
 
 | Term                   | Means                                                                                                                                                        | Not to be confused with          |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------- |
 | **interface**          | a contract between two parties, independent of how either side implements it: `rest`, `mcp`, `cli`, the client apps (`web-app`, `docs-site`, …), `db`, `storage`, `datasets`, `queue`, `schedule`, … | a workload                       |
 | **port**               | a stack's declared use of one interface in one direction                                                                                                     |                                  |
 | **capability**         | a port the stack **provides**: an inbound port its code implements (python's `rest`, web's `web-app`)                                                        | v2's "capability" (queue), retired |
-| **provider**           | a port the stack **relies on**: an outbound port its code calls (python's `db`, web's `rest`)                                                                | a hosted backend                 |
+| **provider**           | a port the stack **relies on**: an outbound port its code calls (python's `db`, web's `rest`)                                                                | a vendor (a hosted service: S3, Resend) |
 | **binding**            | the adapter that implements one port: a **capability binding** offers the interface (FastAPI for rest), a **provider binding** relies on it (SQLAlchemy and Alembic for db) | the `integration` module kind    |
 | **backend**            | what a provider binding talks to, of one kind: `service`, `hosted`, `stack` (another stack's capability), `external` or `local`                              | a service                        |
-| **frontend**           | what talks to a capability binding: another stack's provider, an agent, a person, or external. Whether it stays an entity is pending Q7              |                                  |
+| **frontend**           | what talks to a capability binding: another stack's provider, an agent, a person, or external. Q7 = a: derived from other stacks' providers and the interface kind, not declared              |                                  |
 | **migration runner** / **author** | the one tool that applies a database's migrations / a provider binding that contributes a migration history to it                                   |                                  |
 
 **What a stack produces and runs**
@@ -114,9 +114,10 @@ and its binding are one entity is pending Q6)
 **Words with one meaning only.**
 
 - **kind** is always qualified: _package kind_, _module kind_, _backend kind_, _interface kind_.
-- **capability** is only the provide-side port (pending Q5). v2's queue "capability" is now the `queue` interface, which
+- **capability** is only the provide-side port (Q5 = b). v2's queue "capability" is now the `queue` interface, which
   python relies on through a provider.
-- **provider** is only the rely-on port. A third party's hosted service is a **hosted backend**.
+- **provider** is only the rely-on port. A third party's hosted service is a **vendor**, reached through a
+  `hosted` backend (Q5 = b).
 - **feature** is only the module kind. **integration** is only the module kind.
 - **stack** never means layer.
 - Retired: **process** (split into dev service and workload), **option** (python's `docs` is the `docs-site`
@@ -145,8 +146,9 @@ Every entity has an id, a title, a one-line summary, a status and, when planned 
 
 ### 2.1 Layer
 
-- **Declared in:** `template/<l>/layer.toml`; the core's is `template/layer.core.toml`. How the declarations and
-  `tools/model/` stay one source is pending Q4.
+- **Declared in:** `template/<l>/layer.toml`; the core's is `template/layer.core.toml`. Q4 = a: `tools/model/` is the
+  only source, and `make dogfood` generates `layer.toml` and `lifecycles.toml` from it (or drops them where
+  nothing reads them).
 - **Rules (every layer):**
   - (D) it has a declaration, one directory with a `PURPOSE.md` (core: the root and its areas), a make file
     `<l>/layer.mk` that appends its verbs to the `LAYER_*` lists, a docs page `docs/template/<l>.md` with a line
@@ -172,7 +174,7 @@ Every entity has an id, a title, a one-line summary, a status and, when planned 
 undeclared sits at the top level. Its config dirs' owned files are listed in its declaration, and project files
 may sit beside them. Project targets live in `project.mk`, a seed.
 
-**Stack.** Examples: `python`, `web`; planned: `ios`, `android`, `ansible` (#45); deferred: `web-next` (#39).
+**Stack.** Examples: `python`, `web`; planned: `ios`, `android`, `ansible` (#45); `web-next` is dropped as a stack (Q3; its learnings are on #39).
 
 - **Rules:** it has the standard verbs `<s>-setup|check|lint|types|test|fix|audit|upgrade|add`; a gate; a skill
   `template-<s>`; a Renovate manager for its lockfile; at least one package kind and one module kind; an example
@@ -223,13 +225,18 @@ may sit beside them. Project targets live in `project.mk`, a seed.
 
 ### 2.3 Ports: capability and provider
 
-_Pending Q5 (the names) and Q6 (merging each port with its binding)._
+_Q5 = b keeps these names. Q6 = a: each port carries its adapter fields (nullable while planned); "binding" is
+the word for a port's adapter, not a separate collection. Q11 = a: exhaustiveness applies to supported stacks
+only, planned stacks declare just their intended ports, and `mcp` loses its consume direction. Q9 = a: a new
+`package` interface (an importable API with a declared public surface), provided by libraries and tools and
+checked by `python-api-check`._
 
 - **Declared in:** the stack, as `capabilities` and `providers`, plus `not_provided` / `not_consumed` with reasons.
 - **Rules:** a port names one interface that allows its direction; it names its binding, or is planned; it may
   restrict the package kinds that can use it (`kinds`).
 - **Capabilities today:** python `rest`, `mcp`, `cli`, `docs-site`; web `web-app`.
 - **Providers today:** python `db`, `queue`, `schedule` (new), `storage` (new), `datasets`; web `rest` (new).
+  v3 adds python `rest`, a generated client for other teams' APIs (Q2).
 - A provider that modules opt into names its **module flag** (`db` → `DB=1`, `queue` → `QUEUE=1`,
   `storage` → `STORAGE=1`).
 
@@ -308,7 +315,8 @@ These are separate things with declared links between them.
   - A **CLI is the image's entrypoint, not a workload.** A CLI-only app and a worker-only app are supported; the
     v2 validator requiring rest or mcp goes.
   - web `static` is nginx with SPA fallback, proxying `/api` and `/mcp` to `api` only when web's rest backend is
-    the repo's own; smoked by `web-smoke` plus a full-stack smoke (topic 10). SSR is pending Q3.
+    the repo's own; smoked by `web-smoke` plus a full-stack smoke (topic 10). SSR (Q3 = b, deferred) becomes a `web_serving: ssr` value of web, on an
+    enhancement issue; web-next as a separate stack is dropped.
 - **Dev service.** Defined only in its layer's `services.yaml`, named `<l>` or `<l>-<role>`, with a health check
   and declared volumes. v3 moves `worker` from the root `compose.yaml` to `python/services.yaml` as
   `python-worker`. The python `api` runs inside `dev` through `make python-serve`.
@@ -342,14 +350,15 @@ These are separate things with declared links between them.
 
 - **Verb.** Its name follows the grammar for its class (§5.2, derived by `dk names`); it has a `## ` description;
   it runs in the devcontainer unless declared host.
-- **Gate** (its required-check shape is pending Q17). Belongs to each stack and to the core; services have none. Parts: the caller
+- **Gate** (Q17 = a changes its required check, below). Belongs to each stack and to the core; services have none. Parts: the caller
   `.github/workflows/<l>.yml`, the workflow it calls `workflows/.github/workflows/<l>.yml@<exact tag>`, and the
   required checks in the layer's ruleset. **The required checks equal the caller's job checks**, in any job shape
   (python has one job, web one per target; D92, D137). The core's checks stay in `main.json` with its branch
   rules, so no live ruleset has to change.
   - (D) `test_a_gate_is_complete`; (D) every workflow file is a gate or belongs to a lifecycle; (B, fleet)
     `make fleet-pins` checks each called workflow's run steps are `make <declared target>` (a syntactic check).
-  - Pending Q17: whether one stable required check per repo replaces the set equality.
+  - Q17 = a: each gate gets one aggregator job, `gate`, that needs every other job and is the only required
+    check. The invariant becomes "the required check is `gate`, and `gate` needs every job in the caller".
 - **Lifecycle.** A critical action with exact steps. **Scripted** lifecycles have verbs, a skill and tests;
   **checklist** lifecycles (L10) have steps and a verification. Every lifecycle declares its **out-of-band
   steps**, and its docs stay current with the model (R, on the scorecard). v3 adds every missing lifecycle and
@@ -360,9 +369,9 @@ These are separate things with declared links between them.
   App, PyPI trusted publishers, the Pages source, the settings credential). **Setup is guided:** setup verbs print
   exactly what is left to do and point to the right doc (9.2).
 - **Self-completing updates** (topic 9.6). Each update step is declared as derived or live state;
-  `make update-check` runs in the update PR's gate; runtime state is rebuilt by the devcontainer's start. For
-  live state (repo settings), the PR fails until `make repo-apply` is run; CI applying it needs the credential in
-  §13, Q16.
+  `make update-check` runs in the update PR's gate; runtime state is rebuilt by the devcontainer's start. CI
+  converges live state (repo settings) with a dedicated GitHub App, `template-fleet-settings` (F5 = a, Q16 = a);
+  until it exists, the PR fails until `make repo-apply` is run.
 - **Skill.** Its name matches its directory and its description says when to use it; it names its lifecycles and
   they name it; every target it mentions exists; it follows the shared section order (R). Skills are on the
   scorecard; evals wait for v4.
@@ -441,8 +450,8 @@ python binding is `python/queue.mk`. The MinIO stand-in for storage is declared 
 
 ## 5. Naming
 
-Paths and identifiers derive from names; semantics come from declarations (where the deriving lives is pending
-Q4). One function, `dk names` (v3), does
+Paths and identifiers derive from names; semantics come from declarations (Q4 = a: the deriving lives in
+`tools/model/` and `make dogfood`, and `dk names` is dropped; the text below is rewritten after Q18). One function, `dk names` (v3), does
 all the deriving, and everything else uses it: the generators, the contract tests, `make conform` and the fleet
 check. Users reach all of these through `make` (D63).
 
@@ -455,7 +464,7 @@ check. Users reach all of these through `make` (D63).
 | dev services    | in `<l>/services.yaml`, named `<l>` (a stack's own dev server) or `<l>-<role>`, e.g. `python-worker` (v3 renames `worker`)                             |
 | volumes         | checkout `<l>-<purpose>` (compose prefixes the checkout); shared caches `<tool>-cache` / `<tool>-store` (external)                                     |
 | gate            | `.github/workflows/<l>.yml` → `workflows/.github/workflows/<l>.yml`; ruleset `ci-<l>.json` (core: `main.json`); check names declared per gate          |
-| answers         | the selection's copier keys are open (§13, Q8); fleet constants: `workflows_ref` (one)                                                             |
+| answers         | generated from the model (§6, Q8): `stacks`, `<s>_kind`, `<s>_example`, backend and workload keys; fleet constants: `workflows_ref` (one)                                                             |
 | module kinds    | `<s>/scaffold/<kind>/`; rendered at the stack's modules root                                                                                           |
 
 ### 5.2 Targets
@@ -500,7 +509,12 @@ stacks:
 services: []                                # unbound services only; db is implied by postgres-service
 ```
 
-- **Pending Q8 and Q5:** how this maps onto copier questions (§13, Q8): the owner asked for a proposal. The decided
+- **Q8 = a:** `make dogfood` generates `copier.<s>.yml` from the model, and copier asks: `project_name` and
+  `package_name`; `stacks`; per stack its kind (only when it has more than one), its capabilities and its
+  providers; a backend only when there is a real choice (`web_rest_backend`, replacing `web_api`; none = not
+  selected); switchable workloads (`python_worker`); `<s>_example`; unbound `services` last. A pure, table-tested
+  function maps the flat answers to and from the selection and drives `dk answers upgrade`; the selection gains
+  the example toggle and the parameters. The decided
   answer semantics it must keep are: `api` derived (2.1); `queue_backend` an answer (2.2); an app with nothing
   allowed (2.3); one image, one command per workload (2.5); a service with no stack relying on it is
   provisioning only (2.6); `web_api: none|own|external` (4.1, here web's rest provider and its backend);
@@ -509,11 +523,12 @@ services: []                                # unbound services only; db is impli
 - **Renovate skips majors of template-core.** The fleet's copier manager disables major updates, because a
   Renovate copier PR would re-ask the new questions with their defaults and silently drop answers. Renovate still
   opens v3.x minors and patches.
-- **One upgrade command for every version,** with no version-specific targets (12.4). Its exact form is pending
-  (§13, Q14). It calls `dk answers upgrade`, which rewrites `.copier-answers.yml` from v2 keys to v3 keys
+- **One upgrade command for every version,** with no version-specific targets (12.4). Q14 = a: it is
+  `make update VERSION=<v>`; a bare major such as `v3` resolves to its latest `v3.x.y`. It calls `dk answers upgrade`, which rewrites `.copier-answers.yml` from v2 keys to v3 keys
   preserving every value, removes the v2 keys, and runs copier with the rewritten answers. The rewrite is a pure
   function with a table test over every v2 key and value. How a v2 repo, whose `make update` is the v2 one,
-  reaches it is decided by the bootstrap spike (§13, Q15).
+  reaches it is decided by the bootstrap spike, run now (Q15 = a); if copier cannot see the old
+  answers, a v2.0.6 patch ships the generic `make update VERSION=`.
 - **Tested.** For every profile that existed in v2, a rendered-update test renders v2.x, upgrades it, and compares
   the result with a fresh v3 render. The tests also cover edited seeds, examples turned off, and a failed render
   rolled back with `git restore`. Nothing may be lost.
@@ -555,8 +570,8 @@ that has this shape) or `target_repo` (one it is the intended shape for), `statu
 ### 8.2 Maintenance
 
 - **Statuses** (12.2): `supported | planned | deferred | refused`; `planned` needs an issue and `deferred` a
-  reason. The e2e and coverage requirements apply only to `supported` profiles. (The model also marks v3
-  additions `new`; see §13, Q12.)
+  reason. The e2e and coverage requirements apply only to `supported` profiles. (The model's `new` status
+  becomes `since`, Q12 = a.)
 - **Valid:** every `supported` profile resolves with no problems and passes the validators (D).
 - **Rendered:** every `supported` profile renders with the full fast lint; `e2e` profiles run the gate in
   `make e2e` (B). This is separate from the pairwise tier, which skips the project lint.
@@ -578,11 +593,11 @@ that has this shape) or `target_repo` (one it is the intended shape for), `statu
 | bare      | `bare` (config-renovate)                                                                                                           |
 | libraries | `library` (devkit-core until #68), `library-docs` (agent-sessions), `library-db`                                                   |
 | tools     | `cli-tool` (target: devkit-core; #68)                                                                                              |
-| apps      | `empty-app`, `cli-app`, `rest-service`, `mcp-service`, `app-default`, `data-service`, `crud-service`, `storage-app`                 |
+| apps      | `empty-app`, `cli-app`, `rest-service`, `mcp-service` (app-generic-mcp, adopting at stable; Q22), `app-default`, `data-service`, `crud-service`, `storage-app`                 |
 | jobs      | `jobs-service`, `enqueue-only`, `worker-app`, `scheduled-worker`                                                                   |
 | services  | `db-only`                                                                                                                          |
 | web       | `spa` (vendor API), `static-site` (no API), `web-db`, `full-stack`, `full-stack-db` (app-any-deck), `ui-on-vendor-plus-mcp`        |
-| planned   | `ios-app`, `android-app`, `next-app` (#39, deferred), `ansible-role` (#45; target: ansible-mac)                                    |
+| planned   | `ios-app`, `android-app`, `next-app` (becomes a deferred `web_serving: ssr` profile of web, Q3), `ansible-role` (#45; target: ansible-mac)                                    |
 
 `library-db` and `web-db` keep an unbound db with no runner; in `web-db` the browser never connects to it.
 
@@ -591,7 +606,7 @@ that has this shape) or `target_repo` (one it is the intended shape for), `statu
 - **In template-core:** `tests/test_model.py` keeps the model whole and its export current; the base-class rules
   become (D) contract tests; the rendered and e2e tests hold the (B) checks. The gate is `make check` plus
   `make e2e`.
-- **The manifest** (12.3a; what generates it is pending Q4). Generated repos don't get the declarations (`layer.toml` and `lifecycles.toml` are
+- **The manifest** (12.3a; Q4 = a: generated from `tools/model/`). Generated repos don't get the declarations (`layer.toml` and `lifecycles.toml` are
   excluded from renders), so `make dogfood` writes `template/.template/model.json.jinja`, each layer's fragment
   wrapped in its condition, and copier renders the repo's scoped, owned `.template/model.json`: the selection, the
   resolved entities, their derived names, their verbs with `when` resolved, gates, bindings, parts with ownership,
@@ -617,20 +632,21 @@ that has this shape) or `target_repo` (one it is the intended shape for), `statu
 v3 is the model and correctness, plus building and publishing the python and web images (F1). Environments,
 secrets and running deploys are v4, with slots reserved in v3 for deploy targets, hosted backends and several
 migration histories (1.2). Anything that renames or re-keys goes in v3; only additive things wait for v4.
-Isolation comes first because every later PR builds on it (briefs/08). The issue decomposition is drafted
-separately; this section stays at phase level.
+Isolation comes first because every later PR builds on it (briefs/08). The GitHub milestones follow these phases
+(Q24): v2.0.x maintenance, v3 design (phase 0), v3.0 phases 1–7, v3 rollout (phase 8), post-v3 (#111, #115 and
+the rest of #116, Q20), v4, backlog. The v3 phase issues are cut after the model review (Q18).
 
 | Phase | What                                    | Covers                                                                                                                                                                                                                                                                                                                       |
 | ----- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0     | Settle the design                       | The open questions (§13) with the owner; the simpler, integrated model, reviewed by Codex and Fable; the Selection → copier proposal; the bootstrap spike; the F5 credential check; the issue decomposition.                                                                                                                  |
+| 0     | v3 design (land #96)                    | The model simplification applying Q4–Q12 to `tools/model/`, then independent Codex and Fable reviews, then the §1–§11 rewrite (Q13, Q18); the bootstrap spike (Q15); changelog fragments for template-core (#117, Q19); the `template-fleet-settings` App (owner); the issue decomposition.                         |
 | 1     | Isolation (briefs/08)                   | `layer.mk` for every layer including services, `<s>/<i>.mk` per binding; `STACK_*` → `LAYER_*`; `exports`-driven wiring (no layer names another); per-layer docs and the generated index; the conditional ceilings and cross-layer name checks, in tests and lint.                                                        |
-| 2     | The model in the template               | Declarations and `tools/model/` as one source; `dk names`; the manifest by dogfood; the glossary in `docs/template/`; the §5 renames; contract tests from the base-class rules with their fixes (#84, #86, dev-service locations, lifecycle merges, gates as set equality); scorecards and waivers.                         |
+| 2     | The model in the template               | `tools/model/` as the one source, with `make dogfood` generating the questions, exclude lists, manifest, docs, catalog and scorecards (Q4); the `package` interface (Q9); the glossary in `docs/template/`; the §5 renames; contract tests from the base-class rules with their fixes (#84, #86, dev-service locations, lifecycle merges, the `gate` aggregator check, Q17); scorecards and waivers.                         |
 | 3     | Answers and upgrade                     | The selection as copier questions; derived `api`; workloads; CLI-only, worker-only and empty apps; `dk answers upgrade` and the upgrade command; the Renovate major rule; per-profile upgrade tests.                                                                                                                          |
-| 4     | Ports, bindings and contracts           | `queue` with `queue_backend`; `schedule` with `schedule_backend: queue` (F2); `web_api: none|own|external` with the committed contract, generated types, client and zod, and staleness checks (topic 4); the migrations runner `alembic|none` (#81); service verbs, wiring and docs including `db-dump`/`db-restore` (topic 5); hosted storage: the S3 API, MinIO stand-in, adapter, fake and declared secret (F4); the `tool` package kind (#68). |
-| 5     | Build, ship and CI                      | The `workflows` repo and the caller move; python and web images built and published to GHCR (#17); static serving: nginx, `web_serving`, `web-smoke` and a full-stack smoke (#85).                                                                                                                                         |
-| 6     | Operations (topic 9)                    | Skill criteria on the scorecard; `out_of_band` steps with guided setup; every missing lifecycle; `module-deps`; the peer gaps (web `integration`, `web-test-live`, the `template-python` skill); self-completing updates and `make update-check`; live state failing the PR until applied, and CI applying it once the F5 credential exists; generators; `make conform` (#26); the fleet run-line check; SECURITY.md and the licence question (#20). |
-| 7     | Friction (11.1 = b)                     | All of it: #84 and #86 (phase 2), #81 (phase 4), #77 (phase 6), #80 (a devkit-core release the v3 smoke needs), #82 (`startup()` and `instructions` on the owned `Module`), #83 (the web module contract for an app shell; see §13, Q1), #99 (PyPI pending publishers, an out-of-band step) and #104 (`devcontainer-lock.json` left uncommitted).                                                                         |
-| 8     | Catalog, release and fleet              | The catalog docs and coverage checks; e2e profiles; v3.0.0; the pilot (app-any-deck), then the fleet by `make fleet-propagate`. app-generic-mcp (#37) adopts only once the template is stable (v3 or v4).                                                                                                                   |
+| 4     | Ports, bindings and contracts           | `queue` with `queue_backend`; `schedule` with `schedule_backend: queue` (F2); `web_api: none|own|external` with the committed contract, generated types, client and zod, and staleness checks (topic 4); the migrations runner `alembic|none` (#81); service verbs, wiring and docs including `db-dump`/`db-restore` (topic 5); generated consume-side adapters from a structured contract, hand-declared where generation is not possible (Q10), proved on web × rest, then storage, then python's REST client (Q2); hosted storage: the S3 API, MinIO stand-in, adapter, fake and declared secret (F4); the `tool` package kind (#68). |
+| 5     | Build, ship and CI                      | The `workflows` repo, created when this phase starts (Q21), and the caller move; python and web images built and published to GHCR (#17); static serving: nginx, `web_serving`, `web-smoke` and a full-stack smoke (#85).                                                                                                                                         |
+| 6     | Operations (topic 9)                    | Skill criteria on the scorecard; `out_of_band` steps with guided setup; every missing lifecycle; `module-deps`; the peer gaps (web `integration`, `web-test-live`, the `template-python` skill); self-completing updates and `make update-check`; CI converging live state with the `template-fleet-settings` App (Q16); generators; `make conform` (#26); the fleet run-line check; SECURITY.md and the licence question (#20). |
+| 7     | Friction (11.1 = b)                     | All of it: #84 and #86 (phase 2), #81 (phase 4), #77 (phase 6), #80 (a devkit-core release the v3 smoke needs), #82 (`startup()` and `instructions` on the owned `Module`), #83 (the web module contract for an app shell; see §12.8, Q1), #99 (PyPI pending publishers, an out-of-band step) and #104 (`devcontainer-lock.json` left uncommitted).                                                                         |
+| 8     | v3 rollout                              | The catalog docs and coverage checks; e2e profiles proving the items app-generic-mcp would have (Q22); v3.0.0; the pilot (app-any-deck), then the fleet by `make fleet-propagate`. app-generic-mcp (#37) adopts only once the template is stable (v3 or v4).                                                                                                                   |
 
 ## 11. Decisions this supersedes or extends
 
@@ -718,7 +734,7 @@ Taken on the decision board (artifact X15FYFs2guLtJGaRbUvGco).
   until applied (9.6 = a).
 - **Static serving (10):** nginx, `web-smoke` plus a full-stack smoke, `web_serving` an answer.
 - **Friction (11):** all of it in v3, including #83 (11.1 = b), which overtakes 11.2 (a design note for #83);
-  what is left of it is §13, Q1.
+  what is left of it is §12.8, Q1.
 - **Mechanics (12):** matching and statuses accepted (12.1, 12.2); the manifest by dogfood (12.3a); the bootstrap
   decided by a spike, under the one-command rule (12.4).
 
@@ -728,8 +744,8 @@ Taken on the decision board (artifact X15FYFs2guLtJGaRbUvGco).
 - **F2 = c:** `schedule` is its own interface; in v3 its only backend is the queue; `standalone` later.
 - **F3, F7, F8:** the explanations were clear; the decisions stand.
 - **F4 = storage:** v3 builds hosted storage (S3 API, MinIO stand-in, adapter, fake, declared secret).
-- **F5 = a:** CI converges repo settings with a dedicated credential. Which credential is §13, Q16.
-- **F6:** the owner asked for a plainer explanation; it is §13, Q1.
+- **F5 = a:** CI converges repo settings with a dedicated credential. Which credential is §12.8, Q16.
+- **F6:** the owner asked for a plainer explanation; it is §12.8, Q1.
 
 ### 12.5 Bindings both ways, base classes, type hierarchy, 2026-12-09
 
@@ -741,7 +757,7 @@ From the owner's review of the v3 matrix page (artifact QWM4FNFwo5czDCNSEGcxu5),
 - The type hierarchy in §2.
 - Corrections: library + db stays unbound with no runner; `web-db` stays supported; a CLI is the image's
   entrypoint, not a workload; a hosted backend's dev stand-in is a dev service declared by its binding.
-- Its three open questions are §13, Q2, Q3 and Q17.
+- Its three open questions are §12.8, Q2, Q3 and Q17.
 
 ### 12.6 The model as code, 2026-12-09
 
@@ -756,80 +772,89 @@ template's docs is #114.
 ### 12.7 Owner, 2026-12-09 to 2026-12-13
 
 - **`service` stays a layer type** ("keep"; §12.6's first question).
-- **`frontend`:** "explore both" (§13, Q7).
-- **Selection → copier questions:** "you tell me": a proposal is needed (§13, Q8).
+- **`frontend`:** "explore both"; answered by §12.8, Q7.
+- **Selection → copier questions:** "you tell me"; answered by §12.8, Q8.
 - **A simpler, more integrated model,** reviewed by Codex and Fable; the explorer's library setup looked thin
-  (§13, Q18).
+  (§12.8, Q18).
 - **The upgrade command:** the owner wrote it as `make update v3`, passing the version as an argument so a repo
-  can move to any version (§13, Q14).
-- **F5:** reuse an existing admin token if one fits (§13, Q16).
+  can move to any version (§12.8, Q14).
+- **F5:** reuse an existing admin token if one fits (§12.8, Q16).
 - **app-generic-mcp** adopts only once the template is stable, v3 or v4 (2026-12-13).
-- **web-next is deferred**; its learnings are on #39 (2026-12-13).
+- **web-next is deferred**; its learnings are on #39 (2026-12-13). Q3 later dropped it as a separate stack.
 
-## 13. Open questions
+### 12.8 The v3 decision agenda, 2026-12-13
 
-Numbered as the v3 decision agenda, so the owner deals with one list. None is decided here. Each names its
-source; "Fable n" is Fable's model review of 2026-12-09.
+The owner answered every question on the agenda. Each took the recommendation unless the answer below says
+otherwise. "Fable n" is finding n of Fable's model review of 2026-12-09.
 
 **A. Scope and behaviour**
 
-1. **Q1. How does #83 get done inside v3?** 11.1 = b put all friction in v3, including #83 (the web module
-   contract for an app shell); the owner asked for a plainer explanation (F6), and 11.2 (a design note first) is
-   what is left. _Source: board F6, briefs/11._
-2. **Q2. Should python get a `rest` provider for other teams' APIs,** a client generated from their committed
-   OpenAPI as web does? Today python uses `integration` modules; the model lists it as planned. _Source: §12.5._
-3. **Q3. Is SSR a `web_serving: ssr` value of web, or the web-next stack (#39, deferred)?** _Source: §12.5._
+1. **Q1 = a (#83, F6, 11.2).** A design note first, then the build, both in v3.0.0. The note says what an app
+   shell is, how modules share a client, and which boundary rules change, written against app-any-deck's web and
+   app-generic-mcp's code.
+2. **Q2 = a (not the recommendation).** Python gets a `rest` provider in v3: a client generated from another
+   team's committed OpenAPI, through Q10's generated adapters.
+3. **Q3 = b, deferred (not the recommendation).** SSR becomes a `web_serving: ssr` value of web, tracked on an
+   enhancement issue. web-next as a separate stack is dropped.
 
 **B. Model shape**
 
-4. **Q4. One source, everything else generated.** `layer.toml`/`lifecycles.toml` with `dk names` (§2.1, §5, §9)
-   and `tools/model/` (§12.6) cannot both be the source. Which is, and what does it generate? _Source: §12.3's
-   single-source principle; §12.6; Fable 10._
-5. **Q5. The names of the two port directions:** capability/provider, or provides/uses? "Provider" also meant a
-   hosted vendor in briefs/07 and F4. _Source: §12.6; Fable 3._
-6. **Q6. Merge each port with its binding?** Fable proposes one entity per port with the adapter fields on it,
-   nullable while planned, removing two collections and the validator that keeps the halves agreeing.
-   _Source: Fable 1._
-7. **Q7. `frontend`: declared or derived?** The owner said "explore both". Fable proposes deriving it from other
-   stacks' providers that point at a capability, plus an audience from the interface kind. _Source: §12.6's
-   second question; Fable 2._
-8. **Q8. How the selection maps onto copier questions.** The owner asked for a proposal. Fable proposes questions
-   generated from the model: name; stacks; per stack its kind (only when there is a choice), capabilities and
-   providers; a backend only when there is a real choice; switchable workloads; the example toggle; unbound
-   services last. The selection also lacks the example toggle and the parameters. _Source: §12.6's third
-   question; Fable 9._
-9. **Q9. Should a library provide something?** The owner found the library setup thin: it resolves to no ports and
-   no workloads, though its point is a public API, a release and optionally docs. _Source: owner, 2026-12-09._
-10. **Q10. Generate the consume-side adapters from a structured contract?** Fable proposes a structured
-    `Contract` per interface (format, a generator per language, fake, stand-in, env vars) for interfaces with a
-    wire contract (rest, storage, db's connection half); capabilities, queue and schedule stay declared.
-    _Source: Fable 8._
-11. **Q11. Must planned stacks declare every interface?** Fable proposes exhaustiveness for supported stacks only,
-    and dropping `consume` from `mcp`, which every stack refuses. _Source: Fable 5._
-12. **Q12. Fable's cleanup batch:** keep child-to-parent references only, stop reading meaning out of ids, drop
-    `VerbClass.BINDING`, `Workload.derived` and `Status.NEW`, the "what am I building" module order, every path a
-    `Part` with `Part.when` and an overlap check, globally unique ids, and the missing parts. _Source: Fable 4, 6
-    and 7._
-13. **Q13. Rewrite §1–§11 or mark them superseded?** Revision 3 rewrites them in the current terms with
-    **pending** markers; the second pass follows Q4–Q8. _Source: Fable 3._
+4. **Q4 = a.** `tools/model/` is the only source. `make dogfood` generates `copier.<s>.yml`, the `_exclude` and
+   `_skip_if_exists` lists, the manifest template, `docs/template/*.md`, the catalog and the scorecards;
+   `layer.toml` and `lifecycles.toml` are generated from it or dropped. dk only reads the manifest in generated
+   repos (`conform`, `scorecard`), and `dk names` is dropped.
+5. **Q5 = b (not the recommendation).** Keep **capability** and **provider** as the names of the two port
+   directions. The hosted-service sense of "provider" (briefs/07, F4) becomes **vendor**. The owner asked that
+   the naming be fully consistent and logical throughout.
+6. **Q6 = a.** One entity per port, with the adapter fields on it (nullable while planned). "Binding" stays as the
+   word for a port's adapter, not a separate collection.
+7. **Q7 = a.** `frontend` is derived: a capability's frontends are the other stacks' providers that point at it,
+   plus an audience from the interface kind. `Backend` stays the only declared counterpart. The simplification
+   stream builds both shapes and compares the manifests ("explore both").
+8. **Q8 = a.** Questions generated from the model, in the order given in §6; the answers file holds flat keys
+   mapped to and from the selection by one table-tested function.
+9. **Q9 = a.** A `package` interface: an importable API with a declared public surface, provided by libraries and
+   tools, checked by `python-api-check`; `docs-site` is a second capability.
+10. **Q10 = a, plus hand-declared adapters (amended).** Consume-side adapters are generated from a structured
+    `Contract` on the interface (format, a generator per language, fake, stand-in, env vars) where a generator
+    exists, and hand-declared where generating is not possible (db's domain half, queue, schedule). Capabilities
+    stay declared. Proved on web × rest first, then storage.
+11. **Q11 = a.** Exhaustiveness applies to supported stacks only; planned stacks declare their intended ports, and
+    `mcp` loses its consume direction.
+12. **Q12 = a.** Fable 4, 6 and 7 as one cleanup batch, done by the simplification stream with Q6 and Q7.
+13. **Q13 = a.** §1–§11 are rewritten to the model after Q4–Q8 (and after the review, Q18); the decision log stays
+    the dated record. The glossary and type sections should be generated from `types.json` where possible.
 
 **C. Mechanics**
 
-14. **Q14. The upgrade command:** `make update VERSION=<v>` (§12.3) or `make update v3` (the owner, 2026-12-09:
-    no dash, the version passed as an argument)? _Source: briefs/12 (12.4); the board._
-15. **Q15. The v2 → v3 bootstrap:** run the spike now, and what is the fallback if copier cannot see the old
-    answers? _Source: briefs/12 (12.4)._
-16. **Q16. Which credential lets CI converge repo settings (F5)?** The owner wants an existing admin token reused
-    if one fits. "No suitable token exists" was checked only against the fleet repos' secrets and the host's
-    `gh` token, so it is unverified. _Source: board F5; owner, 2026-12-09._
-17. **Q17. One stable required check per repo,** so renaming a job never blocks a PR? _Source: §12.5._
+14. **Q14 = a.** `make update VERSION=<v>`; a bare major resolves to its latest release, and an exact tag works.
+15. **Q15 = a.** Run the bootstrap spike now, beside the model work. If copier cannot see the old answers, a v2.0.6
+    patch ships the generic `make update VERSION=` (calling `dk answers upgrade` when one exists).
+16. **Q16 = a.** A new GitHub App, `template-fleet-settings`, made with the owner's existing GitHub App tooling
+    (its key straight into 1Password), with administration write and contents read, installed on the fleet
+    repos. One scheduled workflow converges every repo. The owner creates and installs it.
+17. **Q17 = a.** One aggregator job, `gate`, per gate: it needs every other job and is the only required check.
+18. **Q18 = a.** The simplification stream applies Q4–Q12 to `tools/model/`; Codex and Fable review the result
+    independently; then §1–§11 are rewritten, #96 merges, and v3 is cut into issues.
 
 **D. Sequencing and roadmap**
 
-18. **Q18. Review the simplified model before decomposing?** The owner asked for a simpler, more integrated
-    model reviewed by Codex and Fable; only Fable has reviewed it so far. _Source: owner, 2026-12-09._
-19. **Q19. Does #117 (changelog fragments, one release PR) move ahead of v3?** _Source: the roadmap._
-20. **Q20. Do #111, #115 and #116 stay after v3?** _Source: the roadmap._
-21. **Q21. `Richard-Lynch/workflows`: confirm the name, and when to create it.** _Source: §7._
-22. **Q22. With app-generic-mcp adopting only at "stable", how are its v3 items (#80, #81, #82) proved?**
-    _Source: §12.7; briefs/11._
+19. **Q19 = a.** Changelog fragments and one release PR (#117) for template-core's own repo, before phase 1;
+    templating it for generated repos waits for #111.
+20. **Q20 = a.** #111 and #115 stay post-v3. #116's core is absorbed by Q17, and its REPO.md listing comes from the
+    manifest; the remainder stays post-v3.
+21. **Q21 = a.** The repo is `Richard-Lynch/workflows`, created when phase 5 starts, after the gate shape (Q17).
+22. **Q22 = a.** app-generic-mcp's v3 items (#80, #81, #82) are proved by the e2e profiles (`mcp-service`,
+    `crud-service`) and app-any-deck; the catalog shows app-generic-mcp as `mcp-service`'s real repo, adopting at
+    stable.
+23. **Q23 = a (#119).** Projects narrow `api-check` with `[tool.devkit] api = [...]` in `pyproject.toml`, and a
+    version whose major is above the last tag lets a breaking change through. It ships in v2.0.x, mostly in
+    devkit-core, and later maps onto Q9's `package` interface.
+24. **Q24 = a.** The GitHub milestones: v2.0.x maintenance, v3 design (land #96), v3.0 phases 1–7 (isolation
+    first), v3 rollout, post-v3, v4, backlog (§10).
+
+## 13. Open questions
+
+None: every agenda question is answered (§12.8). What remains is work, not decisions: the model simplification
+and its independent review (Q18), then the rewrite of §1–§11 in the answered terms (Q13). New questions found on
+the way are added here, numbered from Q25.
