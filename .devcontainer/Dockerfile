@@ -57,11 +57,33 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && npm install --global --no-fund --no-audit "pnpm@${PNPM_VERSION}" \
     && rm -rf /root/.npm \
     && node --version && pnpm --version
+# GitHub's CLI: dk calls it in the gate (`dk release check-fragments` finds the PR of CI's merge
+# commit through `gh api`, D145) with the job's GH_TOKEN. Pinned by version and by each
+# architecture's sha256 from the release's checksums file: a version bump needs both checksums
+# (the image build fails closed on a mismatch).
+# renovate: datasource=github-releases depName=cli/cli
+ARG GH_VERSION=2.106.1
+ARG GH_SHA256_AMD64=1bbab1a7006c882dcfb729ea48dd592958b0a681b38da26692018f941955266d
+ARG GH_SHA256_ARM64=b661012cb007e5bb27ddc95946c1a4280d266f93af0c99cae7623b7480b72024
+ARG TARGETARCH
+RUN case "${TARGETARCH}" in \
+        amd64) sum="${GH_SHA256_AMD64}" ;; \
+        arm64) sum="${GH_SHA256_ARM64}" ;; \
+        *) echo "gh: no pinned checksum for ${TARGETARCH}" >&2; exit 1 ;; \
+    esac \
+    && tarball="gh_${GH_VERSION}_linux_${TARGETARCH}.tar.gz" \
+    && curl -fsSL -o "/tmp/${tarball}" "https://github.com/cli/cli/releases/download/v${GH_VERSION}/${tarball}" \
+    && printf "%s  %s\n" "${sum}" "/tmp/${tarball}" > /tmp/gh.sha256 \
+    && sha256sum --check --strict /tmp/gh.sha256 \
+    && tar -xzf "/tmp/${tarball}" -C /tmp \
+    && install -m 0755 "/tmp/gh_${GH_VERSION}_linux_${TARGETARCH}/bin/gh" /usr/local/bin/gh \
+    && rm -rf /tmp/gh.sha256 "/tmp/${tarball}" "/tmp/gh_${GH_VERSION}_linux_${TARGETARCH}" \
+    && gh --version
 # devkit-core (`dk`), the versioned behaviour every make target calls, pinned by commit: a SHA is
 # fully cached, a tag re-resolves the remote on every run (S5). The host's `make repo-check|apply`
 # reads this same pin (tools/dev.py), so it lives here only.
-# renovate: datasource=git-tags depName=Richard-Lynch/devkit-core packageName=https://github.com/Richard-Lynch/devkit-core version=v0.7.1
-ARG DEVKIT_CORE_REF=c335197c4cd477c0d4a4f2c7cdc40b610b78b3e4
+# renovate: datasource=git-tags depName=Richard-Lynch/devkit-core packageName=https://github.com/Richard-Lynch/devkit-core version=v0.8.1
+ARG DEVKIT_CORE_REF=94823e38cf8bdd73d18a40b61b6c4bfb26327cd8
 RUN uv tool install "git+https://github.com/Richard-Lynch/devkit-core@${DEVKIT_CORE_REF}#subdirectory=python" \
     && dk --version
 # The bind-mounted checkout belongs to another uid in CI; git must still work in it. Any uid may

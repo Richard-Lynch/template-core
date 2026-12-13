@@ -5,7 +5,9 @@ single, all-but-one and all tiers also run the project's own `make lint` (pairwi
 """
 
 import json
+import os
 import re
+import shutil
 import tempfile
 import tomllib
 from pathlib import Path
@@ -17,9 +19,10 @@ from hypothesis import strategies as st
 
 from tests.conftest import DEFAULT_ANSWERS, Project, params
 from tests.kit.answers import answers, assert_no_conflicts, assert_one_answers_file
-from tests.kit.files import load
-from tests.kit.gate import assert_lint_clean, assert_targets, make
-from tests.kit.render import TEMPLATE, render
+from tests.kit.docs import assert_docs_check
+from tests.kit.files import assert_text, load
+from tests.kit.gate import assert_lint_clean, assert_targets, devcontainer_env, make
+from tests.kit.render import TEMPLATE, commit, git, render
 from tests.kit.tiers import questions
 
 ALL = params()
@@ -117,6 +120,8 @@ def test_expected_files(project: Project) -> None:
         ".github/workflows/docs.yml": project.docs,
         ".github/workflows/release.yml": library,
         "python/CHANGELOG.md": library,
+        "python/changelog.d/README.md": library,  # the fragments' seed (D143)
+        ".claude/skills/template-release/SKILL.md": library,  # L16
         "CHANGELOG.md": False,
         "python/tools": False,
         "python/scaffold/feature/copier.yml": app,
@@ -259,7 +264,7 @@ def expected_targets(project: Project) -> set[str]:
     if "worker" in project.interfaces:
         want.add("worker-ping")
     if project.library:
-        want |= {"build", "api-check"}
+        want |= {"build", "api-check", "fragment", "python-fragments", "release-pr"}
     if project.docs:
         want |= {"python-docs", "python-docs-build", "docs-deploy"}
     if project.web:
@@ -316,7 +321,10 @@ def caller(project: Project, name: str) -> dict[str, object]:
     owner, repo, ref = const("github_owner"), const("workflows_repo"), const("workflows_ref")
     assert re.fullmatch(r"v\d+\.\d+\.\d+", str(ref)), "workflows are called by exact tag (OD-6)"
     assert job["uses"] == f"{owner}/{repo}/.github/workflows/python.yml@{ref}"
-    assert job["permissions"] == {"contents": "read", "packages": "write"}
+    # pull-requests: read for the gate's fragments check (D145), which workflows-python's gate
+    # job asks for in every caller (a job may hold no more than its caller grants)
+    want = {"contents": "read", "packages": "write", "pull-requests": "read"}
+    assert job["permissions"] == want
     return job
 
 
@@ -367,6 +375,82 @@ def test_a_ci_caller_and_required_checks_per_stack(project: Project) -> None:
     environments = read_json5(project.path / ".github" / "repo-settings.json")["environments"]
     publish = {"testpypi": {"branches": ["main"]}, "pypi": {"branches": ["main"]}}
     assert environments == (publish if project.library else {})
+
+
+FULL_SHA = re.compile(r"^[\w./-]+@[0-9a-f]{40}$")
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
+def test_repo_md_lists_the_required_checks(project: Project) -> None:
+    """#116 (D141): REPO.md's generated table is every check the rulesets require, fresh as
+    rendered (dk docs check fails a stale or missing block), so a new repo's lint passes."""
+    text = (project.path / "REPO.md").read_text()
+    assert text.count("<!-- dk:checks -->") == 1
+    assert text.count("<!-- /dk:checks -->") == 1
+    block = text.split("<!-- dk:checks -->")[1].split("<!-- /dk:checks -->")[0]
+    listed = re.findall(r"^\| `([^`]+)` \|", block, re.MULTILINE)
+    rulesets = sorted(p.stem for p in (project.path / ".github" / "rulesets").glob("*.json"))
+    want = [c for r in rulesets if r != "tags" for c in required_checks(project, r)]
+    assert listed == want
+    if not (project.path / ".git").exists():
+        git(project.path, "init", "--quiet")
+    assert_docs_check(project.path)
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
+def test_the_drift_workflow_checks_the_rulesets(project: Project) -> None:
+    """#116 (D142): weekly, read-only, the pinned dk run as the host runs it; actions by SHA."""
+    workflow = load(project.path / ".github" / "workflows" / "drift.yml")
+    assert isinstance(workflow, dict)
+    triggers = workflow.get("on", workflow.get(True))
+    assert isinstance(triggers, dict)
+    assert set(triggers) == {"schedule", "workflow_dispatch"}
+    assert workflow["permissions"] == {"contents": "read"}
+    job = workflow["jobs"]["rulesets"]
+    assert job["permissions"] == {"contents": "read", "checks": "read"}
+    steps = job["steps"]
+    uses = [s["uses"] for s in steps if "uses" in s]
+    assert uses
+    assert all(FULL_SHA.fullmatch(u) for u in uses), uses
+    (run,) = [s for s in steps if "run" in s]
+    assert run["run"] == "python3 tools/dev.py dk repo check --rulesets-only --contexts"
+    assert run["env"] == {"GH_TOKEN": "${{ github.token }}"}
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
+def test_a_library_releases_from_changelog_fragments(project: Project) -> None:
+    """#117 (D143, D144): a library seeds changelog.d/, adds `make fragment` and the host's
+    `make release-pr`, checks fragments in check-core (re-run on label changes), and labels
+    Renovate's PRs `no-changelog`. Nothing of it reaches an app or a repo without python."""
+    library = project.library
+    readme = project.path / "python" / "changelog.d" / "README.md"
+    assert readme.exists() is library
+    workflow = load(project.path / ".github" / "workflows" / "core.yml")
+    assert isinstance(workflow, dict)
+    triggers = workflow.get("on", workflow.get(True))
+    assert isinstance(triggers, dict)
+    types = (triggers["pull_request"] or {}).get("types", [])
+    assert ({"labeled", "unlabeled"} <= set(types)) is library
+    assert (read_json5(project.path / "renovate.json5").get("addLabels") == ["no-changelog"]) is (
+        library
+    )
+    labels = read_json5(project.path / ".github" / "repo-settings.json").get("labels", [])
+    assert isinstance(labels, list)
+    # declared, so `make repo-apply` creates it before anyone needs to label a PR
+    assert ([label["name"] for label in labels] == ["no-changelog"]) is library
+    assert ("dk release check-fragments" in make(project.path, "--dry-run", "check-core")) is (
+        library
+    )
+    if not library:
+        return
+    assert_text(readme, "Seeded by template-core", "make fragment", "no-changelog")
+    assert_text(project.path / "python" / "CHANGELOG.md", "changelog.d/", "make release-pr")
+    release_pr = make(project.path, "--dry-run", "release-pr", "ARGS=--dry-run")
+    assert 'tools/dev.py dk release pr --lock "uv lock --directory python" --dry-run' in release_pr
+    fragment = make(project.path, "--dry-run", "fragment", "TYPE=fixed", "TEXT=it's $x")
+    assert 'dk release fragment "$FRAGMENT_TYPE" "$FRAGMENT_TEXT"' in fragment
+    missing = make(project.path, "--dry-run", "fragment", "TYPE=fixed", check=False)
+    assert "TEXT is required" in missing
 
 
 @pytest.mark.parametrize("project", ALL, indirect=True)
@@ -496,6 +580,60 @@ def test_rendered_project_passes_its_own_lint(project: Project) -> None:
     here with no change to this test. Pyrefly, pytest and the lock run in the e2e.
     """
     assert_lint_clean(project.path)
+
+
+GH_STUB = """#!/bin/sh
+# gh as the gate's token sees it: every `gh api .../pulls` answers with the one open PR.
+cat "$GH_STUB_PULLS"
+"""
+
+
+def test_the_fragments_gate_finds_ci_s_pull_request_through_gh(tmp_path: Path) -> None:
+    """D145: CI's core job runs `make check-core` in the devcontainer, detached at the PR's merge
+    commit, with CI=true and no GITHUB_EVENT_PATH. dk then asks gh (in the dev image) for the open
+    PR whose head is the merge's second parent, and applies its branch and labels."""
+    out = render(tmp_path / "demo-proj", kind="library")
+    commit(out, "copier copy")
+    git(out, "remote", "add", "origin", "https://github.com/o/demo-proj.git")
+    git(out, "update-ref", "refs/remotes/origin/main", "HEAD")
+    base = git(out, "rev-parse", "HEAD").strip()
+    git(out, "switch", "--quiet", "-c", "feat/faster")
+    module = out / "python" / "src" / "demo_proj" / "__init__.py"
+    module.write_text(module.read_text() + "\n# faster\n")
+    head = commit(out, "a shipped change, no fragment")
+    git(out, "switch", "--quiet", "--detach", base)
+    git(out, "merge", "--quiet", "--no-ff", "--no-edit", head)  # Actions' refs/pull/N/merge
+    env = devcontainer_env(out) | {"CI": "true"}
+    env.pop("GITHUB_EVENT_PATH", None)
+
+    # The real gh, from the dev image: dk reaches it (it fails on the made-up repo, not on gh).
+    real = make(out, "python-fragments", check=False, env=env)
+    assert shutil.which("gh", path=env["PATH"]), "the dev image has no gh"
+    assert "gh is not installed" not in real
+    assert "gh api" in real
+
+    stub = tmp_path / "bin"
+    stub.mkdir()
+    (stub / "gh").write_text(GH_STUB)
+    (stub / "gh").chmod(0o755)
+    pulls = tmp_path / "pulls.jsonl"
+    env |= {"PATH": f"{stub}{os.pathsep}{env['PATH']}", "GH_STUB_PULLS": str(pulls)}
+
+    def pull(*labels: str) -> None:
+        repo = {"full_name": "o/demo-proj"}
+        found = {
+            "number": 7,
+            "state": "open",
+            "head": {"sha": head, "ref": "feat/faster", "repo": repo},
+            "base": {"sha": base, "repo": repo},
+            "labels": [{"name": name} for name in labels],
+        }
+        pulls.write_text(json.dumps(found) + "\n")
+
+    pull()
+    assert "without a fragment" in make(out, "python-fragments", check=False, env=env)
+    pull("no-changelog")
+    assert "changelog fragments: ok" in make(out, "python-fragments", env=env)
 
 
 valid_names = st.from_regex(r"[a-z][a-z0-9]{1,8}(-[a-z0-9]{1,8}){0,3}", fullmatch=True)

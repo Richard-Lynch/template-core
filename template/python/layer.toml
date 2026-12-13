@@ -11,10 +11,12 @@ shared = [
   ".claude/skills/template-db-migrations/SKILL.md", # with the db stack: its python schema lifecycle (L13)
   ".claude/skills/template-deps/SKILL.md",
   ".claude/skills/template-module/SKILL.md",
+  ".claude/skills/template-release/SKILL.md", # libraries: changelog fragments and the release PR
   ".devcontainer/devcontainer.json",
   ".github/CODEOWNERS",
   ".github/repo-settings.json",
   ".github/rulesets/ci-python.json",
+  ".github/workflows/core.yml", # libraries: the `no-changelog` label re-runs check-core
   ".github/workflows/docs.yml",
   ".github/workflows/python.yml",
   ".github/workflows/release.yml",

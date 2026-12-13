@@ -365,6 +365,7 @@ def test_an_app_keeps_its_seeded_http_helper_beside_the_owned_one(tmp_path: Path
     )
     assert_exists(out, "python/scaffold/integration/copier.yml")
     assert_no_conflicts(out)
+    make(out, "docs-index")  # as `make update` does: REPO.md gains its checks table (D141)
     assert_lint_clean(out)
 
 
@@ -380,3 +381,38 @@ def test_removing_db_keeps_an_edited_seed(template_repo: TemplateRepo, tmp_path:
     assert f"{edited}: edited, left" in output
     assert_exists(out, edited)
     assert_absent(out, "db", untouched)
+
+
+# The last release before the required-checks block and changelog fragments (#116, #117).
+BEFORE_CHECKS_BLOCK = "v2.0.5"
+
+
+def test_an_update_from_before_the_checks_block_passes_after_docs_index(tmp_path: Path) -> None:
+    """A library from before D141/D143 takes the release: the seeded REPO.md has no checks table,
+    so `dk docs check` fails until `make docs-index` (which `make update` runs) inserts it; the
+    fragments' seed arrives only with a reseed, and the old CHANGELOG header (a seed) stays."""
+    repo = TemplateRepo.at(tmp_path / "template-core", BEFORE_CHECKS_BLOCK)
+    out = released_project(repo, tmp_path / "p", kind="library")
+    changelog = (out / "python" / "CHANGELOG.md").read_text()
+    repo.release_working_tree("v1.1.0")
+
+    update(out)
+    commit(out, "take v1.1.0")
+
+    assert_no_conflicts(out)
+    assert "dk:checks" not in (out / "REPO.md").read_text()
+    stale = make(out, "lint-core", check=False)
+    assert "no required-checks block" in stale
+    assert_absent(out, "python/changelog.d/README.md")  # a seed: copier may leave the bare dir
+    assert (out / "python" / "CHANGELOG.md").read_text() == changelog
+    git(out, "update-ref", "refs/remotes/origin/main", "HEAD")  # as if pushed
+    assert "not in use" in make(out, "python-fragments")  # no changelog.d/: the flow is off
+
+    make(out, "docs-index")
+    assert_text(out / "REPO.md", "## Required checks", "<!-- dk:checks -->", "make check-core")
+    assert_lint_clean(out)
+    commit(out, "make docs-index")
+
+    update(out, {"reseed": ["python"]})
+    assert_exists(out, "python/changelog.d/README.md")
+    assert (out / "python" / "CHANGELOG.md").read_text() == changelog

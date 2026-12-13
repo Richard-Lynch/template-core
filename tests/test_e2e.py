@@ -388,6 +388,37 @@ def test_host_commits_and_worktrees_run_their_own_checkouts_hooks(workspace: Pat
         assert_cleaned(worktree)
 
 
+def check_fragments(dc: Devcontainer, workspace: Path) -> None:
+    """L16 (D144): on a branch off a pushed main, `make check-core` fails a shipped change without
+    a changelog fragment, and a version bump outside release/*; `make fragment` passes it. The
+    checkout is put back as it was."""
+    assert "gh version" in dc.exec("gh", "--version")  # dk finds CI's PR through it (D145)
+    git(workspace, "update-ref", "refs/remotes/origin/main", "HEAD")  # as if pushed
+    git(workspace, "switch", "--quiet", "-c", "feat/faster-merge")
+    data = workspace / "python" / "src" / "e2e_library" / "data.py"
+    pyproject = workspace / "python" / "pyproject.toml"
+    shipped, project = data.read_text(), pyproject.read_text()
+    try:
+        data.write_text(shipped + "\n# faster\n")
+        with pytest.raises(pytest.fail.Exception, match="without a fragment"):
+            dc.exec("make", "check-core")
+        output = dc.exec("make", "fragment", "TYPE=changed", "TEXT=Merge frames faster.")
+        assert "faster-merge.changed.md" in output
+        fragment = workspace / "python" / "changelog.d" / "faster-merge.changed.md"
+        assert "Merge frames faster." in fragment.read_text()
+        assert "changelog fragments: ok" in dc.exec("make", "python-fragments")
+        pyproject.write_text(project.replace('version = "0.1.0"', 'version = "0.2.0"', 1))
+        with pytest.raises(pytest.fail.Exception, match=r"\[project\]\.version changed"):
+            dc.exec("make", "python-fragments")
+    finally:
+        data.write_text(shipped)
+        pyproject.write_text(project)
+        git(workspace, "clean", "--quiet", "--force", "python/changelog.d")
+        git(workspace, "switch", "--quiet", "main")
+        git(workspace, "branch", "--quiet", "-D", "feat/faster-merge")
+        git(workspace, "update-ref", "-d", "refs/remotes/origin/main")
+
+
 @pytest.mark.parametrize("workspace", ["library"], indirect=True)
 def test_library(workspace: Path) -> None:
     dc = Devcontainer(workspace)
@@ -398,6 +429,7 @@ def test_library(workspace: Path) -> None:
     built = sorted(p.suffix for p in dist.iterdir() if p.name != ".gitignore")
     assert built == [".gz", ".whl"]
     assert "First release of e2e-library" in dc.exec("dk", "python", "release", "notes")
+    check_fragments(dc, workspace)
 
     # Versioned docs, as CI's docs job builds them (it pushes gh-pages; here it stays local).
     identity = [
