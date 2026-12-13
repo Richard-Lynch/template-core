@@ -85,7 +85,8 @@ docs render them. **The fields and the exact rules of every type are in [`types.
 section says what each type is for and the facts the rules do not carry.
 
 Every entity has an id unique in the whole model, a title, a one-line summary, a status (`supported`,
-`planned`, `deferred`, `refused`), a `since` for v3 additions, an issue or a reason when not supported, and its
+`planned`, `deferred`, `refused`), a `since` for v3 additions, an `issue` (when not supported, the issue or, failing that, the reason in its
+summary), and its
 **parts**: the files it brings into a repo, each with its ownership.
 
 The types, in build order (abstract bases in brackets):
@@ -97,7 +98,7 @@ The types, in build order (abstract bases in brackets):
 | layers                   | [`Layer`] `Core`, `Stack`, `Service`                                                             |
 | what a stack is          | [`RuntimeUnit`] `PackageKind`                                                                    |
 | ports                    | [`Port`] `Capability`, `Provider`; `Backend`                                                     |
-| what a stack produces    | `Artifact`, `Workload`, `DevService`                                                             |
+| what a stack produces    | [`RuntimeUnit`] `Artifact`, `Workload`; `DevService` (a plain `Entity`)                          |
 | code inside a stack      | [`CodeUnit`] `Ring`, `Scaffold`, `Example`                                                       |
 | operations               | [`Operation`] `Verb`, `Gate`, `Lifecycle`, `OutOfBand`, `Skill`                                  |
 | example setups           | `Profile` (with `Selection` and `StackChoice`)                                                   |
@@ -111,8 +112,8 @@ The types, in build order (abstract bases in brackets):
 - **Isolation** (owner, 2026-12-04; mechanism per briefs/08). Leaf verbs live in their own layer's or port's make
   file. Composite verbs (`setup`, `check`, `lint`, `test`, `audit`, `upgrade`, …) are discovered, not templated:
   they call every `<l>-<verb>` found through `$(wildcard */layer.mk)` and the per-verb `LAYER_*` lists (renamed
-  from `STACK_*`). Each layer declares what it `exports` (`DATABASE_URL`), and the core renders each stack's
-  environment from those exports, so no layer's files name another layer. README, AGENTS.md and REPO.md include a
+  from `STACK_*`). A service declares what it `exports` (db: `DATABASE_URL`), and the core renders each stack's
+  environment from those exports, so no stack's files name a service (stacks have no `exports`). README, AGENTS.md and REPO.md include a
   generated index of the present layers. Contract tests cap the conditionals in shared files and refuse a
   layer's name in another layer's files.
 - **Core.** Defines the composite verbs, holds the core gate and the repo's one required check (§2.6), and
@@ -144,7 +145,8 @@ a wire format. The current set is `rest`, `mcp`, `package`, `cli`, `web-app`, `d
   [model-v3.md §4](model-v3.md#4-contracts-and-generated-bindings-q10). An offered contract is committed under
   `<s>/contracts/`; an external one under `<s>/contracts/external/`; staleness checks run in the gate.
 - **Clients** (web now, iOS and Android planned, native iOS first) are stacks whose package kind offers a
-  client-app interface. A library and a tool offer `package` (Q9), checked by `python-api-check`.
+  client-app interface as its own (`web-app`, `ios-app`, `android-app`). `docs-site` is also in the client-app
+  family, but python offers it as an optional capability, which does not make python a client. A library and a tool offer `package` (Q9), checked by `python-api-check`.
 
 ### 2.3 Ports and backends
 
@@ -160,8 +162,8 @@ a wire format. The current set is `rest`, `mcp`, `package`, `cli`, `web-app`, `d
   `web-app`).
 - **Providers** (`<s>.prov.<i>`): python's `sql` (SQLAlchemy + Alembic), `queue` (procrastinate), `schedule`
   (procrastinate periodic tasks), `datasets` (Polars + DuckDB), and the generated `storage` and `rest` (Q2); web's
-  generated `rest`. A provider lists its backends, has a fake (its own or its contract's), declares what it owns
-  in its backend, and names its **module flag** when modules opt in (`DB=1`, `QUEUE=1`, `STORAGE=1`).
+  generated `rest`. A provider lists its backends, has a fake (its own or its contract's), declares what it `owns`
+  in its backend (a field of `Provider`), and names its **module flag** when modules opt in (`DB=1`, `QUEUE=1`, `STORAGE=1`).
 - **Backends** have a **source** and a **choice** (the answer value): `postgres-service` (service, `db`),
   `postgres-vendor` (planned), `queue-postgres` (service; requires `sql`), `schedule-queue` (requires `queue`),
   `s3-vendor` (vendor; stand-in `minio`), `data-dir` (local), `rest-own` (stack: python's rest capability),
@@ -224,14 +226,17 @@ a wire format. The current set is `rest`, `mcp`, `package`, `cli`, `web-app`, `d
   A role verb cannot be conditional.
 - **Gate** (Q17). A layer's CI: jobs in the repo's one CI workflow, `.github/workflows/ci.yml`, each calling a
   shared workflow by the exact tag that its **`ref` constant** pins (`workflows_ref`, `workflows_web_ref`), and
-  each running one make target (B). **The repo has one required check, `gate`**: the core gate's aggregator job,
+  each running the make targets in its `runs` list (B). **The repo has one required check, `gate`**: the core gate's aggregator job,
   which needs every selected gate's jobs. `.github/rulesets/main.json` requires `gate` alone, so renaming a job
   never touches live settings; the model refuses a second check. The fleet check (`make fleet-pins`) reads each
   called workflow at its pinned tag and checks its run steps are declared targets.
-- **Lifecycle.** A critical action with exact steps, numbered `L<n>[a-z]` where it has a number. **Scripted**
-  lifecycles have verbs, a skill and tests; **checklist** ones have steps and a verification. Each declares its
-  out-of-band steps, and its parts are the CI workflows that run it (`release.yml`, `docs.yml`, `drift.yml`). v3
-  adds every missing lifecycle and merges L9c+L9e and L2+L2b.
+- **Lifecycle.** A critical action with exact steps, numbered `L<n>[a-z]` where it has a number. All 20 are
+  `scripted` today, with verbs and tests; most name a skill, and four (`create-repo`, `upgrade-deps`,
+  `develop-locally`, `db.backup`) have none yet. The `checklist` type (steps and a verification, no skill) exists
+  for one-offs but has no member. Each lifecycle declares its out-of-band steps, and its parts are the CI
+  workflows that run it (`release.yml`, `docs.yml`, `drift.yml`). The numbered ones are L1–L4, L9a–L9d, L11–L14;
+  v3 adds the missing lifecycles, and `core.add-module` (L2) and `python.example-off` (L9c) cover every half and
+  layer.
 - **Out-of-band step.** Where it happens, the exact values, and a check verb where one can exist (the Renovate
   App, PyPI trusted publishers, the Pages source, the settings credential). Setup verbs print what is left and
   point to the doc (9.2).
@@ -289,7 +294,7 @@ Every reference is stored once, child to parent (Q12); the inverse is computed.
 | rings            | scaffold → rings                                | ordered; optional marked             | `Scaffold.rings`                  | (D+B)                      |
 | module flag      | provider → flag                                 | 0..1                                 | `Provider.module_flag`            | validator + (D)            |
 | gated by         | gate → layer, ref constant, verbs               | one gate per layer; one `check`      | `Gate.layer/ref/runs/check`       | model build + fleet (B)    |
-| driven by        | lifecycle → verbs, skill, out-of-band steps     | scripted: ≥ 1 verb and a skill       | the lifecycle                     | (D)                        |
+| driven by        | lifecycle → verbs, skill, out-of-band steps     | scripted: ≥ 1 verb; a skill if named | the lifecycle                     | (D)                        |
 | when             | operation → selector                            | 0..many                              | `Operation.when`                  | model build                |
 | has part         | entity → part                                   | many; one owner per path             | `Entity.parts`                    | overlap check + `conform`  |
 | pins             | repo → tool repo                                | exact tag                            | constants + Renovate managers     | (D) + `fleet-pins`         |
@@ -311,7 +316,7 @@ template/
            db.mk queue.mk storage.mk                      providers' make files (sql's is db.mk; storage's is generated)
            contracts/                                     offered contracts (openapi.json, mcp-tools.json)
            scaffold/{feature,cli,integration}/            scaffolds
-  web/     copier.web.yml layer.mk services.yaml contracts/ scaffold/{feature,integration}/
+  web/     copier.web.yml layer.mk services.yaml scaffold/{feature,integration}/  (contracts/external/ only with rest-external)
   db/      layer.mk services.yaml .env.example            the service: no questions, no gate
 ```
 
@@ -392,7 +397,7 @@ and every profile round-trips. Fleet values are constants, never answers.
 - **Tested.** For every profile that existed in v2, a rendered-update test renders v2.x, upgrades it, and compares
   it with a fresh v3 render, including edited seeds, examples turned off, and a failed render rolled back with
   `git restore`. Nothing may be lost.
-- **Fleet.** F2 runs the upgrade repo by repo (`make fleet-propagate`); the pilot goes first.
+- **Fleet.** F2 runs the upgrade repo by repo (the `fleet-propagate` skill); the pilot goes first.
 
 ## 7. Recategorisations (v2 → v3)
 
@@ -478,7 +483,7 @@ prove its v3 items (Q22 names `mcp-app` and `crud-app`, which the model does not
   writes `docs/template/scorecards.md`; generated repos get the same report through `make conform`.
 - **Generators.** `make new-stack NAME=`, `make new-service NAME=`, `make new-port STACK= INTERFACE=` and
   `make new-scaffold STACK= SCAFFOLD=` (names to confirm when built; revision 3 had `new-binding` and `new-kind`) add the entity to the model with every derived part as a stub, so
-  `make check` passes before any real code exists. L6 is driven by them.
+  `make check` passes before any real code exists. A lifecycle for them is added with them.
 - **CI/CD enforces everything mechanical:** drift, staleness, bad config and Renovate update completeness; lint
   enforces structure where it can (8.4).
 
@@ -501,7 +506,7 @@ the rest of #116, Q20), v4, backlog. The v3 phase issues are cut after the model
 | 5     | Build, ship and CI                      | The `workflows` repo, created when this phase starts (Q21), and the caller move; python and web images built and published to GHCR (#17); static serving: nginx, `web_serving`, `web-smoke` and a full-stack smoke (#85).                                                                                                                                         |
 | 6     | Operations (topic 9)                    | Skill criteria on the scorecard; `out_of_band` steps with guided setup; every missing lifecycle; `module-deps`; the peer gaps (web `integration`, `web-test-live`, the `template-python` skill); self-completing updates and `make update-check`; CI converging live state with the `template-fleet-settings` App (Q16); generators; `make conform` (#26); the fleet run-line check; SECURITY.md and the licence question (#20). |
 | 7     | Friction (11.1 = b)                     | All of it: #84 and #86 (phase 2), #81 (phase 4), #77 (phase 6), #80 (a devkit-core release the v3 smoke needs), #82 (`startup()` and `instructions` on the owned `Module`), #83 (the web module contract for an app shell; see §12.8, Q1), #99 (PyPI pending publishers, an out-of-band step) and #104 (`devcontainer-lock.json` left uncommitted).                                                                         |
-| 8     | v3 rollout                              | The catalog docs and coverage checks; e2e profiles proving the items app-generic-mcp would have (Q22); v3.0.0; the pilot (app-any-deck), then the fleet by `make fleet-propagate`. app-generic-mcp (#37) adopts only once the template is stable (v3 or v4).                                                                                                                   |
+| 8     | v3 rollout                              | The catalog docs and coverage checks; e2e profiles proving the items app-generic-mcp would have (Q22); v3.0.0; the pilot (app-any-deck), then the fleet with the `fleet-propagate` skill. app-generic-mcp (#37) adopts only once the template is stable (v3 or v4).                                                                                                                   |
 
 ## 11. Decisions this supersedes or extends
 
@@ -701,8 +706,8 @@ otherwise. "Fable n" is finding n of Fable's model review of 2026-12-09.
 20. **Q20 = a.** #111 and #115 stay post-v3. #116's core is absorbed by Q17, and its REPO.md listing comes from the
     manifest; the remainder stays post-v3.
 21. **Q21 = a.** The repo is `Richard-Lynch/workflows`, created when phase 5 starts, after the gate shape (Q17).
-22. **Q22 = a.** app-generic-mcp's v3 items (#80, #81, #82) are proved by the e2e profiles (`mcp-service`,
-    `crud-service`) and app-any-deck; the catalog shows app-generic-mcp as `mcp-service`'s real repo, adopting at
+22. **Q22 = a.** app-generic-mcp's v3 items (#80, #81, #82) are proved by the e2e profiles (`mcp-app`,
+    `crud-app`) and app-any-deck; the catalog shows app-generic-mcp as `mcp-app`'s real repo, adopting at
     stable.
 23. **Q23 = a (#119).** Projects narrow `api-check` with `[tool.devkit] api = [...]` in `pyproject.toml`, and a
     version whose major is above the last tag lets a breaking change through. It ships in v2.0.x, mostly in
@@ -736,7 +741,7 @@ Follow-ups for issues, not decisions:
    `python-clients` naming, the unchecked verb grammar, one table for `upgrade_v2` and `V3_DEFAULTS`, the
    declared-but-unchecked rules, generation readiness, `python.tool`'s release lifecycle (#68), and more
    negative tests.
-3. **`mcp-app`'s real repo.** Q22 says the catalog shows app-generic-mcp as `mcp-app`'s real repo (adopting at
-   stable), proved in e2e with `crud-app`; the model's `mcp-app` has no `real_repo` and neither profile is
-   marked `e2e` yet.
+3. **Q22 in the catalog.** Q22 says app-generic-mcp's v3 items are proved by the e2e profiles `mcp-app` and
+   `crud-app` plus app-any-deck, and that the catalog shows app-generic-mcp as `mcp-app`'s real repo (adopting at
+   stable). The model has neither yet: `mcp-app` has no `real_repo`, and neither profile is marked `e2e`.
 4. **The SSR enhancement issue** (Q3) does not exist yet; #39 holds the plan.

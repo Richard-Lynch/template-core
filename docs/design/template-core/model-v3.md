@@ -2,8 +2,8 @@
 
 Status: `tools/model` carries the owner's answers to Q2–Q12 and Q17 (v3 agenda, 2026-12-13), and
 the fixes from the Codex and Fable reviews of PR #134 (§8). `make model` exports it to [model/](model/); `tests/test_model.py`
-keeps it whole. entities.md §1–§16 are rewritten from this note later (Q13); until then this note
-wins where they disagree.
+keeps it whole. entities.md (revision 4) is current: its §1–§11 state this model (Q13), and this note
+records what the answers changed. Where either disagrees with `tools/model`, the model wins.
 
 ## 1. Terminology (Q5)
 
@@ -165,7 +165,7 @@ and any key that doesn't read back to itself. `to_answers`, `from_answers`, `upg
 | `project_name`, `description`, `package_name`, `python_version` | same keys |
 | `stacks` | `stacks` without `db`: db becomes `python_uses: [sql]` for a python app, else `services: [db]` |
 | `kind` | `python_kind` |
-| `interfaces` | `rest`, `mcp`, `cli` → `python_offers`; `worker` → `python_uses: [queue]` (`python_worker: true`); `rest` with web → `web_uses: [rest]`, `web_rest_backend: own` (a v2 web app always calls python's API) |
+| `interfaces` | `rest`, `mcp`, `cli` → `python_offers`; `worker` → `python_uses: [queue]` (and `sql`, which v2's worker required through db; `python_worker: true`); `rest` with web → `web_uses: [rest]`, `web_rest_backend: own` (a v2 web app always calls python's API) |
 | `features` | `data` → `python_uses: [datasets]` |
 | `has_docs` | `true` → `python_offers: [docs-site]` |
 | `python_example`, `web_example` | same keys |
@@ -230,8 +230,8 @@ choices. Still needed: the map from a rendered path to its template source (`.ji
 
 ## 7. Deviations and open points
 
-1. **`Lifecycle.number`** is `str | None` matching `L<n>[a-z]?`, not `int | None`: L9a–L9e exist.
-   The sentinel `"new"` is gone (None). Making it an int means renumbering L9a–L9e (owner's call).
+1. **`Lifecycle.number`** is `str | None` matching `L<n>[a-z]?`, not `int | None`: L9a–L9d exist.
+   The sentinel `"new"` is gone (None). Making it an int means renumbering L9a–L9d (owner's call).
 2. **Ids are unique in the whole model.** The owner settled the collision by renaming the `db`
    interface to `sql` (`python_uses: [sql]`, `python.prov.sql`); the service layer stays `db`. The
    interface exemption is gone.
@@ -247,7 +247,7 @@ choices. Still needed: the map from a rendered path to its template source (`.ji
    moved from the app kind to `python.prov.sql`, as v2's excludes have it.
 6. **Kind-implied offers** (`PackageKind.offers`) are new: they keep "a library offers its package"
    a fact of the model, not a validator.
-7. **Not done here:** the ssr enhancement issue; entities.md (another stream); the generators (§6).
+7. **Not done here:** the ssr enhancement issue; the generators (§6). entities.md was rewritten afterwards (revision 4).
 
 ## 8. Review fixes (Codex and Fable on #134)
 
