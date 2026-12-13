@@ -383,6 +383,14 @@ class TemplateModel(BaseModel):
             for v in self.verbs
             if v.role and (v.when or v.status is Status.REFUSED)
         )
+        statuses = {e.id: e.status for _, e in self.entities()}
+        yield from (
+            f"verb {v.id}: a {v.role} verb of a supported {v.owner} must be supported"
+            for v in self.verbs
+            if v.role
+            and statuses.get(v.owner) is Status.SUPPORTED
+            and v.status is not Status.SUPPORTED
+        )
         for a in self.artifacts:
             if roles[a.id, VerbRole.BUILD] != 1:
                 yield f"artifact {a.id}: owns {roles[a.id, VerbRole.BUILD]} build verbs, not 1"

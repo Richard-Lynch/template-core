@@ -267,6 +267,12 @@ def test_planned_stacks_declare_only_their_intended_ports() -> None:
         ("interfaces", "sql", {"id": "db"}, "id db is used more than once: interfaces, services"),
         ("gates", "core.gate", {"when": ("python.app",)}, "required check can't be conditional"),
         ("verbs", "python-build", {"when": ("python.cap.package",)}, "can't be conditional"),
+        (
+            "verbs",
+            "python-build-image",
+            {"status": Status.PLANNED},
+            "a build verb of a supported python.image must be supported",
+        ),
         ("constants", "python.coverage-floor", {"key": "project_name"}, "answer key project_name"),
         ("gates", "python.gate", {"ref": "core.cooldown-days"}, "has no Renovate dependency"),
         ("stacks", "web", {"parts": (owned("python/pyproject.toml"),)}, "is claimed by"),

@@ -282,7 +282,7 @@ Each finding was checked against the code first; all of these were real.
 |---|---|---|
 | 20 | `from_answers` refused copier's `_commit` and `_src_path` | Keys starting `_` are copier's and are skipped; a test upgrades app-any-deck's real v2 answers file and reads the result back with copier's keys in it |
 | 21 | Manifests dropped `Part.excludes` | `PathEntry.excludes`, expanded (`rest-app`'s `modules/common/` lists `adapters/db.py`, sql's, though unselected) |
-| 22 | The required check could be made conditional; role verbs too | The core gate's check refuses a `when`; a role verb (build, publish, smoke, serve, off) can't be conditional or refused, so it comes whenever its owner does |
+| 22 | The required check could be made conditional; role verbs too | The core gate's check refuses a `when`; a role verb (build, publish, smoke, serve, off) can't be conditional, and is supported whenever its owner is (round 3: a planned build verb left `rest-app`'s image unbuildable), so it comes whenever its owner does |
 | 23 | Constants' keys skipped the answer-key check | `answer_keys()` includes them |
 
 **Fable round 2** (mergeable; four P2s, folded in):
