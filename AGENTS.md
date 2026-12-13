@@ -40,5 +40,16 @@ Rules for any agent working in template-core. Read [README.md](README.md) and
 - **Scripts are Python** (stdlib where possible); shell only where clearly better (D30). Config lives
   in config files, never in inline flags of hooks or scripts.
 - **Suppressions** name the rule and give a reason: `# ruff: ignore[rule-name] why`.
+- **Design principles** (for proposals, plans and fixes):
+  - Single source of truth: derive values; never keep two answers or files in sync by hand.
+  - CI enforces every mechanical step: drift, staleness, bad config, and template-update
+    completeness (a Renovate update PR fails while a follow-up such as `make setup` or
+    `repo-apply` is outstanding). Prefer lint rules plus contract tests; if a fix leaves a manual
+    step, redesign it or add the CI check.
+  - Prove every interface or extension point with at least one real, built example; don't just
+    reserve a slot.
+  - Setup commands print exactly what is left and point to the right doc; lifecycle docs carry the
+    exact steps for every critical action and the example setups stay current.
+  - Commands are generic (`make update VERSION=<v>`), never version-specific targets.
 - Conventional commits on a branch, landed by squash-merged PR (main is protected); record new
   decisions as new rows in DECISIONS.md.
