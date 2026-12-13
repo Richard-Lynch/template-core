@@ -18,6 +18,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      pull-requests: read # workflows-python's gate job asks for it (the core's fragments check)
     with:
       target: python-check
       audit: python-audit

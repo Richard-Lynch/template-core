@@ -4,6 +4,10 @@
 name: core
 on:
   pull_request:
+{%- if 'python' in stacks and kind == 'library' %}
+    # labeled/unlabeled too: the `no-changelog` label changes what the fragments check (check-core) says
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+{%- endif %}
   push:
     branches: [main]
 permissions:
@@ -19,6 +23,9 @@ jobs:
     permissions:
       contents: read
       packages: write
+      # a library's fragments check asks gh for this PR (its branch and labels), which a private
+      # repo's token reads only with this; workflows-python's gate job asks for it in every caller
+      pull-requests: read
     with:
       target: check-core
       audit: "" # the core locks no dependencies; each stack audits its own

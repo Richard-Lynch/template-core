@@ -7,8 +7,12 @@ import importlib.util
 import pkgutil
 
 import anyio
+import procrastinate
 import pytest
+from alembic import command
+from alembic.config import Config
 from procrastinate.testing import InMemoryConnector
+from sqlalchemy import make_url
 
 import {{ package_name }}.modules
 from {{ package_name }} import worker
@@ -17,6 +21,7 @@ from {{ package_name }}.worker import (
     main,
     ping,
     ping_a_worker,
+    queue_is_migrated,
     run,
     wait_for_the_queue,
 )
@@ -42,13 +47,19 @@ async def test_a_worker_runs_the_ping(jobs: InMemoryConnector) -> None:
     assert [job["status"] for job in jobs.jobs.values()] == ["succeeded"]
 
 
+async def migrated() -> bool:
+    """The queue at procrastinate's head (in memory: no ``alembic_version`` to ask)."""
+    return True
+
+
 def live_workers(monkeypatch: pytest.MonkeyPatch, *answers: bool) -> list[bool]:
-    """``has_a_live_worker`` answers ``answers`` in turn, then the last one (in memory: no SQL)."""
+    """A migrated queue; ``has_a_live_worker`` answers ``answers`` in turn, then the last one."""
     left = list(answers)
 
     async def answer() -> bool:
         return left.pop(0) if len(left) > 1 else left[0]
 
+    monkeypatch.setattr(worker, "queue_is_migrated", migrated)
     monkeypatch.setattr(worker, "has_a_live_worker", answer)
     return left
 
@@ -76,13 +87,30 @@ async def test_the_ping_is_deferred_only_once_a_worker_is_alive(
 
 
 @pytest.mark.anyio
-async def test_the_ping_waits_for_the_queues_tables(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_the_ping_waits_for_the_queues_migrations(monkeypatch: pytest.MonkeyPatch) -> None:
     async def not_migrated() -> bool:
         return False
 
-    monkeypatch.setattr(app.job_manager, "check_connection_async", not_migrated)
-    with pytest.raises(TimeoutError, match=r"the queue's tables are missing.*make db-migrate"):
+    monkeypatch.setattr(worker, "queue_is_migrated", not_migrated)
+    with pytest.raises(TimeoutError, match=r"the queue is not migrated.*make db-migrate"):
         await ping_a_worker(poll_s=0.01, ready_s=0.1)
+
+
+@pytest.mark.integration
+@pytest.mark.anyio
+async def test_the_queue_is_migrated_only_at_procrastinates_head(empty_database: Config) -> None:
+    """Its first revision makes its tables, not the functions a worker calls (#105)."""
+    url = make_url(empty_database.attributes["url"]).set(drivername="postgresql")
+    conninfo = url.render_as_string(hide_password=False)
+    connector = procrastinate.PsycopgConnector(conninfo=conninfo, min_size=0, max_size=1)
+    with app.replace_connector(connector):
+        async with app.open_async():
+            assert not await queue_is_migrated()  # not even alembic_version yet
+            command.upgrade(empty_database, "procrastinate_0000")
+            assert await app.job_manager.check_connection_async()  # its tables are there
+            assert not await queue_is_migrated()
+            command.upgrade(empty_database, "heads")
+            assert await queue_is_migrated()
 
 
 @pytest.mark.anyio
@@ -125,13 +153,13 @@ def test_the_ping_command_fails_without_a_worker(monkeypatch: pytest.MonkeyPatch
 
 
 @pytest.mark.anyio
-async def test_the_worker_waits_for_the_queues_tables(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_the_worker_waits_for_the_queues_migrations(monkeypatch: pytest.MonkeyPatch) -> None:
     answers = iter([False, False, True])
 
-    async def migrated() -> bool:
+    async def at_last() -> bool:
         return next(answers)
 
-    monkeypatch.setattr(app.job_manager, "check_connection_async", migrated)
+    monkeypatch.setattr(worker, "queue_is_migrated", at_last)
     await wait_for_the_queue(poll_s=0)
     assert next(answers, None) is None
 
@@ -158,6 +186,7 @@ async def test_run_starts_a_worker_once_the_queue_is_there(monkeypatch: pytest.M
     async def a_worker(*, install_signal_handlers: bool) -> None:
         started.append(install_signal_handlers)
 
+    monkeypatch.setattr(worker, "queue_is_migrated", migrated)
     monkeypatch.setattr(app, "run_worker_async", a_worker)
     assert await run() == 0
     assert started == [True]
