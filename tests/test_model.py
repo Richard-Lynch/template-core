@@ -134,6 +134,7 @@ def test_a_library_offers_its_package_and_gets_its_real_files() -> None:
     assert paths[".github/workflows/release.yml"] == (Ownership.OWNED, "python.release-library")
     assert paths[".github/rulesets/main.json"] == (Ownership.OWNED, "core.gate")
     assert ".github/rulesets/ci-python.json" not in paths  # one required check per repo
+    assert paths[".github/workflows/ci.yml"] == (Ownership.OWNED, "core.gate")
     assert "python/Dockerfile" not in paths  # an app's, not a library's
 
 
@@ -155,6 +156,15 @@ def test_a_directory_carries_the_paths_under_it_that_are_not_its_owners() -> Non
         "python.app",
         ("python/src/rest_app/modules/common/adapters/db.py",),  # sql's, though unselected
     )
+
+
+def test_the_package_directory_is_the_given_or_default_package_name() -> None:
+    def src(params: dict[str, str]) -> set[str]:
+        sel = Selection(parameters=params, stacks={"python": StackChoice(kind="python.library")})
+        return {p.path.split("/")[2] for p in resolve(MODEL, sel).paths if "/src/" in p.path}
+
+    assert src({"project_name": "my-lib"}) == {"my_lib"}  # the parameter's Jinja default
+    assert src({"project_name": "my-lib", "package_name": "other"}) == {"other"}
 
 
 def test_the_data_area_has_one_owner() -> None:
@@ -258,6 +268,7 @@ def test_planned_stacks_declare_only_their_intended_ports() -> None:
         ("gates", "core.gate", {"when": ("python.app",)}, "required check can't be conditional"),
         ("verbs", "python-build", {"when": ("python.cap.package",)}, "can't be conditional"),
         ("constants", "python.coverage-floor", {"key": "project_name"}, "answer key project_name"),
+        ("gates", "python.gate", {"ref": "core.cooldown-days"}, "has no Renovate dependency"),
         ("stacks", "web", {"parts": (owned("python/pyproject.toml"),)}, "is claimed by"),
         ("capabilities", "python.cap.mcp", {"interface": "rest"}, "port python/Capability/rest"),
         ("package_kinds", "python.tool", {"name": "library"}, "kind name python/library"),
@@ -518,6 +529,11 @@ stacks:
 - web
 web_example: false
 """
+
+
+def test_an_unquoted_version_reads_back() -> None:
+    answers = {**ANSWERS[1][1], "python_version": 3.13}  # YAML reads `3.13` as a number
+    assert from_answers(MODEL, answers)[1] == []
 
 
 def test_a_real_answers_file_upgrades_and_reads_back() -> None:

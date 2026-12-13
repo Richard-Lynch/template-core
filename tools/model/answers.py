@@ -200,6 +200,8 @@ def from_answers(model: TemplateModel, answers: Answers) -> tuple[Selection, lis
     if found:
         return sel, found
     back, found = to_answers(model, sel)
+    # A parameter is text: YAML reads an unquoted `python_version: 3.14` as a number.
+    answers = {k: str(v) if k in params else v for k, v in answers.items()}
     if not found:
         found = [
             f"{k}: {answers.get(k)!r} doesn't read back (as {back.get(k)!r})"

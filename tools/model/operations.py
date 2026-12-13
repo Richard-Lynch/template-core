@@ -55,15 +55,22 @@ class Gate(Operation):
     """A layer's CI: jobs in the repo's one CI workflow, calling a shared workflow (Q17)."""
 
     rules: ClassVar[tuple[Rule, ...]] = (
-        rule("its jobs call the workflows repo by exact tag"),
+        rule("its jobs call the shared workflows by the exact tag its `ref` constant pins"),
         rule("every job runs one make target", Check.BEHAVIOUR),
         rule("the core gate holds the repo's one required check; no other gate has one"),
     )
-    refs: ClassVar[dict[str, str]] = {"layer": "*layers", "runs": "verbs", "when": "*selectors"}
+    refs: ClassVar[dict[str, str]] = {
+        "layer": "*layers",
+        "ref": "constants",
+        "runs": "verbs",
+        "when": "*selectors",
+    }
 
     layer: Id
+    ref: Id
+    """The constant that pins the shared workflows' repo and tag (its Renovate dependency)."""
     workflow: str
-    """The shared workflow its jobs call."""
+    """The shared workflow its jobs call: a path in that repo."""
     runs: tuple[Id, ...]
     check: str | None = None
     """The core gate's only: the repo's one required check, an aggregator job that needs every

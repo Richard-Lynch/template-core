@@ -13,6 +13,7 @@ dev = [
   "deptry>=0.25",
   "hypothesis>=6.170",
   "import-linter>=2.17", # the rendered apps' import contracts, linted by the fast tests
+  "jinja2>=3.1", # renders the entity model's parameter defaults (tools/model)
   "json5>=0.12", # reads the rendered renovate.json5 and JSONC files
   "nodejs-wheel>=24.19", # node + npx for the devcontainer CLI in `make e2e`, pinned by uv.lock
   "prek>=0.5",

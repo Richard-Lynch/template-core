@@ -846,8 +846,14 @@
           "title": "Layer",
           "type": "string"
         },
+        "ref": {
+          "description": "The constant that pins the shared workflows' repo and tag (its Renovate dependency).",
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Ref",
+          "type": "string"
+        },
         "workflow": {
-          "description": "The shared workflow its jobs call.",
+          "description": "The shared workflow its jobs call: a path in that repo.",
           "title": "Workflow",
           "type": "string"
         },
@@ -878,6 +884,7 @@
         "title",
         "summary",
         "layer",
+        "ref",
         "workflow",
         "runs"
       ],

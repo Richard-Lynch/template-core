@@ -300,7 +300,8 @@ GATES = (
         title="web gate",
         summary="The web stack's checks, one job per target.",
         layer="web",
-        workflow="workflows/.github/workflows/web.yml",
+        ref="web.workflows-web-ref",
+        workflow=".github/workflows/web.yml",
         runs=("web-lint", "web-types", "web-test", "web-build", "web-audit"),
     ),
 )

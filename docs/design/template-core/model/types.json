@@ -447,6 +447,7 @@
     "doc": "A layer's CI: jobs in the repo's one CI workflow, calling a shared workflow (Q17).",
     "fields": {
       "layer": "<class 'str'>",
+      "ref": "<class 'str'>",
       "workflow": "<class 'str'>",
       "runs": "tuple[Annotated[str, StringConstraints(strip_whitespace=None, to_upper=None, to_lower=None, strict=None, min_length=None, max_length=None, pattern='^[a-z][a-z0-9-]*(\\\\.[a-z0-9-]+)*$', ascii_only=None)], ...]",
       "check": "str | None"
@@ -454,7 +455,7 @@
     "rules": [
       "(D) has an id unique in the model, a title and a one-line summary",
       "(R) planned, deferred and refused members name an issue or a reason",
-      "(D) its jobs call the workflows repo by exact tag",
+      "(D) its jobs call the shared workflows by the exact tag its `ref` constant pins",
       "(B) every job runs one make target",
       "(D) the core gate holds the repo's one required check; no other gate has one"
     ]

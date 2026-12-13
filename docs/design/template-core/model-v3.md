@@ -59,7 +59,7 @@ renamed the `db` interface to `sql`, and the service, its `db-*` verbs and `db/`
 | Q10 = a | Done | §4. rest and storage are generated; sql, queue, schedule, datasets stay hand-declared. |
 | Q11 = a | Done | `_exhaustive` checks supported stacks only; `_rest_of` is gone; planned stacks declare their intended ports; `mcp` is offer-only. |
 | Q12 = a | Done, three deviations (§7) | Child-to-parent only (`hosted_by`, `Stack.verbs/gate/skill/example/kinds/module_kinds`, `Service.dev_services`, `Provider.flag`/`ModuleFlag` are gone; `Provider.module_flag`); no `VerbClass.BINDING`; `Workload.switchable` replaces `derived`; `Entity.since` replaces `Status.NEW`; `Lifecycle.number` has no sentinel; no meaning parsed from ids (`PackageKind.name/has_modules`, `Workload.name`, `Backend.choice`, explicit verb classes); modules in build order (`kinds.py` split out, `TemplateModel` fields reordered); every path a `Part` on its own entity (`parts.py`, `_with_parts`, `_paths` and the "declared" owner are gone); gates, skills, dev services and lifecycles own parts; `Part.when`; an overlap check; ids unique across the model. |
-| Q17 = a | Done (per repo, fixed in review) | One required check per repo: the core gate's `check: gate`, an aggregator job in the repo's one CI workflow (`core.yml`) that needs every selected gate's jobs. Layer gates are jobs only; `ci-python.json` and `ci-web.json` are gone, and `main.json` requires `gate` alone. The model refuses a second `check`. |
+| Q17 = a | Done (per repo, fixed in review) | One required check per repo: the core gate's `check: gate`, an aggregator job in the repo's one CI workflow (`ci.yml`) that needs every selected gate's jobs. Each gate's `ref` names the constant that pins its shared workflows (`workflows_ref`, `workflows_web_ref`), so the repo and tag have one source. Layer gates are jobs only; `ci-python.json` and `ci-web.json` are gone, and `main.json` requires `gate` alone. The model refuses a second `check`. |
 | Also | Done | `PathEntry.ownership` is `Ownership`. `data/` has one owner: the core's area (`data/PURPOSE.md`); `python.prov.datasets` owns only its code and points at the area through backend `data-dir`. |
 
 **Size.** Types 33 → 28 (abstract 8 → 6; `Constant` is new; value types added: `Contract`,
@@ -237,7 +237,7 @@ choices. Still needed: the map from a rendered path to its template source (`.ji
    interface exemption is gone.
 3. **`layer.toml` and `lifecycles.toml` are not repo parts.** Copier never renders them, and Q4 makes
    the model replace them. The other missing parts are added: `<l>/layer.mk`,
-   `docs/template/<l>.md`, `main.json` and `core.yml` (the core gate's), and `services.yaml` on its
+   `docs/template/<l>.md`, `main.json` and `ci.yml` (the core gate's), and `services.yaml` on its
    dev service.
 4. **Module adapter paths** (`modules/<m>/adapters/*.py`) are not parts: `make module` writes them
    into project code; the template does not render them.
@@ -284,6 +284,15 @@ Each finding was checked against the code first; all of these were real.
 | 21 | Manifests dropped `Part.excludes` | `PathEntry.excludes`, expanded (`rest-app`'s `modules/common/` lists `adapters/db.py`, sql's, though unselected) |
 | 22 | The required check could be made conditional; role verbs too | The core gate's check refuses a `when`; a role verb (build, publish, smoke, serve, off) can't be conditional or refused, so it comes whenever its owner does |
 | 23 | Constants' keys skipped the answer-key check | `answer_keys()` includes them |
+
+**Fable round 2** (mergeable; four P2s, folded in):
+
+| Finding | Fix |
+|---|---|
+| `Gate.workflow` named `workflows/...` while the constant says `workflows-python`; `core.yml` misnamed | `Gate.ref` names the pinning constant (with its Renovate dependency, checked) and `workflow` is a path in that repo; the repo-wide file is `ci.yml` |
+| `resolve` recomputed `package_name`'s default | `canonical.parameter` renders the parameter's own Jinja default, as copier does (`jinja2` is now a declared dev dependency) |
+| `python.wheel`'s destination | Names both: a library's to PyPI, a tool's to a git tag |
+| An unquoted `python_version: 3.14` didn't read back | Parameters are compared as text |
 
 ## 9. Known gaps (for issues)
 

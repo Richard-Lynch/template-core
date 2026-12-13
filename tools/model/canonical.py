@@ -9,6 +9,8 @@ refused ones are not.
 
 import re
 
+from jinja2.sandbox import SandboxedEnvironment
+
 from tools.model.abstract import Status
 from tools.model.kinds import PackageKind
 from tools.model.model import TemplateModel
@@ -159,3 +161,18 @@ def _parameters(model: TemplateModel, sel: Selection) -> list[str]:
         if asked and p.default is None and not p.choices and p.key not in sel.parameters:
             found.append(f"{p.key} is required")
     return found
+
+
+def parameter(model: TemplateModel, sel: Selection, key: str) -> str | None:
+    """A parameter's value: as given, else its default rendered as copier renders it.
+
+    Returns:
+        The value, or None when it has neither.
+    """
+    if key in sel.parameters:
+        return sel.parameters[key]
+    p = next((p for p in model.parameters if p.key == key), None)
+    if p is None or p.default is None:
+        return None
+    env = SandboxedEnvironment(autoescape=False)  # a file path, not HTML
+    return env.from_string(p.default).render(**sel.parameters)

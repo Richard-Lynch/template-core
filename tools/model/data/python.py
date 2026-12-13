@@ -326,7 +326,7 @@ ARTIFACTS = (
         title="wheel and sdist",
         summary="The package's distributions: a library's go to PyPI, a tool's to a git tag.",
         stack="python",
-        destination="python/dist/, released per its kind",
+        destination="python/dist/; a library's to PyPI (release.yml), a tool's to a git tag",
     ),
 )
 
@@ -566,7 +566,8 @@ GATES = (
         title="python gate",
         summary="The python stack's checks.",
         layer="python",
-        workflow="workflows/.github/workflows/python.yml",
+        ref="core.workflows-ref",
+        workflow=".github/workflows/python.yml",
         runs=("python-check", "python-audit"),
     ),
 )

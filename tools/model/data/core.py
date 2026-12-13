@@ -194,12 +194,13 @@ GATES = (
         title="Core gate",
         summary="The core's checks, and the repo's one required check over every gate (Q17).",
         layer="core",
-        workflow="workflows/.github/workflows/core.yml",
+        ref="core.workflows-ref",
+        workflow=".github/workflows/core.yml",
         runs=("check-core",),
         check="gate",
         parts=(
             owned(
-                ".github/workflows/core.yml",
+                ".github/workflows/ci.yml",
                 "the repo's one CI workflow: a job per selected gate, and `gate`, which needs them",
             ),
             owned(".github/rulesets/main.json", "requires `gate`, and nothing else"),

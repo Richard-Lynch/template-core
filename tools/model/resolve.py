@@ -4,7 +4,7 @@ from pydantic import BaseModel, ConfigDict
 
 from tools.model.abstract import Entity, Ownership, Part, Status
 from tools.model.answers import to_answers
-from tools.model.canonical import active_ports, implied_services, kind_of, offered
+from tools.model.canonical import active_ports, implied_services, kind_of, offered, parameter
 from tools.model.contracts import Audience
 from tools.model.model import TemplateModel
 from tools.model.ports import BackendSource, Provider
@@ -217,9 +217,7 @@ def resolve(model: TemplateModel, sel: Selection) -> Manifest:
         for v in model.verbs
         if v.owner in owners and _when(v, owners) and v.status is Status.SUPPORTED
     ]
-    package = sel.parameters.get(
-        "package_name", sel.parameters.get("project_name", "").replace("-", "_")
-    )
+    package = parameter(model, sel, "package_name") or ""
     paths = _parts(model, owners | {*gates, *lifecycles, *skills}, provs, package)
     return Manifest(
         answers=answers,

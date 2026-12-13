@@ -366,6 +366,12 @@ class TemplateModel(BaseModel):
         if [g.layer for g in checks] != ["core"]:
             yield "the core gate, and only it, holds the repo's one required check"
         yield from (f"{g.id}: the required check can't be conditional" for g in checks if g.when)
+        pins = {c.id: c for c in self.constants}
+        yield from (
+            f"{g.id}: its ref {g.ref} has no Renovate dependency"
+            for g in self.gates
+            if pins[g.ref].renovate is None
+        )
         # A role verb is what its owner's rule requires: it comes whenever its owner does.
         roles = Counter(
             (v.owner, v.role)
