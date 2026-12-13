@@ -1,6 +1,6 @@
 # 11. Adoption friction
 
-> **Owner decision (2026-12-08/09):** The owner overrode 11.1: all of #77, #80, #82, #83, #84 and #86 go into v3 (b), including #83, not just #80 to #82. F6 (a plainer explanation of what that implies) is still open. See [entities.md §14](../entities.md).
+> **Owner decision (2026-12-08/09):** The owner overrode 11.1: all of #77, #80, #82, #83, #84 and #86 go into v3 (b), including #83, not just #80 to #82. #83 gets a design note first, then the build, both in v3.0.0 (F6, agenda Q1 = a, 2026-12-13). See [entities.md §14](../entities.md).
 
 ## Question
 
