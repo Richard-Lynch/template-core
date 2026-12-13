@@ -42,8 +42,10 @@ Take it with `make update` (Renovate opens the PR). Then, once, in the repo:
   (`make repo-apply` creates it). Lifecycle L16 and the `template-release` skill.
 - **`gh` in the dev image** (D145): pinned by version and per-architecture sha256. In CI the
   fragments check finds the PR of the merge commit under test through it, with the gate's token.
-- **The CI callers grant `pull-requests: read`** (D145): `core.yml` and `python.yml` pass it to
-  workflows-python's gate job, which needs it to read a private repo's PR (from its next major).
+- **workflows-python v4.0.0, and the CI callers grant `pull-requests: read`** (D145): v4's gate
+  job asks for it (the fragments check reads a private repo's PR), and a reusable job may hold no
+  more than its caller grants, so `core.yml` and `python.yml` grant it in this same release. A repo
+  whose own workflows call workflows-python v4 must grant it there too.
 
 ### Changed
 
