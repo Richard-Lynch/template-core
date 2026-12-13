@@ -4,6 +4,10 @@
 name: core
 on:
   pull_request:
+{%- if 'python' in stacks and kind == 'library' %}
+    # labeled/unlabeled too: the `no-changelog` label changes what the fragments check (check-core) says
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+{%- endif %}
   push:
     branches: [main]
 permissions:

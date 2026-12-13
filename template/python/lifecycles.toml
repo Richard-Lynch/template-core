@@ -53,3 +53,18 @@ verifies = "each MODULE.md's depends_on matches its imports; the import rules pa
 skill = "template-deps"
 how = "`make deps` shows declared and actual imports; `make deps-sync [MODULE=]` is the only writer of depends_on"
 tests = ["tests/test_module.py::test_deps_sync_records_what_a_module_imports"]
+
+[[lifecycle]]
+id = "L16"
+name = "Release a library"
+runs = "generated"
+when = "kind == 'library'"
+targets = ["fragment", "release-pr"]
+ask = ["release-pr"]
+verifies = "each PR that changes what users get carries a fragment (or the no-changelog label); one release PR bumps the version and writes the CHANGELOG section from them; merging it publishes and tags"
+skill = "template-release"
+how = "each PR adds `make fragment TYPE=<type> TEXT=...` (CI's check-core checks it); `make release-pr` on the host opens or updates release/next; merge it, and release.yml publishes and tags"
+tests = [
+  "tests/test_template.py::test_a_library_releases_from_changelog_fragments",
+  "tests/test_e2e.py::test_library",
+]

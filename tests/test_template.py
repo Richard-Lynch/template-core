@@ -17,9 +17,10 @@ from hypothesis import strategies as st
 
 from tests.conftest import DEFAULT_ANSWERS, Project, params
 from tests.kit.answers import answers, assert_no_conflicts, assert_one_answers_file
-from tests.kit.files import load
+from tests.kit.docs import assert_docs_check
+from tests.kit.files import assert_text, load
 from tests.kit.gate import assert_lint_clean, assert_targets, make
-from tests.kit.render import TEMPLATE, render
+from tests.kit.render import TEMPLATE, git, render
 from tests.kit.tiers import questions
 
 ALL = params()
@@ -117,6 +118,8 @@ def test_expected_files(project: Project) -> None:
         ".github/workflows/docs.yml": project.docs,
         ".github/workflows/release.yml": library,
         "python/CHANGELOG.md": library,
+        "python/changelog.d/README.md": library,  # the fragments' seed (D143)
+        ".claude/skills/template-release/SKILL.md": library,  # L16
         "CHANGELOG.md": False,
         "python/tools": False,
         "python/scaffold/feature/copier.yml": app,
@@ -259,7 +262,7 @@ def expected_targets(project: Project) -> set[str]:
     if "worker" in project.interfaces:
         want.add("worker-ping")
     if project.library:
-        want |= {"build", "api-check"}
+        want |= {"build", "api-check", "fragment", "python-fragments", "release-pr"}
     if project.docs:
         want |= {"python-docs", "python-docs-build", "docs-deploy"}
     if project.web:
@@ -367,6 +370,78 @@ def test_a_ci_caller_and_required_checks_per_stack(project: Project) -> None:
     environments = read_json5(project.path / ".github" / "repo-settings.json")["environments"]
     publish = {"testpypi": {"branches": ["main"]}, "pypi": {"branches": ["main"]}}
     assert environments == (publish if project.library else {})
+
+
+FULL_SHA = re.compile(r"^[\w./-]+@[0-9a-f]{40}$")
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
+def test_repo_md_lists_the_required_checks(project: Project) -> None:
+    """#116 (D141): REPO.md's generated table is every check the rulesets require, fresh as
+    rendered (dk docs check fails a stale or missing block), so a new repo's lint passes."""
+    text = (project.path / "REPO.md").read_text()
+    assert text.count("<!-- dk:checks -->") == 1
+    assert text.count("<!-- /dk:checks -->") == 1
+    block = text.split("<!-- dk:checks -->")[1].split("<!-- /dk:checks -->")[0]
+    listed = re.findall(r"^\| `([^`]+)` \|", block, re.MULTILINE)
+    rulesets = sorted(p.stem for p in (project.path / ".github" / "rulesets").glob("*.json"))
+    want = [c for r in rulesets if r != "tags" for c in required_checks(project, r)]
+    assert listed == want
+    if not (project.path / ".git").exists():
+        git(project.path, "init", "--quiet")
+    assert_docs_check(project.path)
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
+def test_the_drift_workflow_checks_the_rulesets(project: Project) -> None:
+    """#116 (D142): weekly, read-only, the pinned dk run as the host runs it; actions by SHA."""
+    workflow = load(project.path / ".github" / "workflows" / "drift.yml")
+    assert isinstance(workflow, dict)
+    triggers = workflow.get("on", workflow.get(True))
+    assert isinstance(triggers, dict)
+    assert set(triggers) == {"schedule", "workflow_dispatch"}
+    assert workflow["permissions"] == {"contents": "read"}
+    job = workflow["jobs"]["rulesets"]
+    assert job["permissions"] == {"contents": "read", "checks": "read"}
+    steps = job["steps"]
+    uses = [s["uses"] for s in steps if "uses" in s]
+    assert uses
+    assert all(FULL_SHA.fullmatch(u) for u in uses), uses
+    (run,) = [s for s in steps if "run" in s]
+    assert run["run"] == "python3 tools/dev.py dk repo check --rulesets-only --contexts"
+    assert run["env"] == {"GH_TOKEN": "${{ github.token }}"}
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
+def test_a_library_releases_from_changelog_fragments(project: Project) -> None:
+    """#117 (D143, D144): a library seeds changelog.d/, adds `make fragment` and the host's
+    `make release-pr`, checks fragments in check-core (re-run on label changes), and labels
+    Renovate's PRs `no-changelog`. Nothing of it reaches an app or a repo without python."""
+    library = project.library
+    readme = project.path / "python" / "changelog.d" / "README.md"
+    assert readme.exists() is library
+    workflow = load(project.path / ".github" / "workflows" / "core.yml")
+    assert isinstance(workflow, dict)
+    triggers = workflow.get("on", workflow.get(True))
+    assert isinstance(triggers, dict)
+    types = (triggers["pull_request"] or {}).get("types", [])
+    assert ({"labeled", "unlabeled"} <= set(types)) is library
+    assert (read_json5(project.path / "renovate.json5").get("addLabels") == ["no-changelog"]) is (
+        library
+    )
+    assert ("dk release check-fragments" in make(project.path, "--dry-run", "check-core")) is (
+        library
+    )
+    if not library:
+        return
+    assert_text(readme, "Seeded by template-core", "make fragment", "no-changelog")
+    assert_text(project.path / "python" / "CHANGELOG.md", "changelog.d/", "make release-pr")
+    release_pr = make(project.path, "--dry-run", "release-pr", "ARGS=--dry-run")
+    assert 'tools/dev.py dk release pr --lock "uv lock --directory python" --dry-run' in release_pr
+    fragment = make(project.path, "--dry-run", "fragment", "TYPE=fixed", "TEXT=it's $x")
+    assert 'dk release fragment "$FRAGMENT_TYPE" "$FRAGMENT_TEXT"' in fragment
+    missing = make(project.path, "--dry-run", "fragment", "TYPE=fixed", check=False)
+    assert "TEXT is required" in missing
 
 
 @pytest.mark.parametrize("project", ALL, indirect=True)

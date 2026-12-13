@@ -52,6 +52,8 @@ _exclude:
   - "{% if kind != 'app' %}/python/importlinter.base.ini{% endif %}"
   - "{% if kind != 'app' %}/python/.importlinter{% endif %}"
   - "{% if kind != 'library' %}/python/CHANGELOG.md{% endif %}"
+  - "{% if kind != 'library' %}/python/changelog.d{% endif %}"
+  - "{% if 'python' not in stacks or kind != 'library' %}/.claude/skills/template-release{% endif %}"
   - "{% if kind != 'library' %}/python/tests/test_version.py{% endif %}"
   - "{% if 'python' not in stacks or kind != 'library' %}/.github/workflows/release.yml{% endif %}"
   # python: its CI caller and required checks (the core's are core.yml and rulesets/main.json)
@@ -100,6 +102,7 @@ _exclude:
   - "{% if _copier_operation == 'update' and 'core' not in reseed %}/project.mk{% endif %}"
   - "{% if _copier_operation == 'update' and 'python' not in reseed %}/python/README.md{% endif %}"
   - "{% if _copier_operation == 'update' and 'python' not in reseed %}/python/CHANGELOG.md{% endif %}"
+  - "{% if _copier_operation == 'update' and 'python' not in reseed %}/python/changelog.d/README.md{% endif %}"
   - "{% if _copier_operation == 'update' and 'python' not in reseed %}/python/ruff.toml{% endif %}"
   - "{% if _copier_operation == 'update' and 'python' not in reseed %}/python/pyrefly.toml{% endif %}"
   - "{% if _copier_operation == 'update' and 'python' not in reseed %}/python/.importlinter{% endif %}"
@@ -145,6 +148,7 @@ _skip_if_exists:
   - /project.mk
   - /python/README.md
   - /python/CHANGELOG.md
+  - /python/changelog.d/README.md
   - /python/ruff.toml
   - /python/pyrefly.toml
   - /python/.importlinter

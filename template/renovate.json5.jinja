@@ -3,6 +3,11 @@
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
   extends: ["github>{{ github_owner }}/{{ renovate_repo }}:project.json5"],
   minimumReleaseAge: "{{ cooldown_days }} days", // equals python/pyproject.toml [tool.uv] exclude-newer (D2)
+{%- if 'python' in stacks and kind == 'library' %}
+  // Renovate writes no changelog fragment, so its PRs carry the label the fragments check
+  // (`make check-core`) skips: a dependency bump is not a release note.
+  addLabels: ["no-changelog"],
+{%- endif %}
   // The template-owned files Renovate could update: they change only through the copier PR (AU1), never
   // a Renovate PR the next update would conflict with. One entry per owned file of the stacks present,
   // so the project's own files (workflows, Dockerfiles) still get their pins bumped; it replaces the

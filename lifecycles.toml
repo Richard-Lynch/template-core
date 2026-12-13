@@ -60,10 +60,12 @@ targets = ["update", "drift", "repo-apply"]
 verifies = "`_commit` is the new tag, no conflicts, the gate passes, GitHub's rulesets match .github/"
 skill = "template-update"
 ask = ["repo-apply"]
-how = "merge Renovate's copier PR, or `make update [VERSION=vX.Y.Z]`; `make drift` says whether one is waiting; when it changes `.github/rulesets/`, `make repo-apply` from the PR's branch before merging"
+how = "merge Renovate's copier PR, or `make update [VERSION=vX.Y.Z]`; `make drift` (and the weekly drift workflow) says whether one is waiting; when it changes `.github/rulesets/`, `make repo-apply` from the PR's branch before merging, or the drift workflow's rulesets job fails"
 tests = [
   "tests/test_update.py::test_owned_files_follow_and_seeded_files_stay",
   "tests/test_update.py::test_drift_fails_until_the_newest_release_is_taken",
+  "tests/test_update.py::test_an_update_from_before_the_checks_block_passes_after_docs_index",
+  "tests/test_template.py::test_the_drift_workflow_checks_the_rulesets",
 ]
 
 [[lifecycle]]
@@ -156,10 +158,13 @@ id = "L12"
 name = "Keep the docs valid"
 runs = "generated"
 targets = ["docs-index", "lint"]
-verifies = "REPO.md, every PURPOSE.md and MODULE.md match their schemas; REPO.md's index is fresh"
+verifies = "REPO.md, every PURPOSE.md and MODULE.md match their schemas; REPO.md's index and required-checks table (from .github/rulesets/) are fresh"
 skill = "template-docs"
-how = "edit the frontmatter, `make docs-index`; `make lint` runs `dk docs check`"
-tests = ["tests/test_contracts.py::test_self_describing_docs"]
+how = "edit the frontmatter or a ruleset, `make docs-index`; `make lint` runs `dk docs check`"
+tests = [
+  "tests/test_contracts.py::test_self_describing_docs",
+  "tests/test_template.py::test_repo_md_lists_the_required_checks",
+]
 
 [[lifecycle]]
 id = "L14"
