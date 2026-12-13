@@ -78,6 +78,14 @@ def test_frontends_are_derived_from_audience_and_the_stacks_that_use_a_capabilit
     }
     # web on another party's API: nothing in the repo reaches python's mcp but agents
     assert manifest("ui-on-vendor-plus-mcp").frontends["python.cap.mcp"] == ("agent",)
+    # web uses another party's API while python offers rest: web is not python's frontend
+    # (the declared variant of Q7 lists it here)
+    web = StackChoice(kind="web.app", offers=("web-app",), uses={"rest": "rest-external"})
+    elsewhere = Selection(
+        parameters={"project_name": "xy"},
+        stacks={"python": StackChoice(kind="python.app", offers=("rest",)), "web": web},
+    )
+    assert resolve(MODEL, elsewhere).frontends["python.cap.rest"] == ("program",)
 
 
 def test_a_library_offers_its_package_and_gets_its_real_files() -> None:
