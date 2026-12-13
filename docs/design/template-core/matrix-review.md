@@ -27,18 +27,18 @@ The conclusion: everything v2 accepts works, but several accepted combinations a
 
 ### Fixed by (v3 plan, 2026-12-13)
 
-Steps are entities.md §10 step 3; topics are the briefs (decisions in entities.md §14).
+Phases are entities.md §10's; topics are the briefs (decisions in entities.md §12).
 
-| #   | Fixed in v3 by                                                                            |
-| --- | ----------------------------------------------------------------------------------------- |
-| P1  | `web_api: none\|own\|external` and the conditional proxy (topic 4); step 3.3, with the contract tests of 3.2 |
-| P2  | Interface-aware docs, help and smoke (§13, topic 8); step 3.2                              |
-| P3  | A standalone service's verbs, wiring, docs and `layer.mk` (topic 5); step 3.2              |
-| P4  | Per-layer docs, discovered and indexed (topic 8); step 3.2                                 |
-| P5  | Owned example-off targets that exist only while the example does (topic 8); step 3.2      |
-| P6  | Per-layer docs again, instead of Jinja conditionals in shared files (topic 8); step 3.2    |
-| P7  | Lifecycle and workflow fixes (topic 9, with the `workflows` repo); steps 3.2 and 3.4       |
-| P8  | Lifecycle and doc fixes, then generated docs (topic 9); steps 3.2 and 3.5                  |
+| #   | Fixed in v3 by                                                                                                              |
+| --- | --------------------------------------------------------------------------------------------------------------------------- |
+| P1  | web's rest backend (`web_rest_backend`, none\|own\|external) and the proxy only for own (topic 4): phase 4, "Ports, bindings and contracts", on phase 1's `exports` wiring |
+| P2  | Interface-aware docs, help and smoke (topic 8): phase 1, "Isolation", with manifest-driven text in phase 2, "The model in the template" |
+| P3  | A standalone service's verbs, wiring and docs (topic 5): phase 4, "Ports, bindings and contracts", on phase 1's `layer.mk` and docs index |
+| P4  | Per-layer docs, discovered and indexed (topic 8): phase 1, "Isolation"                                                      |
+| P5  | Verbs that carry a `when`, so example-off exists only while the example does: phase 2, "The model in the template"          |
+| P6  | Per-layer docs instead of Jinja conditionals in shared files (topic 8): phase 1, "Isolation"                                |
+| P7  | The docs-site release path and the peer gaps (topic 9): phase 6, "Operations"                                               |
+| P8  | The L2 merge and lifecycle fixes: phase 2, "The model in the template"; the questions table: phase 3, "Answers and upgrade" |
 
 ## Refusals that are wrong (owner, 2026-12-04)
 
