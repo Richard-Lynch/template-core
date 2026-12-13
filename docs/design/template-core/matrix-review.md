@@ -25,9 +25,24 @@ The conclusion: everything v2 accepts works, but several accepted combinations a
 | P7  | **Apps with docs** never publish `latest`: `docs.yml` relies on a `release.yml` that apps don't have. Libraries list `test-live`, which can never find a test.                                                                                                                                                                 | `docs.yml.jinja`, `python/stack.mk.jinja`                                                                                 |
 | P8  | The web lifecycle L2b still says to create `index.tsx` (the scaffold uses `module.tsx`) and has `web-test` as its target. The README's questions table omits web and `web_example`, the README still calls db, worker and web "later" (intro, O1), and L6 requires `copier.<l>.yml` and `stack.mk` from db, which has neither. | `template/web/lifecycles.toml`, `README.md`, `lifecycles.toml` (L6)                                                       |
 
+### Fixed by (v3 plan, 2026-12-13)
+
+Steps are entities.md §10 step 3; topics are the briefs (decisions in entities.md §14).
+
+| #   | Fixed in v3 by                                                                            |
+| --- | ----------------------------------------------------------------------------------------- |
+| P1  | `web_api: none\|own\|external` and the conditional proxy (topic 4); step 3.3, with the contract tests of 3.2 |
+| P2  | Interface-aware docs, help and smoke (§13, topic 8); step 3.2                              |
+| P3  | A standalone service's verbs, wiring, docs and `layer.mk` (topic 5); step 3.2              |
+| P4  | Per-layer docs, discovered and indexed (topic 8); step 3.2                                 |
+| P5  | Owned example-off targets that exist only while the example does (topic 8); step 3.2      |
+| P6  | Per-layer docs again, instead of Jinja conditionals in shared files (topic 8); step 3.2    |
+| P7  | Lifecycle and workflow fixes (topic 9, with the `workflows` repo); steps 3.2 and 3.4       |
+| P8  | Lifecycle and doc fixes, then generated docs (topic 9); steps 3.2 and 3.5                  |
+
 ## Refusals that are wrong (owner, 2026-12-04)
 
-- **CLI-only app and worker-only app.** v2 refuses these ("an app serves rest, mcp or both"). In v3 both are supported. A worker that runs only on a schedule still needs a scheduler choice.
+- **CLI-only app and worker-only app.** v2 refuses these ("an app serves rest, mcp or both"). In v3 both are supported. A worker that runs only on a schedule needs a queue: F2 = c (entities.md §14) makes `schedule` its own capability, and in v3 its only backend is `schedule_backend: queue` (procrastinate periodic tasks), so a scheduled worker needs queue and db. A `standalone` backend comes later.
 
 ## Model gaps (for v3 unless marked)
 

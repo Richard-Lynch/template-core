@@ -1,5 +1,7 @@
 # Progress: step 2 (the foundation) and step 13 (devkit-core)
 
+This is the v2 record. Current status (2026-12-13): v2 is shipped at v2.0.5; v3 is in design on PR #96 (see [entities.md](entities.md)).
+
 PR #31 (`feat/v2-foundation`). Gate: `make check` 413 passed, 2 skipped (65s, 125s on a loaded
 machine); `make e2e` 4 passed; CI (check, audit, e2e) green. Decisions: DECISIONS.md D69–D82.
 Deviations in detail: plan.md §0 "Build deviations"; TODOs: plan.md §11 "Progress".

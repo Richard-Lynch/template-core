@@ -1,5 +1,7 @@
 # 1. The v3 vs v4 scope line
 
+> **Owner decision (2026-12-08/09):** The owner chose option a **plus** building and publishing the python and web images (#17); environments, secrets and running deploys stay v4 (F1). #68 and #20 are in v3. The line otherwise stands. See [entities.md §14](../entities.md).
+
 ## Question
 
 Which themes ship in v3.0.0, and which wait for v4? Each borderline item is decided inside its own topic. This brief only settles the line.

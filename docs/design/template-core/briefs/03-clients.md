@@ -1,5 +1,7 @@
 # 3. Clients and `ui`
 
+> **Owner decision (2026-12-08/09):** Decided as recommended: a client is a role on stacks (3.1), iOS and Android are `planned` (3.2), and the first mobile target is native iOS in Swift (3.3). Section 16 later folded the client role into "provides a client-app interface". See [entities.md §14](../entities.md).
+
 ## Question
 
 How does the model represent things people use, such as web now and iOS and Android later? How does `ui` relate to interfaces?

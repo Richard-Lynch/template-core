@@ -1,5 +1,7 @@
 # 10. Static serving (#85)
 
+> **Owner decision (2026-12-08/09):** The owner moved image publishing into v3 (F1): building, smoking and publishing the web image to GHCR are all v3, not "publishing is v4" as 10.3 below says. Shape (nginx), smoke and `web_serving` follow the recommendation. See [entities.md §14](../entities.md).
+
 ## Question
 
 Is the proposed production shape for web right, and how much of it is v3?

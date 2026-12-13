@@ -1,5 +1,7 @@
 # 12. Catalog, manifest and upgrade mechanics
 
+> **Owner decision (2026-12-08):** 12.4b (`make update-v3` in a v2.1.0) is barred by the one-command rule: `make update VERSION=<v>`, no version-specific targets. 12.4a stands, decided by a spike. See [entities.md §14](../entities.md).
+
 This topic was added after the Codex review, round 3 (findings 9, 10, 13 and 14).
 
 ## Questions

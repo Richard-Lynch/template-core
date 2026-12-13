@@ -1,5 +1,7 @@
 # 5. Standalone services, and deploy
 
+> **Owner decision (2026-12-08/09):** The owner overrode 5.2: v3 builds and pushes the images (b, with #17); environments and running deploys stay v4. Not "image push is v4" as recommended below. 5.1 and `db-dump`/`db-restore` follow the recommendation. See [entities.md §14](../entities.md).
+
 ## Questions
 
 1. What does "a first-class standalone service" mean in v3?
