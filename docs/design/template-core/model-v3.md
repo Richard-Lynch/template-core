@@ -276,6 +276,15 @@ Each finding was checked against the code first; all of these were real.
 | P2 | `mod-integration` had no `uses` | `uses: [rest]` |
 | P1 | `db` id collision (Codex 11, Fable 10) | Owner: the interface is now `sql`; no exemption (§7, item 2) |
 
+**Codex round 2** (on a18ee90; all 19 round-1 findings closed):
+
+| # | Finding | Fix |
+|---|---|---|
+| 20 | `from_answers` refused copier's `_commit` and `_src_path` | Keys starting `_` are copier's and are skipped; a test upgrades app-any-deck's real v2 answers file and reads the result back with copier's keys in it |
+| 21 | Manifests dropped `Part.excludes` | `PathEntry.excludes`, expanded (`rest-app`'s `modules/common/` lists `adapters/db.py`, sql's, though unselected) |
+| 22 | The required check could be made conditional; role verbs too | The core gate's check refuses a `when`; a role verb (build, publish, smoke, serve, off) can't be conditional or refused, so it comes whenever its owner does |
+| 23 | Constants' keys skipped the answer-key check | `answer_keys()` includes them |
+
 ## 9. Known gaps (for issues)
 
 1. `web-contract` (regenerates a client) and `python-contract` (writes the offered contract) share a

@@ -150,8 +150,12 @@ class TemplateModel(BaseModel):
                     yield part, owner
 
     def answer_keys(self) -> list[str]:
-        """Every key an answers file can hold (repeats mean two members collide)."""
-        keys = [p.key for p in self.parameters] + ["stacks", "services"]
+        """Every key the generated questions use, constants' hidden ones too.
+
+        Repeats mean two members collide.
+        """
+        keys = [c.key for c in self.constants] + [p.key for p in self.parameters]
+        keys += ["stacks", "services"]
         for s in self.stacks:
             keys += [answer_key(s.id, k) for k in ("kind", "offers", "uses", "example")]
             keys += [
@@ -361,7 +365,18 @@ class TemplateModel(BaseModel):
         checks = [g for g in self.gates if g.check]
         if [g.layer for g in checks] != ["core"]:
             yield "the core gate, and only it, holds the repo's one required check"
-        roles = Counter((v.owner, v.role) for v in self.verbs if v.role)
+        yield from (f"{g.id}: the required check can't be conditional" for g in checks if g.when)
+        # A role verb is what its owner's rule requires: it comes whenever its owner does.
+        roles = Counter(
+            (v.owner, v.role)
+            for v in self.verbs
+            if v.role and not v.when and v.status is not Status.REFUSED
+        )
+        yield from (
+            f"verb {v.id}: a {v.role} verb can't be conditional or refused"
+            for v in self.verbs
+            if v.role and (v.when or v.status is Status.REFUSED)
+        )
         for a in self.artifacts:
             if roles[a.id, VerbRole.BUILD] != 1:
                 yield f"artifact {a.id}: owns {roles[a.id, VerbRole.BUILD]} build verbs, not 1"

@@ -149,6 +149,14 @@ def test_skills_lifecycles_and_verbs_agree_with_their_files() -> None:
             assert f".claude/skills/{skill}/SKILL.md" in paths, (pid, skill)
 
 
+def test_a_directory_carries_the_paths_under_it_that_are_not_its_owners() -> None:
+    common = next(p for p in manifest("rest-app").paths if p.path.endswith("modules/common/"))
+    assert (common.owner, common.excludes) == (
+        "python.app",
+        ("python/src/rest_app/modules/common/adapters/db.py",),  # sql's, though unselected
+    )
+
+
 def test_the_data_area_has_one_owner() -> None:
     paths = {p.path: p.owner for p in manifest("data-app").paths}
     assert paths["data/PURPOSE.md"] == "core"
@@ -247,6 +255,9 @@ def test_planned_stacks_declare_only_their_intended_ports() -> None:
         ("capabilities", "python.cap.rest", {"binding": None}, "supported with no binding"),
         ("gates", "python.gate", {"id": "python"}, "id python is used more than once"),
         ("interfaces", "sql", {"id": "db"}, "id db is used more than once: interfaces, services"),
+        ("gates", "core.gate", {"when": ("python.app",)}, "required check can't be conditional"),
+        ("verbs", "python-build", {"when": ("python.cap.package",)}, "can't be conditional"),
+        ("constants", "python.coverage-floor", {"key": "project_name"}, "answer key project_name"),
         ("stacks", "web", {"parts": (owned("python/pyproject.toml"),)}, "is claimed by"),
         ("capabilities", "python.cap.mcp", {"interface": "rest"}, "port python/Capability/rest"),
         ("package_kinds", "python.tool", {"name": "library"}, "kind name python/library"),
@@ -481,6 +492,58 @@ V2: list[tuple[Answers, Answers]] = [
 @pytest.mark.parametrize(("v2", "v3"), V2)
 def test_v2_answers_upgrade_to_v3(v2: Answers, v3: Answers) -> None:
     assert upgrade_v2(MODEL, v2) == (v3, [])
+
+
+# app-any-deck's .copier-answers.yml at template-core v2.0.2, as copier wrote it.
+ANY_DECK = """\
+# Changes here will be overwritten by Copier; NEVER EDIT MANUALLY
+_commit: v2.0.2
+_src_path: gh:Richard-Lynch/template-core
+description: 'Any Deck: a FastAPI + FastMCP service'
+features:
+- data
+has_docs: false
+interfaces:
+- rest
+- mcp
+- cli
+kind: app
+package_name: any_deck
+project_name: app-any-deck
+python_example: true
+python_version: '3.14'
+stacks:
+- python
+- db
+- web
+web_example: false
+"""
+
+
+def test_a_real_answers_file_upgrades_and_reads_back() -> None:
+    """Copier's own `_`-prefixed keys ride along and are never answer keys."""
+    v2 = yaml.safe_load(ANY_DECK)
+    v3, found = upgrade_v2(MODEL, v2)
+    assert found == []
+    assert v3 == {
+        "project_name": "app-any-deck",
+        "description": "Any Deck: a FastAPI + FastMCP service",
+        "stacks": ["python", "web"],
+        "python_kind": "app",
+        "package_name": "any_deck",
+        "python_version": "3.14",
+        "python_offers": ["rest", "mcp", "cli"],
+        "python_uses": ["sql", "datasets"],
+        "python_example": True,
+        "web_uses": ["rest"],
+        "web_rest_backend": "own",
+        "web_example": False,
+        "services": [],
+    }
+    written = {"_commit": "v3.0.0", "_src_path": v2["_src_path"], **v3}
+    sel, found = from_answers(MODEL, written)
+    assert found == []
+    assert resolve(MODEL, sel).problems == ()
 
 
 def _render(expr: str, old: Answers | None) -> object:

@@ -19,6 +19,8 @@ class PathEntry(BaseModel):
     ownership: Ownership
     owner: str
     purpose: str = ""
+    excludes: tuple[str, ...] = ()
+    """For a directory: the paths under it that are not its owner's (whether present or not)."""
 
 
 class Reach(BaseModel):
@@ -116,7 +118,13 @@ def _parts(
         path = part.path.replace("<package>", package)
         paths.setdefault(
             path,
-            PathEntry(path=path, ownership=part.ownership, owner=owner, purpose=part.purpose),
+            PathEntry(
+                path=path,
+                ownership=part.ownership,
+                owner=owner,
+                purpose=part.purpose,
+                excludes=tuple(x.replace("<package>", package) for x in part.excludes),
+            ),
         )
     return sorted(paths.values(), key=lambda p: p.path)
 

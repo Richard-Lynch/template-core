@@ -182,6 +182,7 @@ def from_answers(model: TemplateModel, answers: Answers) -> tuple[Selection, lis
         resolved.
     """
     found: list[str] = []
+    answers = {k: v for k, v in answers.items() if not k.startswith("_")}  # copier's own
     known = set(model.answer_keys())
     found.extend(f"unknown answer key {k}" for k in answers if k not in known)
     params = {p.key for p in model.parameters}

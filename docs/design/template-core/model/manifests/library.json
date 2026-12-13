@@ -109,427 +109,498 @@
       "path": ".claude/settings.json",
       "ownership": "owned",
       "owner": "core",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": ".claude/skills/template-clean/SKILL.md",
       "ownership": "owned",
       "owner": "template-clean",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": ".claude/skills/template-docs/SKILL.md",
       "ownership": "owned",
       "owner": "template-docs",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": ".claude/skills/template-friction/SKILL.md",
       "ownership": "owned",
       "owner": "template-friction",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": ".claude/skills/template-python/SKILL.md",
       "ownership": "owned",
       "owner": "template-python",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": ".claude/skills/template-stack/SKILL.md",
       "ownership": "owned",
       "owner": "template-stack",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": ".claude/skills/template-update/SKILL.md",
       "ownership": "owned",
       "owner": "template-update",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": ".copier-answers.yml",
       "ownership": "owned",
       "owner": "core",
-      "purpose": "the answers"
+      "purpose": "the answers",
+      "excludes": []
     },
     {
       "path": ".devcontainer/Dockerfile",
       "ownership": "owned",
       "owner": "core",
-      "purpose": "the dev image, with dk pinned"
+      "purpose": "the dev image, with dk pinned",
+      "excludes": []
     },
     {
       "path": ".devcontainer/devcontainer-lock.json",
       "ownership": "owned",
       "owner": "core",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": ".devcontainer/devcontainer.json",
       "ownership": "owned",
       "owner": "core",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": ".editorconfig",
       "ownership": "owned",
       "owner": "core",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": ".gitattributes",
       "ownership": "owned",
       "owner": "core",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": ".githooks/pre-commit",
       "ownership": "owned",
       "owner": "core",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": ".githooks/pre-push",
       "ownership": "owned",
       "owner": "core",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": ".github/CODEOWNERS",
       "ownership": "owned",
       "owner": "core",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": ".github/repo-settings.json",
       "ownership": "owned",
       "owner": "core",
-      "purpose": "settings, environments, Pages"
+      "purpose": "settings, environments, Pages",
+      "excludes": []
     },
     {
       "path": ".github/rulesets/main.json",
       "ownership": "owned",
       "owner": "core.gate",
-      "purpose": "requires `gate`, and nothing else"
+      "purpose": "requires `gate`, and nothing else",
+      "excludes": []
     },
     {
       "path": ".github/rulesets/tags.json",
       "ownership": "owned",
       "owner": "core",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": ".github/workflows/core.yml",
       "ownership": "owned",
       "owner": "core.gate",
-      "purpose": "the repo's one CI workflow: a job per selected gate, and `gate`, which needs them"
+      "purpose": "the repo's one CI workflow: a job per selected gate, and `gate`, which needs them",
+      "excludes": []
     },
     {
       "path": ".github/workflows/drift.yml",
       "ownership": "owned",
       "owner": "core.take-release",
-      "purpose": "opens an issue when a newer template is out"
+      "purpose": "opens an issue when a newer template is out",
+      "excludes": []
     },
     {
       "path": ".github/workflows/release.yml",
       "ownership": "owned",
       "owner": "python.release-library",
-      "purpose": "publishes on a merged version bump"
+      "purpose": "publishes on a merged version bump",
+      "excludes": []
     },
     {
       "path": ".gitignore",
       "ownership": "owned",
       "owner": "core",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": ".hadolint.yaml",
       "ownership": "owned",
       "owner": "core",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": ".pre-commit-config.yaml",
       "ownership": "owned",
       "owner": "core",
-      "purpose": "the core's prek hooks"
+      "purpose": "the core's prek hooks",
+      "excludes": []
     },
     {
       "path": ".template/model.json",
       "ownership": "owned",
       "owner": "core",
-      "purpose": "the manifest (v3)"
+      "purpose": "the manifest (v3)",
+      "excludes": []
     },
     {
       "path": "AGENTS.md",
       "ownership": "seeded",
       "owner": "core",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": "CLAUDE.md",
       "ownership": "seeded",
       "owner": "core",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": "Makefile",
       "ownership": "owned",
       "owner": "core",
-      "purpose": "the composites and the make bridge's entry"
+      "purpose": "the composites and the make bridge's entry",
+      "excludes": []
     },
     {
       "path": "README.md",
       "ownership": "seeded",
       "owner": "core",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": "REPO.md",
       "ownership": "seeded",
       "owner": "core",
-      "purpose": "the repo map and its generated index"
+      "purpose": "the repo map and its generated index",
+      "excludes": []
     },
     {
       "path": "_typos.toml",
       "ownership": "seeded",
       "owner": "core",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": "compose.yaml",
       "ownership": "owned",
       "owner": "core",
-      "purpose": "includes each layer's services.yaml"
+      "purpose": "includes each layer's services.yaml",
+      "excludes": []
     },
     {
       "path": "data/PURPOSE.md",
       "ownership": "owned",
       "owner": "core",
-      "purpose": "the data/ area: local files, ignored by git"
+      "purpose": "the data/ area: local files, ignored by git",
+      "excludes": []
     },
     {
       "path": "docs/PURPOSE.md",
       "ownership": "owned",
       "owner": "core",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": "docs/template/core.md",
       "ownership": "owned",
       "owner": "core",
-      "purpose": "the core's docs page (v3)"
+      "purpose": "the core's docs page (v3)",
+      "excludes": []
     },
     {
       "path": "docs/template/lifecycles.md",
       "ownership": "owned",
       "owner": "core",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": "docs/template/python.md",
       "ownership": "owned",
       "owner": "python",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": "logs/PURPOSE.md",
       "ownership": "owned",
       "owner": "core",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": "make/PURPOSE.md",
       "ownership": "owned",
       "owner": "core",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": "make/bridge.mk",
       "ownership": "owned",
       "owner": "core",
-      "purpose": "runs targets in the devcontainer from the host"
+      "purpose": "runs targets in the devcontainer from the host",
+      "excludes": []
     },
     {
       "path": "project.mk",
       "ownership": "seeded",
       "owner": "core",
-      "purpose": "the project's own targets"
+      "purpose": "the project's own targets",
+      "excludes": []
     },
     {
       "path": "python/.coveragerc.toml",
       "ownership": "owned",
       "owner": "python",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": "python/.gitignore",
       "ownership": "owned",
       "owner": "python",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": "python/.pre-commit-config.yaml",
       "ownership": "owned",
       "owner": "python",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": "python/.python-version",
       "ownership": "owned",
       "owner": "python",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": "python/CHANGELOG.md",
       "ownership": "seeded",
       "owner": "python.library",
-      "purpose": "its sections are the releases"
+      "purpose": "its sections are the releases",
+      "excludes": []
     },
     {
       "path": "python/PURPOSE.md",
       "ownership": "owned",
       "owner": "python",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": "python/README.md",
       "ownership": "seeded",
       "owner": "python",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": "python/astgrep/",
       "ownership": "owned",
       "owner": "python",
-      "purpose": "ast-grep rules and their tests"
+      "purpose": "ast-grep rules and their tests",
+      "excludes": []
     },
     {
       "path": "python/layer.mk",
       "ownership": "owned",
       "owner": "python",
-      "purpose": "the stack's verbs (v2: stack.mk)"
+      "purpose": "the stack's verbs (v2: stack.mk)",
+      "excludes": []
     },
     {
       "path": "python/pyproject.toml",
       "ownership": "owned",
       "owner": "python",
-      "purpose": "dependencies and tool settings"
+      "purpose": "dependencies and tool settings",
+      "excludes": []
     },
     {
       "path": "python/pyrefly.base.toml",
       "ownership": "owned",
       "owner": "python",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": "python/pyrefly.toml",
       "ownership": "seeded",
       "owner": "python",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": "python/pytest.toml",
       "ownership": "owned",
       "owner": "python",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": "python/ruff.base.toml",
       "ownership": "owned",
       "owner": "python",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": "python/ruff.toml",
       "ownership": "seeded",
       "owner": "python",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": "python/sgconfig.yml",
       "ownership": "owned",
       "owner": "python",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": "python/src/library/__init__.py",
       "ownership": "seeded",
       "owner": "python",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": "python/src/library/py.typed",
       "ownership": "owned",
       "owner": "python",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": "python/tests/__init__.py",
       "ownership": "seeded",
       "owner": "python",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": "python/tests/conftest.py",
       "ownership": "seeded",
       "owner": "python",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": "python/tests/live.py",
       "ownership": "owned",
       "owner": "python",
-      "purpose": "the live-test marker"
+      "purpose": "the live-test marker",
+      "excludes": []
     },
     {
       "path": "python/tests/test_live.py",
       "ownership": "owned",
       "owner": "python",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": "python/tests/test_version.py",
       "ownership": "seeded",
       "owner": "python.library",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": "python/uv.lock",
       "ownership": "owned",
       "owner": "python",
-      "purpose": "the lockfile"
+      "purpose": "the lockfile",
+      "excludes": []
     },
     {
       "path": "renovate.json5",
       "ownership": "owned",
       "owner": "core",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": "tools/PURPOSE.md",
       "ownership": "owned",
       "owner": "core",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": "tools/dev.py",
       "ownership": "owned",
       "owner": "core",
-      "purpose": "the host side: bootstrap, devcontainer, host dk"
+      "purpose": "the host side: bootstrap, devcontainer, host dk",
+      "excludes": []
     },
     {
       "path": "typos.base.toml",
       "ownership": "owned",
       "owner": "core",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     },
     {
       "path": "zizmor.yml",
       "ownership": "owned",
       "owner": "core",
-      "purpose": ""
+      "purpose": "",
+      "excludes": []
     }
   ],
   "problems": [],
