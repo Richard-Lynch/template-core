@@ -19,11 +19,16 @@ Renovate opens a PR for every template-core tag; its CI decides. To do it locall
 
 1. `make drift`: fails and names the version if a newer template-core release exists.
 2. On a clean tree, `make update` (the newest tag) or `make update VERSION=vX.Y.Z`. It runs copier,
-   `make setup`, refreshes REPO.md's index and runs the gate.
+   `make setup`, refreshes REPO.md's index and runs the gate. When the release changes the dev
+   image (a new dk), that refresh still ran the old dk: run `make docs-index` again (the next
+   `make` rebuilds the devcontainer onto the new one) and commit REPO.md with the update.
 3. Conflicts show as `<<<<<<<` markers or `.rej` files in owned files (`managed by template-core`):
    take the template's side unless the user says otherwise, since owned files are not yours to edit.
    Seeded files (`Seeded by template-core: yours`) are never touched by an update.
-4. `make check` green, then commit: `chore: template-core vX.Y.Z`.
+4. `make check` green, then commit: `chore: template-core vX.Y.Z`. In a python library the update
+   changes template-owned files the fragments check may count as shipped (under `python/src/`, or
+   `pyproject.toml`'s `[project]`): label the PR `no-changelog` (ask the user), or add a fragment
+   with `make fragment` when users will see the change.
 5. If the diff touches `.github/rulesets/` (a major release renames or adds required checks), the
    PR cannot merge while GitHub still requires the old checks: from the PR's branch, run
    `make repo-apply` (on the host, as a repo admin; ask the user first: it changes GitHub), then

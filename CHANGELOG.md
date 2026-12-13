@@ -8,9 +8,12 @@ versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by 
 
 Take it with `make update` (Renovate opens the PR). Then, once, in the repo:
 
-1. `make docs-index`, and commit REPO.md: dk v0.8's `make lint` fails until REPO.md has its
-   required-checks table (`<!-- dk:checks -->`), which this inserts after the index. `make update`
-   runs it for you; on Renovate's copier PR, run it on the PR's branch and push.
+1. After `make update` (or on Renovate's copier PR's branch), run `make docs-index` again and
+   commit REPO.md: dk v0.8's `make lint` fails until REPO.md has its required-checks table
+   (`<!-- dk:checks -->`), which this inserts after the index. The `dk docs index` inside
+   `make update` still runs the old dk of the running container; the next `make` rebuilds the
+   devcontainer onto the new one (it also brings `gh`, which the fragments check needs in CI).
+   Then `make repo-apply` on the host: a library's settings declare the `no-changelog` label.
 2. Python libraries, to switch to changelog fragments (D143): add the seed
    `python/changelog.d/README.md`, with `make update ARGS="-d reseed=[python]"` (it writes the
    python seeds that are missing, so it also restores one you deleted) or by copying it from a
@@ -18,7 +21,9 @@ Take it with `make update` (Renovate opens the PR). Then, once, in the repo:
    `python/CHANGELOG.md` is a seed, so it keeps its old header: edit it by hand if you like (the
    new text says PRs add fragments and `make release-pr` writes the sections). Existing entries
    stay as they are.
-3. From then on, a PR that changes the package adds a fragment (`make fragment TYPE=fixed
+3. A library PR that takes this release itself changes template-owned files (and may change
+   `pyproject.toml`'s `[project]`): label it `no-changelog`, or add a fragment.
+4. From then on, a PR that changes the package adds a fragment (`make fragment TYPE=fixed
    TEXT="..."`) instead of bumping `[project].version` or adding a CHANGELOG section, and a
    release is `make release-pr` on the host, then merging that PR.
 
@@ -33,7 +38,12 @@ Take it with `make update` (Renovate opens the PR). Then, once, in the repo:
 - **Changelog fragments and the release PR for python libraries** (#117, D143, D144):
   `python/changelog.d/` (seeded README), `make fragment TYPE= TEXT=`, `make release-pr` (host), and
   the fragments check in `make check-core`. A library's core workflow re-runs on label changes, and
-  Renovate's PRs carry the `no-changelog` label. Lifecycle L16 and the `template-release` skill.
+  Renovate's PRs carry the `no-changelog` label, which a library's `repo-settings.json` declares
+  (`make repo-apply` creates it). Lifecycle L16 and the `template-release` skill.
+- **`gh` in the dev image** (D145): pinned by version and per-architecture sha256. In CI the
+  fragments check finds the PR of the merge commit under test through it, with the gate's token.
+- **The CI callers grant `pull-requests: read`** (D145): `core.yml` and `python.yml` pass it to
+  workflows-python's gate job, which needs it to read a private repo's PR (from its next major).
 
 ### Changed
 

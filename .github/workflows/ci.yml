@@ -17,6 +17,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      pull-requests: read # workflows-python's gate job asks for it from v4 (the fragments check)
     with:
       fetch-depth: 0 # copier renders this repo from its own git history
 

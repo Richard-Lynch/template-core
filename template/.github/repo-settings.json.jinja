@@ -17,4 +17,13 @@
 {%- endif %}
   },
   "pages": {{ '{ "branch": "gh-pages", "path": "/" }' if 'python' in stacks and has_docs else 'null' }}
+{%- if 'python' in stacks and kind == 'library' %},
+  "labels": [
+    {
+      "name": "no-changelog",
+      "color": "ededed",
+      "description": "Users see no change: the changelog fragments check skips this PR"
+    }
+  ]
+{%- endif %}
 }

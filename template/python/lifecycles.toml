@@ -66,5 +66,6 @@ skill = "template-release"
 how = "each PR adds `make fragment TYPE=<type> TEXT=...` (CI's check-core checks it); `make release-pr` on the host opens or updates release/next; merge it, and release.yml publishes and tags"
 tests = [
   "tests/test_template.py::test_a_library_releases_from_changelog_fragments",
+  "tests/test_template.py::test_the_fragments_gate_finds_ci_s_pull_request_through_gh",
   "tests/test_e2e.py::test_library",
 ]

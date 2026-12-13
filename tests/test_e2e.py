@@ -392,6 +392,7 @@ def check_fragments(dc: Devcontainer, workspace: Path) -> None:
     """L16 (D144): on a branch off a pushed main, `make check-core` fails a shipped change without
     a changelog fragment, and a version bump outside release/*; `make fragment` passes it. The
     checkout is put back as it was."""
+    assert "gh version" in dc.exec("gh", "--version")  # dk finds CI's PR through it (D145)
     git(workspace, "update-ref", "refs/remotes/origin/main", "HEAD")  # as if pushed
     git(workspace, "switch", "--quiet", "-c", "feat/faster-merge")
     data = workspace / "python" / "src" / "e2e_library" / "data.py"
