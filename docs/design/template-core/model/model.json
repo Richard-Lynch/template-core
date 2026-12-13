@@ -8,7 +8,7 @@
       "since": null,
       "issue": null,
       "parts": [],
-      "kind": "api",
+      "family": "api",
       "directions": [
         "offer",
         "use"
@@ -27,7 +27,8 @@
                 "path": "<s>/src/api/",
                 "ownership": "owned",
                 "purpose": "the generated client and zod schemas",
-                "when": []
+                "when": [],
+                "excludes": []
               }
             ]
           },
@@ -39,7 +40,8 @@
                 "path": "<s>/src/<package>/clients/",
                 "ownership": "owned",
                 "purpose": "a generated client per contract",
-                "when": []
+                "when": [],
+                "excludes": []
               }
             ]
           },
@@ -67,7 +69,7 @@
       "since": null,
       "issue": null,
       "parts": [],
-      "kind": "api",
+      "family": "api",
       "directions": [
         "offer"
       ],
@@ -90,7 +92,7 @@
       "since": "v3",
       "issue": null,
       "parts": [],
-      "kind": "library",
+      "family": "library",
       "directions": [
         "offer"
       ],
@@ -113,7 +115,7 @@
       "since": null,
       "issue": null,
       "parts": [],
-      "kind": "command",
+      "family": "command",
       "directions": [
         "offer"
       ],
@@ -130,7 +132,7 @@
       "since": null,
       "issue": null,
       "parts": [],
-      "kind": "client-app",
+      "family": "client-app",
       "directions": [
         "offer"
       ],
@@ -147,7 +149,7 @@
       "since": null,
       "issue": null,
       "parts": [],
-      "kind": "client-app",
+      "family": "client-app",
       "directions": [
         "offer"
       ],
@@ -164,7 +166,7 @@
       "since": null,
       "issue": null,
       "parts": [],
-      "kind": "client-app",
+      "family": "client-app",
       "directions": [
         "offer"
       ],
@@ -181,7 +183,7 @@
       "since": null,
       "issue": null,
       "parts": [],
-      "kind": "client-app",
+      "family": "client-app",
       "directions": [
         "offer"
       ],
@@ -191,14 +193,14 @@
       "contract": null
     },
     {
-      "id": "db",
+      "id": "sql",
       "title": "SQL database",
       "summary": "Relational data in Postgres.",
       "status": "supported",
       "since": null,
       "issue": null,
       "parts": [],
-      "kind": "data",
+      "family": "data",
       "directions": [
         "use"
       ],
@@ -221,7 +223,7 @@
       "since": null,
       "issue": null,
       "parts": [],
-      "kind": "data",
+      "family": "data",
       "directions": [
         "use"
       ],
@@ -236,7 +238,7 @@
       "since": "v3",
       "issue": null,
       "parts": [],
-      "kind": "data",
+      "family": "data",
       "directions": [
         "use"
       ],
@@ -252,7 +254,8 @@
                 "path": "<s>/storage.mk",
                 "ownership": "owned",
                 "purpose": "storage targets",
-                "when": []
+                "when": [],
+                "excludes": []
               }
             ]
           }
@@ -275,7 +278,7 @@
       "since": null,
       "issue": null,
       "parts": [],
-      "kind": "messaging",
+      "family": "messaging",
       "directions": [
         "use"
       ],
@@ -290,7 +293,7 @@
       "since": "v3",
       "issue": null,
       "parts": [],
-      "kind": "messaging",
+      "family": "messaging",
       "directions": [
         "use"
       ],
@@ -305,7 +308,7 @@
       "since": null,
       "issue": null,
       "parts": [],
-      "kind": "messaging",
+      "family": "messaging",
       "directions": [
         "use"
       ],
@@ -320,12 +323,135 @@
       "since": null,
       "issue": null,
       "parts": [],
-      "kind": "commerce",
+      "family": "commerce",
       "directions": [
         "use"
       ],
       "audience": [],
       "contract": null
+    }
+  ],
+  "constants": [
+    {
+      "id": "core.github-owner",
+      "title": "github_owner",
+      "summary": "The fleet's GitHub owner.",
+      "status": "supported",
+      "since": null,
+      "issue": null,
+      "parts": [],
+      "layer": "core",
+      "key": "github_owner",
+      "value": "Richard-Lynch",
+      "renovate": null
+    },
+    {
+      "id": "core.workflows-repo",
+      "title": "workflows_repo",
+      "summary": "The reusable workflows, called by exact tag.",
+      "status": "supported",
+      "since": null,
+      "issue": null,
+      "parts": [],
+      "layer": "core",
+      "key": "workflows_repo",
+      "value": "workflows-python",
+      "renovate": null
+    },
+    {
+      "id": "core.workflows-ref",
+      "title": "workflows_ref",
+      "summary": "The workflows tag every gate calls.",
+      "status": "supported",
+      "since": null,
+      "issue": null,
+      "parts": [],
+      "layer": "core",
+      "key": "workflows_ref",
+      "value": "v3.2.1",
+      "renovate": "datasource=github-tags depName=Richard-Lynch/workflows-python"
+    },
+    {
+      "id": "core.renovate-repo",
+      "title": "renovate_repo",
+      "summary": "The shared Renovate presets.",
+      "status": "supported",
+      "since": null,
+      "issue": null,
+      "parts": [],
+      "layer": "core",
+      "key": "renovate_repo",
+      "value": "config-renovate",
+      "renovate": null
+    },
+    {
+      "id": "core.cooldown-days",
+      "title": "cooldown_days",
+      "summary": "uv exclude-newer and Renovate minimumReleaseAge (D2).",
+      "status": "supported",
+      "since": null,
+      "issue": null,
+      "parts": [],
+      "layer": "core",
+      "key": "cooldown_days",
+      "value": 7,
+      "renovate": null
+    },
+    {
+      "id": "python.library-pythons",
+      "title": "library_pythons",
+      "summary": "The Pythons a library is tested on: the SPEC 0 window, bumped each October (D16).",
+      "status": "supported",
+      "since": null,
+      "issue": null,
+      "parts": [],
+      "layer": "python",
+      "key": "library_pythons",
+      "value": [
+        "3.13",
+        "3.14",
+        "3.15"
+      ],
+      "renovate": null
+    },
+    {
+      "id": "python.library-dev-python",
+      "title": "library_dev_python",
+      "summary": "A library's .python-version.",
+      "status": "supported",
+      "since": null,
+      "issue": null,
+      "parts": [],
+      "layer": "python",
+      "key": "library_dev_python",
+      "value": "3.14",
+      "renovate": null
+    },
+    {
+      "id": "python.coverage-floor",
+      "title": "coverage_floor",
+      "summary": "The tests' coverage floor.",
+      "status": "supported",
+      "since": null,
+      "issue": null,
+      "parts": [],
+      "layer": "python",
+      "key": "coverage_floor",
+      "value": 95,
+      "renovate": null
+    },
+    {
+      "id": "web.workflows-web-ref",
+      "title": "workflows_web_ref",
+      "summary": "The web workflows tag the web gate calls.",
+      "status": "supported",
+      "since": null,
+      "issue": null,
+      "parts": [],
+      "layer": "web",
+      "key": "workflows_web_ref",
+      "value": "v1.0.0",
+      "renovate": "datasource=github-tags depName=Richard-Lynch/workflows-web"
     }
   ],
   "parameters": [
@@ -431,217 +557,253 @@
           "path": "Makefile",
           "ownership": "owned",
           "purpose": "the composites and the make bridge's entry",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "make/bridge.mk",
           "ownership": "owned",
           "purpose": "runs targets in the devcontainer from the host",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "make/PURPOSE.md",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "project.mk",
           "ownership": "seeded",
           "purpose": "the project's own targets",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "compose.yaml",
           "ownership": "owned",
           "purpose": "includes each layer's services.yaml",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "tools/dev.py",
           "ownership": "owned",
           "purpose": "the host side: bootstrap, devcontainer, host dk",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "tools/PURPOSE.md",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": ".devcontainer/Dockerfile",
           "ownership": "owned",
           "purpose": "the dev image, with dk pinned",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": ".devcontainer/devcontainer.json",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": ".devcontainer/devcontainer-lock.json",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": ".githooks/pre-commit",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": ".githooks/pre-push",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": ".github/CODEOWNERS",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": ".github/repo-settings.json",
           "ownership": "owned",
           "purpose": "settings, environments, Pages",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": ".github/rulesets/tags.json",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": ".claude/settings.json",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": ".copier-answers.yml",
           "ownership": "owned",
           "purpose": "the answers",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": ".template/model.json",
           "ownership": "owned",
           "purpose": "the manifest (v3)",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": ".editorconfig",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": ".gitattributes",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": ".gitignore",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": ".hadolint.yaml",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": ".pre-commit-config.yaml",
           "ownership": "owned",
           "purpose": "the core's prek hooks",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "renovate.json5",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "typos.base.toml",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "_typos.toml",
           "ownership": "seeded",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "zizmor.yml",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "README.md",
           "ownership": "seeded",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "AGENTS.md",
           "ownership": "seeded",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "CLAUDE.md",
           "ownership": "seeded",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "REPO.md",
           "ownership": "seeded",
           "purpose": "the repo map and its generated index",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "docs/PURPOSE.md",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "docs/template/core.md",
           "ownership": "owned",
           "purpose": "the core's docs page (v3)",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "docs/template/lifecycles.md",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "data/PURPOSE.md",
           "ownership": "owned",
           "purpose": "the data/ area: local files, ignored by git",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "logs/PURPOSE.md",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         }
       ],
       "directory": ".",
@@ -672,139 +834,162 @@
           "path": "python/PURPOSE.md",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/README.md",
           "ownership": "seeded",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/layer.mk",
           "ownership": "owned",
           "purpose": "the stack's verbs (v2: stack.mk)",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/pyproject.toml",
           "ownership": "owned",
           "purpose": "dependencies and tool settings",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/uv.lock",
           "ownership": "owned",
           "purpose": "the lockfile",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/.python-version",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/.gitignore",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/.pre-commit-config.yaml",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/.coveragerc.toml",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/ruff.base.toml",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/ruff.toml",
           "ownership": "seeded",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/pyrefly.base.toml",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/pyrefly.toml",
           "ownership": "seeded",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/pytest.toml",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/sgconfig.yml",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/astgrep/",
           "ownership": "owned",
           "purpose": "ast-grep rules and their tests",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/src/<package>/__init__.py",
           "ownership": "seeded",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/src/<package>/py.typed",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/tests/__init__.py",
           "ownership": "seeded",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/tests/conftest.py",
           "ownership": "seeded",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/tests/live.py",
           "ownership": "owned",
           "purpose": "the live-test marker",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/tests/test_live.py",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "docs/template/python.md",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         }
       ],
       "directory": "python/",
@@ -829,139 +1014,162 @@
           "path": "web/PURPOSE.md",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "web/README.md",
           "ownership": "seeded",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "web/layer.mk",
           "ownership": "owned",
           "purpose": "the stack's verbs (v3)",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "web/package.json",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "web/pnpm-lock.yaml",
           "ownership": "owned",
           "purpose": "the lockfile",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "web/pnpm-workspace.yaml",
           "ownership": "owned",
           "purpose": "pnpm settings and accepted advisories",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "web/.gitignore",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "web/.pre-commit-config.yaml",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "web/.prettierrc.json",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "web/.prettierignore",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "web/eslint.base.js",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "web/eslint.config.js",
           "ownership": "seeded",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "web/tsconfig.base.json",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "web/tsconfig.json",
           "ownership": "seeded",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "web/vite.base.ts",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "web/vite.config.ts",
           "ownership": "seeded",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "web/index.html",
           "ownership": "seeded",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "web/src/main.tsx",
           "ownership": "seeded",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "web/src/App.tsx",
           "ownership": "seeded",
           "purpose": "finds the modules",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "web/src/App.test.tsx",
           "ownership": "seeded",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "web/src/common/",
           "ownership": "owned",
           "purpose": "the module contract, HTTP helper, errors",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "web/src/test/setup.ts",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "docs/template/web.md",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         }
       ],
       "directory": "web/",
@@ -977,7 +1185,7 @@
         "android-app": "a separate client stack."
       },
       "not_used": {
-        "db": "browser code can't reach Postgres.",
+        "sql": "browser code can't reach Postgres.",
         "datasets": "no files on a user's browser to query.",
         "queue": "enqueue through an API.",
         "schedule": "nothing runs outside the browser.",
@@ -1054,31 +1262,36 @@
           "path": "db/PURPOSE.md",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "db/services.yaml",
           "ownership": "owned",
           "purpose": "Postgres, healthcheck, the pgdata volume",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "db/.env.example",
           "ownership": "owned",
           "purpose": "DATABASE_URL for tools outside the devcontainer",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "db/layer.mk",
           "ownership": "owned",
           "purpose": "db-shell, db-dump, db-restore (v3)",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "docs/template/db.md",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         }
       ],
       "directory": "db/",
@@ -1100,103 +1313,124 @@
           "path": "python/Dockerfile",
           "ownership": "owned",
           "purpose": "the prod image",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/.dockerignore",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/src/<package>/main.py",
           "ownership": "seeded",
           "purpose": "the app: settings, logging, modules",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/src/<package>/settings.py",
           "ownership": "seeded",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/src/<package>/registry.py",
           "ownership": "seeded",
           "purpose": "the module registry",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/src/<package>/module.py",
           "ownership": "owned",
           "purpose": "the Module base class",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/src/<package>/observability.py",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/src/<package>/outbound/",
           "ownership": "owned",
           "purpose": "shared HTTP client and errors",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/src/<package>/modules/__init__.py",
           "ownership": "seeded",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/src/<package>/modules/common/",
           "ownership": "seeded",
           "purpose": "shared ports and adapters",
-          "when": []
+          "when": [],
+          "excludes": [
+            "python/src/<package>/modules/common/adapters/db.py"
+          ]
         },
         {
           "path": "python/.importlinter",
           "ownership": "owned",
-          "purpose": "the module layer contracts",
-          "when": []
+          "purpose": "the module ring contracts",
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/importlinter.base.ini",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/tests/test_app.py",
           "ownership": "seeded",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/tests/modules/__init__.py",
           "ownership": "seeded",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/tests/modules/common/",
           "ownership": "seeded",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": [
+            "python/tests/modules/common/test_db.py"
+          ]
         },
         {
           "path": "python/tests/outbound.py",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/tests/test_outbound.py",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         }
       ],
       "stack": "python",
@@ -1220,13 +1454,15 @@
           "path": "python/CHANGELOG.md",
           "ownership": "seeded",
           "purpose": "its sections are the releases",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/tests/test_version.py",
           "ownership": "seeded",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         }
       ],
       "stack": "python",
@@ -1252,13 +1488,14 @@
           "path": "python/CHANGELOG.md",
           "ownership": "seeded",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         }
       ],
       "stack": "python",
       "name": "tool",
       "artifacts": [
-        "python.tool-release"
+        "python.wheel"
       ],
       "release": "git tag",
       "has_modules": false,
@@ -1282,7 +1519,9 @@
       ],
       "release": "images to GHCR",
       "has_modules": true,
-      "offers": []
+      "offers": [
+        "web-app"
+      ]
     },
     {
       "id": "ios.app",
@@ -1299,7 +1538,9 @@
       ],
       "release": "TestFlight / App Store",
       "has_modules": false,
-      "offers": []
+      "offers": [
+        "ios-app"
+      ]
     },
     {
       "id": "android.app",
@@ -1316,7 +1557,9 @@
       ],
       "release": "Play Store",
       "has_modules": false,
-      "offers": []
+      "offers": [
+        "android-app"
+      ]
     },
     {
       "id": "ansible.roles",
@@ -1349,7 +1592,8 @@
           "path": "python/contracts/openapi.json",
           "ownership": "owned",
           "purpose": "the committed contract (v3)",
-          "when": []
+          "when": [],
+          "excludes": []
         }
       ],
       "stack": "python",
@@ -1371,13 +1615,15 @@
           "path": ".mcp.json",
           "ownership": "owned",
           "purpose": "the dev MCP server for agents in this checkout",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/contracts/mcp-tools.json",
           "ownership": "owned",
           "purpose": "the committed contract (v3)",
-          "when": []
+          "when": [],
+          "excludes": []
         }
       ],
       "stack": "python",
@@ -1399,13 +1645,15 @@
           "path": "python/src/<package>/cli.py",
           "ownership": "seeded",
           "purpose": "the command",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/tests/test_cli.py",
           "ownership": "seeded",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         }
       ],
       "stack": "python",
@@ -1428,13 +1676,15 @@
           "path": "python/zensical.toml",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/docs/index.md",
           "ownership": "seeded",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         }
       ],
       "stack": "python",
@@ -1500,8 +1750,8 @@
   ],
   "providers": [
     {
-      "id": "python.prov.db",
-      "title": "python uses db",
+      "id": "python.prov.sql",
+      "title": "python uses sql",
       "summary": "SQLAlchemy models and Alembic migrations; the database's migration runner.",
       "status": "supported",
       "since": null,
@@ -1511,59 +1761,68 @@
           "path": "python/src/<package>/migrations/env.py",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/src/<package>/migrations/reset.py",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/src/<package>/migrations/script.py.mako",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/src/<package>/migrations/versions/__init__.py",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/tests/test_migrations.py",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/conftest.py",
           "ownership": "owned",
           "purpose": "the database fixtures",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/src/<package>/modules/common/adapters/db.py",
           "ownership": "seeded",
           "purpose": "the shared engine and session",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/tests/modules/common/test_db.py",
           "ownership": "seeded",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/db.mk",
           "ownership": "owned",
           "purpose": "the binding's targets (v3)",
-          "when": []
+          "when": [],
+          "excludes": []
         }
       ],
       "stack": "python",
-      "interface": "db",
+      "interface": "sql",
       "kinds": [
         "python.app"
       ],
@@ -1591,19 +1850,22 @@
           "path": "python/src/<package>/worker.py",
           "ownership": "owned",
           "purpose": "the procrastinate app and worker entry",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/tests/test_worker.py",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/queue.mk",
           "ownership": "owned",
           "purpose": "the binding's targets (v3)",
-          "when": []
+          "when": [],
+          "excludes": []
         }
       ],
       "stack": "python",
@@ -1675,13 +1937,15 @@
           "path": "python/src/<package>/data.py",
           "ownership": "seeded",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/tests/test_data.py",
           "ownership": "seeded",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         }
       ],
       "stack": "python",
@@ -1852,8 +2116,8 @@
       "since": null,
       "issue": null,
       "parts": [],
-      "interface": "db",
-      "kind": "service",
+      "interface": "sql",
+      "source": "service",
       "choice": "service",
       "service": "db",
       "capability": null,
@@ -1867,8 +2131,8 @@
       "since": null,
       "issue": null,
       "parts": [],
-      "interface": "db",
-      "kind": "vendor",
+      "interface": "sql",
+      "source": "vendor",
       "choice": "vendor",
       "service": null,
       "capability": null,
@@ -1883,11 +2147,13 @@
       "issue": null,
       "parts": [],
       "interface": "queue",
-      "kind": "service",
+      "source": "service",
       "choice": "postgres",
       "service": "db",
       "capability": null,
-      "requires": []
+      "requires": [
+        "sql"
+      ]
     },
     {
       "id": "schedule-queue",
@@ -1898,7 +2164,7 @@
       "issue": null,
       "parts": [],
       "interface": "schedule",
-      "kind": "service",
+      "source": "service",
       "choice": "queue",
       "service": "db",
       "capability": null,
@@ -1915,7 +2181,7 @@
       "issue": null,
       "parts": [],
       "interface": "storage",
-      "kind": "vendor",
+      "source": "vendor",
       "choice": "s3",
       "service": null,
       "capability": null,
@@ -1930,7 +2196,7 @@
       "issue": null,
       "parts": [],
       "interface": "datasets",
-      "kind": "local",
+      "source": "local",
       "choice": "data-dir",
       "service": null,
       "capability": null,
@@ -1945,7 +2211,7 @@
       "issue": null,
       "parts": [],
       "interface": "rest",
-      "kind": "stack",
+      "source": "stack",
       "choice": "own",
       "service": null,
       "capability": "python.cap.rest",
@@ -1963,11 +2229,12 @@
           "path": "<s>/contracts/external/",
           "ownership": "owned",
           "purpose": "the other party's committed OpenAPI",
-          "when": []
+          "when": [],
+          "excludes": []
         }
       ],
       "interface": "rest",
-      "kind": "external",
+      "source": "external",
       "choice": "external",
       "service": null,
       "capability": null,
@@ -1984,41 +2251,18 @@
       "issue": null,
       "parts": [],
       "stack": "python",
-      "build": "python-build-image",
-      "publish": "python-publish",
-      "destination": "GHCR",
-      "workloads": [
-        "python.api",
-        "python.worker"
-      ]
+      "destination": "GHCR"
     },
     {
       "id": "python.wheel",
       "title": "wheel and sdist",
-      "summary": "The library's distributions.",
+      "summary": "The package's distributions: a library's go to PyPI, a tool's to a git tag.",
       "status": "supported",
       "since": null,
       "issue": null,
       "parts": [],
       "stack": "python",
-      "build": "python-build",
-      "publish": null,
-      "destination": "PyPI, through release.yml",
-      "workloads": []
-    },
-    {
-      "id": "python.tool-release",
-      "title": "tool release",
-      "summary": "A tagged release installed with uv tool install.",
-      "status": "supported",
-      "since": "v3",
-      "issue": null,
-      "parts": [],
-      "stack": "python",
-      "build": "python-build",
-      "publish": null,
-      "destination": "git tag",
-      "workloads": []
+      "destination": "python/dist/, released per its kind"
     },
     {
       "id": "web.image",
@@ -2032,22 +2276,19 @@
           "path": "web/Dockerfile",
           "ownership": "owned",
           "purpose": "nginx (v3, #85)",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "web/nginx.conf",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         }
       ],
       "stack": "web",
-      "build": "web-build-image",
-      "publish": "web-publish",
-      "destination": "GHCR",
-      "workloads": [
-        "web.static"
-      ]
+      "destination": "GHCR"
     },
     {
       "id": "ios.build",
@@ -2058,10 +2299,7 @@
       "issue": null,
       "parts": [],
       "stack": "ios",
-      "build": "ios-build",
-      "publish": null,
-      "destination": "TestFlight",
-      "workloads": []
+      "destination": "TestFlight"
     },
     {
       "id": "android.build",
@@ -2072,10 +2310,7 @@
       "issue": null,
       "parts": [],
       "stack": "android",
-      "build": "android-build",
-      "publish": null,
-      "destination": "Play Console",
-      "workloads": []
+      "destination": "Play Console"
     },
     {
       "id": "ansible.build",
@@ -2086,10 +2321,7 @@
       "issue": null,
       "parts": [],
       "stack": "ansible",
-      "build": "ansible-build",
-      "publish": null,
-      "destination": "git tag",
-      "workloads": []
+      "destination": "git tag"
     }
   ],
   "workloads": [
@@ -2102,6 +2334,7 @@
       "issue": null,
       "parts": [],
       "stack": "python",
+      "artifact": "python.image",
       "name": "api",
       "command": "uvicorn <package>.main:app",
       "hosts": [
@@ -2110,9 +2343,7 @@
       ],
       "switchable": false,
       "health": "/healthz",
-      "smoke": "python-smoke",
-      "dev_service": null,
-      "dev_verb": "python-serve"
+      "dev_service": null
     },
     {
       "id": "python.worker",
@@ -2123,6 +2354,7 @@
       "issue": null,
       "parts": [],
       "stack": "python",
+      "artifact": "python.image",
       "name": "worker",
       "command": "procrastinate worker",
       "hosts": [
@@ -2131,9 +2363,7 @@
       ],
       "switchable": true,
       "health": null,
-      "smoke": "python-worker-ping",
-      "dev_service": "python.worker-dev",
-      "dev_verb": null
+      "dev_service": "python.worker-dev"
     },
     {
       "id": "web.static",
@@ -2144,6 +2374,7 @@
       "issue": null,
       "parts": [],
       "stack": "web",
+      "artifact": "web.image",
       "name": "static",
       "command": "nginx",
       "hosts": [
@@ -2151,9 +2382,7 @@
       ],
       "switchable": false,
       "health": "/",
-      "smoke": "web-smoke",
-      "dev_service": "web.vite",
-      "dev_verb": null
+      "dev_service": "web.vite"
     }
   ],
   "dev_services": [
@@ -2202,7 +2431,8 @@
           "path": "python/services.yaml",
           "ownership": "owned",
           "purpose": "the python-worker dev service",
-          "when": []
+          "when": [],
+          "excludes": []
         }
       ],
       "layer": "python",
@@ -2223,7 +2453,8 @@
           "path": "web/services.yaml",
           "ownership": "owned",
           "purpose": "the web dev service (Vite)",
-          "when": []
+          "when": [],
+          "excludes": []
         }
       ],
       "layer": "web",
@@ -2249,7 +2480,7 @@
       "on_demand": false
     }
   ],
-  "module_layers": [
+  "rings": [
     {
       "id": "python.domain",
       "title": "domain",
@@ -2289,7 +2520,7 @@
     {
       "id": "python.adapters",
       "title": "adapters",
-      "summary": "Implementations: REST, MCP, CLI, db, jobs.",
+      "summary": "Implementations: REST, MCP, CLI, SQL, jobs.",
       "status": "supported",
       "since": null,
       "issue": null,
@@ -2347,7 +2578,7 @@
       "holds": "components"
     }
   ],
-  "module_kinds": [
+  "scaffolds": [
     {
       "id": "python.mod-feature",
       "title": "feature",
@@ -2360,17 +2591,18 @@
           "path": "python/scaffold/feature/",
           "ownership": "owned",
           "purpose": "the module template",
-          "when": []
+          "when": [],
+          "excludes": []
         }
       ],
       "stack": "python",
-      "layers": [
+      "rings": [
         "python.domain",
         "python.ports",
         "python.application",
         "python.adapters"
       ],
-      "optional_layers": [
+      "optional_rings": [
         "python.ports",
         "python.adapters"
       ],
@@ -2380,7 +2612,7 @@
         "cli"
       ],
       "uses": [
-        "db",
+        "sql",
         "queue",
         "storage"
       ]
@@ -2397,15 +2629,16 @@
           "path": "python/scaffold/cli/",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         }
       ],
       "stack": "python",
-      "layers": [
+      "rings": [
         "python.application",
         "python.adapters"
       ],
-      "optional_layers": [],
+      "optional_rings": [],
       "offers": [
         "cli"
       ],
@@ -2423,17 +2656,20 @@
           "path": "python/scaffold/integration/",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         }
       ],
       "stack": "python",
-      "layers": [
+      "rings": [
         "python.ports",
         "python.adapters"
       ],
-      "optional_layers": [],
+      "optional_rings": [],
       "offers": [],
-      "uses": []
+      "uses": [
+        "rest"
+      ]
     },
     {
       "id": "web.mod-feature",
@@ -2447,17 +2683,18 @@
           "path": "web/scaffold/feature/",
           "ownership": "owned",
           "purpose": "the module template",
-          "when": []
+          "when": [],
+          "excludes": []
         }
       ],
       "stack": "web",
-      "layers": [
+      "rings": [
         "web.domain",
         "web.ports",
         "web.adapters",
         "web.ui"
       ],
-      "optional_layers": [
+      "optional_rings": [
         "web.ports",
         "web.adapters"
       ],
@@ -2475,11 +2712,11 @@
       "issue": null,
       "parts": [],
       "stack": "web",
-      "layers": [
+      "rings": [
         "web.ports",
         "web.adapters"
       ],
-      "optional_layers": [],
+      "optional_rings": [],
       "offers": [],
       "uses": []
     }
@@ -2488,7 +2725,7 @@
     {
       "id": "python.hello",
       "title": "hello",
-      "summary": "Echo over every interface the app offers, and the db when it uses one.",
+      "summary": "Echo over every interface the app offers, and its database when it uses sql.",
       "status": "supported",
       "since": null,
       "issue": null,
@@ -2497,27 +2734,29 @@
           "path": "python/src/<package>/modules/hello/",
           "ownership": "example",
           "purpose": "domain, ports, application, adapters, MODULE.md",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/tests/modules/hello/",
           "ownership": "example",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         },
         {
           "path": "python/src/<package>/migrations/versions/hello_0001_echoes.py",
           "ownership": "example",
           "purpose": "hello's table",
           "when": [
-            "python.prov.db"
-          ]
+            "python.prov.sql"
+          ],
+          "excludes": []
         }
       ],
       "stack": "python",
       "module": "hello",
-      "kind": "python.mod-feature",
-      "off": "python-example-off"
+      "scaffold": "python.mod-feature"
     },
     {
       "id": "web.hello",
@@ -2531,13 +2770,13 @@
           "path": "web/src/modules/hello/",
           "ownership": "example",
           "purpose": "domain, ports, adapters, ui, tests",
-          "when": []
+          "when": [],
+          "excludes": []
         }
       ],
       "stack": "web",
       "module": "hello",
-      "kind": "web.mod-feature",
-      "off": "web-example-off"
+      "scaffold": "web.mod-feature"
     }
   ],
   "verbs": [
@@ -2549,8 +2788,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "core",
       "cls": "shared",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -2562,8 +2803,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "core",
       "cls": "shared",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -2575,8 +2818,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "core",
       "cls": "shared",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -2588,8 +2833,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "core",
       "cls": "shared",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -2601,8 +2848,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "core",
       "cls": "shared",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -2614,8 +2863,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "core",
       "cls": "shared",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -2627,8 +2878,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "core",
       "cls": "shared",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -2640,8 +2893,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "core",
       "cls": "shared",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -2653,8 +2908,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "core",
       "cls": "shared",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -2666,8 +2923,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "core",
       "cls": "shared",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -2679,8 +2938,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "core",
       "cls": "shared",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -2692,8 +2953,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "core",
       "cls": "shared",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -2705,8 +2968,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "core",
       "cls": "shared",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -2718,8 +2983,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "core",
       "cls": "shared",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -2731,21 +2998,28 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "core",
       "cls": "shared",
+      "role": null,
       "host": false,
       "v2_name": null
     },
     {
       "id": "module",
       "title": "module",
-      "summary": "Add a module of a kind to a stack: NAME=notes [KIND=] [STACK=].",
+      "summary": "Add a module to a stack: NAME=notes [KIND=] [STACK=].",
       "status": "supported",
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [
+        "python.app",
+        "web.app"
+      ],
       "owner": "core",
       "cls": "shared",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -2757,8 +3031,13 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [
+        "python.app",
+        "web.app"
+      ],
       "owner": "core",
       "cls": "shared",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -2770,8 +3049,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "core",
       "cls": "shared",
+      "role": null,
       "host": true,
       "v2_name": null
     },
@@ -2783,8 +3064,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "core",
       "cls": "shared",
+      "role": null,
       "host": true,
       "v2_name": null
     },
@@ -2796,8 +3079,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "core",
       "cls": "shared",
+      "role": null,
       "host": true,
       "v2_name": null
     },
@@ -2809,8 +3094,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "core",
       "cls": "shared",
+      "role": null,
       "host": true,
       "v2_name": null
     },
@@ -2822,8 +3109,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "core",
       "cls": "shared",
+      "role": null,
       "host": true,
       "v2_name": null
     },
@@ -2835,8 +3124,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "core",
       "cls": "shared",
+      "role": null,
       "host": true,
       "v2_name": null
     },
@@ -2848,8 +3139,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "core",
       "cls": "shared",
+      "role": null,
       "host": true,
       "v2_name": null
     },
@@ -2861,8 +3154,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "core",
       "cls": "shared",
+      "role": null,
       "host": true,
       "v2_name": null
     },
@@ -2874,8 +3169,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "core",
       "cls": "shared",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -2887,8 +3184,10 @@
       "since": "v3",
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "core",
       "cls": "shared",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -2900,8 +3199,10 @@
       "since": "v3",
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "core",
       "cls": "shared",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -2913,8 +3214,10 @@
       "since": "v3",
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "core",
       "cls": "shared",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -2926,8 +3229,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "python",
       "cls": "layer",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -2939,8 +3244,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "python",
       "cls": "layer",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -2952,8 +3259,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "python",
       "cls": "layer",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -2965,8 +3274,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "python",
       "cls": "layer",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -2978,8 +3289,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "python",
       "cls": "layer",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -2991,8 +3304,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "python",
       "cls": "layer",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -3004,8 +3319,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "python",
       "cls": "layer",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -3017,8 +3334,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "python",
       "cls": "layer",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -3030,8 +3349,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "python",
       "cls": "layer",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -3043,8 +3364,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "python",
       "cls": "layer",
+      "role": null,
       "host": false,
       "v2_name": "test-live"
     },
@@ -3056,8 +3379,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "python",
       "cls": "layer",
+      "role": null,
       "host": false,
       "v2_name": "deps"
     },
@@ -3069,8 +3394,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "python",
       "cls": "layer",
+      "role": null,
       "host": false,
       "v2_name": "deps-sync"
     },
@@ -3082,8 +3409,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "python.api",
       "cls": "layer",
+      "role": "serve",
       "host": false,
       "v2_name": "serve"
     },
@@ -3095,8 +3424,10 @@
       "since": "v3",
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "python.api",
       "cls": "layer",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -3108,8 +3439,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "python.image",
       "cls": "layer",
+      "role": "smoke",
       "host": false,
       "v2_name": "smoke"
     },
@@ -3121,8 +3454,10 @@
       "since": "v3",
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "python.image",
       "cls": "layer",
+      "role": "build",
       "host": false,
       "v2_name": null
     },
@@ -3134,8 +3469,10 @@
       "since": "v3",
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "python.image",
       "cls": "layer",
+      "role": "publish",
       "host": false,
       "v2_name": null
     },
@@ -3147,8 +3484,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "python.hello",
       "cls": "layer",
+      "role": "off",
       "host": false,
       "v2_name": "example-off"
     },
@@ -3160,8 +3499,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "python.worker",
       "cls": "layer",
+      "role": null,
       "host": false,
       "v2_name": "worker-ping"
     },
@@ -3173,8 +3514,10 @@
       "since": null,
       "issue": null,
       "parts": [],
-      "owner": "python.cap.package",
+      "when": [],
+      "owner": "python.wheel",
       "cls": "layer",
+      "role": "build",
       "host": false,
       "v2_name": "build"
     },
@@ -3186,8 +3529,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "python.cap.package",
       "cls": "layer",
+      "role": null,
       "host": false,
       "v2_name": "api-check"
     },
@@ -3199,8 +3544,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "python.library",
       "cls": "layer",
+      "role": null,
       "host": false,
       "v2_name": "test-on"
     },
@@ -3212,8 +3559,10 @@
       "since": "v3",
       "issue": null,
       "parts": [],
-      "owner": "python.wheel",
+      "when": [],
+      "owner": "python.library",
       "cls": "layer",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -3225,8 +3574,10 @@
       "since": "v3",
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "python.prov.rest",
       "cls": "layer",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -3238,8 +3589,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "python.cap.docs-site",
       "cls": "layer",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -3251,8 +3604,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "python.cap.docs-site",
       "cls": "layer",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -3264,8 +3619,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "python.cap.docs-site",
       "cls": "layer",
+      "role": null,
       "host": false,
       "v2_name": "docs-deploy"
     },
@@ -3277,8 +3634,10 @@
       "since": null,
       "issue": null,
       "parts": [],
-      "owner": "python.prov.db",
+      "when": [],
+      "owner": "python.prov.sql",
       "cls": "shared",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -3290,8 +3649,10 @@
       "since": null,
       "issue": null,
       "parts": [],
-      "owner": "python.prov.db",
+      "when": [],
+      "owner": "python.prov.sql",
       "cls": "shared",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -3303,8 +3664,10 @@
       "since": null,
       "issue": null,
       "parts": [],
-      "owner": "python.prov.db",
+      "when": [],
+      "owner": "python.prov.sql",
       "cls": "shared",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -3316,8 +3679,10 @@
       "since": null,
       "issue": null,
       "parts": [],
-      "owner": "python.prov.db",
+      "when": [],
+      "owner": "python.prov.sql",
       "cls": "shared",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -3329,8 +3694,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "web",
       "cls": "layer",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -3342,21 +3709,25 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "web",
       "cls": "layer",
+      "role": null,
       "host": false,
       "v2_name": null
     },
     {
       "id": "web-lint",
       "title": "web-lint",
-      "summary": "Prettier and ESLint with the module layers.",
+      "summary": "Prettier and ESLint with the module rings.",
       "status": "supported",
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "web",
       "cls": "layer",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -3368,8 +3739,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "web",
       "cls": "layer",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -3381,8 +3754,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "web",
       "cls": "layer",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -3394,8 +3769,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "web",
       "cls": "layer",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -3407,8 +3784,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "web",
       "cls": "layer",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -3420,8 +3799,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "web",
       "cls": "layer",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -3433,8 +3814,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "web",
       "cls": "layer",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -3446,8 +3829,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "web.cap.web-app",
       "cls": "layer",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -3459,8 +3844,10 @@
       "since": "v3",
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "web",
       "cls": "layer",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -3472,8 +3859,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "web.hello",
       "cls": "layer",
+      "role": "off",
       "host": false,
       "v2_name": null
     },
@@ -3485,8 +3874,10 @@
       "since": "v3",
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "web.image",
       "cls": "layer",
+      "role": "build",
       "host": false,
       "v2_name": null
     },
@@ -3498,8 +3889,10 @@
       "since": "v3",
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "web.image",
       "cls": "layer",
+      "role": "smoke",
       "host": false,
       "v2_name": null
     },
@@ -3511,8 +3904,10 @@
       "since": "v3",
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "web.image",
       "cls": "layer",
+      "role": "publish",
       "host": false,
       "v2_name": null
     },
@@ -3524,8 +3919,10 @@
       "since": "v3",
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "web.prov.rest",
       "cls": "layer",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -3537,8 +3934,10 @@
       "since": "v3",
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "db",
       "cls": "layer",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -3550,8 +3949,10 @@
       "since": "v3",
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "db",
       "cls": "layer",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -3563,8 +3964,10 @@
       "since": "v3",
       "issue": null,
       "parts": [],
+      "when": [],
       "owner": "db",
       "cls": "layer",
+      "role": null,
       "host": false,
       "v2_name": null
     },
@@ -3576,8 +3979,10 @@
       "since": null,
       "issue": null,
       "parts": [],
-      "owner": "ios",
+      "when": [],
+      "owner": "ios.build",
       "cls": "layer",
+      "role": "build",
       "host": false,
       "v2_name": null
     },
@@ -3589,8 +3994,10 @@
       "since": null,
       "issue": null,
       "parts": [],
-      "owner": "android",
+      "when": [],
+      "owner": "android.build",
       "cls": "layer",
+      "role": "build",
       "host": false,
       "v2_name": null
     },
@@ -3602,8 +4009,10 @@
       "since": null,
       "issue": null,
       "parts": [],
-      "owner": "ansible",
+      "when": [],
+      "owner": "ansible.build",
       "cls": "layer",
+      "role": "build",
       "host": false,
       "v2_name": null
     }
@@ -3612,7 +4021,7 @@
     {
       "id": "core.gate",
       "title": "Core gate",
-      "summary": "The core's checks: lint and secrets over every commit.",
+      "summary": "The core's checks, and the repo's one required check over every gate (Q17).",
       "status": "supported",
       "since": null,
       "issue": null,
@@ -3620,16 +4029,19 @@
         {
           "path": ".github/workflows/core.yml",
           "ownership": "owned",
-          "purpose": "the gate's caller",
-          "when": []
+          "purpose": "the repo's one CI workflow: a job per selected gate, and `gate`, which needs them",
+          "when": [],
+          "excludes": []
         },
         {
           "path": ".github/rulesets/main.json",
           "ownership": "owned",
-          "purpose": "requires the core's gate check",
-          "when": []
+          "purpose": "requires `gate`, and nothing else",
+          "when": [],
+          "excludes": []
         }
       ],
+      "when": [],
       "layer": "core",
       "workflow": "workflows/.github/workflows/core.yml",
       "runs": [
@@ -3644,27 +4056,15 @@
       "status": "supported",
       "since": null,
       "issue": null,
-      "parts": [
-        {
-          "path": ".github/workflows/python.yml",
-          "ownership": "owned",
-          "purpose": "the gate's caller",
-          "when": []
-        },
-        {
-          "path": ".github/rulesets/ci-python.json",
-          "ownership": "owned",
-          "purpose": "requires the gate check",
-          "when": []
-        }
-      ],
+      "parts": [],
+      "when": [],
       "layer": "python",
       "workflow": "workflows/.github/workflows/python.yml",
       "runs": [
         "python-check",
         "python-audit"
       ],
-      "check": "gate"
+      "check": null
     },
     {
       "id": "web.gate",
@@ -3673,20 +4073,8 @@
       "status": "supported",
       "since": null,
       "issue": null,
-      "parts": [
-        {
-          "path": ".github/workflows/web.yml",
-          "ownership": "owned",
-          "purpose": "the gate's caller",
-          "when": []
-        },
-        {
-          "path": ".github/rulesets/ci-web.json",
-          "ownership": "owned",
-          "purpose": "requires the gate check",
-          "when": []
-        }
-      ],
+      "parts": [],
+      "when": [],
       "layer": "web",
       "workflow": "workflows/.github/workflows/web.yml",
       "runs": [
@@ -3696,7 +4084,7 @@
         "web-build",
         "web-audit"
       ],
-      "check": "gate"
+      "check": null
     }
   ],
   "lifecycles": [
@@ -3708,6 +4096,7 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "number": "L1",
       "owner": "core",
       "type": "scripted",
@@ -3728,6 +4117,7 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "number": "L3",
       "owner": "core",
       "type": "scripted",
@@ -3747,6 +4137,7 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "number": "L9b",
       "owner": "core",
       "type": "scripted",
@@ -3770,9 +4161,11 @@
           "path": ".github/workflows/drift.yml",
           "ownership": "owned",
           "purpose": "opens an issue when a newer template is out",
-          "when": []
+          "when": [],
+          "excludes": []
         }
       ],
+      "when": [],
       "number": "L4",
       "owner": "core",
       "type": "scripted",
@@ -3794,6 +4187,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [
+        "python.app",
+        "web.app"
+      ],
       "number": "L2",
       "owner": "core",
       "type": "scripted",
@@ -3812,6 +4209,10 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [
+        "python.app",
+        "web.app"
+      ],
       "number": "L9a",
       "owner": "core",
       "type": "scripted",
@@ -3830,6 +4231,7 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "number": "L9d",
       "owner": "core",
       "type": "scripted",
@@ -3848,6 +4250,7 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "number": "L12",
       "owner": "core",
       "type": "scripted",
@@ -3866,6 +4269,7 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "number": "L14",
       "owner": "core",
       "type": "scripted",
@@ -3885,6 +4289,7 @@
       "since": "v3",
       "issue": null,
       "parts": [],
+      "when": [],
       "number": null,
       "owner": "core",
       "type": "scripted",
@@ -3903,6 +4308,7 @@
       "since": "v3",
       "issue": null,
       "parts": [],
+      "when": [],
       "number": null,
       "owner": "core",
       "type": "scripted",
@@ -3923,6 +4329,7 @@
       "since": "v3",
       "issue": null,
       "parts": [],
+      "when": [],
       "number": null,
       "owner": "core",
       "type": "scripted",
@@ -3941,6 +4348,7 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "number": "L9c",
       "owner": "python.hello",
       "type": "scripted",
@@ -3959,6 +4367,7 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "number": "L11",
       "owner": "python",
       "type": "scripted",
@@ -3978,8 +4387,9 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "number": "L13",
-      "owner": "python.prov.db",
+      "owner": "python.prov.sql",
       "type": "scripted",
       "verbs": [
         "db-revision",
@@ -3999,6 +4409,7 @@
       "since": "v3",
       "issue": null,
       "parts": [],
+      "when": [],
       "number": null,
       "owner": "python.worker",
       "type": "scripted",
@@ -4021,11 +4432,13 @@
           "path": ".github/workflows/release.yml",
           "ownership": "owned",
           "purpose": "publishes on a merged version bump",
-          "when": []
+          "when": [],
+          "excludes": []
         }
       ],
+      "when": [],
       "number": null,
-      "owner": "python.wheel",
+      "owner": "python.library",
       "type": "scripted",
       "verbs": [
         "python-pypi-setup",
@@ -4049,9 +4462,11 @@
           "path": ".github/workflows/docs.yml",
           "ownership": "owned",
           "purpose": "pushes the docs site",
-          "when": []
+          "when": [],
+          "excludes": []
         }
       ],
+      "when": [],
       "number": null,
       "owner": "python.cap.docs-site",
       "type": "scripted",
@@ -4073,6 +4488,7 @@
       "since": "v3",
       "issue": null,
       "parts": [],
+      "when": [],
       "number": null,
       "owner": "web.image",
       "type": "scripted",
@@ -4093,6 +4509,7 @@
       "since": "v3",
       "issue": null,
       "parts": [],
+      "when": [],
       "number": null,
       "owner": "db",
       "type": "scripted",
@@ -4114,6 +4531,7 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "where": "https://github.com/apps/renovate",
       "values": [
         "the repo"
@@ -4128,6 +4546,7 @@
       "since": "v3",
       "issue": null,
       "parts": [],
+      "when": [],
       "where": "GitHub: Settings > Developer settings",
       "values": [
         "Administration: read and write",
@@ -4143,6 +4562,7 @@
       "since": "v3",
       "issue": null,
       "parts": [],
+      "when": [],
       "where": "https://pypi.org/manage/account/publishing/ and test.pypi.org",
       "values": [
         "owner Richard-Lynch",
@@ -4160,6 +4580,7 @@
       "since": null,
       "issue": null,
       "parts": [],
+      "when": [],
       "where": "GitHub: Settings > Pages",
       "values": [
         "branch gh-pages"
@@ -4180,9 +4601,11 @@
           "path": ".claude/skills/template-stack/SKILL.md",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         }
       ],
+      "when": [],
       "owner": "core"
     },
     {
@@ -4197,9 +4620,11 @@
           "path": ".claude/skills/template-update/SKILL.md",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         }
       ],
+      "when": [],
       "owner": "core"
     },
     {
@@ -4214,11 +4639,13 @@
           "path": ".claude/skills/template-module/SKILL.md",
           "ownership": "owned",
           "purpose": "",
-          "when": [
-            "python.app",
-            "web.app"
-          ]
+          "when": [],
+          "excludes": []
         }
+      ],
+      "when": [
+        "python.app",
+        "web.app"
       ],
       "owner": "core"
     },
@@ -4234,9 +4661,11 @@
           "path": ".claude/skills/template-clean/SKILL.md",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         }
       ],
+      "when": [],
       "owner": "core"
     },
     {
@@ -4251,9 +4680,11 @@
           "path": ".claude/skills/template-docs/SKILL.md",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         }
       ],
+      "when": [],
       "owner": "core"
     },
     {
@@ -4268,9 +4699,11 @@
           "path": ".claude/skills/template-friction/SKILL.md",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         }
       ],
+      "when": [],
       "owner": "core"
     },
     {
@@ -4285,9 +4718,11 @@
           "path": ".claude/skills/template-python/SKILL.md",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         }
       ],
+      "when": [],
       "owner": "python"
     },
     {
@@ -4302,10 +4737,12 @@
           "path": ".claude/skills/template-python-db/SKILL.md",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         }
       ],
-      "owner": "python.prov.db"
+      "when": [],
+      "owner": "python.prov.sql"
     },
     {
       "id": "template-python-queue",
@@ -4319,9 +4756,11 @@
           "path": ".claude/skills/template-python-queue/SKILL.md",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         }
       ],
+      "when": [],
       "owner": "python.prov.queue"
     },
     {
@@ -4336,9 +4775,11 @@
           "path": ".claude/skills/template-python-storage/SKILL.md",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         }
       ],
+      "when": [],
       "owner": "python.prov.storage"
     },
     {
@@ -4353,9 +4794,11 @@
           "path": ".claude/skills/template-web/SKILL.md",
           "ownership": "owned",
           "purpose": "",
-          "when": []
+          "when": [],
+          "excludes": []
         }
       ],
+      "when": [],
       "owner": "web"
     }
   ],
@@ -4593,8 +5036,8 @@
       "e2e": false
     },
     {
-      "id": "rest-service",
-      "title": "rest-service",
+      "id": "rest-app",
+      "title": "rest-app",
       "summary": "An internal HTTP API.",
       "status": "supported",
       "since": null,
@@ -4606,7 +5049,7 @@
       "target_repo": null,
       "selection": {
         "parameters": {
-          "project_name": "rest-service"
+          "project_name": "rest-app"
         },
         "stacks": {
           "python": {
@@ -4624,8 +5067,8 @@
       "e2e": false
     },
     {
-      "id": "mcp-service",
-      "title": "mcp-service",
+      "id": "mcp-app",
+      "title": "mcp-app",
       "summary": "An MCP server for agents.",
       "status": "supported",
       "since": null,
@@ -4637,7 +5080,7 @@
       "target_repo": null,
       "selection": {
         "parameters": {
-          "project_name": "mcp-service"
+          "project_name": "mcp-app"
         },
         "stacks": {
           "python": {
@@ -4687,8 +5130,8 @@
       "e2e": true
     },
     {
-      "id": "data-service",
-      "title": "data-service",
+      "id": "data-app",
+      "title": "data-app",
       "summary": "Analytics over local files.",
       "status": "supported",
       "since": null,
@@ -4700,7 +5143,7 @@
       "target_repo": null,
       "selection": {
         "parameters": {
-          "project_name": "data-service"
+          "project_name": "data-app"
         },
         "stacks": {
           "python": {
@@ -4721,8 +5164,8 @@
       "e2e": false
     },
     {
-      "id": "crud-service",
-      "title": "crud-service",
+      "id": "crud-app",
+      "title": "crud-app",
       "summary": "An app with its data in Postgres.",
       "status": "supported",
       "since": null,
@@ -4734,7 +5177,7 @@
       "target_repo": null,
       "selection": {
         "parameters": {
-          "project_name": "crud-service"
+          "project_name": "crud-app"
         },
         "stacks": {
           "python": {
@@ -4743,7 +5186,7 @@
               "rest"
             ],
             "uses": {
-              "db": "postgres-service"
+              "sql": "postgres-service"
             },
             "off": [],
             "example": true
@@ -4787,8 +5230,8 @@
       "e2e": false
     },
     {
-      "id": "jobs-service",
-      "title": "jobs-service",
+      "id": "jobs-app",
+      "title": "jobs-app",
       "summary": "An app with background jobs.",
       "status": "supported",
       "since": null,
@@ -4800,7 +5243,7 @@
       "target_repo": null,
       "selection": {
         "parameters": {
-          "project_name": "jobs-service"
+          "project_name": "jobs-app"
         },
         "stacks": {
           "python": {
@@ -4809,7 +5252,7 @@
               "rest"
             ],
             "uses": {
-              "db": "postgres-service",
+              "sql": "postgres-service",
               "queue": "queue-postgres"
             },
             "off": [],
@@ -4843,7 +5286,7 @@
               "rest"
             ],
             "uses": {
-              "db": "postgres-service",
+              "sql": "postgres-service",
               "queue": "queue-postgres"
             },
             "off": [
@@ -4877,7 +5320,7 @@
             "kind": "python.app",
             "offers": [],
             "uses": {
-              "db": "postgres-service",
+              "sql": "postgres-service",
               "queue": "queue-postgres"
             },
             "off": [],
@@ -4909,7 +5352,7 @@
             "kind": "python.app",
             "offers": [],
             "uses": {
-              "db": "postgres-service",
+              "sql": "postgres-service",
               "queue": "queue-postgres",
               "schedule": "schedule-queue"
             },
@@ -4963,9 +5406,7 @@
         "stacks": {
           "web": {
             "kind": "web.app",
-            "offers": [
-              "web-app"
-            ],
+            "offers": [],
             "uses": {
               "rest": "rest-external"
             },
@@ -4996,9 +5437,7 @@
         "stacks": {
           "web": {
             "kind": "web.app",
-            "offers": [
-              "web-app"
-            ],
+            "offers": [],
             "uses": {},
             "off": [],
             "example": true
@@ -5027,9 +5466,7 @@
         "stacks": {
           "web": {
             "kind": "web.app",
-            "offers": [
-              "web-app"
-            ],
+            "offers": [],
             "uses": {},
             "off": [],
             "example": true
@@ -5069,9 +5506,7 @@
           },
           "web": {
             "kind": "web.app",
-            "offers": [
-              "web-app"
-            ],
+            "offers": [],
             "uses": {
               "rest": "rest-own"
             },
@@ -5108,7 +5543,7 @@
               "cli"
             ],
             "uses": {
-              "db": "postgres-service",
+              "sql": "postgres-service",
               "datasets": "data-dir"
             },
             "off": [],
@@ -5116,9 +5551,7 @@
           },
           "web": {
             "kind": "web.app",
-            "offers": [
-              "web-app"
-            ],
+            "offers": [],
             "uses": {
               "rest": "rest-own"
             },
@@ -5158,9 +5591,7 @@
           },
           "web": {
             "kind": "web.app",
-            "offers": [
-              "web-app"
-            ],
+            "offers": [],
             "uses": {
               "rest": "rest-external"
             },
@@ -5192,9 +5623,7 @@
         "stacks": {
           "web": {
             "kind": "web.app",
-            "offers": [
-              "web-app"
-            ],
+            "offers": [],
             "uses": {},
             "off": [],
             "example": true
@@ -5205,8 +5634,8 @@
       "e2e": false
     },
     {
-      "id": "ios-app",
-      "title": "ios-app",
+      "id": "ios-client",
+      "title": "ios-client",
       "summary": "A native iOS app.",
       "status": "planned",
       "since": null,
@@ -5218,14 +5647,12 @@
       "target_repo": null,
       "selection": {
         "parameters": {
-          "project_name": "ios-app"
+          "project_name": "ios-client"
         },
         "stacks": {
           "ios": {
             "kind": "ios.app",
-            "offers": [
-              "ios-app"
-            ],
+            "offers": [],
             "uses": {},
             "off": [],
             "example": true
@@ -5236,8 +5663,8 @@
       "e2e": false
     },
     {
-      "id": "android-app",
-      "title": "android-app",
+      "id": "android-client",
+      "title": "android-client",
       "summary": "An Android app.",
       "status": "planned",
       "since": null,
@@ -5249,14 +5676,12 @@
       "target_repo": null,
       "selection": {
         "parameters": {
-          "project_name": "android-app"
+          "project_name": "android-client"
         },
         "stacks": {
           "android": {
             "kind": "android.app",
-            "offers": [
-              "android-app"
-            ],
+            "offers": [],
             "uses": {},
             "off": [],
             "example": true

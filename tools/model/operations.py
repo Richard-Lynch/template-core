@@ -17,6 +17,21 @@ class VerbClass(StrEnum):
     """The project's own targets in project.mk: never checked."""
 
 
+class VerbRole(StrEnum):
+    """What a verb is to its owner, where the owner's rules need one."""
+
+    BUILD = "build"
+    """An artifact's build."""
+    PUBLISH = "publish"
+    """An artifact's publish."""
+    SMOKE = "smoke"
+    """An image's smoke test: start it, probe it."""
+    SERVE = "serve"
+    """A workload's dev server."""
+    OFF = "off"
+    """An example's removal."""
+
+
 class Verb(Operation):
     """A make target: the only entrypoint."""
 
@@ -25,33 +40,34 @@ class Verb(Operation):
         rule("has a `## ` description"),
         rule("runs in the devcontainer unless declared host"),
     )
-    refs: ClassVar[dict[str, str]] = {"owner": "*owners"}
+    refs: ClassVar[dict[str, str]] = {"owner": "*selectors", "when": "*selectors"}
 
     owner: Id
-    """The entity whose selection brings it: a layer, a port, a kind, an artifact."""
+    """The entity whose selection brings it: a layer, a port, a kind, an artifact, ..."""
     cls: VerbClass
+    role: VerbRole | None = None
     host: bool = False
     v2_name: str | None = None
     """The v2 name, when v3 renames it."""
 
 
 class Gate(Operation):
-    """The CI checks that must pass for a layer: its caller, the shared workflow, its ruleset."""
+    """A layer's CI: jobs in the repo's one CI workflow, calling a shared workflow (Q17)."""
 
     rules: ClassVar[tuple[Rule, ...]] = (
-        rule("the caller pins the workflows repo by exact tag"),
-        rule("its ruleset requires one check, the `gate` job, which needs every other job"),
+        rule("its jobs call the workflows repo by exact tag"),
         rule("every job runs one make target", Check.BEHAVIOUR),
+        rule("the core gate holds the repo's one required check; no other gate has one"),
     )
-    refs: ClassVar[dict[str, str]] = {"layer": "*layers", "runs": "verbs"}
+    refs: ClassVar[dict[str, str]] = {"layer": "*layers", "runs": "verbs", "when": "*selectors"}
 
     layer: Id
     workflow: str
-    """The shared workflow the caller calls."""
+    """The shared workflow its jobs call."""
     runs: tuple[Id, ...]
-    check: str = "gate"
-    """The one required check: an aggregator job that needs every other job, so renaming a job
-    never touches the ruleset."""
+    check: str | None = None
+    """The core gate's only: the repo's one required check, an aggregator job that needs every
+    selected gate's jobs, so renaming a job never touches the ruleset."""
 
 
 class OutOfBand(Operation):
@@ -60,7 +76,7 @@ class OutOfBand(Operation):
     The setup commands print it with the exact values, and check it where they can.
     """
 
-    refs: ClassVar[dict[str, str]] = {"check": "verbs"}
+    refs: ClassVar[dict[str, str]] = {"check": "verbs", "when": "*selectors"}
 
     where: str
     values: tuple[str, ...] = ()
@@ -84,7 +100,8 @@ class Lifecycle(Operation):
         "verbs": "verbs",
         "skill": "skills",
         "out_of_band": "out_of_band",
-        "owner": "*owners",
+        "owner": "*selectors",
+        "when": "*selectors",
     }
 
     number: Annotated[str, StringConstraints(pattern=r"^L[0-9]+[a-z]?$")] | None = None
@@ -102,11 +119,10 @@ class Skill(Operation):
 
     rules: ClassVar[tuple[Rule, ...]] = (
         rule("its name matches its directory; its description says when to use it"),
-        rule("names its lifecycles and they name it"),
         rule("every target it mentions exists"),
         rule("follows the shared section order: when, steps, verify, out-of-band", Check.REVIEWED),
     )
-    refs: ClassVar[dict[str, str]] = {"owner": "*owners"}
+    refs: ClassVar[dict[str, str]] = {"owner": "*selectors", "when": "*selectors"}
 
     owner: Id
     """The entity whose selection brings it: a layer or a port."""

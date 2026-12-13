@@ -61,37 +61,9 @@
           "title": "Stack",
           "type": "string"
         },
-        "build": {
-          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
-          "title": "Build",
-          "type": "string"
-        },
-        "publish": {
-          "anyOf": [
-            {
-              "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Publish"
-        },
         "destination": {
           "title": "Destination",
           "type": "string"
-        },
-        "workloads": {
-          "default": [],
-          "description": "The workloads this artifact can run (an image runs one per command).",
-          "items": {
-            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
-            "type": "string"
-          },
-          "title": "Workloads",
-          "type": "array"
         }
       },
       "required": [
@@ -99,7 +71,6 @@
         "title",
         "summary",
         "stack",
-        "build",
         "destination"
       ],
       "title": "Artifact",
@@ -176,11 +147,11 @@
           "title": "Interface",
           "type": "string"
         },
-        "kind": {
-          "$ref": "#/$defs/BackendKind"
+        "source": {
+          "$ref": "#/$defs/BackendSource"
         },
         "choice": {
-          "description": "Its value in `<s>_<interface>_backend`, asked only where there is a real choice.",
+          "description": "Its value in `<s>_<interface>_backend`; unique among its interface's backends.",
           "title": "Choice",
           "type": "string"
         },
@@ -226,13 +197,14 @@
         "title",
         "summary",
         "interface",
-        "kind",
+        "source",
         "choice"
       ],
       "title": "Backend",
       "type": "object"
     },
-    "BackendKind": {
+    "BackendSource": {
+      "description": "Where a backend runs, relative to the repo.",
       "enum": [
         "service",
         "vendor",
@@ -240,7 +212,7 @@
         "external",
         "local"
       ],
-      "title": "BackendKind",
+      "title": "BackendSource",
       "type": "string"
     },
     "Capability": {
@@ -365,6 +337,113 @@
         "value"
       ],
       "title": "Choice",
+      "type": "object"
+    },
+    "Constant": {
+      "additionalProperties": false,
+      "description": "A fleet-wide value: the same in every repo, never asked or stored (D22).",
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/Status",
+          "default": "supported"
+        },
+        "since": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The unreleased template version that adds it (e.g. \"v3\"); cleared once it ships.",
+          "title": "Since"
+        },
+        "issue": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A GitHub issue on template-core, where one tracks the member.",
+          "title": "Issue"
+        },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
+        "layer": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Layer",
+          "type": "string"
+        },
+        "key": {
+          "title": "Key",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ],
+          "title": "Value"
+        },
+        "renovate": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The Renovate annotation that keeps it current, e.g. \"datasource=github-tags depName=...\".",
+          "title": "Renovate"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "summary",
+        "layer",
+        "key",
+        "value"
+      ],
+      "title": "Constant",
       "type": "object"
     },
     "Contract": {
@@ -616,7 +695,7 @@
     },
     "Example": {
       "additionalProperties": false,
-      "description": "The working module a stack ships to show the shape, and the verb that removes it.",
+      "description": "The working module a stack ships to show the shape. Its off verb has `role: off`.",
       "properties": {
         "id": {
           "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
@@ -679,14 +758,9 @@
           "title": "Module",
           "type": "string"
         },
-        "kind": {
+        "scaffold": {
           "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
-          "title": "Kind",
-          "type": "string"
-        },
-        "off": {
-          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
-          "title": "Off",
+          "title": "Scaffold",
           "type": "string"
         }
       },
@@ -696,15 +770,14 @@
         "summary",
         "stack",
         "module",
-        "kind",
-        "off"
+        "scaffold"
       ],
       "title": "Example",
       "type": "object"
     },
     "Gate": {
       "additionalProperties": false,
-      "description": "The CI checks that must pass for a layer: its caller, the shared workflow, its ruleset.",
+      "description": "A layer's CI: jobs in the repo's one CI workflow, calling a shared workflow (Q17).",
       "properties": {
         "id": {
           "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
@@ -758,13 +831,23 @@
           "title": "Parts",
           "type": "array"
         },
+        "when": {
+          "default": [],
+          "description": "Selected only when one of these is selected too (empty: whenever its owner is).",
+          "items": {
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+            "type": "string"
+          },
+          "title": "When",
+          "type": "array"
+        },
         "layer": {
           "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
           "title": "Layer",
           "type": "string"
         },
         "workflow": {
-          "description": "The shared workflow the caller calls.",
+          "description": "The shared workflow its jobs call.",
           "title": "Workflow",
           "type": "string"
         },
@@ -777,10 +860,17 @@
           "type": "array"
         },
         "check": {
-          "default": "gate",
-          "description": "The one required check: an aggregator job that needs every other job, so renaming a job\nnever touches the ruleset.",
-          "title": "Check",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The core gate's only: the repo's one required check, an aggregator job that needs every\nselected gate's jobs, so renaming a job never touches the ruleset.",
+          "title": "Check"
         }
       },
       "required": [
@@ -878,8 +968,8 @@
           "title": "Parts",
           "type": "array"
         },
-        "kind": {
-          "$ref": "#/$defs/InterfaceKind"
+        "family": {
+          "$ref": "#/$defs/InterfaceFamily"
         },
         "directions": {
           "items": {
@@ -914,13 +1004,13 @@
         "id",
         "title",
         "summary",
-        "kind",
+        "family",
         "directions"
       ],
       "title": "Interface",
       "type": "object"
     },
-    "InterfaceKind": {
+    "InterfaceFamily": {
       "enum": [
         "api",
         "library",
@@ -930,7 +1020,7 @@
         "messaging",
         "commerce"
       ],
-      "title": "InterfaceKind",
+      "title": "InterfaceFamily",
       "type": "string"
     },
     "Lifecycle": {
@@ -987,6 +1077,16 @@
             "$ref": "#/$defs/Part"
           },
           "title": "Parts",
+          "type": "array"
+        },
+        "when": {
+          "default": [],
+          "description": "Selected only when one of these is selected too (empty: whenever its owner is).",
+          "items": {
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+            "type": "string"
+          },
+          "title": "When",
           "type": "array"
         },
         "number": {
@@ -1066,197 +1166,6 @@
       "title": "LifecycleType",
       "type": "string"
     },
-    "ModuleKind": {
-      "additionalProperties": false,
-      "description": "A scaffold shape for a module: feature, cli, integration.",
-      "properties": {
-        "id": {
-          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
-          "title": "Id",
-          "type": "string"
-        },
-        "title": {
-          "title": "Title",
-          "type": "string"
-        },
-        "summary": {
-          "title": "Summary",
-          "type": "string"
-        },
-        "status": {
-          "$ref": "#/$defs/Status",
-          "default": "supported"
-        },
-        "since": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "The unreleased template version that adds it (e.g. \"v3\"); cleared once it ships.",
-          "title": "Since"
-        },
-        "issue": {
-          "anyOf": [
-            {
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "A GitHub issue on template-core, where one tracks the member.",
-          "title": "Issue"
-        },
-        "parts": {
-          "default": [],
-          "description": "The files this entity brings into a repo that selects it.",
-          "items": {
-            "$ref": "#/$defs/Part"
-          },
-          "title": "Parts",
-          "type": "array"
-        },
-        "stack": {
-          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
-          "title": "Stack",
-          "type": "string"
-        },
-        "layers": {
-          "items": {
-            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
-            "type": "string"
-          },
-          "title": "Layers",
-          "type": "array"
-        },
-        "optional_layers": {
-          "default": [],
-          "items": {
-            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
-            "type": "string"
-          },
-          "title": "Optional Layers",
-          "type": "array"
-        },
-        "offers": {
-          "default": [],
-          "description": "Interfaces (the stack's capabilities) a module of this kind can expose.",
-          "items": {
-            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
-            "type": "string"
-          },
-          "title": "Offers",
-          "type": "array"
-        },
-        "uses": {
-          "default": [],
-          "description": "Interfaces whose provider's module flag a module of this kind can take.",
-          "items": {
-            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
-            "type": "string"
-          },
-          "title": "Uses",
-          "type": "array"
-        }
-      },
-      "required": [
-        "id",
-        "title",
-        "summary",
-        "stack",
-        "layers"
-      ],
-      "title": "ModuleKind",
-      "type": "object"
-    },
-    "ModuleLayer": {
-      "additionalProperties": false,
-      "description": "A layer inside a module (hexagonal): inner layers never import outer ones.",
-      "properties": {
-        "id": {
-          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
-          "title": "Id",
-          "type": "string"
-        },
-        "title": {
-          "title": "Title",
-          "type": "string"
-        },
-        "summary": {
-          "title": "Summary",
-          "type": "string"
-        },
-        "status": {
-          "$ref": "#/$defs/Status",
-          "default": "supported"
-        },
-        "since": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "The unreleased template version that adds it (e.g. \"v3\"); cleared once it ships.",
-          "title": "Since"
-        },
-        "issue": {
-          "anyOf": [
-            {
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "A GitHub issue on template-core, where one tracks the member.",
-          "title": "Issue"
-        },
-        "parts": {
-          "default": [],
-          "description": "The files this entity brings into a repo that selects it.",
-          "items": {
-            "$ref": "#/$defs/Part"
-          },
-          "title": "Parts",
-          "type": "array"
-        },
-        "stack": {
-          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
-          "title": "Stack",
-          "type": "string"
-        },
-        "order": {
-          "title": "Order",
-          "type": "integer"
-        },
-        "holds": {
-          "description": "What code goes here, e.g. \"ports: the interfaces the module's code calls\".",
-          "title": "Holds",
-          "type": "string"
-        }
-      },
-      "required": [
-        "id",
-        "title",
-        "summary",
-        "stack",
-        "order",
-        "holds"
-      ],
-      "title": "ModuleLayer",
-      "type": "object"
-    },
     "OutOfBand": {
       "additionalProperties": false,
       "description": "A step outside the repo a lifecycle needs.\n\nThe setup commands print it with the exact values, and check it where they can.",
@@ -1311,6 +1220,16 @@
             "$ref": "#/$defs/Part"
           },
           "title": "Parts",
+          "type": "array"
+        },
+        "when": {
+          "default": [],
+          "description": "Selected only when one of these is selected too (empty: whenever its owner is).",
+          "items": {
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+            "type": "string"
+          },
+          "title": "When",
           "type": "array"
         },
         "where": {
@@ -1611,6 +1530,14 @@
           },
           "title": "When",
           "type": "array"
+        },
+        "excludes": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Excludes",
+          "type": "array"
         }
       },
       "required": [
@@ -1872,6 +1799,197 @@
       "title": "Provider",
       "type": "object"
     },
+    "Ring": {
+      "additionalProperties": false,
+      "description": "A ring inside a module (hexagonal): inner rings never import outer ones.",
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/Status",
+          "default": "supported"
+        },
+        "since": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The unreleased template version that adds it (e.g. \"v3\"); cleared once it ships.",
+          "title": "Since"
+        },
+        "issue": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A GitHub issue on template-core, where one tracks the member.",
+          "title": "Issue"
+        },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
+        "stack": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Stack",
+          "type": "string"
+        },
+        "order": {
+          "title": "Order",
+          "type": "integer"
+        },
+        "holds": {
+          "description": "What code goes here, e.g. \"ports: the interfaces the module's code calls\".",
+          "title": "Holds",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "summary",
+        "stack",
+        "order",
+        "holds"
+      ],
+      "title": "Ring",
+      "type": "object"
+    },
+    "Scaffold": {
+      "additionalProperties": false,
+      "description": "A shape `make module` can give a module: feature, cli, integration.",
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/Status",
+          "default": "supported"
+        },
+        "since": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The unreleased template version that adds it (e.g. \"v3\"); cleared once it ships.",
+          "title": "Since"
+        },
+        "issue": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A GitHub issue on template-core, where one tracks the member.",
+          "title": "Issue"
+        },
+        "parts": {
+          "default": [],
+          "description": "The files this entity brings into a repo that selects it.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
+        "stack": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Stack",
+          "type": "string"
+        },
+        "rings": {
+          "items": {
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+            "type": "string"
+          },
+          "title": "Rings",
+          "type": "array"
+        },
+        "optional_rings": {
+          "default": [],
+          "items": {
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+            "type": "string"
+          },
+          "title": "Optional Rings",
+          "type": "array"
+        },
+        "offers": {
+          "default": [],
+          "description": "Interfaces (the stack's capabilities) a module of this shape can expose.",
+          "items": {
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+            "type": "string"
+          },
+          "title": "Offers",
+          "type": "array"
+        },
+        "uses": {
+          "default": [],
+          "description": "Interfaces a module of this shape can use, through the stack's provider (and its module\nflag, where it has one).",
+          "items": {
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+            "type": "string"
+          },
+          "title": "Uses",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "summary",
+        "stack",
+        "rings"
+      ],
+      "title": "Scaffold",
+      "type": "object"
+    },
     "Selection": {
       "additionalProperties": false,
       "description": "The answers, as a structure. Everything else in a repo is derived from it.",
@@ -2038,6 +2156,16 @@
             "$ref": "#/$defs/Part"
           },
           "title": "Parts",
+          "type": "array"
+        },
+        "when": {
+          "default": [],
+          "description": "Selected only when one of these is selected too (empty: whenever its owner is).",
+          "items": {
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+            "type": "string"
+          },
+          "title": "When",
           "type": "array"
         },
         "owner": {
@@ -2274,14 +2402,35 @@
           "title": "Parts",
           "type": "array"
         },
+        "when": {
+          "default": [],
+          "description": "Selected only when one of these is selected too (empty: whenever its owner is).",
+          "items": {
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+            "type": "string"
+          },
+          "title": "When",
+          "type": "array"
+        },
         "owner": {
-          "description": "The entity whose selection brings it: a layer, a port, a kind, an artifact.",
+          "description": "The entity whose selection brings it: a layer, a port, a kind, an artifact, ...",
           "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
           "title": "Owner",
           "type": "string"
         },
         "cls": {
           "$ref": "#/$defs/VerbClass"
+        },
+        "role": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VerbRole"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "host": {
           "default": false,
@@ -2319,6 +2468,18 @@
         "project"
       ],
       "title": "VerbClass",
+      "type": "string"
+    },
+    "VerbRole": {
+      "description": "What a verb is to its owner, where the owner's rules need one.",
+      "enum": [
+        "build",
+        "publish",
+        "smoke",
+        "serve",
+        "off"
+      ],
+      "title": "VerbRole",
       "type": "string"
     },
     "Workload": {
@@ -2382,6 +2543,12 @@
           "title": "Stack",
           "type": "string"
         },
+        "artifact": {
+          "description": "The artifact it runs from (an image runs one command per workload).",
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+          "title": "Artifact",
+          "type": "string"
+        },
         "name": {
           "description": "Its key in `<s>_<name>` when it is switchable.",
           "title": "Name",
@@ -2418,11 +2585,6 @@
           "default": null,
           "title": "Health"
         },
-        "smoke": {
-          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
-          "title": "Smoke",
-          "type": "string"
-        },
         "dev_service": {
           "anyOf": [
             {
@@ -2435,19 +2597,6 @@
           ],
           "default": null,
           "title": "Dev Service"
-        },
-        "dev_verb": {
-          "anyOf": [
-            {
-              "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Dev Verb"
         }
       },
       "required": [
@@ -2455,23 +2604,30 @@
         "title",
         "summary",
         "stack",
+        "artifact",
         "name",
         "command",
-        "hosts",
-        "smoke"
+        "hosts"
       ],
       "title": "Workload",
       "type": "object"
     }
   },
   "additionalProperties": false,
-  "description": "Everything template-core knows about the repos it makes.\n\nIn the order a person thinks: the contracts, the layers, what a package is, what it offers\nand uses, what runs, how its code is shaped, how it is operated, and the example setups.",
+  "description": "Everything template-core knows about the repos it makes.\n\nIn the order a person thinks: the contracts, the values every repo shares or gives, the\nlayers, what a package is, what it offers and uses, what runs, how its code is shaped, how\nit is operated, and the example setups.",
   "properties": {
     "interfaces": {
       "items": {
         "$ref": "#/$defs/Interface"
       },
       "title": "Interfaces",
+      "type": "array"
+    },
+    "constants": {
+      "items": {
+        "$ref": "#/$defs/Constant"
+      },
+      "title": "Constants",
       "type": "array"
     },
     "parameters": {
@@ -2551,18 +2707,18 @@
       "title": "Dev Services",
       "type": "array"
     },
-    "module_layers": {
+    "rings": {
       "items": {
-        "$ref": "#/$defs/ModuleLayer"
+        "$ref": "#/$defs/Ring"
       },
-      "title": "Module Layers",
+      "title": "Rings",
       "type": "array"
     },
-    "module_kinds": {
+    "scaffolds": {
       "items": {
-        "$ref": "#/$defs/ModuleKind"
+        "$ref": "#/$defs/Scaffold"
       },
-      "title": "Module Kinds",
+      "title": "Scaffolds",
       "type": "array"
     },
     "examples": {
@@ -2617,6 +2773,7 @@
   },
   "required": [
     "interfaces",
+    "constants",
     "parameters",
     "core",
     "stacks",
@@ -2628,8 +2785,8 @@
     "artifacts",
     "workloads",
     "dev_services",
-    "module_layers",
-    "module_kinds",
+    "rings",
+    "scaffolds",
     "examples",
     "verbs",
     "gates",

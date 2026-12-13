@@ -46,6 +46,22 @@ class Parameter(Entity):
         return tuple(c.value for c in self.choices if c.status is Status.SUPPORTED)
 
 
+class Constant(Entity):
+    """A fleet-wide value: the same in every repo, never asked or stored (D22)."""
+
+    rules: ClassVar[tuple[Rule, ...]] = (
+        rule("is rendered as a `when: false` question of its layer"),
+        rule("a pinned version names its Renovate datasource"),
+    )
+    refs: ClassVar[dict[str, str]] = {"layer": "*layers"}
+
+    layer: Id
+    key: str
+    value: str | int | tuple[str, ...]
+    renovate: str | None = None
+    """The Renovate annotation that keeps it current, e.g. "datasource=github-tags depName=..."."""
+
+
 class StackChoice(BaseModel):
     """What a repo selects in one stack."""
 

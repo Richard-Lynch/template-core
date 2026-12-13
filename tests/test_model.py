@@ -13,14 +13,22 @@ from pydantic import ValidationError
 
 from tools.model.__main__ import OUT, types
 from tools.model.abstract import Entity, Ownership, Status, owned, rules_of
-from tools.model.answers import V2_KEYS, V3_DEFAULTS, Answers, from_answers, to_answers, upgrade_v2
+from tools.model.answers import (
+    V2_KEYS,
+    V3_DEFAULTS,
+    Answers,
+    from_answers,
+    to_answers,
+    upgrade_v2,
+)
 from tools.model.data import build
 from tools.model.model import TemplateModel
-from tools.model.resolve import Manifest, resolve
+from tools.model.resolve import Manifest, Reach, resolve
 from tools.model.selection import Selection, StackChoice
 
 MODEL = build()
 ROOT = Path(__file__).resolve().parents[1]
+NAMED = {"project_name": "xy"}
 
 
 def profile(pid: str) -> Selection:
@@ -29,6 +37,10 @@ def profile(pid: str) -> Selection:
 
 def manifest(pid: str) -> Manifest:
     return resolve(MODEL, profile(pid))
+
+
+def problems(**stacks: StackChoice) -> tuple[str, ...]:
+    return resolve(MODEL, Selection(parameters=NAMED, stacks=stacks)).problems
 
 
 def replaced(collection: str, eid: str, **update: object) -> TemplateModel:
@@ -48,7 +60,7 @@ def test_the_model_is_whole() -> None:
     assert {s.id for s in MODEL.stacks} >= {"python", "web"}
 
 
-def test_every_supported_setup_resolves_without_problems() -> None:
+def test_every_setup_resolves_without_problems() -> None:
     for p in MODEL.profiles:
         m = resolve(MODEL, p.selection)
         assert m.problems == (), (p.id, m.problems)
@@ -63,30 +75,53 @@ def test_a_setup_resolves_to_its_layers_ports_and_runtime() -> None:
         "python.cap.rest",
         "python.cap.mcp",
         "python.cap.cli",
-        "web.cap.web-app",
+        "web.cap.web-app",  # web.app always offers it
     }
     assert set(m.workloads) == {"python.api", "web.static"}  # api runs: rest and mcp offered
-    assert "python/contracts/openapi.json" in {p.path for p in m.paths}
-    assert "web/src/api/" in {p.path for p in m.paths}  # web's rest binding, generated
+    assert m.gates == ("core.gate", "python.gate", "web.gate")
+    paths = {p.path for p in m.paths}
+    assert "python/contracts/openapi.json" in paths
+    assert "web/src/api/" in paths  # web's rest binding, generated
+    assert "python/src/full_stack_db/main.py" in paths  # <package> is the package name
+
+
+def test_no_placeholder_is_left_in_any_manifest() -> None:
+    for p in MODEL.profiles:
+        bad = [e.path for e in resolve(MODEL, p.selection).paths if "<" in e.path or ">" in e.path]
+        assert bad == [], (p.id, bad)
+
+
+def test_backend_parts_come_once_into_the_stack_that_uses_them() -> None:
+    assert {(p.path, p.owner) for p in manifest("spa").paths if "contracts" in p.path} == {
+        ("web/contracts/external/", "rest-external"),
+    }
+    library = {p.path.replace("src/library/", "src/api_client/") for p in manifest("library").paths}
+    assert {p.path for p in manifest("api-client").paths} - library == {
+        "python/src/api_client/clients/",  # the generated binding's
+        "python/contracts/external/",  # the backend's
+    }
 
 
 def test_frontends_are_derived_from_audience_and_the_stacks_that_use_a_capability() -> None:
+    person, agent, program = ("person",), ("agent",), ("program",)
     assert manifest("full-stack-db").frontends == {
-        "python.cap.rest": ("program", "web.prov.rest"),
-        "python.cap.mcp": ("agent",),
-        "python.cap.cli": ("person",),
-        "web.cap.web-app": ("person",),
+        "python.cap.rest": Reach.model_validate(
+            {"audience": program, "providers": ("web.prov.rest",)}
+        ),
+        "python.cap.mcp": Reach.model_validate({"audience": agent, "providers": ()}),
+        "python.cap.cli": Reach.model_validate({"audience": person, "providers": ()}),
+        "web.cap.web-app": Reach.model_validate({"audience": person, "providers": ()}),
     }
-    # web on another party's API: nothing in the repo reaches python's mcp but agents
-    assert manifest("ui-on-vendor-plus-mcp").frontends["python.cap.mcp"] == ("agent",)
     # web uses another party's API while python offers rest: web is not python's frontend
     # (the declared variant of Q7 lists it here)
-    web = StackChoice(kind="web.app", offers=("web-app",), uses={"rest": "rest-external"})
-    elsewhere = Selection(
-        parameters={"project_name": "xy"},
-        stacks={"python": StackChoice(kind="python.app", offers=("rest",)), "web": web},
+    sel = Selection(
+        parameters=NAMED,
+        stacks={
+            "python": StackChoice(kind="python.app", offers=("rest",)),
+            "web": StackChoice(kind="web.app", uses={"rest": "rest-external"}),
+        },
     )
-    assert resolve(MODEL, elsewhere).frontends["python.cap.rest"] == ("program",)
+    assert resolve(MODEL, sel).frontends["python.cap.rest"].providers == ()
 
 
 def test_a_library_offers_its_package_and_gets_its_real_files() -> None:
@@ -97,55 +132,88 @@ def test_a_library_offers_its_package_and_gets_its_real_files() -> None:
     assert paths["python/pyproject.toml"] == (Ownership.OWNED, "python")
     assert paths["python/CHANGELOG.md"] == (Ownership.SEEDED, "python.library")
     assert paths[".github/workflows/release.yml"] == (Ownership.OWNED, "python.release-library")
-    assert paths[".github/rulesets/ci-python.json"] == (Ownership.OWNED, "python.gate")
+    assert paths[".github/rulesets/main.json"] == (Ownership.OWNED, "core.gate")
+    assert ".github/rulesets/ci-python.json" not in paths  # one required check per repo
     assert "python/Dockerfile" not in paths  # an app's, not a library's
-    assert ".claude/skills/template-module/SKILL.md" not in paths  # no modules in a library
+
+
+def test_skills_lifecycles_and_verbs_agree_with_their_files() -> None:
+    for pid, modular in (("library", False), ("bare", False), ("rest-app", True)):
+        m = manifest(pid)
+        paths = {p.path for p in m.paths}
+        assert ("template-module" in m.skills) is modular, pid
+        assert (".claude/skills/template-module/SKILL.md" in paths) is modular, pid
+        assert ("core.add-module" in m.lifecycles) is modular, pid
+        assert ("module" in m.verbs) is modular, pid
+        for skill in m.skills:
+            assert f".claude/skills/{skill}/SKILL.md" in paths, (pid, skill)
 
 
 def test_the_data_area_has_one_owner() -> None:
-    paths = {p.path: p.owner for p in manifest("data-service").paths}
+    paths = {p.path: p.owner for p in manifest("data-app").paths}
     assert paths["data/PURPOSE.md"] == "core"
     assert "data/" not in paths
 
 
 def test_a_part_rendered_only_with_another_owner() -> None:
-    hello = "python/src/<package>/migrations/versions/hello_0001_echoes.py"
-    assert hello in {p.path for p in manifest("crud-service").paths}
-    assert hello not in {p.path for p in manifest("rest-service").paths}
+    hello = "python/src/crud_app/migrations/versions/hello_0001_echoes.py"
+    assert hello in {p.path for p in manifest("crud-app").paths}
+    assert hello not in {p.path for p in manifest("rest-app").paths}
 
 
 def test_a_generated_binding_brings_its_generators_parts_and_its_contracts_stand_in() -> None:
     m = manifest("storage-app")
-    paths = {p.path: p.owner for p in m.paths}
-    assert paths["python/storage.mk"] == "python.prov.storage"
+    assert {p.path: p.owner for p in m.paths}["python/storage.mk"] == "python.prov.storage"
     assert "core.minio" in m.dev_services
-    client = manifest("api-client")
-    owners = {p.path: p.owner for p in client.paths}
-    assert owners["python/src/<package>/clients/"] == "python.prov.rest"
-    assert owners["python/contracts/external/"] == "rest-external"
 
 
 def test_a_switchable_workload_can_be_turned_off() -> None:
-    assert "python.worker" in manifest("jobs-service").workloads
+    assert "python.worker" in manifest("jobs-app").workloads
     assert "python.worker" not in manifest("enqueue-only").workloads
     assert "python.worker-dev" not in manifest("enqueue-only").dev_services
 
 
-def test_choices_the_model_refuses_are_problems() -> None:
-    def problems(sel: Selection) -> tuple[str, ...]:
-        return resolve(
-            MODEL, sel.model_copy(update={"parameters": {"project_name": "xy"}})
-        ).problems
-
-    own_api = Selection(stacks={"web": StackChoice(kind="web.app", uses={"rest": "rest-own"})})
-    assert problems(own_api) == ("web: rest uses python's rest, not selected",)
-    no_api = Selection(stacks={"python": StackChoice(kind="python.app", off=("python.api",))})
-    assert problems(no_api) == ("python: python.api can't be turned off",)
-    alone = {"schedule": "schedule-queue"}
-    schedule = Selection(stacks={"python": StackChoice(kind="python.app", uses=alone)})
-    assert problems(schedule) == ("python: schedule on schedule-queue needs queue too",)
-    lib = Selection(stacks={"python": StackChoice(kind="python.library", offers=("rest",))})
-    assert problems(lib) == ("python: offering rest isn't allowed for python.library",)
+def test_selections_the_model_refuses_are_problems_never_exceptions() -> None:
+    app, web = "python.app", "web.app"
+    jobs = {"sql": "postgres-service", "queue": "queue-postgres"}
+    assert problems(web=StackChoice(kind=web, uses={"rest": "rest-own"})) == (
+        "web: rest uses python's rest, not selected",
+    )
+    assert problems(python=StackChoice(kind=app, off=("python.api",))) == (
+        "python: python.api isn't a switchable workload of python",
+    )
+    assert problems(python=StackChoice(kind=app, off=("python.worker",))) == (
+        "python: python.worker is off, but nothing it hosts is selected",
+    )
+    assert problems(web=StackChoice(kind=web, off=("python.worker",))) == (
+        "web: python.worker isn't a switchable workload of web",
+    )
+    assert problems(python=StackChoice(kind=app, uses={"queue": "queue-postgres"})) == (
+        "python: queue on queue-postgres needs sql too",  # the migration runner
+    )
+    assert problems(
+        python=StackChoice(kind=app, uses={"sql": "postgres-service", "schedule": "schedule-queue"})
+    ) == ("python: schedule on schedule-queue needs queue too",)
+    assert problems(python=StackChoice(kind=app, uses={**jobs, "schedule": "schedule-queue"})) == ()
+    assert problems(python=StackChoice(kind="python.library", offers=("rest",))) == (
+        "python: offering rest isn't allowed for python.library",
+    )
+    assert problems(python=StackChoice(kind="python.library", offers=("package",))) == (
+        "python: library always offers package; don't list it",
+    )
+    assert problems(python=StackChoice(kind="python.library", example=False)) == (
+        "python: library has no example to turn off",
+    )
+    assert problems(web=StackChoice(kind="python.app")) == (
+        "web: python.app is not one of its kinds",
+    )
+    assert problems(web=StackChoice(kind=web, uses={"rest": "nope"})) == (
+        "web: rest can't use backend nope",
+    )
+    assert problems(nope=StackChoice(kind=web)) == ("unknown stack nope",)
+    assert problems(**{"web-next": StackChoice(kind=web)})[0].startswith(
+        "stack web-next is refused"
+    )
 
 
 def test_parameters_are_checked() -> None:
@@ -172,22 +240,37 @@ def test_planned_stacks_declare_only_their_intended_ports() -> None:
     assert [d.value for d in mcp.directions] == ["offer"]
 
 
-def test_a_supported_provider_needs_a_binding_or_a_generator() -> None:
-    with pytest.raises(ValidationError, match=r"no binding, and queue has no Python generator"):
-        replaced("providers", "python.prov.queue", binding=None)
-    with pytest.raises(ValidationError, match=r"python\.cap\.rest: supported with no binding"):
-        replaced("capabilities", "python.cap.rest", binding=None)
-
-
-def test_ids_are_unique_in_the_whole_model() -> None:
-    with pytest.raises(ValidationError, match=r"id python is used more than once: stacks, gates"):
-        replaced("gates", "python.gate", id="python")
-
-
-def test_two_owners_cannot_claim_one_path() -> None:
-    clash = (owned("python/pyproject.toml"),)
-    with pytest.raises(ValidationError, match=r"python/pyproject\.toml is claimed by python, web"):
-        replaced("stacks", "web", parts=clash)
+@pytest.mark.parametrize(
+    ("collection", "eid", "update", "message"),
+    [
+        ("providers", "python.prov.queue", {"binding": None}, "queue has no Python generator"),
+        ("capabilities", "python.cap.rest", {"binding": None}, "supported with no binding"),
+        ("gates", "python.gate", {"id": "python"}, "id python is used more than once"),
+        ("interfaces", "sql", {"id": "db"}, "id db is used more than once: interfaces, services"),
+        ("stacks", "web", {"parts": (owned("python/pyproject.toml"),)}, "is claimed by"),
+        ("capabilities", "python.cap.mcp", {"interface": "rest"}, "port python/Capability/rest"),
+        ("package_kinds", "python.tool", {"name": "library"}, "kind name python/library"),
+        ("backends", "rest-external", {"choice": "own"}, "backend choice rest/own"),
+        ("backends", "rest-own", {"capability": "python.cap.mcp"}, "doesn't speak rest"),
+        ("backends", "postgres-service", {"service": None}, "a service backend names service"),
+        ("providers", "python.prov.email", {"status": Status.SUPPORTED, "binding": "x"}, "email"),
+        ("verbs", "python-build-image", {"owner": "web.image"}, "owns 0 build verbs"),
+        ("verbs", "python-build-image", {"owner": "python.gate"}, r"is not in \*selectors"),
+        ("gates", "python.gate", {"check": "gate"}, "only it, holds the repo's one required"),
+        ("workloads", "python.worker", {"hosts": ("web.cap.web-app",)}, "another stack's"),
+        (
+            "stacks",
+            "web",
+            {"parts": (owned("python/src/<package>/modules/common/x.py"),)},
+            "doesn't exclude it",
+        ),
+    ],
+)
+def test_the_model_refuses_what_isnt_whole(
+    collection: str, eid: str, update: dict[str, object], message: str
+) -> None:
+    with pytest.raises(ValidationError, match=message):
+        replaced(collection, eid, **update)
 
 
 def test_every_type_has_rules_and_planned_members_are_marked() -> None:
@@ -197,19 +280,35 @@ def test_every_type_has_rules_and_planned_members_are_marked() -> None:
     assert len(rules_of(Entity)) == 2
 
 
+def test_fleet_constants_match_the_copier_files() -> None:
+    files = [ROOT / "template/copier.core.yml", *ROOT.glob("template/*/copier.*.yml")]
+    hidden = {
+        key: q["default"]
+        for f in files
+        for key, q in (yaml.safe_load(f.read_text()) or {}).items()
+        if isinstance(q, dict) and q.get("when") is False and key != "reseed"
+    }
+    model = {c.key: c for c in MODEL.constants}
+    assert set(model) == set(hidden)
+    for key, c in model.items():
+        if c.renovate is None:  # Renovate bumps a pin in the copier file until it is generated
+            value = list(c.value) if isinstance(c.value, tuple) else c.value
+            assert value == hidden[key], key
+
+
 # Answers <-> Selection (Q8): each row both ways.
 ANSWERS: list[tuple[Selection, Answers]] = [
     (
-        Selection(parameters={"project_name": "a"}),
-        {"project_name": "a", "stacks": [], "services": []},
+        Selection(parameters={"project_name": "ab"}),
+        {"project_name": "ab", "stacks": [], "services": []},
     ),
     (
         Selection(
-            parameters={"project_name": "a", "package_name": "a_b", "python_version": "3.13"},
+            parameters={"project_name": "ab", "package_name": "a_b", "python_version": "3.13"},
             stacks={"python": StackChoice(kind="python.app", offers=("rest",))},
         ),
         {
-            "project_name": "a",
+            "project_name": "ab",
             "stacks": ["python"],
             "python_kind": "app",
             "package_name": "a_b",
@@ -222,20 +321,22 @@ ANSWERS: list[tuple[Selection, Answers]] = [
     ),
     (
         Selection(
+            parameters=NAMED,
             stacks={
                 "python": StackChoice(
                     kind="python.app",
-                    uses={"db": "postgres-service", "queue": "queue-postgres"},
+                    uses={"sql": "postgres-service", "queue": "queue-postgres"},
                     off=("python.worker",),
                     example=False,
                 )
             },
         ),
         {
+            "project_name": "xy",
             "stacks": ["python"],
             "python_kind": "app",
             "python_offers": [],
-            "python_uses": ["db", "queue"],
+            "python_uses": ["sql", "queue"],
             "python_worker": False,
             "python_example": False,
             "services": [],
@@ -243,10 +344,12 @@ ANSWERS: list[tuple[Selection, Answers]] = [
     ),
     (
         Selection(
+            parameters=NAMED,
             stacks={"python": StackChoice(kind="python.library", offers=("docs-site",))},
             services=("db",),
         ),
         {
+            "project_name": "xy",
             "stacks": ["python"],
             "python_kind": "library",
             "python_offers": ["docs-site"],
@@ -256,33 +359,63 @@ ANSWERS: list[tuple[Selection, Answers]] = [
     ),
     (
         Selection(
-            stacks={
-                "web": StackChoice(
-                    kind="web.app", offers=("web-app",), uses={"rest": "rest-external"}
-                )
-            }
+            parameters={**NAMED, "web_serving": "ssr"},
+            stacks={"web": StackChoice(kind="web.app", uses={"rest": "rest-external"})},
         ),
         {
+            "project_name": "xy",
             "stacks": ["web"],
+            "web_serving": "ssr",  # given, so kept, though deferred
             "web_uses": ["rest"],
             "web_rest_backend": "external",
             "web_example": True,
             "services": [],
         },
     ),
+    (
+        Selection(parameters=NAMED, stacks={"ios": StackChoice(kind="ios.app")}),
+        {"project_name": "xy", "stacks": ["ios"], "services": []},  # planned, inferred
+    ),
 ]
 
 
 @pytest.mark.parametrize(("selection", "answers"), ANSWERS)
 def test_answers_map_to_a_selection_and_back(selection: Selection, answers: Answers) -> None:
-    assert to_answers(MODEL, selection) == answers
-    assert from_answers(MODEL, answers) == selection
+    assert to_answers(MODEL, selection) == (answers, [])
+    assert from_answers(MODEL, answers) == (selection, [])
 
 
-def test_every_supported_setup_round_trips_through_its_answers() -> None:
+def test_every_setup_round_trips_through_its_answers() -> None:
     for p in MODEL.profiles:
-        if p.status is Status.SUPPORTED:
-            assert from_answers(MODEL, to_answers(MODEL, p.selection)) == p.selection, p.id
+        answers, found = to_answers(MODEL, p.selection)
+        assert found == [], p.id
+        assert from_answers(MODEL, answers) == (p.selection, []), p.id
+
+
+@pytest.mark.parametrize(
+    ("answers", "problem"),
+    [
+        ({**NAMED, "stacks": ["python"], "python_kind": "wheel"}, "python_kind: 'wheel' is not"),
+        (
+            {**NAMED, "stacks": ["web"], "web_uses": ["rest"], "web_rest_backend": "vendor"},
+            "web_rest_backend: 'vendor' is not a backend",
+        ),
+        ({**NAMED, "stacks": [], "python_offer": []}, "unknown answer key python_offer"),
+        ({**NAMED, "stacks": ["nope"]}, "stacks: unknown stack nope"),
+        ({**NAMED, "stacks": "python"}, "stacks: 'python' is not a list"),
+        (
+            {**NAMED, "stacks": ["python"], "python_kind": "library", "python_example": False},
+            "library has no example",
+        ),
+        (
+            {**NAMED, "stacks": ["web"], "web_uses": [], "web_rest_backend": "own"},
+            "web_rest_backend: 'own' doesn't read back",
+        ),
+    ],
+)
+def test_a_bad_answers_file_is_reported_never_raised(answers: Answers, problem: str) -> None:
+    _, found = from_answers(MODEL, answers)
+    assert any(problem in f for f in found), found
 
 
 V2: list[tuple[Answers, Answers]] = [
@@ -308,16 +441,17 @@ V2: list[tuple[Answers, Answers]] = [
             "package_name": "deck",
             "python_version": "3.14",
             "python_offers": ["rest", "mcp"],
-            "python_uses": ["db", "queue", "datasets"],
+            "python_uses": ["sql", "queue", "datasets"],
             "python_worker": True,
             "python_example": False,
-            "web_uses": [],
+            "web_uses": ["rest"],  # a v2 web app calls python's API
+            "web_rest_backend": "own",
             "web_example": True,
             "services": [],
         },
     ),
     # copier drops `db` from the stored `stacks` (no longer a choice); it moves through the raw
-    # `_external_data.old.stacks`: to `services` beside a library, to `python_uses` for an app
+    # `_external_data.old.stacks`: to `python_uses` for an app, to `services` beside a library
     (
         {"project_name": "svc", "stacks": ["python", "db"], "kind": "app", "interfaces": ["rest"]},
         {
@@ -325,7 +459,7 @@ V2: list[tuple[Answers, Answers]] = [
             "stacks": ["python"],
             "python_kind": "app",
             "python_offers": ["rest"],
-            "python_uses": ["db"],
+            "python_uses": ["sql"],
             "python_example": True,
             "services": [],
         },
@@ -346,30 +480,34 @@ V2: list[tuple[Answers, Answers]] = [
 
 @pytest.mark.parametrize(("v2", "v3"), V2)
 def test_v2_answers_upgrade_to_v3(v2: Answers, v3: Answers) -> None:
-    assert upgrade_v2(MODEL, v2) == v3
+    assert upgrade_v2(MODEL, v2) == (v3, [])
+
+
+def _render(expr: str, old: Answers | None) -> object:
+    env = jinja2.Environment(autoescape=False)  # ruff: ignore[jinja2-autoescape-false] YAML, not HTML
+    return yaml.safe_load(env.from_string(expr).render(_external_data={"old": old} if old else {}))
 
 
 @pytest.mark.parametrize(("v2", "v3"), V2)
 def test_the_copier_defaults_compute_the_same_upgrade(v2: Answers, v3: Answers) -> None:
-    """Each new key's default, rendered over the old answers as copier does, matches upgrade_v2."""
-    env = jinja2.Environment(autoescape=False)  # ruff: ignore[jinja2-autoescape-false] YAML, not HTML
+    """Each new key's default, rendered over the old answers as copier does, matches upgrade_v2.
+
+    A key the upgrade doesn't write isn't asked (its `when` is false), so its default is moot.
+    """
     for key, expr in V3_DEFAULTS.items():
-        rendered = yaml.safe_load(env.from_string(expr).render(_external_data={"old": v2}))
-        assert rendered == v3.get(key, False if key == "python_worker" else []), key
+        if key in v3:
+            assert _render(expr, v2) == v3[key], key
 
 
 def test_the_copier_defaults_on_a_fresh_copy_are_v3s_own() -> None:
-    env = jinja2.Environment(autoescape=False)  # ruff: ignore[jinja2-autoescape-false] YAML, not HTML
-    fresh = {
-        k: yaml.safe_load(env.from_string(e).render(_external_data={}))
-        for k, e in V3_DEFAULTS.items()
-    }
-    assert fresh == {
+    assert {k: _render(e, None) for k, e in V3_DEFAULTS.items()} == {
         "stacks": ["python"],
         "python_kind": "app",
         "python_offers": ["rest", "mcp"],
         "python_uses": [],
         "python_worker": False,
+        "web_uses": [],
+        "web_rest_backend": "own",
         "services": [],
     }
 
@@ -387,11 +525,16 @@ def test_the_upgrade_table_covers_every_v2_question() -> None:
 
 def test_the_export_is_current() -> None:
     """`make model` writes these; a change to the model without re-exporting fails here."""
-    committed = json.loads(Path(OUT / "model.json").read_text())
-    assert committed == MODEL.model_dump(mode="json"), "run `make model`"
+
+    def read(name: str) -> object:
+        return json.loads((OUT / name).read_text())
+
+    assert read("model.json") == MODEL.model_dump(mode="json"), "run `make model`"
+    assert read("model.schema.json") == TemplateModel.model_json_schema(), "run `make model`"
+    assert read("types.json") == json.loads(json.dumps(types())), "run `make model`"
     assert {f.stem for f in (OUT / "manifests").glob("*.json")} == {p.id for p in MODEL.profiles}
     for p in MODEL.profiles:
-        written = json.loads((OUT / "manifests" / f"{p.id}.json").read_text())
+        written = read(f"manifests/{p.id}.json")
         assert written == resolve(MODEL, p.selection).model_dump(mode="json"), "run `make model`"
 
 

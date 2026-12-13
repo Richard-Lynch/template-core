@@ -7,7 +7,7 @@ artifact and its build verb.
 from tools.model.abstract import Status
 from tools.model.kinds import PackageKind
 from tools.model.layers import Stack
-from tools.model.operations import Verb, VerbClass
+from tools.model.operations import Verb, VerbClass, VerbRole
 from tools.model.ports import Capability, Provider
 from tools.model.runtime import Artifact
 
@@ -27,7 +27,9 @@ def _stack(sid: str, title: str, language: str, summary: str, issue: int | None)
     )
 
 
-def _kind(stack: str, name: str, summary: str, release: str) -> PackageKind:
+def _kind(
+    stack: str, name: str, summary: str, release: str, offers: tuple[str, ...] = ()
+) -> PackageKind:
     return PackageKind(
         id=f"{stack}.{name}",
         title=name,
@@ -36,6 +38,7 @@ def _kind(stack: str, name: str, summary: str, release: str) -> PackageKind:
         name=name,
         artifacts=(f"{stack}.build",),
         release=release,
+        offers=offers,
         status=PLANNED,
     )
 
@@ -46,7 +49,6 @@ def _artifact(stack: str, summary: str, destination: str) -> Artifact:
         title=f"{stack} build",
         summary=summary,
         stack=stack,
-        build=f"{stack}-build",
         destination=destination,
         status=PLANNED,
     )
@@ -99,8 +101,8 @@ WEB_NEXT = Stack(
 STACKS = (IOS, ANDROID, ANSIBLE, WEB_NEXT)
 
 PACKAGE_KINDS = (
-    _kind("ios", "app", "A native iOS app.", "TestFlight / App Store"),
-    _kind("android", "app", "A native Android app.", "Play Store"),
+    _kind("ios", "app", "A native iOS app.", "TestFlight / App Store", ("ios-app",)),
+    _kind("android", "app", "A native Android app.", "Play Store", ("android-app",)),
     _kind("ansible", "roles", "A collection of roles.", "git tag"),
 )
 
@@ -118,8 +120,9 @@ VERBS = tuple(
         id=f"{s}-build",
         title=f"{s}-build",
         summary=f"Build the {s} artifact (planned).",
-        owner=s,
+        owner=f"{s}.build",
         cls=VerbClass.LAYER,
+        role=VerbRole.BUILD,
         status=PLANNED,
     )
     for s in ("ios", "android", "ansible")

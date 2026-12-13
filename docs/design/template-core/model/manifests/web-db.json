@@ -21,9 +21,12 @@
   "providers": [],
   "backends": [],
   "frontends": {
-    "web.cap.web-app": [
-      "person"
-    ]
+    "web.cap.web-app": {
+      "audience": [
+        "person"
+      ],
+      "providers": []
+    }
   },
   "workloads": [
     "web.static"
@@ -224,16 +227,10 @@
       "purpose": "settings, environments, Pages"
     },
     {
-      "path": ".github/rulesets/ci-web.json",
-      "ownership": "owned",
-      "owner": "web.gate",
-      "purpose": "requires the gate check"
-    },
-    {
       "path": ".github/rulesets/main.json",
       "ownership": "owned",
       "owner": "core.gate",
-      "purpose": "requires the core's gate check"
+      "purpose": "requires `gate`, and nothing else"
     },
     {
       "path": ".github/rulesets/tags.json",
@@ -245,19 +242,13 @@
       "path": ".github/workflows/core.yml",
       "ownership": "owned",
       "owner": "core.gate",
-      "purpose": "the gate's caller"
+      "purpose": "the repo's one CI workflow: a job per selected gate, and `gate`, which needs them"
     },
     {
       "path": ".github/workflows/drift.yml",
       "ownership": "owned",
       "owner": "core.take-release",
       "purpose": "opens an issue when a newer template is out"
-    },
-    {
-      "path": ".github/workflows/web.yml",
-      "ownership": "owned",
-      "owner": "web.gate",
-      "purpose": "the gate's caller"
     },
     {
       "path": ".gitignore",

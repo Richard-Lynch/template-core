@@ -1,6 +1,6 @@
 {
   "answers": {
-    "project_name": "ios-app",
+    "project_name": "ios-client",
     "stacks": [
       "ios"
     ],
@@ -16,9 +16,12 @@
   "providers": [],
   "backends": [],
   "frontends": {
-    "ios.cap.ios-app": [
-      "person"
-    ]
+    "ios.cap.ios-app": {
+      "audience": [
+        "person"
+      ],
+      "providers": []
+    }
   },
   "workloads": [],
   "artifacts": [
@@ -35,8 +38,6 @@
     "core.add-stack",
     "core.remove-stack",
     "core.take-release",
-    "core.add-module",
-    "core.remove-module",
     "core.clean-checkout",
     "core.keep-docs-valid",
     "core.report-friction",
@@ -47,7 +48,6 @@
   "skills": [
     "template-stack",
     "template-update",
-    "template-module",
     "template-clean",
     "template-docs",
     "template-friction"
@@ -68,8 +68,6 @@
     "template-why",
     "add-stack",
     "remove-stack",
-    "module",
-    "module-remove",
     "bootstrap",
     "up",
     "down",
@@ -184,7 +182,7 @@
       "path": ".github/rulesets/main.json",
       "ownership": "owned",
       "owner": "core.gate",
-      "purpose": "requires the core's gate check"
+      "purpose": "requires `gate`, and nothing else"
     },
     {
       "path": ".github/rulesets/tags.json",
@@ -196,7 +194,7 @@
       "path": ".github/workflows/core.yml",
       "ownership": "owned",
       "owner": "core.gate",
-      "purpose": "the gate's caller"
+      "purpose": "the repo's one CI workflow: a job per selected gate, and `gate`, which needs them"
     },
     {
       "path": ".github/workflows/drift.yml",
@@ -351,8 +349,9 @@
   ],
   "problems": [],
   "notes": [
-    "stack ios: planned",
-    "ios kind app: planned",
-    "ios offers ios-app: planned"
+    "ios is planned",
+    "ios.app is planned",
+    "ios.cap.ios-app is planned",
+    "ios.build is planned"
   ]
 }

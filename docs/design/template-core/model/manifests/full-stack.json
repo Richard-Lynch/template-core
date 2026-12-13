@@ -34,13 +34,20 @@
     "rest-own"
   ],
   "frontends": {
-    "python.cap.rest": [
-      "program",
-      "web.prov.rest"
-    ],
-    "web.cap.web-app": [
-      "person"
-    ]
+    "python.cap.rest": {
+      "audience": [
+        "program"
+      ],
+      "providers": [
+        "web.prov.rest"
+      ]
+    },
+    "web.cap.web-app": {
+      "audience": [
+        "person"
+      ],
+      "providers": []
+    }
   },
   "workloads": [
     "python.api",
@@ -267,22 +274,10 @@
       "purpose": "settings, environments, Pages"
     },
     {
-      "path": ".github/rulesets/ci-python.json",
-      "ownership": "owned",
-      "owner": "python.gate",
-      "purpose": "requires the gate check"
-    },
-    {
-      "path": ".github/rulesets/ci-web.json",
-      "ownership": "owned",
-      "owner": "web.gate",
-      "purpose": "requires the gate check"
-    },
-    {
       "path": ".github/rulesets/main.json",
       "ownership": "owned",
       "owner": "core.gate",
-      "purpose": "requires the core's gate check"
+      "purpose": "requires `gate`, and nothing else"
     },
     {
       "path": ".github/rulesets/tags.json",
@@ -294,25 +289,13 @@
       "path": ".github/workflows/core.yml",
       "ownership": "owned",
       "owner": "core.gate",
-      "purpose": "the gate's caller"
+      "purpose": "the repo's one CI workflow: a job per selected gate, and `gate`, which needs them"
     },
     {
       "path": ".github/workflows/drift.yml",
       "ownership": "owned",
       "owner": "core.take-release",
       "purpose": "opens an issue when a newer template is out"
-    },
-    {
-      "path": ".github/workflows/python.yml",
-      "ownership": "owned",
-      "owner": "python.gate",
-      "purpose": "the gate's caller"
-    },
-    {
-      "path": ".github/workflows/web.yml",
-      "ownership": "owned",
-      "owner": "web.gate",
-      "purpose": "the gate's caller"
     },
     {
       "path": ".gitignore",
@@ -462,7 +445,7 @@
       "path": "python/.importlinter",
       "ownership": "owned",
       "owner": "python.app",
-      "purpose": "the module layer contracts"
+      "purpose": "the module ring contracts"
     },
     {
       "path": "python/.pre-commit-config.yaml",
@@ -579,67 +562,67 @@
       "purpose": ""
     },
     {
-      "path": "python/src/<package>/__init__.py",
+      "path": "python/src/full_stack/__init__.py",
       "ownership": "seeded",
       "owner": "python",
       "purpose": ""
     },
     {
-      "path": "python/src/<package>/main.py",
+      "path": "python/src/full_stack/main.py",
       "ownership": "seeded",
       "owner": "python.app",
       "purpose": "the app: settings, logging, modules"
     },
     {
-      "path": "python/src/<package>/module.py",
+      "path": "python/src/full_stack/module.py",
       "ownership": "owned",
       "owner": "python.app",
       "purpose": "the Module base class"
     },
     {
-      "path": "python/src/<package>/modules/__init__.py",
+      "path": "python/src/full_stack/modules/__init__.py",
       "ownership": "seeded",
       "owner": "python.app",
       "purpose": ""
     },
     {
-      "path": "python/src/<package>/modules/common/",
+      "path": "python/src/full_stack/modules/common/",
       "ownership": "seeded",
       "owner": "python.app",
       "purpose": "shared ports and adapters"
     },
     {
-      "path": "python/src/<package>/modules/hello/",
+      "path": "python/src/full_stack/modules/hello/",
       "ownership": "example",
       "owner": "python.hello",
       "purpose": "domain, ports, application, adapters, MODULE.md"
     },
     {
-      "path": "python/src/<package>/observability.py",
+      "path": "python/src/full_stack/observability.py",
       "ownership": "owned",
       "owner": "python.app",
       "purpose": ""
     },
     {
-      "path": "python/src/<package>/outbound/",
+      "path": "python/src/full_stack/outbound/",
       "ownership": "owned",
       "owner": "python.app",
       "purpose": "shared HTTP client and errors"
     },
     {
-      "path": "python/src/<package>/py.typed",
+      "path": "python/src/full_stack/py.typed",
       "ownership": "owned",
       "owner": "python",
       "purpose": ""
     },
     {
-      "path": "python/src/<package>/registry.py",
+      "path": "python/src/full_stack/registry.py",
       "ownership": "seeded",
       "owner": "python.app",
       "purpose": "the module registry"
     },
     {
-      "path": "python/src/<package>/settings.py",
+      "path": "python/src/full_stack/settings.py",
       "ownership": "seeded",
       "owner": "python.app",
       "purpose": ""

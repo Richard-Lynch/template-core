@@ -16,7 +16,7 @@ class Capability(Port):
     """An interface a stack can offer: an inbound port the app code implements."""
 
     rules: ClassVar[tuple[Rule, ...]] = (
-        rule("is hosted by a workload, or is the image's entrypoint"),
+        rule("is hosted by a workload when its interface is served over a network (api)"),
         rule("commits its contract under `<s>/contracts/` when the interface has one"),
         rule("has a smoke probe"),
     )
@@ -31,6 +31,7 @@ class Provider(Port):
 
     rules: ClassVar[tuple[Rule, ...]] = (
         rule("its binding is hand-declared, or generated for its stack's language"),
+        rule("supported: its interface is supported, and it has a supported backend"),
         rule("lists the backends it can use; choosing among supported ones is an answer"),
         rule("has a fake for tests: its own, or its contract's"),
         rule("declares what it owns in its backend (e.g. table namespaces and the runner)"),
@@ -51,7 +52,9 @@ class Provider(Port):
     """The `make module` option that gives a module an adapter over it, e.g. "DB=1"."""
 
 
-class BackendKind(StrEnum):
+class BackendSource(StrEnum):
+    """Where a backend runs, relative to the repo."""
+
     SERVICE = "service"
     """A service layer's container in the checkout (and its prod equivalent)."""
     VENDOR = "vendor"
@@ -68,9 +71,10 @@ class Backend(Entity):
     """What a provider talks to."""
 
     rules: ClassVar[tuple[Rule, ...]] = (
-        rule("service backends name the service layer they require"),
-        rule("vendor backends' contracts declare env vars, a fake and a dev stand-in"),
-        rule("stack backends name the capability they use"),
+        rule("service backends name their service layer, stack backends the capability"),
+        rule("a stack backend's capability speaks its interface"),
+        rule("supported vendor and external backends' interfaces have a contract"),
+        rule("supported: what it names is supported"),
     )
     refs: ClassVar[dict[str, str]] = {
         "interface": "interfaces",
@@ -80,9 +84,9 @@ class Backend(Entity):
     }
 
     interface: Id
-    kind: BackendKind
+    source: BackendSource
     choice: str
-    """Its value in `<s>_<interface>_backend`, asked only where there is a real choice."""
+    """Its value in `<s>_<interface>_backend`; unique among its interface's backends."""
     service: Id | None = None
     capability: Id | None = None
     requires: tuple[Id, ...] = ()

@@ -12,7 +12,7 @@
       "cli"
     ],
     "python_uses": [
-      "db",
+      "sql",
       "datasets"
     ],
     "python_example": true,
@@ -36,7 +36,7 @@
     "web.cap.web-app"
   ],
   "providers": [
-    "python.prov.db",
+    "python.prov.sql",
     "python.prov.datasets",
     "web.prov.rest"
   ],
@@ -46,19 +46,32 @@
     "rest-own"
   ],
   "frontends": {
-    "python.cap.rest": [
-      "program",
-      "web.prov.rest"
-    ],
-    "python.cap.mcp": [
-      "agent"
-    ],
-    "python.cap.cli": [
-      "person"
-    ],
-    "web.cap.web-app": [
-      "person"
-    ]
+    "python.cap.rest": {
+      "audience": [
+        "program"
+      ],
+      "providers": [
+        "web.prov.rest"
+      ]
+    },
+    "python.cap.mcp": {
+      "audience": [
+        "agent"
+      ],
+      "providers": []
+    },
+    "python.cap.cli": {
+      "audience": [
+        "person"
+      ],
+      "providers": []
+    },
+    "web.cap.web-app": {
+      "audience": [
+        "person"
+      ],
+      "providers": []
+    }
   },
   "workloads": [
     "python.api",
@@ -302,22 +315,10 @@
       "purpose": "settings, environments, Pages"
     },
     {
-      "path": ".github/rulesets/ci-python.json",
-      "ownership": "owned",
-      "owner": "python.gate",
-      "purpose": "requires the gate check"
-    },
-    {
-      "path": ".github/rulesets/ci-web.json",
-      "ownership": "owned",
-      "owner": "web.gate",
-      "purpose": "requires the gate check"
-    },
-    {
       "path": ".github/rulesets/main.json",
       "ownership": "owned",
       "owner": "core.gate",
-      "purpose": "requires the core's gate check"
+      "purpose": "requires `gate`, and nothing else"
     },
     {
       "path": ".github/rulesets/tags.json",
@@ -329,25 +330,13 @@
       "path": ".github/workflows/core.yml",
       "ownership": "owned",
       "owner": "core.gate",
-      "purpose": "the gate's caller"
+      "purpose": "the repo's one CI workflow: a job per selected gate, and `gate`, which needs them"
     },
     {
       "path": ".github/workflows/drift.yml",
       "ownership": "owned",
       "owner": "core.take-release",
       "purpose": "opens an issue when a newer template is out"
-    },
-    {
-      "path": ".github/workflows/python.yml",
-      "ownership": "owned",
-      "owner": "python.gate",
-      "purpose": "the gate's caller"
-    },
-    {
-      "path": ".github/workflows/web.yml",
-      "ownership": "owned",
-      "owner": "web.gate",
-      "purpose": "the gate's caller"
     },
     {
       "path": ".gitignore",
@@ -533,7 +522,7 @@
       "path": "python/.importlinter",
       "ownership": "owned",
       "owner": "python.app",
-      "purpose": "the module layer contracts"
+      "purpose": "the module ring contracts"
     },
     {
       "path": "python/.pre-commit-config.yaml",
@@ -574,7 +563,7 @@
     {
       "path": "python/conftest.py",
       "ownership": "owned",
-      "owner": "python.prov.db",
+      "owner": "python.prov.sql",
       "purpose": "the database fixtures"
     },
     {
@@ -592,7 +581,7 @@
     {
       "path": "python/db.mk",
       "ownership": "owned",
-      "owner": "python.prov.db",
+      "owner": "python.prov.sql",
       "purpose": "the binding's targets (v3)"
     },
     {
@@ -668,115 +657,115 @@
       "purpose": ""
     },
     {
-      "path": "python/src/<package>/__init__.py",
+      "path": "python/src/full_stack_db/__init__.py",
       "ownership": "seeded",
       "owner": "python",
       "purpose": ""
     },
     {
-      "path": "python/src/<package>/cli.py",
+      "path": "python/src/full_stack_db/cli.py",
       "ownership": "seeded",
       "owner": "python.cap.cli",
       "purpose": "the command"
     },
     {
-      "path": "python/src/<package>/data.py",
+      "path": "python/src/full_stack_db/data.py",
       "ownership": "seeded",
       "owner": "python.prov.datasets",
       "purpose": ""
     },
     {
-      "path": "python/src/<package>/main.py",
+      "path": "python/src/full_stack_db/main.py",
       "ownership": "seeded",
       "owner": "python.app",
       "purpose": "the app: settings, logging, modules"
     },
     {
-      "path": "python/src/<package>/migrations/env.py",
+      "path": "python/src/full_stack_db/migrations/env.py",
       "ownership": "owned",
-      "owner": "python.prov.db",
+      "owner": "python.prov.sql",
       "purpose": ""
     },
     {
-      "path": "python/src/<package>/migrations/reset.py",
+      "path": "python/src/full_stack_db/migrations/reset.py",
       "ownership": "owned",
-      "owner": "python.prov.db",
+      "owner": "python.prov.sql",
       "purpose": ""
     },
     {
-      "path": "python/src/<package>/migrations/script.py.mako",
+      "path": "python/src/full_stack_db/migrations/script.py.mako",
       "ownership": "owned",
-      "owner": "python.prov.db",
+      "owner": "python.prov.sql",
       "purpose": ""
     },
     {
-      "path": "python/src/<package>/migrations/versions/__init__.py",
+      "path": "python/src/full_stack_db/migrations/versions/__init__.py",
       "ownership": "owned",
-      "owner": "python.prov.db",
+      "owner": "python.prov.sql",
       "purpose": ""
     },
     {
-      "path": "python/src/<package>/migrations/versions/hello_0001_echoes.py",
+      "path": "python/src/full_stack_db/migrations/versions/hello_0001_echoes.py",
       "ownership": "example",
       "owner": "python.hello",
       "purpose": "hello's table"
     },
     {
-      "path": "python/src/<package>/module.py",
+      "path": "python/src/full_stack_db/module.py",
       "ownership": "owned",
       "owner": "python.app",
       "purpose": "the Module base class"
     },
     {
-      "path": "python/src/<package>/modules/__init__.py",
+      "path": "python/src/full_stack_db/modules/__init__.py",
       "ownership": "seeded",
       "owner": "python.app",
       "purpose": ""
     },
     {
-      "path": "python/src/<package>/modules/common/",
+      "path": "python/src/full_stack_db/modules/common/",
       "ownership": "seeded",
       "owner": "python.app",
       "purpose": "shared ports and adapters"
     },
     {
-      "path": "python/src/<package>/modules/common/adapters/db.py",
+      "path": "python/src/full_stack_db/modules/common/adapters/db.py",
       "ownership": "seeded",
-      "owner": "python.prov.db",
+      "owner": "python.prov.sql",
       "purpose": "the shared engine and session"
     },
     {
-      "path": "python/src/<package>/modules/hello/",
+      "path": "python/src/full_stack_db/modules/hello/",
       "ownership": "example",
       "owner": "python.hello",
       "purpose": "domain, ports, application, adapters, MODULE.md"
     },
     {
-      "path": "python/src/<package>/observability.py",
+      "path": "python/src/full_stack_db/observability.py",
       "ownership": "owned",
       "owner": "python.app",
       "purpose": ""
     },
     {
-      "path": "python/src/<package>/outbound/",
+      "path": "python/src/full_stack_db/outbound/",
       "ownership": "owned",
       "owner": "python.app",
       "purpose": "shared HTTP client and errors"
     },
     {
-      "path": "python/src/<package>/py.typed",
+      "path": "python/src/full_stack_db/py.typed",
       "ownership": "owned",
       "owner": "python",
       "purpose": ""
     },
     {
-      "path": "python/src/<package>/registry.py",
+      "path": "python/src/full_stack_db/registry.py",
       "ownership": "seeded",
       "owner": "python.app",
       "purpose": "the module registry"
     },
     {
-      "path": "python/src/<package>/settings.py",
+      "path": "python/src/full_stack_db/settings.py",
       "ownership": "seeded",
       "owner": "python.app",
       "purpose": ""
@@ -814,7 +803,7 @@
     {
       "path": "python/tests/modules/common/test_db.py",
       "ownership": "seeded",
-      "owner": "python.prov.db",
+      "owner": "python.prov.sql",
       "purpose": ""
     },
     {
@@ -856,7 +845,7 @@
     {
       "path": "python/tests/test_migrations.py",
       "ownership": "owned",
-      "owner": "python.prov.db",
+      "owner": "python.prov.sql",
       "purpose": ""
     },
     {

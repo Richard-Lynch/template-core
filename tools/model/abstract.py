@@ -69,14 +69,21 @@ class Part(BaseModel):
     purpose: str = ""
     when: tuple[Id, ...] = ()
     """Rendered only when one of these other entities is selected too (empty: always)."""
+    excludes: tuple[str, ...] = ()
+    """For a directory: the paths under it that other entities bring (its subtree is its own
+    but these)."""
 
 
 def owned(path: str, purpose: str = "", when: tuple[str, ...] = ()) -> Part:
     return Part(path=path, purpose=purpose, when=when)
 
 
-def seeded(path: str, purpose: str = "", when: tuple[str, ...] = ()) -> Part:
-    return Part(path=path, ownership=Ownership.SEEDED, purpose=purpose, when=when)
+def seeded(
+    path: str, purpose: str = "", when: tuple[str, ...] = (), excludes: tuple[str, ...] = ()
+) -> Part:
+    return Part(
+        path=path, ownership=Ownership.SEEDED, purpose=purpose, when=when, excludes=excludes
+    )
 
 
 def example(path: str, purpose: str = "", when: tuple[str, ...] = ()) -> Part:
@@ -164,6 +171,11 @@ class CodeUnit(Entity, ABC):
 
 class Operation(Entity, ABC):
     """How a repo is worked with and checked."""
+
+    refs: ClassVar[dict[str, str]] = {"when": "*selectors"}
+
+    when: tuple[Id, ...] = ()
+    """Selected only when one of these is selected too (empty: whenever its owner is)."""
 
 
 def rules_of(cls: type[Entity]) -> list[Rule]:

@@ -25,6 +25,7 @@ def build() -> TemplateModel:
     return TemplateModel.model_validate(
         {
             "interfaces": interfaces.INTERFACES,
+            "constants": _all("CONSTANTS"),
             "parameters": _all("PARAMETERS"),
             "core": (core.CORE,),
             "stacks": (python.STACK, web.STACK, *planned.STACKS),
@@ -36,8 +37,8 @@ def build() -> TemplateModel:
             "artifacts": _all("ARTIFACTS"),
             "workloads": _all("WORKLOADS"),
             "dev_services": _all("DEV_SERVICES"),
-            "module_layers": _all("MODULE_LAYERS"),
-            "module_kinds": _all("MODULE_KINDS"),
+            "rings": _all("RINGS"),
+            "scaffolds": _all("SCAFFOLDS"),
             "examples": _all("EXAMPLES"),
             "verbs": _all("VERBS"),
             "gates": _all("GATES"),

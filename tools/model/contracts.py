@@ -17,7 +17,7 @@ class Direction(StrEnum):
     """The stack uses it, through a provider."""
 
 
-class InterfaceKind(StrEnum):
+class InterfaceFamily(StrEnum):
     API = "api"
     """Called over a network by programs (rest, mcp)."""
     LIBRARY = "library"
@@ -83,7 +83,7 @@ class Interface(Entity):
         rule("at least one stack has a port for it, or it is planned"),
     )
 
-    kind: InterfaceKind
+    family: InterfaceFamily
     directions: frozenset[Direction]
     audience: tuple[Audience, ...] = ()
     """Who outside the repo reaches a stack that offers it."""

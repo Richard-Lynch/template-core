@@ -19,9 +19,12 @@
   "providers": [],
   "backends": [],
   "frontends": {
-    "python.cap.package": [
-      "program"
-    ]
+    "python.cap.package": {
+      "audience": [
+        "program"
+      ],
+      "providers": []
+    }
   },
   "workloads": [],
   "artifacts": [
@@ -39,8 +42,6 @@
     "core.add-stack",
     "core.remove-stack",
     "core.take-release",
-    "core.add-module",
-    "core.remove-module",
     "core.clean-checkout",
     "core.keep-docs-valid",
     "core.report-friction",
@@ -53,7 +54,6 @@
   "skills": [
     "template-stack",
     "template-update",
-    "template-module",
     "template-clean",
     "template-docs",
     "template-friction",
@@ -75,8 +75,6 @@
     "template-why",
     "add-stack",
     "remove-stack",
-    "module",
-    "module-remove",
     "bootstrap",
     "up",
     "down",
@@ -210,16 +208,10 @@
       "purpose": "settings, environments, Pages"
     },
     {
-      "path": ".github/rulesets/ci-python.json",
-      "ownership": "owned",
-      "owner": "python.gate",
-      "purpose": "requires the gate check"
-    },
-    {
       "path": ".github/rulesets/main.json",
       "ownership": "owned",
       "owner": "core.gate",
-      "purpose": "requires the core's gate check"
+      "purpose": "requires `gate`, and nothing else"
     },
     {
       "path": ".github/rulesets/tags.json",
@@ -231,19 +223,13 @@
       "path": ".github/workflows/core.yml",
       "ownership": "owned",
       "owner": "core.gate",
-      "purpose": "the gate's caller"
+      "purpose": "the repo's one CI workflow: a job per selected gate, and `gate`, which needs them"
     },
     {
       "path": ".github/workflows/drift.yml",
       "ownership": "owned",
       "owner": "core.take-release",
       "purpose": "opens an issue when a newer template is out"
-    },
-    {
-      "path": ".github/workflows/python.yml",
-      "ownership": "owned",
-      "owner": "python.gate",
-      "purpose": "the gate's caller"
     },
     {
       "path": ".github/workflows/release.yml",
@@ -468,13 +454,13 @@
       "purpose": ""
     },
     {
-      "path": "python/src/<package>/__init__.py",
+      "path": "python/src/library/__init__.py",
       "ownership": "seeded",
       "owner": "python",
       "purpose": ""
     },
     {
-      "path": "python/src/<package>/py.typed",
+      "path": "python/src/library/py.typed",
       "ownership": "owned",
       "owner": "python",
       "purpose": ""

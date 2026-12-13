@@ -28,8 +28,6 @@
     "core.add-stack",
     "core.remove-stack",
     "core.take-release",
-    "core.add-module",
-    "core.remove-module",
     "core.clean-checkout",
     "core.keep-docs-valid",
     "core.report-friction",
@@ -41,7 +39,6 @@
   "skills": [
     "template-stack",
     "template-update",
-    "template-module",
     "template-clean",
     "template-docs",
     "template-friction"
@@ -62,8 +59,6 @@
     "template-why",
     "add-stack",
     "remove-stack",
-    "module",
-    "module-remove",
     "bootstrap",
     "up",
     "down",
@@ -181,7 +176,7 @@
       "path": ".github/rulesets/main.json",
       "ownership": "owned",
       "owner": "core.gate",
-      "purpose": "requires the core's gate check"
+      "purpose": "requires `gate`, and nothing else"
     },
     {
       "path": ".github/rulesets/tags.json",
@@ -193,7 +188,7 @@
       "path": ".github/workflows/core.yml",
       "ownership": "owned",
       "owner": "core.gate",
-      "purpose": "the gate's caller"
+      "purpose": "the repo's one CI workflow: a job per selected gate, and `gate`, which needs them"
     },
     {
       "path": ".github/workflows/drift.yml",

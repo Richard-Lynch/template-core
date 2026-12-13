@@ -28,9 +28,12 @@
     "s3-vendor"
   ],
   "frontends": {
-    "python.cap.rest": [
-      "program"
-    ]
+    "python.cap.rest": {
+      "audience": [
+        "program"
+      ],
+      "providers": []
+    }
   },
   "workloads": [
     "python.api"
@@ -237,16 +240,10 @@
       "purpose": "settings, environments, Pages"
     },
     {
-      "path": ".github/rulesets/ci-python.json",
-      "ownership": "owned",
-      "owner": "python.gate",
-      "purpose": "requires the gate check"
-    },
-    {
       "path": ".github/rulesets/main.json",
       "ownership": "owned",
       "owner": "core.gate",
-      "purpose": "requires the core's gate check"
+      "purpose": "requires `gate`, and nothing else"
     },
     {
       "path": ".github/rulesets/tags.json",
@@ -258,19 +255,13 @@
       "path": ".github/workflows/core.yml",
       "ownership": "owned",
       "owner": "core.gate",
-      "purpose": "the gate's caller"
+      "purpose": "the repo's one CI workflow: a job per selected gate, and `gate`, which needs them"
     },
     {
       "path": ".github/workflows/drift.yml",
       "ownership": "owned",
       "owner": "core.take-release",
       "purpose": "opens an issue when a newer template is out"
-    },
-    {
-      "path": ".github/workflows/python.yml",
-      "ownership": "owned",
-      "owner": "python.gate",
-      "purpose": "the gate's caller"
     },
     {
       "path": ".gitignore",
@@ -414,7 +405,7 @@
       "path": "python/.importlinter",
       "ownership": "owned",
       "owner": "python.app",
-      "purpose": "the module layer contracts"
+      "purpose": "the module ring contracts"
     },
     {
       "path": "python/.pre-commit-config.yaml",
@@ -531,67 +522,67 @@
       "purpose": ""
     },
     {
-      "path": "python/src/<package>/__init__.py",
+      "path": "python/src/storage_app/__init__.py",
       "ownership": "seeded",
       "owner": "python",
       "purpose": ""
     },
     {
-      "path": "python/src/<package>/main.py",
+      "path": "python/src/storage_app/main.py",
       "ownership": "seeded",
       "owner": "python.app",
       "purpose": "the app: settings, logging, modules"
     },
     {
-      "path": "python/src/<package>/module.py",
+      "path": "python/src/storage_app/module.py",
       "ownership": "owned",
       "owner": "python.app",
       "purpose": "the Module base class"
     },
     {
-      "path": "python/src/<package>/modules/__init__.py",
+      "path": "python/src/storage_app/modules/__init__.py",
       "ownership": "seeded",
       "owner": "python.app",
       "purpose": ""
     },
     {
-      "path": "python/src/<package>/modules/common/",
+      "path": "python/src/storage_app/modules/common/",
       "ownership": "seeded",
       "owner": "python.app",
       "purpose": "shared ports and adapters"
     },
     {
-      "path": "python/src/<package>/modules/hello/",
+      "path": "python/src/storage_app/modules/hello/",
       "ownership": "example",
       "owner": "python.hello",
       "purpose": "domain, ports, application, adapters, MODULE.md"
     },
     {
-      "path": "python/src/<package>/observability.py",
+      "path": "python/src/storage_app/observability.py",
       "ownership": "owned",
       "owner": "python.app",
       "purpose": ""
     },
     {
-      "path": "python/src/<package>/outbound/",
+      "path": "python/src/storage_app/outbound/",
       "ownership": "owned",
       "owner": "python.app",
       "purpose": "shared HTTP client and errors"
     },
     {
-      "path": "python/src/<package>/py.typed",
+      "path": "python/src/storage_app/py.typed",
       "ownership": "owned",
       "owner": "python",
       "purpose": ""
     },
     {
-      "path": "python/src/<package>/registry.py",
+      "path": "python/src/storage_app/registry.py",
       "ownership": "seeded",
       "owner": "python.app",
       "purpose": "the module registry"
     },
     {
-      "path": "python/src/<package>/settings.py",
+      "path": "python/src/storage_app/settings.py",
       "ownership": "seeded",
       "owner": "python.app",
       "purpose": ""

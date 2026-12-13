@@ -1,53 +1,42 @@
 {
   "answers": {
-    "project_name": "jobs-service",
+    "project_name": "mcp-app",
     "stacks": [
       "python"
     ],
     "python_kind": "app",
     "python_offers": [
-      "rest"
+      "mcp"
     ],
-    "python_uses": [
-      "db",
-      "queue"
-    ],
-    "python_worker": true,
+    "python_uses": [],
     "python_example": true,
     "services": []
   },
   "layers": [
     "core",
-    "python",
-    "db"
+    "python"
   ],
   "capabilities": [
-    "python.cap.rest"
+    "python.cap.mcp"
   ],
-  "providers": [
-    "python.prov.db",
-    "python.prov.queue"
-  ],
-  "backends": [
-    "postgres-service",
-    "queue-postgres"
-  ],
+  "providers": [],
+  "backends": [],
   "frontends": {
-    "python.cap.rest": [
-      "program"
-    ]
+    "python.cap.mcp": {
+      "audience": [
+        "agent"
+      ],
+      "providers": []
+    }
   },
   "workloads": [
-    "python.api",
-    "python.worker"
+    "python.api"
   ],
   "artifacts": [
     "python.image"
   ],
   "dev_services": [
-    "core.dev",
-    "python.worker-dev",
-    "db.postgres"
+    "core.dev"
   ],
   "gates": [
     "core.gate",
@@ -67,10 +56,7 @@
     "core.develop-locally",
     "core.change-answer",
     "python.example-off",
-    "python.module-deps",
-    "python.db-migrations",
-    "python.run-worker",
-    "db.backup"
+    "python.module-deps"
   ],
   "skills": [
     "template-stack",
@@ -79,9 +65,7 @@
     "template-clean",
     "template-docs",
     "template-friction",
-    "template-python",
-    "template-python-db",
-    "template-python-queue"
+    "template-python"
   ],
   "verbs": [
     "setup",
@@ -130,15 +114,7 @@
     "python-smoke",
     "python-build-image",
     "python-publish",
-    "python-example-off",
-    "python-worker-ping",
-    "db-migrate",
-    "db-revision",
-    "db-downgrade",
-    "db-reset",
-    "db-shell",
-    "db-dump",
-    "db-restore"
+    "python-example-off"
   ],
   "paths": [
     {
@@ -169,18 +145,6 @@
       "path": ".claude/skills/template-module/SKILL.md",
       "ownership": "owned",
       "owner": "template-module",
-      "purpose": ""
-    },
-    {
-      "path": ".claude/skills/template-python-db/SKILL.md",
-      "ownership": "owned",
-      "owner": "template-python-db",
-      "purpose": ""
-    },
-    {
-      "path": ".claude/skills/template-python-queue/SKILL.md",
-      "ownership": "owned",
-      "owner": "template-python-queue",
       "purpose": ""
     },
     {
@@ -262,16 +226,10 @@
       "purpose": "settings, environments, Pages"
     },
     {
-      "path": ".github/rulesets/ci-python.json",
-      "ownership": "owned",
-      "owner": "python.gate",
-      "purpose": "requires the gate check"
-    },
-    {
       "path": ".github/rulesets/main.json",
       "ownership": "owned",
       "owner": "core.gate",
-      "purpose": "requires the core's gate check"
+      "purpose": "requires `gate`, and nothing else"
     },
     {
       "path": ".github/rulesets/tags.json",
@@ -283,19 +241,13 @@
       "path": ".github/workflows/core.yml",
       "ownership": "owned",
       "owner": "core.gate",
-      "purpose": "the gate's caller"
+      "purpose": "the repo's one CI workflow: a job per selected gate, and `gate`, which needs them"
     },
     {
       "path": ".github/workflows/drift.yml",
       "ownership": "owned",
       "owner": "core.take-release",
       "purpose": "opens an issue when a newer template is out"
-    },
-    {
-      "path": ".github/workflows/python.yml",
-      "ownership": "owned",
-      "owner": "python.gate",
-      "purpose": "the gate's caller"
     },
     {
       "path": ".gitignore",
@@ -308,6 +260,12 @@
       "ownership": "owned",
       "owner": "core",
       "purpose": ""
+    },
+    {
+      "path": ".mcp.json",
+      "ownership": "owned",
+      "owner": "python.cap.mcp",
+      "purpose": "the dev MCP server for agents in this checkout"
     },
     {
       "path": ".pre-commit-config.yaml",
@@ -370,30 +328,6 @@
       "purpose": "the data/ area: local files, ignored by git"
     },
     {
-      "path": "db/.env.example",
-      "ownership": "owned",
-      "owner": "db",
-      "purpose": "DATABASE_URL for tools outside the devcontainer"
-    },
-    {
-      "path": "db/PURPOSE.md",
-      "ownership": "owned",
-      "owner": "db",
-      "purpose": ""
-    },
-    {
-      "path": "db/layer.mk",
-      "ownership": "owned",
-      "owner": "db",
-      "purpose": "db-shell, db-dump, db-restore (v3)"
-    },
-    {
-      "path": "db/services.yaml",
-      "ownership": "owned",
-      "owner": "db",
-      "purpose": "Postgres, healthcheck, the pgdata volume"
-    },
-    {
       "path": "docs/PURPOSE.md",
       "ownership": "owned",
       "owner": "core",
@@ -404,12 +338,6 @@
       "ownership": "owned",
       "owner": "core",
       "purpose": "the core's docs page (v3)"
-    },
-    {
-      "path": "docs/template/db.md",
-      "ownership": "owned",
-      "owner": "db",
-      "purpose": ""
     },
     {
       "path": "docs/template/lifecycles.md",
@@ -469,7 +397,7 @@
       "path": "python/.importlinter",
       "ownership": "owned",
       "owner": "python.app",
-      "purpose": "the module layer contracts"
+      "purpose": "the module ring contracts"
     },
     {
       "path": "python/.pre-commit-config.yaml",
@@ -508,22 +436,10 @@
       "purpose": "ast-grep rules and their tests"
     },
     {
-      "path": "python/conftest.py",
+      "path": "python/contracts/mcp-tools.json",
       "ownership": "owned",
-      "owner": "python.prov.db",
-      "purpose": "the database fixtures"
-    },
-    {
-      "path": "python/contracts/openapi.json",
-      "ownership": "owned",
-      "owner": "python.cap.rest",
+      "owner": "python.cap.mcp",
       "purpose": "the committed contract (v3)"
-    },
-    {
-      "path": "python/db.mk",
-      "ownership": "owned",
-      "owner": "python.prov.db",
-      "purpose": "the binding's targets (v3)"
     },
     {
       "path": "python/importlinter.base.ini",
@@ -562,12 +478,6 @@
       "purpose": ""
     },
     {
-      "path": "python/queue.mk",
-      "ownership": "owned",
-      "owner": "python.prov.queue",
-      "purpose": "the binding's targets (v3)"
-    },
-    {
       "path": "python/ruff.base.toml",
       "ownership": "owned",
       "owner": "python",
@@ -598,124 +508,76 @@
       "purpose": ""
     },
     {
-      "path": "python/services.yaml",
-      "ownership": "owned",
-      "owner": "python.worker-dev",
-      "purpose": "the python-worker dev service"
-    },
-    {
       "path": "python/sgconfig.yml",
       "ownership": "owned",
       "owner": "python",
       "purpose": ""
     },
     {
-      "path": "python/src/<package>/__init__.py",
+      "path": "python/src/mcp_app/__init__.py",
       "ownership": "seeded",
       "owner": "python",
       "purpose": ""
     },
     {
-      "path": "python/src/<package>/main.py",
+      "path": "python/src/mcp_app/main.py",
       "ownership": "seeded",
       "owner": "python.app",
       "purpose": "the app: settings, logging, modules"
     },
     {
-      "path": "python/src/<package>/migrations/env.py",
-      "ownership": "owned",
-      "owner": "python.prov.db",
-      "purpose": ""
-    },
-    {
-      "path": "python/src/<package>/migrations/reset.py",
-      "ownership": "owned",
-      "owner": "python.prov.db",
-      "purpose": ""
-    },
-    {
-      "path": "python/src/<package>/migrations/script.py.mako",
-      "ownership": "owned",
-      "owner": "python.prov.db",
-      "purpose": ""
-    },
-    {
-      "path": "python/src/<package>/migrations/versions/__init__.py",
-      "ownership": "owned",
-      "owner": "python.prov.db",
-      "purpose": ""
-    },
-    {
-      "path": "python/src/<package>/migrations/versions/hello_0001_echoes.py",
-      "ownership": "example",
-      "owner": "python.hello",
-      "purpose": "hello's table"
-    },
-    {
-      "path": "python/src/<package>/module.py",
+      "path": "python/src/mcp_app/module.py",
       "ownership": "owned",
       "owner": "python.app",
       "purpose": "the Module base class"
     },
     {
-      "path": "python/src/<package>/modules/__init__.py",
+      "path": "python/src/mcp_app/modules/__init__.py",
       "ownership": "seeded",
       "owner": "python.app",
       "purpose": ""
     },
     {
-      "path": "python/src/<package>/modules/common/",
+      "path": "python/src/mcp_app/modules/common/",
       "ownership": "seeded",
       "owner": "python.app",
       "purpose": "shared ports and adapters"
     },
     {
-      "path": "python/src/<package>/modules/common/adapters/db.py",
-      "ownership": "seeded",
-      "owner": "python.prov.db",
-      "purpose": "the shared engine and session"
-    },
-    {
-      "path": "python/src/<package>/modules/hello/",
+      "path": "python/src/mcp_app/modules/hello/",
       "ownership": "example",
       "owner": "python.hello",
       "purpose": "domain, ports, application, adapters, MODULE.md"
     },
     {
-      "path": "python/src/<package>/observability.py",
+      "path": "python/src/mcp_app/observability.py",
       "ownership": "owned",
       "owner": "python.app",
       "purpose": ""
     },
     {
-      "path": "python/src/<package>/outbound/",
+      "path": "python/src/mcp_app/outbound/",
       "ownership": "owned",
       "owner": "python.app",
       "purpose": "shared HTTP client and errors"
     },
     {
-      "path": "python/src/<package>/py.typed",
+      "path": "python/src/mcp_app/py.typed",
       "ownership": "owned",
       "owner": "python",
       "purpose": ""
     },
     {
-      "path": "python/src/<package>/registry.py",
+      "path": "python/src/mcp_app/registry.py",
       "ownership": "seeded",
       "owner": "python.app",
       "purpose": "the module registry"
     },
     {
-      "path": "python/src/<package>/settings.py",
+      "path": "python/src/mcp_app/settings.py",
       "ownership": "seeded",
       "owner": "python.app",
       "purpose": ""
-    },
-    {
-      "path": "python/src/<package>/worker.py",
-      "ownership": "owned",
-      "owner": "python.prov.queue",
-      "purpose": "the procrastinate app and worker entry"
     },
     {
       "path": "python/tests/__init__.py",
@@ -748,12 +610,6 @@
       "purpose": ""
     },
     {
-      "path": "python/tests/modules/common/test_db.py",
-      "ownership": "seeded",
-      "owner": "python.prov.db",
-      "purpose": ""
-    },
-    {
       "path": "python/tests/modules/hello/",
       "ownership": "example",
       "owner": "python.hello",
@@ -778,21 +634,9 @@
       "purpose": ""
     },
     {
-      "path": "python/tests/test_migrations.py",
-      "ownership": "owned",
-      "owner": "python.prov.db",
-      "purpose": ""
-    },
-    {
       "path": "python/tests/test_outbound.py",
       "ownership": "owned",
       "owner": "python.app",
-      "purpose": ""
-    },
-    {
-      "path": "python/tests/test_worker.py",
-      "ownership": "owned",
-      "owner": "python.prov.queue",
       "purpose": ""
     },
     {

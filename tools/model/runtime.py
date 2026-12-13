@@ -9,21 +9,11 @@ class Artifact(RuntimeUnit):
     """What a build produces."""
 
     rules: ClassVar[tuple[Rule, ...]] = (
-        rule("has a build verb and, unless local-only, a publish verb"),
-        rule("is smoked after it is built"),
+        rule("owns one build verb and, unless local-only, one publish verb (`Verb.role`)"),
+        rule("an image owns a smoke verb, run after it is built"),
     )
-    refs: ClassVar[dict[str, str]] = {
-        "stack": "stacks",
-        "build": "verbs",
-        "publish": "verbs",
-        "workloads": "workloads",
-    }
 
-    build: Id
-    publish: Id | None = None
     destination: str
-    workloads: tuple[Id, ...] = ()
-    """The workloads this artifact can run (an image runs one per command)."""
 
 
 class Workload(RuntimeUnit):
@@ -31,17 +21,18 @@ class Workload(RuntimeUnit):
 
     rules: ClassVar[tuple[Rule, ...]] = (
         rule("has a command, and a health check when it serves a network interface"),
-        rule("hosts at least one port"),
-        rule("has a smoke verb and a dev form (a dev service or a serve verb)"),
+        rule("hosts at least one port of its stack"),
+        rule("runs from an artifact, and has a dev form (a dev service or a serve verb)"),
     )
     refs: ClassVar[dict[str, str]] = {
         "stack": "stacks",
+        "artifact": "artifacts",
         "hosts": "*ports",
-        "smoke": "verbs",
         "dev_service": "dev_services",
-        "dev_verb": "verbs",
     }
 
+    artifact: Id
+    """The artifact it runs from (an image runs one command per workload)."""
     name: str
     """Its key in `<s>_<name>` when it is switchable."""
     command: str
@@ -50,9 +41,7 @@ class Workload(RuntimeUnit):
     switchable: bool = False
     """A selection may turn it off (an API that only enqueues for another repo's worker)."""
     health: str | None = None
-    smoke: Id
     dev_service: Id | None = None
-    dev_verb: Id | None = None
 
 
 class DevService(Entity):

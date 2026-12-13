@@ -17,9 +17,7 @@ def py(
 
 def web(rest: str | None = None) -> tuple[str, StackChoice]:
     """The web app, using rest on `rest` (a backend id) when given."""
-    return "web", StackChoice(
-        kind="web.app", offers=("web-app",), uses={"rest": rest} if rest else {}
-    )
+    return "web", StackChoice(kind="web.app", uses={"rest": rest} if rest else {})
 
 
 def sel(
@@ -30,8 +28,8 @@ def sel(
     return Selection(parameters=parameters or {}, stacks=dict(stacks), services=services)
 
 
-DB = {"db": "postgres-service"}
-JOBS = {"db": "postgres-service", "queue": "queue-postgres"}
+DB = {"sql": "postgres-service"}
+JOBS = {"sql": "postgres-service", "queue": "queue-postgres"}
 
 
 def p(  # ruff: ignore[too-many-arguments] a catalog row reads best as one call
@@ -134,13 +132,13 @@ PROFILES = (
         since="v3",
     ),
     p(
-        "rest-service",
+        "rest-app",
         S,
         "An internal HTTP API.",
         "rest only; api runs because rest is offered.",
         sel(py("app", ("rest",))),
     ),
-    p("mcp-service", S, "An MCP server for agents.", "mcp only.", sel(py("app", ("mcp",)))),
+    p("mcp-app", S, "An MCP server for agents.", "mcp only.", sel(py("app", ("mcp",)))),
     p(
         "app-default",
         S,
@@ -150,14 +148,14 @@ PROFILES = (
         e2e=True,
     ),
     p(
-        "data-service",
+        "data-app",
         S,
         "Analytics over local files.",
         "app-default + datasets.",
         sel(py("app", ("rest", "mcp"), {"datasets": "data-dir"})),
     ),
     p(
-        "crud-service",
+        "crud-app",
         S,
         "An app with its data in Postgres.",
         "python uses db: the runner.",
@@ -172,7 +170,7 @@ PROFILES = (
         since="v3",
     ),
     p(
-        "jobs-service",
+        "jobs-app",
         S,
         "An app with background jobs.",
         "API plus worker on the queue.",
@@ -267,18 +265,18 @@ PROFILES = (
         sel(web(), parameters={"web_serving": "ssr"}),
     ),
     p(
-        "ios-app",
+        "ios-client",
         PL,
         "A native iOS app.",
         "A second client stack.",
-        sel(("ios", StackChoice(kind="ios.app", offers=("ios-app",)))),
+        sel(("ios", StackChoice(kind="ios.app"))),
     ),
     p(
-        "android-app",
+        "android-client",
         PL,
         "An Android app.",
         "A client stack like iOS.",
-        sel(("android", StackChoice(kind="android.app", offers=("android-app",)))),
+        sel(("android", StackChoice(kind="android.app"))),
     ),
     p(
         "ansible-role",

@@ -1,15 +1,15 @@
 """Every backend: what a provider can talk to, and its value when the choice is asked."""
 
 from tools.model.abstract import Status, owned
-from tools.model.ports import Backend, BackendKind
+from tools.model.ports import Backend, BackendSource
 
 BACKENDS = (
     Backend(
         id="postgres-service",
         title="Postgres in the checkout",
         summary="The db service's container in dev; a managed Postgres in prod.",
-        interface="db",
-        kind=BackendKind.SERVICE,
+        interface="sql",
+        source=BackendSource.SERVICE,
         choice="service",
         service="db",
     ),
@@ -17,8 +17,8 @@ BACKENDS = (
         id="postgres-vendor",
         title="A vendor's Postgres",
         summary="A managed Postgres (Neon, RDS) with no checkout container (v4).",
-        interface="db",
-        kind=BackendKind.VENDOR,
+        interface="sql",
+        source=BackendSource.VENDOR,
         choice="vendor",
         status=Status.PLANNED,
     ),
@@ -27,16 +27,17 @@ BACKENDS = (
         title="Queue on Postgres",
         summary="procrastinate's tables in the db service's Postgres.",
         interface="queue",
-        kind=BackendKind.SERVICE,
+        source=BackendSource.SERVICE,
         choice="postgres",
         service="db",
+        requires=("sql",),
     ),
     Backend(
         id="schedule-queue",
         title="Schedules on the queue",
         summary="Periodic tasks in procrastinate, so on Postgres; standalone later (F2).",
         interface="schedule",
-        kind=BackendKind.SERVICE,
+        source=BackendSource.SERVICE,
         choice="queue",
         service="db",
         requires=("queue",),
@@ -47,7 +48,7 @@ BACKENDS = (
         title="A vendor's S3 storage",
         summary="A vendor's bucket in prod; MinIO in dev; a fake in tests.",
         interface="storage",
-        kind=BackendKind.VENDOR,
+        source=BackendSource.VENDOR,
         choice="s3",
         since="v3",
     ),
@@ -56,7 +57,7 @@ BACKENDS = (
         title="The data/ area",
         summary="Local files in the core's data/ area, ignored by git.",
         interface="datasets",
-        kind=BackendKind.LOCAL,
+        source=BackendSource.LOCAL,
         choice="data-dir",
     ),
     Backend(
@@ -64,7 +65,7 @@ BACKENDS = (
         title="This repo's python API",
         summary="web_rest_backend: own. The client is generated from python's committed OpenAPI.",
         interface="rest",
-        kind=BackendKind.STACK,
+        source=BackendSource.STACK,
         choice="own",
         capability="python.cap.rest",
     ),
@@ -73,7 +74,7 @@ BACKENDS = (
         title="Another party's API",
         summary="A vendor's or another team's REST API; its OpenAPI is committed in this repo.",
         interface="rest",
-        kind=BackendKind.EXTERNAL,
+        source=BackendSource.EXTERNAL,
         choice="external",
         parts=(owned("<s>/contracts/external/", "the other party's committed OpenAPI"),),
         since="v3",

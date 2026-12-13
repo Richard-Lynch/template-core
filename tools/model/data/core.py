@@ -4,16 +4,17 @@ from tools.model.abstract import owned, seeded
 from tools.model.layers import Core
 from tools.model.operations import Gate, Lifecycle, OutOfBand, Skill, Verb, VerbClass
 from tools.model.runtime import DevService
-from tools.model.selection import Parameter
+from tools.model.selection import Constant, Parameter
 
 
-def _v(
+def _v(  # ruff: ignore[too-many-arguments] a verb row reads best as one call
     name: str,
     summary: str,
     *,
     host: bool = False,
     since: str | None = None,
     v2: str | None = None,
+    when: tuple[str, ...] = (),
 ) -> Verb:
     return Verb(
         id=name,
@@ -24,7 +25,12 @@ def _v(
         host=host,
         since=since,
         v2_name=v2,
+        when=when,
     )
+
+
+MODULAR = ("python.app", "web.app")
+"""The kinds built from modules: the module verbs, lifecycles and skill come only with one."""
 
 
 def skill(sid: str, summary: str, owner: str, when: tuple[str, ...] = (), **kw: object) -> Skill:
@@ -33,11 +39,56 @@ def skill(sid: str, summary: str, owner: str, when: tuple[str, ...] = (), **kw: 
     Returns:
         The skill.
     """
-    part = owned(f".claude/skills/{sid}/SKILL.md", when=when)
+    part = owned(f".claude/skills/{sid}/SKILL.md")
     return Skill.model_validate(
-        {"id": sid, "title": sid, "summary": summary, "owner": owner, "parts": (part,), **kw}
+        {
+            "id": sid,
+            "title": sid,
+            "summary": summary,
+            "owner": owner,
+            "when": when,
+            "parts": (part,),
+            **kw,
+        }
     )
 
+
+def constant(
+    layer: str, key: str, value: object, summary: str, renovate: str | None = None
+) -> Constant:
+    """A fleet constant, its id scoped by its layer.
+
+    Returns:
+        The constant.
+    """
+    return Constant.model_validate(
+        {
+            "id": f"{layer}.{key.replace('_', '-')}",
+            "title": key,
+            "summary": summary,
+            "layer": layer,
+            "key": key,
+            "value": value,
+            "renovate": renovate,
+        }
+    )
+
+
+CONSTANTS = (
+    constant("core", "github_owner", "Richard-Lynch", "The fleet's GitHub owner."),
+    constant(
+        "core", "workflows_repo", "workflows-python", "The reusable workflows, called by exact tag."
+    ),
+    constant(
+        "core",
+        "workflows_ref",
+        "v3.2.1",
+        "The workflows tag every gate calls.",
+        "datasource=github-tags depName=Richard-Lynch/workflows-python",
+    ),
+    constant("core", "renovate_repo", "config-renovate", "The shared Renovate presets."),
+    constant("core", "cooldown_days", 7, "uv exclude-newer and Renovate minimumReleaseAge (D2)."),
+)
 
 PARAMETERS = (
     Parameter(
@@ -74,8 +125,8 @@ VERBS = (
     _v("template-why", "Whose is this path: owned, seeded, example or project."),
     _v("add-stack", "Add a stack and its seeds: STACK=python."),
     _v("remove-stack", "Remove a stack's directory and wiring: STACK=python."),
-    _v("module", "Add a module of a kind to a stack: NAME=notes [KIND=] [STACK=]."),
-    _v("module-remove", "Remove a module and its tests: NAME=notes."),
+    _v("module", "Add a module to a stack: NAME=notes [KIND=] [STACK=].", when=MODULAR),
+    _v("module-remove", "Remove a module and its tests: NAME=notes.", when=MODULAR),
     _v("bootstrap", "A fresh copy to a GitHub repo with green CI.", host=True),
     _v("up", "Build and start this checkout's devcontainer.", host=True),
     _v("down", "Stop this checkout's containers (volumes kept).", host=True),
@@ -141,13 +192,17 @@ GATES = (
     Gate(
         id="core.gate",
         title="Core gate",
-        summary="The core's checks: lint and secrets over every commit.",
+        summary="The core's checks, and the repo's one required check over every gate (Q17).",
         layer="core",
         workflow="workflows/.github/workflows/core.yml",
         runs=("check-core",),
+        check="gate",
         parts=(
-            owned(".github/workflows/core.yml", "the gate's caller"),
-            owned(".github/rulesets/main.json", "requires the core's gate check"),
+            owned(
+                ".github/workflows/core.yml",
+                "the repo's one CI workflow: a job per selected gate, and `gate`, which needs them",
+            ),
+            owned(".github/rulesets/main.json", "requires `gate`, and nothing else"),
         ),
     ),
 )
@@ -239,6 +294,7 @@ LIFECYCLES = (
     ),
     Lifecycle(
         id="core.add-module",
+        when=MODULAR,
         number="L2",
         title="Add a module",
         summary="Add a module, with a half in each stack that has its kind.",
@@ -249,6 +305,7 @@ LIFECYCLES = (
     ),
     Lifecycle(
         id="core.remove-module",
+        when=MODULAR,
         number="L9a",
         title="Remove a module",
         summary="Remove a module and every half.",
@@ -324,7 +381,7 @@ SKILLS = (
         "template-module",
         "Add or remove modules, and their dependencies (module-deps); was also template-deps.",
         "core",
-        when=("python.app", "web.app"),
+        when=MODULAR,
     ),
     skill("template-clean", "Clean up Docker.", "core"),
     skill("template-docs", "Keep the docs valid.", "core"),

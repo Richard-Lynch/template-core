@@ -1,14 +1,24 @@
 """The web stack: a browser app (React, TypeScript, Vite) served by nginx, in build order."""
 
 from tools.model.abstract import Status, example, owned, seeded
-from tools.model.code import Example, ModuleKind, ModuleLayer
-from tools.model.data.core import skill
+from tools.model.code import Example, Ring, Scaffold
+from tools.model.data.core import constant, skill
 from tools.model.kinds import PackageKind
 from tools.model.layers import Stack
-from tools.model.operations import Gate, Lifecycle, Verb, VerbClass
+from tools.model.operations import Gate, Lifecycle, Verb, VerbClass, VerbRole
 from tools.model.ports import Capability, Provider
 from tools.model.runtime import Artifact, DevService, Workload
 from tools.model.selection import Choice, Parameter
+
+CONSTANTS = (
+    constant(
+        "web",
+        "workflows_web_ref",
+        "v1.0.0",
+        "The web workflows tag the web gate calls.",
+        "datasource=github-tags depName=Richard-Lynch/workflows-web",
+    ),
+)
 
 PARAMETERS = (
     Parameter(
@@ -46,7 +56,7 @@ STACK = Stack(
         "android-app": "a separate client stack.",
     },
     not_used={
-        "db": "browser code can't reach Postgres.",
+        "sql": "browser code can't reach Postgres.",
         "datasets": "no files on a user's browser to query.",
         "queue": "enqueue through an API.",
         "schedule": "nothing runs outside the browser.",
@@ -89,6 +99,7 @@ PACKAGE_KINDS = (
         artifacts=("web.image",),
         release="images to GHCR",
         has_modules=True,
+        offers=("web-app",),
     ),
 )
 
@@ -137,10 +148,7 @@ ARTIFACTS = (
         title="web image",
         summary="nginx serving web/dist with SPA fallback (#85).",
         stack="web",
-        build="web-build-image",
-        publish="web-publish",
         destination="GHCR",
-        workloads=("web.static",),
         parts=(owned("web/Dockerfile", "nginx (v3, #85)"), owned("web/nginx.conf")),
         since="v3",
     ),
@@ -156,7 +164,7 @@ WORKLOADS = (
         command="nginx",
         hosts=("web.cap.web-app",),
         health="/",
-        smoke="web-smoke",
+        artifact="web.image",
         dev_service="web.vite",
         since="v3",
     ),
@@ -174,8 +182,8 @@ DEV_SERVICES = (
     ),
 )
 
-MODULE_LAYERS = (
-    ModuleLayer(
+RINGS = (
+    Ring(
         id="web.domain",
         title="domain",
         summary="Types and pure logic.",
@@ -183,7 +191,7 @@ MODULE_LAYERS = (
         order=1,
         holds="domain types",
     ),
-    ModuleLayer(
+    Ring(
         id="web.ports",
         title="ports",
         summary="Interfaces the ui calls.",
@@ -191,7 +199,7 @@ MODULE_LAYERS = (
         order=2,
         holds="API ports",
     ),
-    ModuleLayer(
+    Ring(
         id="web.adapters",
         title="adapters",
         summary="The API client adapter and fakes.",
@@ -199,7 +207,7 @@ MODULE_LAYERS = (
         order=3,
         holds="adapters over the generated client",
     ),
-    ModuleLayer(
+    Ring(
         id="web.ui",
         title="ui",
         summary="React components and the module's page.",
@@ -209,23 +217,23 @@ MODULE_LAYERS = (
     ),
 )
 
-MODULE_KINDS = (
-    ModuleKind(
+SCAFFOLDS = (
+    Scaffold(
         id="web.mod-feature",
         title="feature",
         summary="A vertical slice: a page over the domain.",
         stack="web",
-        layers=("web.domain", "web.ports", "web.adapters", "web.ui"),
-        optional_layers=("web.ports", "web.adapters"),
+        rings=("web.domain", "web.ports", "web.adapters", "web.ui"),
+        optional_rings=("web.ports", "web.adapters"),
         offers=("web-app",),
         parts=(owned("web/scaffold/feature/", "the module template"),),
     ),
-    ModuleKind(
+    Scaffold(
         id="web.mod-integration",
         title="integration",
         summary="An adapter to an external system, shared by features.",
         stack="web",
-        layers=("web.ports", "web.adapters"),
+        rings=("web.ports", "web.adapters"),
         since="v3",
     ),
 )
@@ -237,21 +245,34 @@ EXAMPLES = (
         summary="A page that echoes through the API (or a fake without one).",
         stack="web",
         module="hello",
-        kind="web.mod-feature",
-        off="web-example-off",
+        scaffold="web.mod-feature",
         parts=(example("web/src/modules/hello/", "domain, ports, adapters, ui, tests"),),
     ),
 )
 
 
-def _v(name: str, summary: str, owner: str = "web", since: str | None = None) -> Verb:
-    return Verb(id=name, title=name, summary=summary, owner=owner, cls=VerbClass.LAYER, since=since)
+def _v(
+    name: str,
+    summary: str,
+    owner: str = "web",
+    since: str | None = None,
+    role: VerbRole | None = None,
+) -> Verb:
+    return Verb(
+        id=name,
+        title=name,
+        summary=summary,
+        owner=owner,
+        cls=VerbClass.LAYER,
+        since=since,
+        role=role,
+    )
 
 
 VERBS = (
     _v("web-setup", "Install dependencies; creates or refreshes web/pnpm-lock.yaml."),
     _v("web-check", "The stack's gate (CI's web jobs)."),
-    _v("web-lint", "Prettier and ESLint with the module layers."),
+    _v("web-lint", "Prettier and ESLint with the module rings."),
     _v("web-types", "tsc."),
     _v("web-test", "Vitest with coverage."),
     _v("web-fix", "Format and autofix."),
@@ -260,10 +281,16 @@ VERBS = (
     _v("web-add", "Add dependencies inside the cooldown, exact versions."),
     _v("web-build", "The production bundle into web/dist/.", "web.cap.web-app"),
     _v("web-test-live", "Only the live tests, against a real API.", since="v3"),
-    _v("web-example-off", "Remove the hello example for good.", "web.hello"),
-    _v("web-build-image", "Build the nginx image serving web/dist.", "web.image", "v3"),
-    _v("web-smoke", "Run the image; check / and a deep link.", "web.image", "v3"),
-    _v("web-publish", "Push the image to GHCR.", "web.image", "v3"),
+    _v("web-example-off", "Remove the hello example for good.", "web.hello", role=VerbRole.OFF),
+    _v(
+        "web-build-image",
+        "Build the nginx image serving web/dist.",
+        "web.image",
+        "v3",
+        VerbRole.BUILD,
+    ),
+    _v("web-smoke", "Run the image; check / and a deep link.", "web.image", "v3", VerbRole.SMOKE),
+    _v("web-publish", "Push the image to GHCR.", "web.image", "v3", VerbRole.PUBLISH),
     _v("web-contract", "Regenerate the API client and zod schemas.", "web.prov.rest", "v3"),
 )
 
@@ -275,10 +302,6 @@ GATES = (
         layer="web",
         workflow="workflows/.github/workflows/web.yml",
         runs=("web-lint", "web-types", "web-test", "web-build", "web-audit"),
-        parts=(
-            owned(".github/workflows/web.yml", "the gate's caller"),
-            owned(".github/rulesets/ci-web.json", "requires the gate check"),
-        ),
     ),
 )
 

@@ -7,7 +7,7 @@
     "python_kind": "app",
     "python_offers": [],
     "python_uses": [
-      "db",
+      "sql",
       "queue"
     ],
     "python_worker": true,
@@ -21,7 +21,7 @@
   ],
   "capabilities": [],
   "providers": [
-    "python.prov.db",
+    "python.prov.sql",
     "python.prov.queue"
   ],
   "backends": [
@@ -251,16 +251,10 @@
       "purpose": "settings, environments, Pages"
     },
     {
-      "path": ".github/rulesets/ci-python.json",
-      "ownership": "owned",
-      "owner": "python.gate",
-      "purpose": "requires the gate check"
-    },
-    {
       "path": ".github/rulesets/main.json",
       "ownership": "owned",
       "owner": "core.gate",
-      "purpose": "requires the core's gate check"
+      "purpose": "requires `gate`, and nothing else"
     },
     {
       "path": ".github/rulesets/tags.json",
@@ -272,19 +266,13 @@
       "path": ".github/workflows/core.yml",
       "ownership": "owned",
       "owner": "core.gate",
-      "purpose": "the gate's caller"
+      "purpose": "the repo's one CI workflow: a job per selected gate, and `gate`, which needs them"
     },
     {
       "path": ".github/workflows/drift.yml",
       "ownership": "owned",
       "owner": "core.take-release",
       "purpose": "opens an issue when a newer template is out"
-    },
-    {
-      "path": ".github/workflows/python.yml",
-      "ownership": "owned",
-      "owner": "python.gate",
-      "purpose": "the gate's caller"
     },
     {
       "path": ".gitignore",
@@ -458,7 +446,7 @@
       "path": "python/.importlinter",
       "ownership": "owned",
       "owner": "python.app",
-      "purpose": "the module layer contracts"
+      "purpose": "the module ring contracts"
     },
     {
       "path": "python/.pre-commit-config.yaml",
@@ -499,13 +487,13 @@
     {
       "path": "python/conftest.py",
       "ownership": "owned",
-      "owner": "python.prov.db",
+      "owner": "python.prov.sql",
       "purpose": "the database fixtures"
     },
     {
       "path": "python/db.mk",
       "ownership": "owned",
-      "owner": "python.prov.db",
+      "owner": "python.prov.sql",
       "purpose": "the binding's targets (v3)"
     },
     {
@@ -593,109 +581,109 @@
       "purpose": ""
     },
     {
-      "path": "python/src/<package>/__init__.py",
+      "path": "python/src/worker_app/__init__.py",
       "ownership": "seeded",
       "owner": "python",
       "purpose": ""
     },
     {
-      "path": "python/src/<package>/main.py",
+      "path": "python/src/worker_app/main.py",
       "ownership": "seeded",
       "owner": "python.app",
       "purpose": "the app: settings, logging, modules"
     },
     {
-      "path": "python/src/<package>/migrations/env.py",
+      "path": "python/src/worker_app/migrations/env.py",
       "ownership": "owned",
-      "owner": "python.prov.db",
+      "owner": "python.prov.sql",
       "purpose": ""
     },
     {
-      "path": "python/src/<package>/migrations/reset.py",
+      "path": "python/src/worker_app/migrations/reset.py",
       "ownership": "owned",
-      "owner": "python.prov.db",
+      "owner": "python.prov.sql",
       "purpose": ""
     },
     {
-      "path": "python/src/<package>/migrations/script.py.mako",
+      "path": "python/src/worker_app/migrations/script.py.mako",
       "ownership": "owned",
-      "owner": "python.prov.db",
+      "owner": "python.prov.sql",
       "purpose": ""
     },
     {
-      "path": "python/src/<package>/migrations/versions/__init__.py",
+      "path": "python/src/worker_app/migrations/versions/__init__.py",
       "ownership": "owned",
-      "owner": "python.prov.db",
+      "owner": "python.prov.sql",
       "purpose": ""
     },
     {
-      "path": "python/src/<package>/migrations/versions/hello_0001_echoes.py",
+      "path": "python/src/worker_app/migrations/versions/hello_0001_echoes.py",
       "ownership": "example",
       "owner": "python.hello",
       "purpose": "hello's table"
     },
     {
-      "path": "python/src/<package>/module.py",
+      "path": "python/src/worker_app/module.py",
       "ownership": "owned",
       "owner": "python.app",
       "purpose": "the Module base class"
     },
     {
-      "path": "python/src/<package>/modules/__init__.py",
+      "path": "python/src/worker_app/modules/__init__.py",
       "ownership": "seeded",
       "owner": "python.app",
       "purpose": ""
     },
     {
-      "path": "python/src/<package>/modules/common/",
+      "path": "python/src/worker_app/modules/common/",
       "ownership": "seeded",
       "owner": "python.app",
       "purpose": "shared ports and adapters"
     },
     {
-      "path": "python/src/<package>/modules/common/adapters/db.py",
+      "path": "python/src/worker_app/modules/common/adapters/db.py",
       "ownership": "seeded",
-      "owner": "python.prov.db",
+      "owner": "python.prov.sql",
       "purpose": "the shared engine and session"
     },
     {
-      "path": "python/src/<package>/modules/hello/",
+      "path": "python/src/worker_app/modules/hello/",
       "ownership": "example",
       "owner": "python.hello",
       "purpose": "domain, ports, application, adapters, MODULE.md"
     },
     {
-      "path": "python/src/<package>/observability.py",
+      "path": "python/src/worker_app/observability.py",
       "ownership": "owned",
       "owner": "python.app",
       "purpose": ""
     },
     {
-      "path": "python/src/<package>/outbound/",
+      "path": "python/src/worker_app/outbound/",
       "ownership": "owned",
       "owner": "python.app",
       "purpose": "shared HTTP client and errors"
     },
     {
-      "path": "python/src/<package>/py.typed",
+      "path": "python/src/worker_app/py.typed",
       "ownership": "owned",
       "owner": "python",
       "purpose": ""
     },
     {
-      "path": "python/src/<package>/registry.py",
+      "path": "python/src/worker_app/registry.py",
       "ownership": "seeded",
       "owner": "python.app",
       "purpose": "the module registry"
     },
     {
-      "path": "python/src/<package>/settings.py",
+      "path": "python/src/worker_app/settings.py",
       "ownership": "seeded",
       "owner": "python.app",
       "purpose": ""
     },
     {
-      "path": "python/src/<package>/worker.py",
+      "path": "python/src/worker_app/worker.py",
       "ownership": "owned",
       "owner": "python.prov.queue",
       "purpose": "the procrastinate app and worker entry"
@@ -733,7 +721,7 @@
     {
       "path": "python/tests/modules/common/test_db.py",
       "ownership": "seeded",
-      "owner": "python.prov.db",
+      "owner": "python.prov.sql",
       "purpose": ""
     },
     {
@@ -763,7 +751,7 @@
     {
       "path": "python/tests/test_migrations.py",
       "ownership": "owned",
-      "owner": "python.prov.db",
+      "owner": "python.prov.sql",
       "purpose": ""
     },
     {

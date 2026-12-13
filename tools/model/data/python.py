@@ -5,8 +5,8 @@ its code is shaped, and how it is operated.
 """
 
 from tools.model.abstract import Status, example, owned, seeded
-from tools.model.code import Example, ModuleKind, ModuleLayer
-from tools.model.data.core import skill
+from tools.model.code import Example, Ring, Scaffold
+from tools.model.data.core import constant, skill
 from tools.model.kinds import PackageKind
 from tools.model.layers import Stack
 from tools.model.operations import Gate, Lifecycle, OutOfBand, Verb, VerbClass
@@ -16,6 +16,17 @@ from tools.model.selection import Parameter
 
 PKG = "python/src/<package>"
 APP = ("python.app",)
+
+CONSTANTS = (
+    constant(
+        "python",
+        "library_pythons",
+        ("3.13", "3.14", "3.15"),
+        "The Pythons a library is tested on: the SPEC 0 window, bumped each October (D16).",
+    ),
+    constant("python", "library_dev_python", "3.14", "A library's .python-version."),
+    constant("python", "coverage_floor", 95, "The tests' coverage floor."),
+)
 
 PARAMETERS = (
     Parameter(
@@ -97,12 +108,19 @@ PACKAGE_KINDS = (
             owned(f"{PKG}/observability.py"),
             owned(f"{PKG}/outbound/", "shared HTTP client and errors"),
             seeded(f"{PKG}/modules/__init__.py"),
-            seeded(f"{PKG}/modules/common/", "shared ports and adapters"),
-            owned("python/.importlinter", "the module layer contracts"),
+            seeded(
+                f"{PKG}/modules/common/",
+                "shared ports and adapters",
+                excludes=(f"{PKG}/modules/common/adapters/db.py",),
+            ),
+            owned("python/.importlinter", "the module ring contracts"),
             owned("python/importlinter.base.ini"),
             seeded("python/tests/test_app.py"),
             seeded("python/tests/modules/__init__.py"),
-            seeded("python/tests/modules/common/"),
+            seeded(
+                "python/tests/modules/common/",
+                excludes=("python/tests/modules/common/test_db.py",),
+            ),
             owned("python/tests/outbound.py"),
             owned("python/tests/test_outbound.py"),
         ),
@@ -127,7 +145,7 @@ PACKAGE_KINDS = (
         summary="A command installed with uv tool install (#68).",
         stack="python",
         name="tool",
-        artifacts=("python.tool-release",),
+        artifacts=("python.wheel",),
         release="git tag",
         offers=("cli", "package"),
         parts=(seeded("python/CHANGELOG.md"),),
@@ -193,11 +211,11 @@ CAPABILITIES = (
 
 PROVIDERS = (
     Provider(
-        id="python.prov.db",
-        title="python uses db",
+        id="python.prov.sql",
+        title="python uses sql",
         summary="SQLAlchemy models and Alembic migrations; the database's migration runner.",
         stack="python",
-        interface="db",
+        interface="sql",
         kinds=APP,
         binding="SQLAlchemy + Alembic (psycopg)",
         backends=("postgres-service", "postgres-vendor"),
@@ -301,27 +319,14 @@ ARTIFACTS = (
         title="python image",
         summary="python/Dockerfile: one image, one command per workload.",
         stack="python",
-        build="python-build-image",
-        publish="python-publish",
         destination="GHCR",
-        workloads=("python.api", "python.worker"),
     ),
     Artifact(
         id="python.wheel",
         title="wheel and sdist",
-        summary="The library's distributions.",
+        summary="The package's distributions: a library's go to PyPI, a tool's to a git tag.",
         stack="python",
-        build="python-build",
-        destination="PyPI, through release.yml",
-    ),
-    Artifact(
-        id="python.tool-release",
-        title="tool release",
-        summary="A tagged release installed with uv tool install.",
-        stack="python",
-        build="python-build",
-        destination="git tag",
-        since="v3",
+        destination="python/dist/, released per its kind",
     ),
 )
 
@@ -335,8 +340,7 @@ WORKLOADS = (
         command="uvicorn <package>.main:app",
         hosts=("python.cap.rest", "python.cap.mcp"),
         health="/healthz",
-        smoke="python-smoke",
-        dev_verb="python-serve",
+        artifact="python.image",
     ),
     Workload(
         id="python.worker",
@@ -347,7 +351,7 @@ WORKLOADS = (
         command="procrastinate worker",
         hosts=("python.prov.queue", "python.prov.schedule"),
         switchable=True,
-        smoke="python-worker-ping",
+        artifact="python.image",
         dev_service="python.worker-dev",
     ),
 )
@@ -365,8 +369,8 @@ DEV_SERVICES = (
     ),
 )
 
-MODULE_LAYERS = (
-    ModuleLayer(
+RINGS = (
+    Ring(
         id="python.domain",
         title="domain",
         summary="Entities and rules; imports nothing of the module's.",
@@ -374,7 +378,7 @@ MODULE_LAYERS = (
         order=1,
         holds="domain models and pure logic",
     ),
-    ModuleLayer(
+    Ring(
         id="python.ports",
         title="ports",
         summary="Interfaces the module's code calls.",
@@ -382,7 +386,7 @@ MODULE_LAYERS = (
         order=2,
         holds="protocols for each interface it uses",
     ),
-    ModuleLayer(
+    Ring(
         id="python.application",
         title="application",
         summary="Use cases built on the ports.",
@@ -390,43 +394,44 @@ MODULE_LAYERS = (
         order=3,
         holds="services and use cases",
     ),
-    ModuleLayer(
+    Ring(
         id="python.adapters",
         title="adapters",
-        summary="Implementations: REST, MCP, CLI, db, jobs.",
+        summary="Implementations: REST, MCP, CLI, SQL, jobs.",
         stack="python",
         order=4,
         holds="one adapter per interface offered or used",
     ),
 )
 
-MODULE_KINDS = (
-    ModuleKind(
+SCAFFOLDS = (
+    Scaffold(
         id="python.mod-feature",
         title="feature",
         summary="A vertical slice of the domain.",
         stack="python",
-        layers=("python.domain", "python.ports", "python.application", "python.adapters"),
-        optional_layers=("python.ports", "python.adapters"),
+        rings=("python.domain", "python.ports", "python.application", "python.adapters"),
+        optional_rings=("python.ports", "python.adapters"),
         offers=("rest", "mcp", "cli"),
-        uses=("db", "queue", "storage"),
+        uses=("sql", "queue", "storage"),
         parts=(owned("python/scaffold/feature/", "the module template"),),
     ),
-    ModuleKind(
+    Scaffold(
         id="python.mod-cli",
         title="cli",
         summary="A command group (admin, ops, backfills).",
         stack="python",
-        layers=("python.application", "python.adapters"),
+        rings=("python.application", "python.adapters"),
         offers=("cli",),
         parts=(owned("python/scaffold/cli/"),),
     ),
-    ModuleKind(
+    Scaffold(
         id="python.mod-integration",
         title="integration",
         summary="An adapter to an external system.",
         stack="python",
-        layers=("python.ports", "python.adapters"),
+        rings=("python.ports", "python.adapters"),
+        uses=("rest",),
         parts=(owned("python/scaffold/integration/"),),
     ),
 )
@@ -435,18 +440,17 @@ EXAMPLES = (
     Example(
         id="python.hello",
         title="hello",
-        summary="Echo over every interface the app offers, and the db when it uses one.",
+        summary="Echo over every interface the app offers, and its database when it uses sql.",
         stack="python",
         module="hello",
-        kind="python.mod-feature",
-        off="python-example-off",
+        scaffold="python.mod-feature",
         parts=(
             example(f"{PKG}/modules/hello/", "domain, ports, application, adapters, MODULE.md"),
             example("python/tests/modules/hello/"),
             example(
                 f"{PKG}/migrations/versions/hello_0001_echoes.py",
                 "hello's table",
-                when=("python.prov.db",),
+                when=("python.prov.sql",),
             ),
         ),
     ),
@@ -460,7 +464,7 @@ def _v(name: str, summary: str, owner: str = "python", **kw: object) -> Verb:
 
 
 def _db(name: str, summary: str) -> Verb:
-    return _v(name, summary, "python.prov.db", cls=VerbClass.SHARED)
+    return _v(name, summary, "python.prov.sql", cls=VerbClass.SHARED)
 
 
 VERBS = (
@@ -476,7 +480,7 @@ VERBS = (
     _v("python-test-live", "Only the live tests, against real services.", v2_name="test-live"),
     _v("module-deps", "Each module's declared and actual imports.", v2_name="deps"),
     _v("module-deps-sync", "Rewrite depends_on from the imports.", v2_name="deps-sync"),
-    _v("python-serve", "Dev server with reload.", "python.api", v2_name="serve"),
+    _v("python-serve", "Dev server with reload.", "python.api", v2_name="serve", role="serve"),
     _v(
         "python-contract",
         "Write the committed contracts of what it offers (OpenAPI, MCP tools).",
@@ -484,15 +488,26 @@ VERBS = (
         since="v3",
     ),
     _v(
-        "python-smoke", "Build the prod image, start it, probe it.", "python.image", v2_name="smoke"
+        "python-smoke",
+        "Build the prod image, start it, probe it.",
+        "python.image",
+        v2_name="smoke",
+        role="smoke",
     ),
-    _v("python-build-image", "Build the prod image.", "python.image", since="v3"),
-    _v("python-publish", "Push the image to GHCR (#17).", "python.image", since="v3"),
+    _v("python-build-image", "Build the prod image.", "python.image", since="v3", role="build"),
+    _v(
+        "python-publish",
+        "Push the image to GHCR (#17).",
+        "python.image",
+        since="v3",
+        role="publish",
+    ),
     _v(
         "python-example-off",
         "Remove the hello example for good.",
         "python.hello",
         v2_name="example-off",
+        role="off",
     ),
     _v(
         "python-worker-ping",
@@ -500,7 +515,13 @@ VERBS = (
         "python.worker",
         v2_name="worker-ping",
     ),
-    _v("python-build", "sdist and wheel into python/dist/.", "python.cap.package", v2_name="build"),
+    _v(
+        "python-build",
+        "sdist and wheel into python/dist/.",
+        "python.wheel",
+        v2_name="build",
+        role="build",
+    ),
     _v(
         "python-api-check",
         "Fail on a breaking change to the public API since the last tag.",
@@ -516,7 +537,7 @@ VERBS = (
     _v(
         "python-pypi-setup",
         "Print the PyPI publisher form, filled in; check the name.",
-        "python.wheel",
+        "python.library",
         since="v3",
     ),
     _v(
@@ -547,10 +568,6 @@ GATES = (
         layer="python",
         workflow="workflows/.github/workflows/python.yml",
         runs=("python-check", "python-audit"),
-        parts=(
-            owned(".github/workflows/python.yml", "the gate's caller"),
-            owned(".github/rulesets/ci-python.json", "requires the gate check"),
-        ),
     ),
 )
 
@@ -604,7 +621,7 @@ LIFECYCLES = (
         number="L13",
         title="Database migrations",
         summary="Write, apply, undo or reset migrations.",
-        owner="python.prov.db",
+        owner="python.prov.sql",
         verbs=("db-revision", "db-migrate", "db-downgrade", "db-reset"),
         skill="template-python-db",
         verifies="migrations apply from empty, reset and downgrade",
@@ -623,7 +640,7 @@ LIFECYCLES = (
         id="python.release-library",
         title="Release a library",
         summary="Bump the version and CHANGELOG; CI publishes to TestPyPI and PyPI.",
-        owner="python.wheel",
+        owner="python.library",
         verbs=("python-pypi-setup", "python-build"),
         skill="template-python",
         out_of_band=("pypi-publishers",),
@@ -650,7 +667,7 @@ SKILLS = (
     skill(
         "template-python-db",
         "Migrations (renamed from template-db-migrations).",
-        "python.prov.db",
+        "python.prov.sql",
         since="v3",
     ),
     skill(

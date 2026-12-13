@@ -1,17 +1,14 @@
 {
   "answers": {
-    "project_name": "data-service",
+    "project_name": "rest-app",
     "stacks": [
       "python"
     ],
     "python_kind": "app",
     "python_offers": [
-      "rest",
-      "mcp"
+      "rest"
     ],
-    "python_uses": [
-      "datasets"
-    ],
+    "python_uses": [],
     "python_example": true,
     "services": []
   },
@@ -20,22 +17,17 @@
     "python"
   ],
   "capabilities": [
-    "python.cap.rest",
-    "python.cap.mcp"
+    "python.cap.rest"
   ],
-  "providers": [
-    "python.prov.datasets"
-  ],
-  "backends": [
-    "data-dir"
-  ],
+  "providers": [],
+  "backends": [],
   "frontends": {
-    "python.cap.rest": [
-      "program"
-    ],
-    "python.cap.mcp": [
-      "agent"
-    ]
+    "python.cap.rest": {
+      "audience": [
+        "program"
+      ],
+      "providers": []
+    }
   },
   "workloads": [
     "python.api"
@@ -234,16 +226,10 @@
       "purpose": "settings, environments, Pages"
     },
     {
-      "path": ".github/rulesets/ci-python.json",
-      "ownership": "owned",
-      "owner": "python.gate",
-      "purpose": "requires the gate check"
-    },
-    {
       "path": ".github/rulesets/main.json",
       "ownership": "owned",
       "owner": "core.gate",
-      "purpose": "requires the core's gate check"
+      "purpose": "requires `gate`, and nothing else"
     },
     {
       "path": ".github/rulesets/tags.json",
@@ -255,19 +241,13 @@
       "path": ".github/workflows/core.yml",
       "ownership": "owned",
       "owner": "core.gate",
-      "purpose": "the gate's caller"
+      "purpose": "the repo's one CI workflow: a job per selected gate, and `gate`, which needs them"
     },
     {
       "path": ".github/workflows/drift.yml",
       "ownership": "owned",
       "owner": "core.take-release",
       "purpose": "opens an issue when a newer template is out"
-    },
-    {
-      "path": ".github/workflows/python.yml",
-      "ownership": "owned",
-      "owner": "python.gate",
-      "purpose": "the gate's caller"
     },
     {
       "path": ".gitignore",
@@ -280,12 +260,6 @@
       "ownership": "owned",
       "owner": "core",
       "purpose": ""
-    },
-    {
-      "path": ".mcp.json",
-      "ownership": "owned",
-      "owner": "python.cap.mcp",
-      "purpose": "the dev MCP server for agents in this checkout"
     },
     {
       "path": ".pre-commit-config.yaml",
@@ -417,7 +391,7 @@
       "path": "python/.importlinter",
       "ownership": "owned",
       "owner": "python.app",
-      "purpose": "the module layer contracts"
+      "purpose": "the module ring contracts"
     },
     {
       "path": "python/.pre-commit-config.yaml",
@@ -454,12 +428,6 @@
       "ownership": "owned",
       "owner": "python",
       "purpose": "ast-grep rules and their tests"
-    },
-    {
-      "path": "python/contracts/mcp-tools.json",
-      "ownership": "owned",
-      "owner": "python.cap.mcp",
-      "purpose": "the committed contract (v3)"
     },
     {
       "path": "python/contracts/openapi.json",
@@ -540,73 +508,67 @@
       "purpose": ""
     },
     {
-      "path": "python/src/<package>/__init__.py",
+      "path": "python/src/rest_app/__init__.py",
       "ownership": "seeded",
       "owner": "python",
       "purpose": ""
     },
     {
-      "path": "python/src/<package>/data.py",
-      "ownership": "seeded",
-      "owner": "python.prov.datasets",
-      "purpose": ""
-    },
-    {
-      "path": "python/src/<package>/main.py",
+      "path": "python/src/rest_app/main.py",
       "ownership": "seeded",
       "owner": "python.app",
       "purpose": "the app: settings, logging, modules"
     },
     {
-      "path": "python/src/<package>/module.py",
+      "path": "python/src/rest_app/module.py",
       "ownership": "owned",
       "owner": "python.app",
       "purpose": "the Module base class"
     },
     {
-      "path": "python/src/<package>/modules/__init__.py",
+      "path": "python/src/rest_app/modules/__init__.py",
       "ownership": "seeded",
       "owner": "python.app",
       "purpose": ""
     },
     {
-      "path": "python/src/<package>/modules/common/",
+      "path": "python/src/rest_app/modules/common/",
       "ownership": "seeded",
       "owner": "python.app",
       "purpose": "shared ports and adapters"
     },
     {
-      "path": "python/src/<package>/modules/hello/",
+      "path": "python/src/rest_app/modules/hello/",
       "ownership": "example",
       "owner": "python.hello",
       "purpose": "domain, ports, application, adapters, MODULE.md"
     },
     {
-      "path": "python/src/<package>/observability.py",
+      "path": "python/src/rest_app/observability.py",
       "ownership": "owned",
       "owner": "python.app",
       "purpose": ""
     },
     {
-      "path": "python/src/<package>/outbound/",
+      "path": "python/src/rest_app/outbound/",
       "ownership": "owned",
       "owner": "python.app",
       "purpose": "shared HTTP client and errors"
     },
     {
-      "path": "python/src/<package>/py.typed",
+      "path": "python/src/rest_app/py.typed",
       "ownership": "owned",
       "owner": "python",
       "purpose": ""
     },
     {
-      "path": "python/src/<package>/registry.py",
+      "path": "python/src/rest_app/registry.py",
       "ownership": "seeded",
       "owner": "python.app",
       "purpose": "the module registry"
     },
     {
-      "path": "python/src/<package>/settings.py",
+      "path": "python/src/rest_app/settings.py",
       "ownership": "seeded",
       "owner": "python.app",
       "purpose": ""
@@ -657,12 +619,6 @@
       "path": "python/tests/test_app.py",
       "ownership": "seeded",
       "owner": "python.app",
-      "purpose": ""
-    },
-    {
-      "path": "python/tests/test_data.py",
-      "ownership": "seeded",
-      "owner": "python.prov.datasets",
       "purpose": ""
     },
     {
