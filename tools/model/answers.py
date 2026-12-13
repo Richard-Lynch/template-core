@@ -168,6 +168,33 @@ V2_KEYS: dict[str, str] = {
 }
 
 
+# The same mapping as copier defaults (the bootstrap spike, 12.4a): during `copier update` the v2
+# answers are `_external_data.old` (`_external_data: {old: .copier-answers.yml}`), so each new v3
+# key's default is a pure function of the old keys. On a fresh copy `old` is empty and these fall
+# back to v3's own defaults. Keys whose name and values v3 keeps (project_name, description,
+# package_name, python_version, python_example, web_example) need none: copier keeps the stored
+# answer. `stacks` keeps its name but loses `db`, and a stored answer beats a default: see
+# model-v3.md §5.
+_OLD = (
+    "{% set o = _external_data.old or {} %}"
+    "{% set py = 'python' in o.get('stacks', ['python']) %}"
+    "{% set app = py and o.get('kind', 'app') == 'app' %}"
+    "{% set ifaces = o.get('interfaces', ['rest', 'mcp']) %}"
+)
+V3_DEFAULTS: dict[str, str] = {
+    "stacks": _OLD + "{{ o.get('stacks', ['python']) | reject('eq', 'db') | list | tojson }}",
+    "python_kind": _OLD + "{{ o.get('kind', 'app') }}",
+    "python_offers": _OLD
+    + "{{ (((ifaces | select('in', ['rest', 'mcp', 'cli']) | list) if app else [])"
+    " + (['docs-site'] if o.get('has_docs', false) else [])) | tojson }}",
+    "python_uses": _OLD + "{{ ((['db'] if app and 'db' in o.get('stacks', []) else [])"
+    " + (['queue'] if app and 'worker' in ifaces else [])"
+    " + (['datasets'] if 'data' in o.get('features', []) else [])) | tojson }}",
+    "python_worker": _OLD + "{{ (app and 'worker' in ifaces) | tojson }}",
+    "services": _OLD + "{{ (['db'] if 'db' in o.get('stacks', []) and not app else []) | tojson }}",
+}
+
+
 def upgrade_v2(model: TemplateModel, v2: Answers) -> Answers:
     """Map a v2 repo's answers to v3's keys.
 

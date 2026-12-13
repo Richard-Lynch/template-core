@@ -147,6 +147,27 @@ every unasked key from the only supported option.
 | `python_example`, `web_example` | same keys |
 | `reseed` | hidden, never stored: unchanged |
 
+**As copier defaults.** The bootstrap spike (12.4a) showed copier 9.19.1 exposes the previous
+answers during `copier update`. `V3_DEFAULTS` therefore gives each new key one Jinja default, a
+pure function of the old keys read as `_external_data.old.<key>` (`_external_data: {old:
+.copier-answers.yml}`). Those keys are `stacks`, `python_kind`, `python_offers`, `python_uses`,
+`python_worker` and `services`. On a fresh copy `old` is empty, and the defaults fall back to v3's
+own. Two tests render them over the same v2 rows and check them:
+
+- they equal `upgrade_v2` on the v2 rows;
+- on a fresh copy, they equal the fresh defaults.
+
+Keys whose name and values v3 keeps need no default, because copier keeps the stored answer.
+
+**Open: `stacks`.** It keeps its name but loses the value `db`, and a stored answer beats a default,
+so a v2 `stacks: [python, db]` would reach v3's question unchanged. Options:
+
+1. v3's `stacks` still accepts `db` as a deprecated choice, and the manifest ignores it until v4;
+2. `dk answers upgrade` strips it after copier;
+3. the key is renamed (it is the owner's key).
+
+The spike should check what copier does with a stored choice that is no longer offered.
+
 ## 6. Q4: the generation plan (not built in this stream)
 
 `tools/model` is the only source. A later stream makes `make dogfood` write these from it, each with

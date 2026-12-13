@@ -6,13 +6,14 @@ import subprocess
 import sys
 from pathlib import Path
 
+import jinja2
 import pytest
 import yaml
 from pydantic import ValidationError
 
 from tools.model.__main__ import OUT, types
 from tools.model.abstract import Entity, Ownership, Status, owned, rules_of
-from tools.model.answers import V2_KEYS, Answers, from_answers, to_answers, upgrade_v2
+from tools.model.answers import V2_KEYS, V3_DEFAULTS, Answers, from_answers, to_answers, upgrade_v2
 from tools.model.data import build
 from tools.model.model import TemplateModel
 from tools.model.resolve import Manifest, resolve
@@ -332,6 +333,31 @@ V2: list[tuple[Answers, Answers]] = [
 @pytest.mark.parametrize(("v2", "v3"), V2)
 def test_v2_answers_upgrade_to_v3(v2: Answers, v3: Answers) -> None:
     assert upgrade_v2(MODEL, v2) == v3
+
+
+@pytest.mark.parametrize(("v2", "v3"), V2)
+def test_the_copier_defaults_compute_the_same_upgrade(v2: Answers, v3: Answers) -> None:
+    """Each new key's default, rendered over the old answers as copier does, matches upgrade_v2."""
+    env = jinja2.Environment(autoescape=False)  # ruff: ignore[jinja2-autoescape-false] YAML, not HTML
+    for key, expr in V3_DEFAULTS.items():
+        rendered = yaml.safe_load(env.from_string(expr).render(_external_data={"old": v2}))
+        assert rendered == v3.get(key, False if key == "python_worker" else []), key
+
+
+def test_the_copier_defaults_on_a_fresh_copy_are_v3s_own() -> None:
+    env = jinja2.Environment(autoescape=False)  # ruff: ignore[jinja2-autoescape-false] YAML, not HTML
+    fresh = {
+        k: yaml.safe_load(env.from_string(e).render(_external_data={}))
+        for k, e in V3_DEFAULTS.items()
+    }
+    assert fresh == {
+        "stacks": ["python"],
+        "python_kind": "app",
+        "python_offers": ["rest", "mcp"],
+        "python_uses": [],
+        "python_worker": False,
+        "services": [],
+    }
 
 
 def test_the_upgrade_table_covers_every_v2_question() -> None:
