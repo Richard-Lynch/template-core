@@ -1,16 +1,16 @@
 """Operations: verbs (make targets), gates, lifecycles, skills, and out-of-band steps."""
 
 from enum import StrEnum
-from typing import ClassVar
+from typing import Annotated, ClassVar
+
+from pydantic import StringConstraints
 
 from tools.model.abstract import Check, Id, Operation, Rule, rule
 
 
 class VerbClass(StrEnum):
     LAYER = "layer"
-    """`<l>-<verb>`: a layer's own target."""
-    BINDING = "binding"
-    """`<s>-<i>-<verb>`: a binding's target."""
+    """`<l>-<verb>`: a layer's own target, or one of its ports'."""
     SHARED = "shared"
     """A composite or dispatching target in the core (setup, check, db-migrate)."""
     PROJECT = "project"
@@ -21,14 +21,14 @@ class Verb(Operation):
     """A make target: the only entrypoint."""
 
     rules: ClassVar[tuple[Rule, ...]] = (
-        rule("its name follows the grammar for its class (derived by `dk names`)"),
+        rule("its name follows the grammar for its class"),
         rule("has a `## ` description"),
         rule("runs in the devcontainer unless declared host"),
     )
     refs: ClassVar[dict[str, str]] = {"owner": "*owners"}
 
     owner: Id
-    """The layer or binding that defines it."""
+    """The entity whose selection brings it: a layer, a port, a kind, an artifact."""
     cls: VerbClass
     host: bool = False
     v2_name: str | None = None
@@ -36,20 +36,22 @@ class Verb(Operation):
 
 
 class Gate(Operation):
-    """The CI checks that must pass for a layer: caller, shared workflow, ruleset."""
+    """The CI checks that must pass for a layer: its caller, the shared workflow, its ruleset."""
 
     rules: ClassVar[tuple[Rule, ...]] = (
         rule("the caller pins the workflows repo by exact tag"),
-        rule("its required checks equal its jobs"),
+        rule("its ruleset requires one check, the `gate` job, which needs every other job"),
         rule("every job runs one make target", Check.BEHAVIOUR),
     )
     refs: ClassVar[dict[str, str]] = {"layer": "*layers", "runs": "verbs"}
 
     layer: Id
-    caller: str
     workflow: str
-    ruleset: str
+    """The shared workflow the caller calls."""
     runs: tuple[Id, ...]
+    check: str = "gate"
+    """The one required check: an aggregator job that needs every other job, so renaming a job
+    never touches the ruleset."""
 
 
 class OutOfBand(Operation):
@@ -71,7 +73,7 @@ class LifecycleType(StrEnum):
 
 
 class Lifecycle(Operation):
-    """A critical action with exact steps."""
+    """A critical action with exact steps. Its parts are the CI workflows that run it."""
 
     rules: ClassVar[tuple[Rule, ...]] = (
         rule("scripted: has verbs, a skill and tests; checklist: has steps and a verification"),
@@ -85,8 +87,8 @@ class Lifecycle(Operation):
         "owner": "*owners",
     }
 
-    number: str
-    """The stable id in lifecycles.toml (L1, L13, ...), or "new" until it is numbered."""
+    number: Annotated[str, StringConstraints(pattern=r"^L[0-9]+[a-z]?$")] | None = None
+    """The stable number in the docs (L1, L9c, ...); none until it is numbered."""
     owner: Id
     type: LifecycleType = LifecycleType.SCRIPTED
     verbs: tuple[Id, ...] = ()
@@ -95,17 +97,8 @@ class Lifecycle(Operation):
     verifies: str
 
 
-class LifecycleWorkflow(Operation):
-    """A CI workflow that belongs to a lifecycle rather than a gate."""
-
-    refs: ClassVar[dict[str, str]] = {"lifecycle": "lifecycles"}
-
-    file: str
-    lifecycle: Id
-
-
 class Skill(Operation):
-    """Agent instructions that drive lifecycles."""
+    """Agent instructions that drive lifecycles. Its part is `.claude/skills/<id>/SKILL.md`."""
 
     rules: ClassVar[tuple[Rule, ...]] = (
         rule("its name matches its directory; its description says when to use it"),
@@ -116,4 +109,4 @@ class Skill(Operation):
     refs: ClassVar[dict[str, str]] = {"owner": "*owners"}
 
     owner: Id
-    """The layer or binding it belongs to."""
+    """The entity whose selection brings it: a layer or a port."""

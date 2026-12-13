@@ -1,48 +1,54 @@
 {
-  "profile": "library",
   "answers": {
+    "project_name": "library",
     "stacks": [
       "python"
     ],
-    "services": [],
     "python_kind": "library",
-    "python_capabilities": [],
-    "python_providers": {},
-    "python_workloads": []
+    "python_offers": [],
+    "python_uses": [],
+    "services": []
   },
   "layers": [
     "core",
     "python"
   ],
-  "capability_bindings": [],
-  "provider_bindings": [],
+  "capabilities": [
+    "python.cap.package"
+  ],
+  "providers": [],
   "backends": [],
+  "frontends": {
+    "python.cap.package": [
+      "program"
+    ]
+  },
   "workloads": [],
   "artifacts": [
     "python.wheel"
   ],
   "dev_services": [
-    "dev"
+    "core.dev"
   ],
   "gates": [
-    "core",
-    "python"
+    "core.gate",
+    "python.gate"
   ],
   "lifecycles": [
-    "create-repo",
-    "add-stack",
-    "remove-stack",
-    "take-release",
-    "add-module",
-    "remove-module",
-    "clean-checkout",
-    "keep-docs-valid",
-    "report-friction",
-    "upgrade-deps",
-    "develop-locally",
-    "change-answer",
-    "module-deps",
-    "release-library"
+    "core.create-repo",
+    "core.add-stack",
+    "core.remove-stack",
+    "core.take-release",
+    "core.add-module",
+    "core.remove-module",
+    "core.clean-checkout",
+    "core.keep-docs-valid",
+    "core.report-friction",
+    "core.upgrade-deps",
+    "core.develop-locally",
+    "core.change-answer",
+    "python.module-deps",
+    "python.release-library"
   ],
   "skills": [
     "template-stack",
@@ -96,8 +102,8 @@
     "module-deps",
     "module-deps-sync",
     "python-build",
-    "python-test-on",
     "python-api-check",
+    "python-test-on",
     "python-pypi-setup"
   ],
   "paths": [
@@ -110,31 +116,37 @@
     {
       "path": ".claude/skills/template-clean/SKILL.md",
       "ownership": "owned",
-      "owner": "core",
+      "owner": "template-clean",
       "purpose": ""
     },
     {
       "path": ".claude/skills/template-docs/SKILL.md",
       "ownership": "owned",
-      "owner": "core",
+      "owner": "template-docs",
       "purpose": ""
     },
     {
       "path": ".claude/skills/template-friction/SKILL.md",
       "ownership": "owned",
-      "owner": "core",
+      "owner": "template-friction",
+      "purpose": ""
+    },
+    {
+      "path": ".claude/skills/template-python/SKILL.md",
+      "ownership": "owned",
+      "owner": "template-python",
       "purpose": ""
     },
     {
       "path": ".claude/skills/template-stack/SKILL.md",
       "ownership": "owned",
-      "owner": "core",
+      "owner": "template-stack",
       "purpose": ""
     },
     {
       "path": ".claude/skills/template-update/SKILL.md",
       "ownership": "owned",
-      "owner": "core",
+      "owner": "template-update",
       "purpose": ""
     },
     {
@@ -200,8 +212,14 @@
     {
       "path": ".github/rulesets/ci-python.json",
       "ownership": "owned",
-      "owner": "python",
-      "purpose": ""
+      "owner": "python.gate",
+      "purpose": "requires the gate check"
+    },
+    {
+      "path": ".github/rulesets/main.json",
+      "ownership": "owned",
+      "owner": "core.gate",
+      "purpose": "requires the core's gate check"
     },
     {
       "path": ".github/rulesets/tags.json",
@@ -212,26 +230,26 @@
     {
       "path": ".github/workflows/core.yml",
       "ownership": "owned",
-      "owner": "declared",
-      "purpose": ""
+      "owner": "core.gate",
+      "purpose": "the gate's caller"
     },
     {
       "path": ".github/workflows/drift.yml",
       "ownership": "owned",
-      "owner": "declared",
-      "purpose": ""
+      "owner": "core.take-release",
+      "purpose": "opens an issue when a newer template is out"
     },
     {
       "path": ".github/workflows/python.yml",
       "ownership": "owned",
-      "owner": "python",
-      "purpose": ""
+      "owner": "python.gate",
+      "purpose": "the gate's caller"
     },
     {
       "path": ".github/workflows/release.yml",
       "ownership": "owned",
-      "owner": "python.wheel",
-      "purpose": "publishes to PyPI"
+      "owner": "python.release-library",
+      "purpose": "publishes on a merged version bump"
     },
     {
       "path": ".gitignore",
@@ -303,7 +321,7 @@
       "path": "data/PURPOSE.md",
       "ownership": "owned",
       "owner": "core",
-      "purpose": ""
+      "purpose": "the data/ area: local files, ignored by git"
     },
     {
       "path": "docs/PURPOSE.md",
@@ -314,8 +332,8 @@
     {
       "path": "docs/template/core.md",
       "ownership": "owned",
-      "owner": "declared",
-      "purpose": ""
+      "owner": "core",
+      "purpose": "the core's docs page (v3)"
     },
     {
       "path": "docs/template/lifecycles.md",
@@ -326,13 +344,7 @@
     {
       "path": "docs/template/python.md",
       "ownership": "owned",
-      "owner": "declared",
-      "purpose": ""
-    },
-    {
-      "path": "layer.core.toml",
-      "ownership": "owned",
-      "owner": "declared",
+      "owner": "python",
       "purpose": ""
     },
     {
@@ -410,14 +422,8 @@
     {
       "path": "python/layer.mk",
       "ownership": "owned",
-      "owner": "declared",
-      "purpose": ""
-    },
-    {
-      "path": "python/layer.toml",
-      "ownership": "owned",
-      "owner": "declared",
-      "purpose": ""
+      "owner": "python",
+      "purpose": "the stack's verbs (v2: stack.mk)"
     },
     {
       "path": "python/pyproject.toml",
@@ -507,7 +513,7 @@
       "path": "python/uv.lock",
       "ownership": "owned",
       "owner": "python",
-      "purpose": ""
+      "purpose": "the lockfile"
     },
     {
       "path": "renovate.json5",

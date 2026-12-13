@@ -1,4 +1,4 @@
-"""Code inside a stack: module kinds, their layers, module flags and the example."""
+"""Code inside a stack: module kinds, their layers, and the example."""
 
 from typing import ClassVar
 
@@ -22,33 +22,23 @@ class ModuleKind(CodeUnit):
 
     rules: ClassVar[tuple[Rule, ...]] = (
         rule("lists its layers in order, optional ones marked"),
-        rule("names the capabilities its modules can serve and the flags they take"),
+        rule("names the interfaces its modules can offer, and use through module flags"),
         rule("the same kind name means the same purpose on every stack", Check.REVIEWED),
     )
     refs: ClassVar[dict[str, str]] = {
         "stack": "stacks",
         "layers": "module_layers",
         "optional_layers": "module_layers",
-        "serves": "interfaces",
-        "flags": "module_flags",
+        "offers": "interfaces",
+        "uses": "interfaces",
     }
 
     layers: tuple[Id, ...]
     optional_layers: tuple[Id, ...] = ()
-    serves: tuple[Id, ...] = ()
+    offers: tuple[Id, ...] = ()
     """Interfaces (the stack's capabilities) a module of this kind can expose."""
-    flags: tuple[Id, ...] = ()
-
-
-class ModuleFlag(CodeUnit):
-    """An option on `make module` that wires a module to one of the stack's providers."""
-
-    rules: ClassVar[tuple[Rule, ...]] = (rule("is refused unless its provider is selected"),)
-    refs: ClassVar[dict[str, str]] = {"stack": "stacks", "provider": "interfaces"}
-
-    flag: str
-    provider: Id
-    """The interface whose provider port the module gets an adapter for."""
+    uses: tuple[Id, ...] = ()
+    """Interfaces whose provider's module flag a module of this kind can take."""
 
 
 class Example(CodeUnit):
@@ -56,7 +46,7 @@ class Example(CodeUnit):
 
     rules: ClassVar[tuple[Rule, ...]] = (
         rule("is generated from the module scaffold, never hand-edited"),
-        rule("serves every capability the repo selects", Check.BEHAVIOUR),
+        rule("offers every capability the repo selects", Check.BEHAVIOUR),
         rule("has an off verb that removes it and cleans up"),
     )
     refs: ClassVar[dict[str, str]] = {"stack": "stacks", "kind": "module_kinds", "off": "verbs"}

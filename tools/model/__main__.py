@@ -13,15 +13,16 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-from tools.model import abstract, code, contracts, layers, operations, ports, runtime
-from tools.model import catalog as catalog_types
-from tools.model.abstract import Entity, rules_of
+from tools.model import abstract, code, contracts, kinds, layers, operations, ports, runtime
+from tools.model import selection as selection_types
+from tools.model.abstract import Entity, Status, rules_of
 from tools.model.data import build
 from tools.model.model import TemplateModel
 from tools.model.resolve import resolve
 
 OUT = Path(__file__).resolve().parents[2] / "docs/design/template-core/model"
-MODULES = (abstract, contracts, layers, ports, runtime, code, operations, catalog_types)
+MODULES = (abstract, contracts, layers, kinds, ports, runtime, code, operations, selection_types)
+ABSTRACT = {"Entity", "Layer", "Port", "RuntimeUnit", "CodeUnit", "Operation"}
 
 
 def types() -> list[dict[str, object]]:
@@ -44,18 +45,7 @@ def types() -> list[dict[str, object]]:
                 {
                     "type": name,
                     "module": module.__name__.removeprefix("tools.model."),
-                    "abstract": inspect.isabstract(cls)
-                    or name
-                    in {
-                        "Entity",
-                        "Layer",
-                        "Port",
-                        "Binding",
-                        "Counterpart",
-                        "RuntimeUnit",
-                        "CodeUnit",
-                        "Operation",
-                    },
+                    "abstract": inspect.isabstract(cls) or name in ABSTRACT,
                     "bases": [b.__name__ for b in cls.__bases__ if issubclass(b, BaseModel)],
                     "doc": inspect.getdoc(cls) or "",
                     "fields": own,
@@ -76,10 +66,14 @@ def main() -> int:
     write(OUT / "model.schema.json", TemplateModel.model_json_schema())
     write(OUT / "types.json", types())
     failures = 0
+    names = {f"{p.id}.json" for p in model.profiles}
+    for stale in (OUT / "manifests").glob("*.json"):
+        if stale.name not in names:
+            stale.unlink()
     for profile in model.profiles:
-        manifest = resolve(model, profile)
+        manifest = resolve(model, profile.selection)
         write(OUT / "manifests" / f"{profile.id}.json", manifest.model_dump(mode="json"))
-        if manifest.problems:
+        if manifest.problems and profile.status is Status.SUPPORTED:
             failures += 1
             print(f"{profile.id}: " + "; ".join(manifest.problems))
     counts = {name: len(getattr(model, name)) for name in TemplateModel.model_fields}

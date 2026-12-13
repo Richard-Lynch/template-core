@@ -1,48 +1,49 @@
 {
-  "profile": "empty-app",
   "answers": {
+    "project_name": "empty-app",
     "stacks": [
       "python"
     ],
-    "services": [],
     "python_kind": "app",
-    "python_capabilities": [],
-    "python_providers": {},
-    "python_workloads": []
+    "python_offers": [],
+    "python_uses": [],
+    "python_example": true,
+    "services": []
   },
   "layers": [
     "core",
     "python"
   ],
-  "capability_bindings": [],
-  "provider_bindings": [],
+  "capabilities": [],
+  "providers": [],
   "backends": [],
+  "frontends": {},
   "workloads": [],
   "artifacts": [
     "python.image"
   ],
   "dev_services": [
-    "dev"
+    "core.dev"
   ],
   "gates": [
-    "core",
-    "python"
+    "core.gate",
+    "python.gate"
   ],
   "lifecycles": [
-    "create-repo",
-    "add-stack",
-    "remove-stack",
-    "take-release",
-    "add-module",
-    "remove-module",
-    "clean-checkout",
-    "keep-docs-valid",
-    "report-friction",
-    "upgrade-deps",
-    "develop-locally",
-    "change-answer",
-    "example-off",
-    "module-deps"
+    "core.create-repo",
+    "core.add-stack",
+    "core.remove-stack",
+    "core.take-release",
+    "core.add-module",
+    "core.remove-module",
+    "core.clean-checkout",
+    "core.keep-docs-valid",
+    "core.report-friction",
+    "core.upgrade-deps",
+    "core.develop-locally",
+    "core.change-answer",
+    "python.example-off",
+    "python.module-deps"
   ],
   "skills": [
     "template-stack",
@@ -110,43 +111,43 @@
     {
       "path": ".claude/skills/template-clean/SKILL.md",
       "ownership": "owned",
-      "owner": "core",
+      "owner": "template-clean",
       "purpose": ""
-    },
-    {
-      "path": ".claude/skills/template-deps/SKILL.md",
-      "ownership": "owned",
-      "owner": "python.app",
-      "purpose": "folds into template-module in v3"
     },
     {
       "path": ".claude/skills/template-docs/SKILL.md",
       "ownership": "owned",
-      "owner": "core",
+      "owner": "template-docs",
       "purpose": ""
     },
     {
       "path": ".claude/skills/template-friction/SKILL.md",
       "ownership": "owned",
-      "owner": "core",
+      "owner": "template-friction",
       "purpose": ""
     },
     {
       "path": ".claude/skills/template-module/SKILL.md",
       "ownership": "owned",
-      "owner": "python.app",
+      "owner": "template-module",
+      "purpose": ""
+    },
+    {
+      "path": ".claude/skills/template-python/SKILL.md",
+      "ownership": "owned",
+      "owner": "template-python",
       "purpose": ""
     },
     {
       "path": ".claude/skills/template-stack/SKILL.md",
       "ownership": "owned",
-      "owner": "core",
+      "owner": "template-stack",
       "purpose": ""
     },
     {
       "path": ".claude/skills/template-update/SKILL.md",
       "ownership": "owned",
-      "owner": "core",
+      "owner": "template-update",
       "purpose": ""
     },
     {
@@ -212,8 +213,14 @@
     {
       "path": ".github/rulesets/ci-python.json",
       "ownership": "owned",
-      "owner": "python",
-      "purpose": ""
+      "owner": "python.gate",
+      "purpose": "requires the gate check"
+    },
+    {
+      "path": ".github/rulesets/main.json",
+      "ownership": "owned",
+      "owner": "core.gate",
+      "purpose": "requires the core's gate check"
     },
     {
       "path": ".github/rulesets/tags.json",
@@ -224,20 +231,20 @@
     {
       "path": ".github/workflows/core.yml",
       "ownership": "owned",
-      "owner": "declared",
-      "purpose": ""
+      "owner": "core.gate",
+      "purpose": "the gate's caller"
     },
     {
       "path": ".github/workflows/drift.yml",
       "ownership": "owned",
-      "owner": "declared",
-      "purpose": ""
+      "owner": "core.take-release",
+      "purpose": "opens an issue when a newer template is out"
     },
     {
       "path": ".github/workflows/python.yml",
       "ownership": "owned",
-      "owner": "python",
-      "purpose": ""
+      "owner": "python.gate",
+      "purpose": "the gate's caller"
     },
     {
       "path": ".gitignore",
@@ -309,7 +316,7 @@
       "path": "data/PURPOSE.md",
       "ownership": "owned",
       "owner": "core",
-      "purpose": ""
+      "purpose": "the data/ area: local files, ignored by git"
     },
     {
       "path": "docs/PURPOSE.md",
@@ -320,8 +327,8 @@
     {
       "path": "docs/template/core.md",
       "ownership": "owned",
-      "owner": "declared",
-      "purpose": ""
+      "owner": "core",
+      "purpose": "the core's docs page (v3)"
     },
     {
       "path": "docs/template/lifecycles.md",
@@ -332,13 +339,7 @@
     {
       "path": "docs/template/python.md",
       "ownership": "owned",
-      "owner": "declared",
-      "purpose": ""
-    },
-    {
-      "path": "layer.core.toml",
-      "ownership": "owned",
-      "owner": "declared",
+      "owner": "python",
       "purpose": ""
     },
     {
@@ -426,12 +427,6 @@
       "purpose": "ast-grep rules and their tests"
     },
     {
-      "path": "python/conftest.py",
-      "ownership": "owned",
-      "owner": "python.app",
-      "purpose": ""
-    },
-    {
       "path": "python/importlinter.base.ini",
       "ownership": "owned",
       "owner": "python.app",
@@ -440,14 +435,8 @@
     {
       "path": "python/layer.mk",
       "ownership": "owned",
-      "owner": "declared",
-      "purpose": ""
-    },
-    {
-      "path": "python/layer.toml",
-      "ownership": "owned",
-      "owner": "declared",
-      "purpose": ""
+      "owner": "python",
+      "purpose": "the stack's verbs (v2: stack.mk)"
     },
     {
       "path": "python/pyproject.toml",
@@ -520,12 +509,6 @@
       "ownership": "seeded",
       "owner": "python.app",
       "purpose": "the app: settings, logging, modules"
-    },
-    {
-      "path": "python/src/<package>/migrations/versions/hello_0001_echoes.py",
-      "ownership": "example",
-      "owner": "python.hello",
-      "purpose": "only with db"
     },
     {
       "path": "python/src/<package>/module.py",
@@ -645,7 +628,7 @@
       "path": "python/uv.lock",
       "ownership": "owned",
       "owner": "python",
-      "purpose": ""
+      "purpose": "the lockfile"
     },
     {
       "path": "renovate.json5",

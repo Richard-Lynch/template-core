@@ -1,47 +1,55 @@
 {
-  "profile": "next-app",
   "answers": {
+    "project_name": "ssr-app",
     "stacks": [
-      "web-next"
+      "web"
     ],
-    "services": [],
-    "web-next_kind": "app",
-    "web-next_capabilities": [
-      "web-app"
-    ],
-    "web-next_providers": {},
-    "web-next_workloads": []
+    "web_uses": [],
+    "web_example": true,
+    "services": []
   },
   "layers": [
     "core",
-    "web-next"
+    "web"
   ],
-  "capability_bindings": [],
-  "provider_bindings": [],
+  "capabilities": [
+    "web.cap.web-app"
+  ],
+  "providers": [],
   "backends": [],
-  "workloads": [],
+  "frontends": {
+    "web.cap.web-app": [
+      "person"
+    ]
+  },
+  "workloads": [
+    "web.static"
+  ],
   "artifacts": [
-    "web-next.image"
+    "web.image"
   ],
   "dev_services": [
-    "dev"
+    "core.dev",
+    "web.vite"
   ],
   "gates": [
-    "core"
+    "core.gate",
+    "web.gate"
   ],
   "lifecycles": [
-    "create-repo",
-    "add-stack",
-    "remove-stack",
-    "take-release",
-    "add-module",
-    "remove-module",
-    "clean-checkout",
-    "keep-docs-valid",
-    "report-friction",
-    "upgrade-deps",
-    "develop-locally",
-    "change-answer"
+    "core.create-repo",
+    "core.add-stack",
+    "core.remove-stack",
+    "core.take-release",
+    "core.add-module",
+    "core.remove-module",
+    "core.clean-checkout",
+    "core.keep-docs-valid",
+    "core.report-friction",
+    "core.upgrade-deps",
+    "core.develop-locally",
+    "core.change-answer",
+    "web.publish-image"
   ],
   "skills": [
     "template-stack",
@@ -49,7 +57,8 @@
     "template-module",
     "template-clean",
     "template-docs",
-    "template-friction"
+    "template-friction",
+    "template-web"
   ],
   "verbs": [
     "setup",
@@ -80,7 +89,22 @@
     "help",
     "scorecard",
     "conform",
-    "update-check"
+    "update-check",
+    "web-setup",
+    "web-check",
+    "web-lint",
+    "web-types",
+    "web-test",
+    "web-fix",
+    "web-audit",
+    "web-upgrade",
+    "web-add",
+    "web-build",
+    "web-test-live",
+    "web-example-off",
+    "web-build-image",
+    "web-smoke",
+    "web-publish"
   ],
   "paths": [
     {
@@ -92,31 +116,43 @@
     {
       "path": ".claude/skills/template-clean/SKILL.md",
       "ownership": "owned",
-      "owner": "core",
+      "owner": "template-clean",
       "purpose": ""
     },
     {
       "path": ".claude/skills/template-docs/SKILL.md",
       "ownership": "owned",
-      "owner": "core",
+      "owner": "template-docs",
       "purpose": ""
     },
     {
       "path": ".claude/skills/template-friction/SKILL.md",
       "ownership": "owned",
-      "owner": "core",
+      "owner": "template-friction",
+      "purpose": ""
+    },
+    {
+      "path": ".claude/skills/template-module/SKILL.md",
+      "ownership": "owned",
+      "owner": "template-module",
       "purpose": ""
     },
     {
       "path": ".claude/skills/template-stack/SKILL.md",
       "ownership": "owned",
-      "owner": "core",
+      "owner": "template-stack",
       "purpose": ""
     },
     {
       "path": ".claude/skills/template-update/SKILL.md",
       "ownership": "owned",
-      "owner": "core",
+      "owner": "template-update",
+      "purpose": ""
+    },
+    {
+      "path": ".claude/skills/template-web/SKILL.md",
+      "ownership": "owned",
+      "owner": "template-web",
       "purpose": ""
     },
     {
@@ -180,6 +216,18 @@
       "purpose": "settings, environments, Pages"
     },
     {
+      "path": ".github/rulesets/ci-web.json",
+      "ownership": "owned",
+      "owner": "web.gate",
+      "purpose": "requires the gate check"
+    },
+    {
+      "path": ".github/rulesets/main.json",
+      "ownership": "owned",
+      "owner": "core.gate",
+      "purpose": "requires the core's gate check"
+    },
+    {
       "path": ".github/rulesets/tags.json",
       "ownership": "owned",
       "owner": "core",
@@ -188,14 +236,20 @@
     {
       "path": ".github/workflows/core.yml",
       "ownership": "owned",
-      "owner": "declared",
-      "purpose": ""
+      "owner": "core.gate",
+      "purpose": "the gate's caller"
     },
     {
       "path": ".github/workflows/drift.yml",
       "ownership": "owned",
-      "owner": "declared",
-      "purpose": ""
+      "owner": "core.take-release",
+      "purpose": "opens an issue when a newer template is out"
+    },
+    {
+      "path": ".github/workflows/web.yml",
+      "ownership": "owned",
+      "owner": "web.gate",
+      "purpose": "the gate's caller"
     },
     {
       "path": ".gitignore",
@@ -267,7 +321,7 @@
       "path": "data/PURPOSE.md",
       "ownership": "owned",
       "owner": "core",
-      "purpose": ""
+      "purpose": "the data/ area: local files, ignored by git"
     },
     {
       "path": "docs/PURPOSE.md",
@@ -278,8 +332,8 @@
     {
       "path": "docs/template/core.md",
       "ownership": "owned",
-      "owner": "declared",
-      "purpose": ""
+      "owner": "core",
+      "purpose": "the core's docs page (v3)"
     },
     {
       "path": "docs/template/lifecycles.md",
@@ -288,15 +342,9 @@
       "purpose": ""
     },
     {
-      "path": "docs/template/web-next.md",
+      "path": "docs/template/web.md",
       "ownership": "owned",
-      "owner": "declared",
-      "purpose": ""
-    },
-    {
-      "path": "layer.core.toml",
-      "ownership": "owned",
-      "owner": "declared",
+      "owner": "web",
       "purpose": ""
     },
     {
@@ -348,21 +396,165 @@
       "purpose": ""
     },
     {
-      "path": "web-next/",
+      "path": "web/.gitignore",
       "ownership": "owned",
-      "owner": "declared",
+      "owner": "web",
       "purpose": ""
     },
     {
-      "path": "web-next/layer.mk",
+      "path": "web/.pre-commit-config.yaml",
       "ownership": "owned",
-      "owner": "declared",
+      "owner": "web",
       "purpose": ""
     },
     {
-      "path": "web-next/layer.toml",
+      "path": "web/.prettierignore",
       "ownership": "owned",
-      "owner": "declared",
+      "owner": "web",
+      "purpose": ""
+    },
+    {
+      "path": "web/.prettierrc.json",
+      "ownership": "owned",
+      "owner": "web",
+      "purpose": ""
+    },
+    {
+      "path": "web/Dockerfile",
+      "ownership": "owned",
+      "owner": "web.image",
+      "purpose": "nginx (v3, #85)"
+    },
+    {
+      "path": "web/PURPOSE.md",
+      "ownership": "owned",
+      "owner": "web",
+      "purpose": ""
+    },
+    {
+      "path": "web/README.md",
+      "ownership": "seeded",
+      "owner": "web",
+      "purpose": ""
+    },
+    {
+      "path": "web/eslint.base.js",
+      "ownership": "owned",
+      "owner": "web",
+      "purpose": ""
+    },
+    {
+      "path": "web/eslint.config.js",
+      "ownership": "seeded",
+      "owner": "web",
+      "purpose": ""
+    },
+    {
+      "path": "web/index.html",
+      "ownership": "seeded",
+      "owner": "web",
+      "purpose": ""
+    },
+    {
+      "path": "web/layer.mk",
+      "ownership": "owned",
+      "owner": "web",
+      "purpose": "the stack's verbs (v3)"
+    },
+    {
+      "path": "web/nginx.conf",
+      "ownership": "owned",
+      "owner": "web.image",
+      "purpose": ""
+    },
+    {
+      "path": "web/package.json",
+      "ownership": "owned",
+      "owner": "web",
+      "purpose": ""
+    },
+    {
+      "path": "web/pnpm-lock.yaml",
+      "ownership": "owned",
+      "owner": "web",
+      "purpose": "the lockfile"
+    },
+    {
+      "path": "web/pnpm-workspace.yaml",
+      "ownership": "owned",
+      "owner": "web",
+      "purpose": "pnpm settings and accepted advisories"
+    },
+    {
+      "path": "web/scaffold/feature/",
+      "ownership": "owned",
+      "owner": "web.mod-feature",
+      "purpose": "the module template"
+    },
+    {
+      "path": "web/services.yaml",
+      "ownership": "owned",
+      "owner": "web.vite",
+      "purpose": "the web dev service (Vite)"
+    },
+    {
+      "path": "web/src/App.test.tsx",
+      "ownership": "seeded",
+      "owner": "web",
+      "purpose": ""
+    },
+    {
+      "path": "web/src/App.tsx",
+      "ownership": "seeded",
+      "owner": "web",
+      "purpose": "finds the modules"
+    },
+    {
+      "path": "web/src/common/",
+      "ownership": "owned",
+      "owner": "web",
+      "purpose": "the module contract, HTTP helper, errors"
+    },
+    {
+      "path": "web/src/main.tsx",
+      "ownership": "seeded",
+      "owner": "web",
+      "purpose": ""
+    },
+    {
+      "path": "web/src/modules/hello/",
+      "ownership": "example",
+      "owner": "web.hello",
+      "purpose": "domain, ports, adapters, ui, tests"
+    },
+    {
+      "path": "web/src/test/setup.ts",
+      "ownership": "owned",
+      "owner": "web",
+      "purpose": ""
+    },
+    {
+      "path": "web/tsconfig.base.json",
+      "ownership": "owned",
+      "owner": "web",
+      "purpose": ""
+    },
+    {
+      "path": "web/tsconfig.json",
+      "ownership": "seeded",
+      "owner": "web",
+      "purpose": ""
+    },
+    {
+      "path": "web/vite.base.ts",
+      "ownership": "owned",
+      "owner": "web",
+      "purpose": ""
+    },
+    {
+      "path": "web/vite.config.ts",
+      "ownership": "seeded",
+      "owner": "web",
       "purpose": ""
     },
     {
@@ -374,7 +566,6 @@
   ],
   "problems": [],
   "notes": [
-    "stack web-next is planned",
-    "web-next provides web-app: planned"
+    "web_serving: ssr is deferred"
   ]
 }

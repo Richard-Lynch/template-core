@@ -1,29 +1,30 @@
 {
-  "profile": "web-db",
   "answers": {
+    "project_name": "web-db",
     "stacks": [
       "web"
     ],
+    "web_uses": [],
+    "web_example": true,
     "services": [
       "db"
-    ],
-    "web_kind": "app",
-    "web_capabilities": [
-      "web-app"
-    ],
-    "web_providers": {},
-    "web_workloads": []
+    ]
   },
   "layers": [
     "core",
     "web",
     "db"
   ],
-  "capability_bindings": [
-    "web.web-app"
+  "capabilities": [
+    "web.cap.web-app"
   ],
-  "provider_bindings": [],
+  "providers": [],
   "backends": [],
+  "frontends": {
+    "web.cap.web-app": [
+      "person"
+    ]
+  },
   "workloads": [
     "web.static"
   ],
@@ -31,29 +32,29 @@
     "web.image"
   ],
   "dev_services": [
-    "dev",
-    "web",
-    "db"
+    "core.dev",
+    "web.vite",
+    "db.postgres"
   ],
   "gates": [
-    "core",
-    "web"
+    "core.gate",
+    "web.gate"
   ],
   "lifecycles": [
-    "create-repo",
-    "add-stack",
-    "remove-stack",
-    "take-release",
-    "add-module",
-    "remove-module",
-    "clean-checkout",
-    "keep-docs-valid",
-    "report-friction",
-    "upgrade-deps",
-    "develop-locally",
-    "change-answer",
-    "web-image",
-    "db-backup"
+    "core.create-repo",
+    "core.add-stack",
+    "core.remove-stack",
+    "core.take-release",
+    "core.add-module",
+    "core.remove-module",
+    "core.clean-checkout",
+    "core.keep-docs-valid",
+    "core.report-friction",
+    "core.upgrade-deps",
+    "core.develop-locally",
+    "core.change-answer",
+    "web.publish-image",
+    "db.backup"
   ],
   "skills": [
     "template-stack",
@@ -123,37 +124,43 @@
     {
       "path": ".claude/skills/template-clean/SKILL.md",
       "ownership": "owned",
-      "owner": "core",
+      "owner": "template-clean",
       "purpose": ""
     },
     {
       "path": ".claude/skills/template-docs/SKILL.md",
       "ownership": "owned",
-      "owner": "core",
+      "owner": "template-docs",
       "purpose": ""
     },
     {
       "path": ".claude/skills/template-friction/SKILL.md",
       "ownership": "owned",
-      "owner": "core",
+      "owner": "template-friction",
+      "purpose": ""
+    },
+    {
+      "path": ".claude/skills/template-module/SKILL.md",
+      "ownership": "owned",
+      "owner": "template-module",
       "purpose": ""
     },
     {
       "path": ".claude/skills/template-stack/SKILL.md",
       "ownership": "owned",
-      "owner": "core",
+      "owner": "template-stack",
       "purpose": ""
     },
     {
       "path": ".claude/skills/template-update/SKILL.md",
       "ownership": "owned",
-      "owner": "core",
+      "owner": "template-update",
       "purpose": ""
     },
     {
       "path": ".claude/skills/template-web/SKILL.md",
       "ownership": "owned",
-      "owner": "web",
+      "owner": "template-web",
       "purpose": ""
     },
     {
@@ -219,8 +226,14 @@
     {
       "path": ".github/rulesets/ci-web.json",
       "ownership": "owned",
-      "owner": "web",
-      "purpose": ""
+      "owner": "web.gate",
+      "purpose": "requires the gate check"
+    },
+    {
+      "path": ".github/rulesets/main.json",
+      "ownership": "owned",
+      "owner": "core.gate",
+      "purpose": "requires the core's gate check"
     },
     {
       "path": ".github/rulesets/tags.json",
@@ -231,20 +244,20 @@
     {
       "path": ".github/workflows/core.yml",
       "ownership": "owned",
-      "owner": "declared",
-      "purpose": ""
+      "owner": "core.gate",
+      "purpose": "the gate's caller"
     },
     {
       "path": ".github/workflows/drift.yml",
       "ownership": "owned",
-      "owner": "declared",
-      "purpose": ""
+      "owner": "core.take-release",
+      "purpose": "opens an issue when a newer template is out"
     },
     {
       "path": ".github/workflows/web.yml",
       "ownership": "owned",
-      "owner": "web",
-      "purpose": ""
+      "owner": "web.gate",
+      "purpose": "the gate's caller"
     },
     {
       "path": ".gitignore",
@@ -316,7 +329,7 @@
       "path": "data/PURPOSE.md",
       "ownership": "owned",
       "owner": "core",
-      "purpose": ""
+      "purpose": "the data/ area: local files, ignored by git"
     },
     {
       "path": "db/.env.example",
@@ -337,12 +350,6 @@
       "purpose": "db-shell, db-dump, db-restore (v3)"
     },
     {
-      "path": "db/layer.toml",
-      "ownership": "owned",
-      "owner": "declared",
-      "purpose": ""
-    },
-    {
       "path": "db/services.yaml",
       "ownership": "owned",
       "owner": "db",
@@ -357,13 +364,13 @@
     {
       "path": "docs/template/core.md",
       "ownership": "owned",
-      "owner": "declared",
-      "purpose": ""
+      "owner": "core",
+      "purpose": "the core's docs page (v3)"
     },
     {
       "path": "docs/template/db.md",
       "ownership": "owned",
-      "owner": "declared",
+      "owner": "db",
       "purpose": ""
     },
     {
@@ -375,13 +382,7 @@
     {
       "path": "docs/template/web.md",
       "ownership": "owned",
-      "owner": "declared",
-      "purpose": ""
-    },
-    {
-      "path": "layer.core.toml",
-      "ownership": "owned",
-      "owner": "declared",
+      "owner": "web",
       "purpose": ""
     },
     {
@@ -495,14 +496,8 @@
     {
       "path": "web/layer.mk",
       "ownership": "owned",
-      "owner": "declared",
-      "purpose": ""
-    },
-    {
-      "path": "web/layer.toml",
-      "ownership": "owned",
-      "owner": "declared",
-      "purpose": ""
+      "owner": "web",
+      "purpose": "the stack's verbs (v3)"
     },
     {
       "path": "web/nginx.conf",
@@ -520,7 +515,7 @@
       "path": "web/pnpm-lock.yaml",
       "ownership": "owned",
       "owner": "web",
-      "purpose": ""
+      "purpose": "the lockfile"
     },
     {
       "path": "web/pnpm-workspace.yaml",
@@ -532,12 +527,12 @@
       "path": "web/scaffold/feature/",
       "ownership": "owned",
       "owner": "web.mod-feature",
-      "purpose": ""
+      "purpose": "the module template"
     },
     {
       "path": "web/services.yaml",
       "ownership": "owned",
-      "owner": "web",
+      "owner": "web.vite",
       "purpose": "the web dev service (Vite)"
     },
     {
@@ -553,12 +548,6 @@
       "purpose": "finds the modules"
     },
     {
-      "path": "web/src/app/",
-      "ownership": "owned",
-      "owner": "declared",
-      "purpose": ""
-    },
-    {
       "path": "web/src/common/",
       "ownership": "owned",
       "owner": "web",
@@ -568,12 +557,6 @@
       "path": "web/src/main.tsx",
       "ownership": "seeded",
       "owner": "web",
-      "purpose": ""
-    },
-    {
-      "path": "web/src/modules/<m>/ui/",
-      "ownership": "owned",
-      "owner": "declared",
       "purpose": ""
     },
     {

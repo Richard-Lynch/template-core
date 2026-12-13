@@ -1,0 +1,81 @@
+"""Every backend: what a provider can talk to, and its value when the choice is asked."""
+
+from tools.model.abstract import Status, owned
+from tools.model.ports import Backend, BackendKind
+
+BACKENDS = (
+    Backend(
+        id="postgres-service",
+        title="Postgres in the checkout",
+        summary="The db service's container in dev; a managed Postgres in prod.",
+        interface="db",
+        kind=BackendKind.SERVICE,
+        choice="service",
+        service="db",
+    ),
+    Backend(
+        id="postgres-vendor",
+        title="A vendor's Postgres",
+        summary="A managed Postgres (Neon, RDS) with no checkout container (v4).",
+        interface="db",
+        kind=BackendKind.VENDOR,
+        choice="vendor",
+        status=Status.PLANNED,
+    ),
+    Backend(
+        id="queue-postgres",
+        title="Queue on Postgres",
+        summary="procrastinate's tables in the db service's Postgres.",
+        interface="queue",
+        kind=BackendKind.SERVICE,
+        choice="postgres",
+        service="db",
+    ),
+    Backend(
+        id="schedule-queue",
+        title="Schedules on the queue",
+        summary="Periodic tasks in procrastinate, so on Postgres; standalone later (F2).",
+        interface="schedule",
+        kind=BackendKind.SERVICE,
+        choice="queue",
+        service="db",
+        requires=("queue",),
+        since="v3",
+    ),
+    Backend(
+        id="s3-vendor",
+        title="A vendor's S3 storage",
+        summary="A vendor's bucket in prod; MinIO in dev; a fake in tests.",
+        interface="storage",
+        kind=BackendKind.VENDOR,
+        choice="s3",
+        since="v3",
+    ),
+    Backend(
+        id="data-dir",
+        title="The data/ area",
+        summary="Local files in the core's data/ area, ignored by git.",
+        interface="datasets",
+        kind=BackendKind.LOCAL,
+        choice="data-dir",
+    ),
+    Backend(
+        id="rest-own",
+        title="This repo's python API",
+        summary="web_rest_backend: own. The client is generated from python's committed OpenAPI.",
+        interface="rest",
+        kind=BackendKind.STACK,
+        choice="own",
+        capability="python.cap.rest",
+    ),
+    Backend(
+        id="rest-external",
+        title="Another party's API",
+        summary="A vendor's or another team's REST API; its OpenAPI is committed in this repo.",
+        interface="rest",
+        kind=BackendKind.EXTERNAL,
+        choice="external",
+        parts=(owned("<s>/contracts/external/", "the other party's committed OpenAPI"),),
+        since="v3",
+    ),
+)
