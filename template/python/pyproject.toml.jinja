@@ -1,6 +1,6 @@
-# managed by template-core, 3-way merged on `make update`: [project] (its dependencies and scripts)
-# and [tool.deptry] are this project's to edit; the dev/docs groups, [build-system] and [tool.uv]
-# are the template's. Tool settings live in their own files: ruff.base.toml + ruff.toml,
+# managed by template-core, 3-way merged on `make update`: [project] (its dependencies and scripts),
+# [tool.deptry] and [tool.devkit] (`api`: the modules `make api-check` checks) are this project's
+# to edit; the dev/docs groups, [build-system] and [tool.uv] are the template's. Tool settings live in their own files: ruff.base.toml + ruff.toml,
 # pyrefly.base.toml + pyrefly.toml, pytest.toml (+ tests/conftest.py), .coveragerc.toml.
 {%- set app_deps = ["fastapi>=0.165", "httpx2>=2.16", "logfire>=6.0", "pydantic>=2.14", "pydantic-settings>=2.16", "structlog>=26.1", "uvicorn>=0.54"] %}
 {%- set interface_deps = {"rest": [], "mcp": ["fastmcp>=4.2", "starlette>=1.10"], "cli": ["typer>=0.29"], "worker": ["procrastinate>=3.12"]} %}

@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import tempfile
+import textwrap
 import tomllib
 from pathlib import Path
 
@@ -451,6 +452,24 @@ def test_a_library_releases_from_changelog_fragments(project: Project) -> None:
     assert 'dk release fragment "$FRAGMENT_TYPE" "$FRAGMENT_TEXT"' in fragment
     missing = make(project.path, "--dry-run", "fragment", "TYPE=fixed", check=False)
     assert "TEXT is required" in missing
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
+def test_a_library_scopes_api_check_and_declares_its_breaks(project: Project) -> None:
+    """#119 (dk v0.9.0): `[tool.devkit] api` is the project's to edit in the 3-way-merged
+    pyproject.toml, and the python docs say how to scope `make api-check` and declare a break."""
+    if not project.python:
+        pytest.skip("no python stack")
+    header = (project.path / "python" / "pyproject.toml").read_text().split("\n[", 1)[0]
+    assert "[tool.devkit]" in header
+    docs = project.path / "docs" / "template" / "python.md"
+    assert_text(docs, "## The API check (libraries)", "TYPE=breaking", "a major above")
+    example = re.search(r"```toml\n(.*?)```", docs.read_text(), re.DOTALL)
+    assert example, "python.md shows the [tool.devkit] table"
+    table = tomllib.loads(textwrap.dedent(example.group(1)))
+    assert table["tool"]["devkit"]["api"]  # a non-empty list, as dk wants
+    if project.library:
+        assert_text(project.path / "python" / "changelog.d" / "README.md", "make api-check")
 
 
 @pytest.mark.parametrize("project", ALL, indirect=True)
