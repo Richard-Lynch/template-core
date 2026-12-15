@@ -313,7 +313,7 @@ template/
   .devcontainer/ .claude/                                 config dirs
   .template/model.json.jinja                              the manifest (§9), owned
   python/  copier.python.yml layer.mk services.yaml       stack
-           db.mk queue.mk storage.mk                      providers' make files (sql's is db.mk; storage's is generated)
+           sql.mk queue.mk storage.mk                     providers' make files (storage's is generated)
            contracts/                                     offered contracts (openapi.json, mcp-tools.json)
            scaffold/{feature,cli,integration}/            scaffolds
   web/     copier.web.yml layer.mk services.yaml scaffold/{feature,integration}/  (contracts/external/ only with rest-external)
@@ -336,7 +336,7 @@ reaches generated repos through the manifest, which dk only reads (`dk conform`,
 | ------------ | -------------------------------------------------------------------------------------------------------------------------- |
 | entity ids   | unique in the whole model; scoped by layer: `python.cap.rest`, `python.prov.sql`, `core.gate`, `db.postgres`, `python.app` |
 | layer        | `<l>/`, `<l>/layer.mk`, `copier.<l>.yml` (when it asks), `docs/template/<l>.md`, skill `template-<l>`, `dk <l> <verb>`     |
-| port         | make file `<s>/<i>.mk` when it has verbs, skill `template-<s>-<i>`; the `sql` provider keeps `python/db.mk` and `template-python-db` (v3: `template-db-migrations` → `template-python-db`) |
+| port         | make file `<s>/<i>.mk` when it has verbs, skill `template-<s>-<i>` (`python/sql.mk`, D150); the `sql` provider keeps the skill `template-python-db` (v3: `template-db-migrations` → `template-python-db`) |
 | dev services | in their layer's compose file, named `<l>` or `<l>-<role>` (`python-worker`); the core's by role (`dev`, `minio`)           |
 | volumes      | checkout `<l>-<purpose>` (compose prefixes the checkout); shared caches `<tool>-cache` / `<tool>-store` (external)          |
 | CI           | `.github/workflows/ci.yml` (every gate's jobs and `gate`); ruleset `.github/rulesets/main.json` requires `gate`             |

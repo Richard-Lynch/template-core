@@ -7,6 +7,13 @@ The db stack runs Postgres 18 as the `db` service of this checkout's compose pro
 (`compose.yaml`; `db/.env.example` for anywhere else). The data is this checkout's own volume:
 `make down` keeps it, `make clean` removes it.
 
+`db/layer.mk` gives every repo with db its own targets, python or not. They run Postgres's own
+client in this checkout's db container, so it always matches the server:
+
+- `make db-shell`: a psql shell; `ARGS="--command='select 1'"` runs one statement instead.
+- `make db-dump FILE=logs/db.dump`: the whole database, in pg_dump's custom format.
+- `make db-restore FILE=logs/db.dump`: replaces what the dump holds, in one transaction.
+
 ## With a python app
 
 | Piece                                 | Where                                              | Owner    |
@@ -16,6 +23,7 @@ The db stack runs Postgres 18 as the `db` service of this checkout's compose pro
 | Revisions                             | `src/<package>/migrations/versions/`               | yours    |
 | Test databases and sessions           | `python/conftest.py` (`db_sessions`)               | template |
 | The migrations' round trip            | `python/tests/test_migrations.py`                  | template |
+| The runner's `db-*` targets           | `python/sql.mk`                                    | template |
 
 - **A module's repository** is a driven port in its `ports/outbound.py` (an async `Protocol`), its
   SQLAlchemy implementation in `adapters/db.py` (rows subclass `Base`; map them to the domain models

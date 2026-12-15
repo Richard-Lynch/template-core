@@ -80,6 +80,7 @@ _exclude:
   - "{% if 'cli' not in interfaces %}/python/tests/modules/hello/test_cli.py{% endif %}"
   # db with a python app (the db layer's `shared`): SQLAlchemy + Alembic, and hello's repository
   - "{% if 'db' not in stacks or kind != 'app' %}/python/conftest.py{% endif %}"
+  - "{% if 'db' not in stacks or kind != 'app' %}/python/sql.mk{% endif %}"
   - "{% if 'db' not in stacks or kind != 'app' %}/python/src/{{ package_name }}/migrations{% endif %}"
   - "{% if 'db' not in stacks or kind != 'app' %}/python/tests/test_migrations.py{% endif %}"
   - "{% if 'db' not in stacks or not python_example %}/python/src/{{ package_name }}/migrations/versions/hello_0001_echoes.py{% endif %}"

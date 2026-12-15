@@ -59,7 +59,9 @@ DB_SHARED = [
 ]
 DB_FILES = (
     "db/services.yaml",
+    "db/layer.mk",
     "python/conftest.py",
+    "python/sql.mk",
     "python/src/demo_proj/migrations/env.py",
     "python/src/demo_proj/migrations/versions/hello_0001_echoes.py",
     "python/src/demo_proj/modules/hello/adapters/db.py",

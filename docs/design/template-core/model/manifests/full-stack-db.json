@@ -657,13 +657,6 @@
       "excludes": []
     },
     {
-      "path": "python/db.mk",
-      "ownership": "owned",
-      "owner": "python.prov.sql",
-      "purpose": "the binding's targets (v3)",
-      "excludes": []
-    },
-    {
       "path": "python/importlinter.base.ini",
       "ownership": "owned",
       "owner": "python.app",
@@ -745,6 +738,13 @@
       "ownership": "owned",
       "owner": "python",
       "purpose": "",
+      "excludes": []
+    },
+    {
+      "path": "python/sql.mk",
+      "ownership": "owned",
+      "owner": "python.prov.sql",
+      "purpose": "the runner's db-* targets",
       "excludes": []
     },
     {

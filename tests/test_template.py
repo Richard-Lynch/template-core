@@ -24,7 +24,7 @@ from tests.kit.docs import assert_docs_check
 from tests.kit.files import assert_text, load
 from tests.kit.gate import assert_lint_clean, assert_targets, devcontainer_env, make
 from tests.kit.render import TEMPLATE, commit, git, render
-from tests.kit.tiers import questions
+from tests.kit.tiers import Combo, questions
 
 ALL = params()
 FULL_LINT = params(full_lint=True)
@@ -160,10 +160,12 @@ def test_expected_files(project: Project) -> None:
         "python/tests/test_live.py": project.python,
         # db, and its python integration (apps)
         "db/services.yaml": project.db,
+        "db/layer.mk": project.db,
         "db/PURPOSE.md": project.db,
         "db/.env.example": project.db,
         "docs/template/db.md": project.db,
         "python/conftest.py": project.app_db,
+        "python/sql.mk": project.app_db,
         "python/tests/test_migrations.py": project.app_db,
         f"{pkg}/migrations/env.py": project.app_db,
         f"{pkg}/migrations/script.py.mako": project.app_db,
@@ -262,6 +264,8 @@ def expected_targets(project: Project) -> set[str]:
     if project.app:
         want |= {"serve", "smoke", "module", "deps", "deps-sync", "example-off"}
         want |= {"module-remove"}
+    if project.db:  # the service's own verbs, with python or without it (D150)
+        want |= {"db-shell", "db-dump", "db-restore"}
     if project.app_db:
         want |= {"db-migrate", "db-revision", "db-downgrade", "db-reset"}
     if "worker" in project.interfaces:
@@ -321,13 +325,16 @@ def test_every_layer_feeds_the_same_composites(project: Project) -> None:
     (the core's in make/) has a layer.mk feeding its gate to LAYER_CHECK; no stack.mk is left."""
     composites = (TEMPLATE / "template" / "Makefile").read_text()
     assert (project.path / "Makefile").read_text() == composites
-    present = {"make", *(s for s in ("python", "web") if getattr(project, s))}
+    present = {"make", *(s for s in ("python", "web", "db") if getattr(project, s))}
     have = {path.parent.name: path.read_text() for path in project.path.glob("*/layer.mk")}
     assert set(have) == present
     for layer, text in have.items():
+        assert "STACK_" not in text, layer
+        if layer in SERVICE_STACKS:  # a service has no gate (D150)
+            assert "LAYER_" not in text, layer
+            continue
         gate = "check-core" if layer == "make" else f"{layer}-check"
         assert f"LAYER_CHECK += {gate}\n" in text, layer
-        assert "STACK_" not in text, layer
     assert not list(project.path.glob("*/stack.mk"))
 
 
@@ -339,6 +346,49 @@ def test_a_binding_s_make_file_joins_the_composites(tmp_path: Path) -> None:
     (out / "web" / "probe.mk").write_text(f"ifeq ($(IN_DEVCONTAINER),1)\n{probe}endif\n")
     (out / "make" / "stray.mk").write_text("$(error make/ is the core's, not a binding)\n")
     assert "echo probed" in make(out, "--dry-run", "check")
+
+
+@pytest.mark.parametrize("stacks", [["db"], ["web", "db"]])
+def test_the_db_service_has_its_verbs_without_python(tmp_path: Path, stacks: list[str]) -> None:
+    """D150: db/layer.mk gives the service its verbs in any render: they run Postgres's own client
+    in this checkout's db container, so neither python nor a client in the dev image is needed;
+    there is no migration runner, and the service feeds no composite."""
+    out = render(tmp_path / "p", stacks=stacks)
+    assert_targets(out, expected_targets_for(out, stacks))
+    container = "label=com.docker.compose.service=db"
+    shell = make(out, "--dry-run", "db-shell", "ARGS=--command='select 1'")
+    assert container in shell
+    assert "psql --username app --dbname app --command='select 1'" in shell
+    dump = make(out, "--dry-run", "db-dump", "FILE=logs/db.dump")
+    assert 'pg_dump --username app --dbname app --format custom > "$DUMP_FILE"' in dump
+    restore = make(out, "--dry-run", "db-restore", "FILE=logs/db.dump")
+    assert "pg_restore --username app --dbname app --clean --if-exists" in restore
+    for verb in ("db-dump", "db-restore"):
+        assert "FILE is required" in make(out, verb, check=False)
+    assert "uv " not in make(out, "--dry-run", "setup") + shell + dump + restore
+    assert not (out / "python").exists()
+
+
+def expected_targets_for(out: Path, stacks: list[str]) -> set[str]:
+    """`expected_targets` for a render made here (no tier's Project)."""
+    project = Project(path=out, combo=Combo(id="probe", answers={"stacks": stacks}))
+    return expected_targets(project)
+
+
+def test_a_python_app_s_runner_verbs_come_from_its_sql_binding(tmp_path: Path) -> None:
+    """D150: with db, a python app's migration runner (Alembic) is python/sql.mk, the binding of
+    its sql port: it adds db-migrate to `make setup`, after python's own setup; a library on db
+    gets no runner, only the service's verbs."""
+    app = render(tmp_path / "app", stacks=["python", "db"])
+    binding = (app / "python" / "sql.mk").read_text()
+    assert "LAYER_SETUP += db-migrate\n" in binding
+    assert "db-migrate:" not in (app / "python" / "layer.mk").read_text()
+    setup = make(app, "--dry-run", "setup")
+    assert setup.index("uv --directory python sync") < setup.index("alembic upgrade heads")
+    library = render(tmp_path / "lib", kind="library", stacks=["python", "db"])
+    assert not (library / "python" / "sql.mk").exists()
+    assert "alembic" not in make(library, "--dry-run", "setup")
+    assert "db-shell" in make(library, "help")
 
 
 def caller(project: Project, name: str) -> dict[str, object]:

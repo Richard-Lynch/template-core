@@ -1841,9 +1841,9 @@
           "excludes": []
         },
         {
-          "path": "python/db.mk",
+          "path": "python/sql.mk",
           "ownership": "owned",
-          "purpose": "the binding's targets (v3)",
+          "purpose": "the runner's db-* targets",
           "when": [],
           "excludes": []
         }

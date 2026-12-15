@@ -134,8 +134,7 @@ def test_every_layer_has_a_layer_mk_and_no_stack_mk_is_left() -> None:
     source = TEMPLATE / "template"
     names = {p.name.removesuffix(".jinja") for p in source.rglob("*.mk*")}
     assert "stack.mk" not in names
-    # db's verbs still live in python's (https://github.com/Richard-Lynch/template-core/issues/141)
-    for layer in ("make", *(name for name in layers() if name != "db")):
+    for layer in ("make", *layers()):
         assert any((source / layer / name).is_file() for name in ("layer.mk", "layer.mk.jinja"))
     stale = [
         str(path.relative_to(source))
@@ -143,6 +142,21 @@ def test_every_layer_has_a_layer_mk_and_no_stack_mk_is_left() -> None:
         if path.is_file() and re.search(r"STACK_|stack\.mk", path.read_text(errors="ignore"))
     ]
     assert not stale
+
+
+def test_no_layer_defines_another_layer_s_targets() -> None:
+    """D150: a stack's layer.mk defines only its own verbs: the db service's (`db-shell`, ...) are
+    in db/layer.mk, and the migration runner's shared `db-*` verbs in the binding of python's sql
+    port, python/sql.mk, so db plugs in without python and python's layer.mk names no db target."""
+    source = TEMPLATE / "template"
+    target = re.compile(r"^([a-z][\w-]*)\s*:(?!=)", re.MULTILINE)
+    python = (source / "python" / "layer.mk.jinja").read_text()
+    assert not [name for name in target.findall(python) if name.startswith("db-")]
+    runner = set(target.findall((source / "python" / "sql.mk.jinja").read_text()))
+    assert {"db-migrate", "db-revision", "db-downgrade", "db-reset"} <= runner
+    service = set(target.findall((source / "db" / "layer.mk").read_text()))
+    assert {"db-shell", "db-dump", "db-restore"} <= service
+    assert not runner & service
 
 
 def header_problems(project: Project, path: str, seeded: pathspec.PathSpec) -> list[str]:

@@ -231,7 +231,7 @@ PROVIDERS = (
             owned("python/conftest.py", "the database fixtures"),
             seeded(f"{PKG}/modules/common/adapters/db.py", "the shared engine and session"),
             seeded("python/tests/modules/common/test_db.py"),
-            owned("python/db.mk", "the binding's targets (v3)"),
+            owned("python/sql.mk", "the runner's db-* targets"),
         ),
     ),
     Provider(

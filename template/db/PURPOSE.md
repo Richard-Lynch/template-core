@@ -4,7 +4,7 @@ name: db
 purpose: The db stack - Postgres for this checkout's devcontainer, and how the app reaches it.
 owner: template
 committed: true
-contents: [services.yaml, .env.example]
+contents: [services.yaml, .env.example, layer.mk]
 ---
 
 # db
@@ -17,8 +17,11 @@ devcontainer waits for. Everything here is the template's (owned, updated by `ma
   `make down` keeps it and `make clean` removes it.
 - `.env.example`: what the app reads (`DATABASE_URL`), for wherever it runs outside the
   devcontainer.
+- `layer.mk`: the service's own targets, with python or without it: `make db-shell` (psql),
+  `db-dump FILE=...` and `db-restore FILE=...`, run in the db container itself.
 
 With a python app, the db layer also adds SQLAlchemy + Alembic in `python/`: the engine and
 session plumbing in the `common` module, migrations in `src/<package>/migrations/`, a repository
-port in the scaffold (`make module NAME=x DB=1` makes one), and `make db-migrate`, `db-revision`,
-`db-downgrade` and `db-reset`. `docs/template/db.md` says how to use them.
+port in the scaffold (`make module NAME=x DB=1` makes one), and the migration runner's
+`make db-migrate`, `db-revision`, `db-downgrade` and `db-reset` (`python/sql.mk`).
+`docs/template/db.md` says how to use them.

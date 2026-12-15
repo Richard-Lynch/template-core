@@ -11,9 +11,10 @@ contents: [src/, tests/, scaffold/, pyproject.toml, layer.mk, tool config]
 
 The python layer of template-core. Who owns what here:
 
-- **template (owned, updated by `make update`):** `layer.mk`, `pyproject.toml` (3-way merged: its
-  `[project]` and `[tool.deptry]` are yours), the `*.base.*` tool configs, `pytest.toml`,
-  `.coveragerc.toml`, `.pre-commit-config.yaml`, `Dockerfile`, `scaffold/`,
+- **template (owned, updated by `make update`):** `layer.mk` (and `sql.mk`, the migration runner's
+  targets, on db), `pyproject.toml` (3-way merged: its `[project]` and `[tool.deptry]` are
+  yours), the `*.base.*` tool configs, `pytest.toml`, `.coveragerc.toml`,
+  `.pre-commit-config.yaml`, `Dockerfile`, `scaffold/`,
   `src/<package>/module.py`, `observability.py` and `outbound/` (the integrations' shared
   machinery, with `tests/outbound.py` and `tests/test_outbound.py`), and the `hello` example while
   `python_example` is on.

@@ -480,3 +480,11 @@ def test_db_alone(workspace: Path) -> None:
     url = dc.exec("printenv", "DATABASE_URL").strip().splitlines()[-1]
     assert url == "postgresql://app:app@db:5432/app"
     assert "db: open" in dc.exec("python3", "-c", POSTGRES_UP)
+    # D150: the service's own verbs, without python: a restored dump matches (db.backup)
+    sql = ("create table probe (n int); insert into probe values (41)", "drop table probe")
+    dc.exec("make", "db-shell", f"ARGS=--command='{sql[0]}'")
+    dc.exec("make", "db-dump", "FILE=logs/db.dump")
+    dc.exec("make", "db-shell", f"ARGS=--command='{sql[1]}'")
+    dc.exec("make", "db-restore", "FILE=logs/db.dump")
+    count = "ARGS=--tuples-only --command='select n + 1 from probe'"
+    assert re.search(r"^\s*42\s*$", dc.exec("make", "db-shell", count), re.MULTILINE)
