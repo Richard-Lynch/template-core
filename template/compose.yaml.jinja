@@ -22,6 +22,13 @@ services:
       args:
         PYTHON_VERSION: "{{ (python_version if kind == 'app' else library_dev_python) if 'python' in stacks else '3.14' }}"
     command: ["sleep", "infinity"]
+{%- if 'db' not in stacks and 'web' not in stacks %}
+    # The only service, so no project network: Docker's default bridge. A network per checkout takes
+    # one of the daemon's ~31 address pools, which parallel worktrees exhaust
+    # (https://github.com/Richard-Lynch/template-core/issues/193). With db or web the services
+    # reach each other by name on this project's own network.
+    network_mode: bridge
+{%- endif %}
     labels:
       # Rebuilt when .devcontainer/**, compose.yaml or a stack's services.yaml changes (dev.py env).
       config_hash: ${CONFIG_HASH:?run python3 tools/dev.py env}

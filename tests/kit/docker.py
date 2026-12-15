@@ -29,10 +29,25 @@ def docker(*argv: str) -> list[str]:
     ).stdout.split()
 
 
+def networks(folder: Path) -> list[str]:
+    """``folder``'s project networks: compose's (labelled) and, by name, its default one, as a
+    checkout made it before its lone `dev` moved to Docker's default bridge."""
+    project = f"label=com.docker.compose.project={project_name(folder)}"
+    labelled = docker("network", "ls", "--format", "{{.Name}}", "--filter", project)
+    default = f"{project_name(folder)}_default"
+    named = [n for n in docker("network", "ls", "--format", "{{.Name}}") if n == default]
+    return sorted({*labelled, *named})
+
+
 def leftovers(folder: Path) -> dict[str, list[str]]:
-    """What Docker still holds for ``folder``: containers, volumes, images."""
+    """What Docker still holds for ``folder``: containers, volumes, images, networks.
+
+    Networks too: each takes one of the daemon's ~31 address pools
+    (https://github.com/Richard-Lynch/template-core/issues/193).
+    """
     project = f"label=com.docker.compose.project={project_name(folder)}"
     return {
+        "networks": networks(folder),
         "containers": docker("ps", "--all", "--quiet", "--filter", project)
         + docker("ps", "--all", "--quiet", "--filter", f"label=devcontainer.local_folder={folder}"),
         "volumes": docker("volume", "ls", "--quiet", "--filter", project),

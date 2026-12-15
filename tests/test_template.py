@@ -554,6 +554,22 @@ def test_compose_stack_services(project: Project) -> None:
 
 
 @pytest.mark.parametrize("project", ALL, indirect=True)
+def test_a_lone_dev_service_makes_no_network(project: Project) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/193: a network per checkout takes one
+    of the daemon's ~31 address pools. `dev` alone runs on Docker's default bridge; with db or web
+    every service stays on the project's network, where they (and smoke) find each other."""
+    compose = load(project.path / "compose.yaml")
+    assert isinstance(compose, dict)
+    alone = not (project.db or project.web)
+    if alone:
+        assert set(compose["services"]) == {"dev"}
+    for name, service in compose["services"].items():
+        assert service.get("network_mode") == ("bridge" if alone else None), name
+        assert "networks" not in service, name
+    assert "networks" not in compose
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
 def test_web_dev_server(project: Project) -> None:
     """D134: Vite is compose's `web` service on the dev image's node stage, proxying to dev:8000."""
     compose = load(project.path / "compose.yaml")

@@ -10,6 +10,9 @@ services:
       args:
         PYTHON_VERSION: "3.14"
     command: ["sleep", "infinity"]
+    # The only service, so no project network: Docker's default bridge (as a rendered repo without
+    # db or web; https://github.com/Richard-Lynch/template-core/issues/193).
+    network_mode: bridge
     labels:
       config_hash: ${CONFIG_HASH:?run python3 tools/dev.py env}
     # docker-outside-of-docker: talk to the host's socket directly. Docker Desktop's is root-owned,

@@ -22,8 +22,11 @@ from tests.kit.docker import (
     CI_ENV,
     Devcontainer,
     assert_cleaned,
+    docker,
     host,
     host_env,
+    networks,
+    project_name,
     service_logs,
 )
 from tests.kit.gate import WARNING, assert_no_diff, assert_warning_free
@@ -422,6 +425,11 @@ def check_fragments(dc: Devcontainer, workspace: Path) -> None:
 @pytest.mark.parametrize("workspace", ["library"], indirect=True)
 def test_library(workspace: Path) -> None:
     dc = Devcontainer(workspace)
+    # https://github.com/Richard-Lynch/template-core/issues/193: `dev` alone makes no network (each
+    # takes one of the daemon's ~31 address pools); one a checkout made before is removed when
+    # tools/dev.py takes the project down (`make clean` here; assert_cleaned checks it).
+    assert networks(workspace) == []
+    docker("network", "create", f"{project_name(workspace)}_default")
     gate(dc)
     dc.exec("make", "test-on", "PYTHON=3.13")
     dc.exec("make", "build")
