@@ -14,6 +14,9 @@
 - The lifecycle docs (README.md's table, the generated repos' docs/template/lifecycles.md), from
   lifecycles.toml and each layer's (tools/lifecycles.py).
 
+- The generated repos' layer docs index (docs/template/README.md), from each layer's PURPOSE.md
+  (tools/docs_index.py).
+
 Usage: `make dogfood` after changing any of these sources.
 """
 
@@ -25,7 +28,7 @@ from pathlib import Path
 
 from copier import run_copy
 
-from tools import lifecycles
+from tools import docs_index, lifecycles
 
 ROOT = Path(__file__).resolve().parents[1]
 # Rendered as a python library named like this repo: byte-identical in both places.
@@ -189,7 +192,7 @@ def main() -> None:
         (ROOT / path).parent.mkdir(parents=True, exist_ok=True)
         (ROOT / path).write_text(text)
         print(f"dogfood: {path}")
-    for written in lifecycles.write():
+    for written in [*lifecycles.write(), *docs_index.write()]:
         print(f"dogfood: {written.relative_to(ROOT)}")
 
 

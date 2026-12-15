@@ -13,6 +13,7 @@ from pathlib import Path
 
 FRONTMATTER = re.compile(r"\A---\n(.*?\n)---\n", re.DOTALL)
 KEY = re.compile(r"^([a-z_]+):[ \t]*(.*)$")
+LINK = re.compile(r"\]\(([^)\s]+)\)")
 
 type Value = str | bool | list[str]
 
@@ -130,3 +131,17 @@ def assert_frontmatter(path: Path, schema_name: str) -> dict[str, Value]:
     found = problems(data, schema(schema_name), path.name)
     assert not found, f"{path}: {found}"
     return data
+
+
+def relative_links(path: Path) -> list[str]:
+    """The relative Markdown link targets in ``path`` (no URL, no anchor-only link)."""
+    targets = (target.split("#", 1)[0] for target in LINK.findall(path.read_text()))
+    return [target for target in targets if target and "://" not in target]
+
+
+def assert_links_resolve(path: Path) -> list[str]:
+    """Every relative link in the Markdown file ``path`` names a file that exists; the links."""
+    links = relative_links(path)
+    broken = [link for link in links if not (path.parent / link).exists()]
+    assert not broken, f"{path}: broken links {broken}"
+    return links

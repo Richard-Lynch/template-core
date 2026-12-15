@@ -21,10 +21,16 @@ A layer is a plain directory in `template/` that mirrors where it lands in a gen
    header has the schema; a variant of a core lifecycle takes the next free letter, e.g. L9e).
 2. `copier.yml`: `!include template/<layer>/copier.<layer>.yml`, its `_exclude` line
    (`/<layer>` when not in `stacks`), its seeds in `_skip_if_exists` and the reseed `_exclude`.
-3. Anything it writes outside its directory goes in `layer.toml`'s `shared`; its skills live in
-   `template/.claude/skills/template-*/` (owned) and are listed there too.
-4. `make dogfood` (it regenerates the lifecycle docs), then `make check`: the tiers pick up its
-   axes, and the contracts (ownership, shared paths, CODEOWNERS, docs, pins, lifecycles) run on it.
-5. `make e2e` before calling it done. Record the decision in DECISIONS.md.
+3. Its doc is `template/docs/template/<layer>.md` (`.jinja` if it reads the layer's answers;
+   excluded in `copier.yml` when the layer is off): how to work in it, its targets and its rules
+   for agents. Never add per-layer prose to the core's README.md, AGENTS.md or REPO.md: the
+   generated index (`docs/template/README.md`, its line from the layer's `PURPOSE.md` `purpose`)
+   links the doc (D150).
+4. Anything it writes outside its directory (`docs/template/README.md` among them) goes in
+   `layer.toml`'s `shared`; its skills live in `template/.claude/skills/template-*/` (owned) and
+   are listed there too.
+5. `make dogfood` (it regenerates the lifecycle docs and the layer docs index), then `make check`:
+   the tiers pick up its axes, and the contracts (ownership, shared paths, CODEOWNERS, docs, pins, lifecycles) run on it.
+6. `make e2e` before calling it done. Record the decision in DECISIONS.md.
 
 `make render ARGS="stacks=[python,<layer>]"` renders a sample into `.render/` to look at.

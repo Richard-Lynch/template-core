@@ -20,48 +20,15 @@ make            # list targets; on the host every target runs in this checkout's
 make check      # the gate: every hook and linter, types, tests
 make fix        # format + autofix
 make clean      # remove all this checkout made in Docker (`make down` keeps the volumes)
-{%- if 'python' in stacks and kind == 'app' %}
-make serve      # dev server (REST /api, OpenAPI /docs, MCP /mcp); `make urls` prints its address
-make module NAME=notes  # add a module: its interfaces, tests and MODULE.md, registered
-make deps       # each module's declared and actual dependencies (`make deps-sync` updates them)
-make smoke      # build the prod image and probe it
-{%- if 'db' in stacks %}
-make db-revision MSG="add notes"  # a migration for the rows' changes (`make db-migrate` applies it)
-{%- endif %}
-{%- elif 'python' in stacks %}
-make test-on PYTHON=3.13 # tests on another interpreter of the support window
-make build               # sdist + wheel into python/dist/
-{%- endif %}
-{%- if 'python' in stacks and has_docs %}
-make python-docs  # docs with live reload; `make urls` prints the address
-{%- endif %}
-{%- if 'web' in stacks %}
-make web-test   # the web app's tests (its dev server runs whenever the devcontainer does)
-{%- endif %}
 make urls       # host addresses of the dev servers (ports are Docker-assigned per checkout)
 ```
 
-Every lifecycle (add a stack or a module, take a template release, clean up) is a make target
-with a Claude Code skill: [docs/template/lifecycles.md](docs/template/lifecycles.md).
+Each layer of this repo (a stack or a service) adds its own targets: `make` lists them, and
+[docs/template/README.md](docs/template/README.md) indexes the layers this repo has, each with its
+doc (how to work in it, its targets, its rules). Every lifecycle (add a stack or a module, take a
+template release, clean up) is a make target with a Claude Code skill:
+[docs/template/lifecycles.md](docs/template/lifecycles.md).
 
 Commit and push as usual from the host or the container: the git hooks run in the devcontainer.
 `main` is protected: changes land by squash-merged PR once CI is green. Repository settings
 (rulesets, environments, Pages) are code in `.github/`: `make repo-check`, `make repo-apply`.
-{%- if 'python' in stacks and kind == 'app' and 'mcp' in interfaces %}
-
-## MCP
-
-Claude Code picks up this checkout's MCP server from `.mcp.json`: a stdio bridge that starts the
-devcontainer and dev server if needed. No URL or port to configure, in any worktree. The endpoint
-has no authentication: do not expose it beyond development.
-{%- elif 'python' in stacks and kind == 'library' %}
-
-## Release
-
-Each PR that changes the package adds a changelog fragment (`make fragment TYPE=fixed TEXT="..."`;
-`python/changelog.d/README.md` lists the types), or carries the `no-changelog` label. To release,
-`make release-pr` (on the host) opens or updates the one release PR, which bumps
-`[project].version` and writes the `python/CHANGELOG.md` section from the fragments. Merging it
-publishes to TestPyPI and PyPI (Trusted Publishing), tags the version and creates the GitHub
-release.
-{%- endif %}

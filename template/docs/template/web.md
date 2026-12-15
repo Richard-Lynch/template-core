@@ -1,4 +1,4 @@
-# Web patterns (template-core)
+# The web stack (template-core)
 
 <!-- managed by template-core: updated with the template; put your own notes elsewhere in docs/. -->
 
@@ -19,6 +19,18 @@ config (typescript-eslint `strictTypeChecked`, `tsc` with `exactOptionalProperty
   lockfile), `web-types` (tsc), `web-test` (Vitest with coverage) and `web-build`; CI runs each as
   its own job. `make web-audit` checks every locked dependency.
 
+## Rules for agents
+
+- **Web modules** (`web/src/modules/<name>/`) are hex: `domain/` (zod schemas) < `ports/` <
+  `adapters/` (over the owned `src/common/http.ts`), `ui/` on the ports, fakes in `test/` for tests
+  only, `module.tsx` wiring them; ESLint holds the layers. Add one with `make module NAME=notes`
+  (never by hand); `App.tsx` finds it. While the `hello` example is on, `make web-example-off`
+  removes it for good.
+- Suppressions name the rule and give a reason (`// eslint-disable-next-line rule -- why`); no
+  `any`, no `as` where a zod schema or a type guard does.
+- Dependencies: `make web-add ARGS=<pkg>` (exact version, respects the cooldown), then commit
+  `web/pnpm-lock.yaml`.
+
 ## Config: owned bases, your overlays
 
 | Tool       | Owned base           | Yours                                                      |
@@ -32,7 +44,8 @@ config (typescript-eslint `strictTypeChecked`, `tsc` with `exactOptionalProperty
 
 ## Modules
 
-A module is hex, like python's (`make module NAME=notes` renders both halves):
+A module is hex. `make module NAME=notes` renders web's half; in a repo that also has a python
+app, the same command renders the app's half too:
 
 ```
 src/modules/notes/
