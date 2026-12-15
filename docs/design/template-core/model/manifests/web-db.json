@@ -378,6 +378,13 @@
       "excludes": []
     },
     {
+      "path": "db/exports",
+      "ownership": "owned",
+      "owner": "db",
+      "purpose": "DATABASE_URL for every compose service (D151)",
+      "excludes": []
+    },
+    {
       "path": "db/layer.mk",
       "ownership": "owned",
       "owner": "db",

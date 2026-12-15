@@ -112,8 +112,9 @@ The types, in build order (abstract bases in brackets):
 - **Isolation** (owner, 2026-12-04; mechanism per briefs/08). Leaf verbs live in their own layer's or port's make
   file. Composite verbs (`setup`, `check`, `lint`, `test`, `audit`, `upgrade`, …) are discovered, not templated:
   they call every `<l>-<verb>` found through `$(wildcard */layer.mk)` and the per-verb `LAYER_*` lists (renamed
-  from `STACK_*`). A service declares what it `exports` (db: `DATABASE_URL`), and the core renders each stack's
-  environment from those exports, so no stack's files name a service (stacks have no `exports`). README, AGENTS.md and REPO.md include a
+  from `STACK_*`). A layer declares what it `exports` (db: `DATABASE_URL`; a python app: `API_URL`, its dev
+  server) and `consumes` in `<l>/exports` and `layer.toml`, and the core gives every compose service the exports of
+  the layers present (`.exports`, D151), so no layer's files name another. README, AGENTS.md and REPO.md include a
   generated index of the present layers. Contract tests cap the conditionals in shared files and refuse a
   layer's name in another layer's files.
 - **Core.** Defines the composite verbs, holds the core gate and the repo's one required check (§2.6), and

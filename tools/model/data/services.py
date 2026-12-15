@@ -26,6 +26,7 @@ SERVICES = (
         parts=(
             owned("db/PURPOSE.md"),
             owned("db/services.yaml", "Postgres, healthcheck, the pgdata volume"),
+            owned("db/exports", "DATABASE_URL for every compose service (D151)"),
             owned("db/.env.example", "DATABASE_URL for tools outside the devcontainer"),
             owned("db/layer.mk", "db-shell, db-dump, db-restore (v3)"),
             owned("docs/template/db.md"),

@@ -510,6 +510,13 @@
       "excludes": []
     },
     {
+      "path": "python/exports",
+      "ownership": "owned",
+      "owner": "python.app",
+      "purpose": "API_URL, the app's dev server, for every service (D151)",
+      "excludes": []
+    },
+    {
       "path": "python/importlinter.base.ini",
       "ownership": "owned",
       "owner": "python.app",

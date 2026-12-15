@@ -70,17 +70,42 @@ def test_each_checkout_is_its_own_compose_project(
 def test_the_config_hash_covers_what_the_dev_container_is_built_from(
     dev: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    for path in (".devcontainer/Dockerfile", "compose.yaml", "README.md", "db/services.yaml"):
+    built = (".devcontainer/Dockerfile", "compose.yaml", "db/services.yaml", "db/exports")
+    for path in (*built, "README.md"):
         (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / path).write_text("v1\n")
     monkeypatch.setattr(dev, "ROOT", tmp_path)
     before = dev.config_hash()
     (tmp_path / "README.md").write_text("v2\n")
     assert dev.config_hash() == before, "a change the image doesn't see"
-    for path in (".devcontainer/Dockerfile", "compose.yaml", "db/services.yaml"):
+    for path in built:
         (tmp_path / path).write_text("v2\n")
         assert dev.config_hash() != before, path
         before = dev.config_hash()
+
+
+def test_exports_join_every_layers_and_refuse_a_clash(
+    dev: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """D151: `.exports` is every `<layer>/exports` found by presence; a name exported by two
+    layers, or a line that isn't KEY=value, fails rather than one silently winning."""
+    monkeypatch.setattr(dev, "ROOT", tmp_path)
+    assert dev.exports().splitlines()[1:] == []  # no layer exports anything: only the header
+    (tmp_path / "db").mkdir()
+    (tmp_path / "db" / "exports").write_text("# header\n\nDATABASE_URL=postgresql://db/app\n")
+    (tmp_path / "python").mkdir()
+    (tmp_path / "python" / "exports").write_text("API_URL=http://dev:8000\n")
+    (tmp_path / "web").mkdir()  # a layer without exports
+    assert dev.exports().splitlines()[1:] == [
+        "DATABASE_URL=postgresql://db/app",
+        "API_URL=http://dev:8000",
+    ]
+    (tmp_path / "web" / "exports").write_text("API_URL=http://elsewhere\n")
+    with pytest.raises(dev.DevError, match="API_URL is exported by both python and web"):
+        dev.exports()
+    (tmp_path / "web" / "exports").write_text("not an assignment\n")
+    with pytest.raises(dev.DevError, match="web/exports: not a KEY=value line"):
+        dev.exports()
 
 
 class FakeDocker:

@@ -4,8 +4,8 @@
 
 The db stack runs Postgres 18 as the `db` service of this checkout's compose project
 (`db/services.yaml`). The devcontainer waits for it and reads its address from `DATABASE_URL`
-(`compose.yaml`; `db/.env.example` for anywhere else). The data is this checkout's own volume:
-`make down` keeps it, `make clean` removes it.
+(`db/exports`, which every compose service gets; `db/.env.example` for anywhere else). The data
+is this checkout's own volume: `make down` keeps it, `make clean` removes it.
 
 ## With a python app
 

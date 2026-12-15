@@ -33,6 +33,10 @@ root_owned = [
   ".github/rulesets/ci-python.json", # the python job's required checks
   ".github/workflows/python.yml", # the python job (its CI caller)
 ]
+# What it gives every compose service (python/exports, D151; an app only: its dev server) and what
+# it reads when a layer exports it.
+exports = ["API_URL"]
+consumes = ["DATABASE_URL"]
 
 # The values the tiers combine. A multiselect question lists its flags (each one on or off); any
 # other question lists its values.

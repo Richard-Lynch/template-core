@@ -1307,6 +1307,13 @@
           "excludes": []
         },
         {
+          "path": "db/exports",
+          "ownership": "owned",
+          "purpose": "DATABASE_URL for every compose service (D151)",
+          "when": [],
+          "excludes": []
+        },
+        {
           "path": "db/.env.example",
           "ownership": "owned",
           "purpose": "DATABASE_URL for tools outside the devcontainer",
@@ -1354,6 +1361,13 @@
           "path": "python/.dockerignore",
           "ownership": "owned",
           "purpose": "",
+          "when": [],
+          "excludes": []
+        },
+        {
+          "path": "python/exports",
+          "ownership": "owned",
+          "purpose": "API_URL, the app's dev server, for every service (D151)",
           "when": [],
           "excludes": []
         },

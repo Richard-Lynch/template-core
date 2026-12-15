@@ -2,7 +2,9 @@
 # `tools/dev.py env` (the devcontainer's initializeCommand) writes .env: COMPOSE_PROJECT_NAME
 # (<dir>-<hash of the path>), CONFIG_HASH, DEV_WORKSPACE and DEV_GIT_COMMON. Start the dev service only
 # through the devcontainer (`make up`, the editor, CI), never `docker compose up` (S1).
-# A stack's own services go in <stack>/services.yaml, included below.
+# A layer's own services go in <layer>/services.yaml, included below; what it gives the others'
+# services (DATABASE_URL, API_URL) in <layer>/exports, which `dev.py env` joins into .exports, every
+# service's env_file: no layer names another (D151).
 # No defaults: every `devcontainer up` (CLI, editor, CI's devcontainer-run, which runs `dev.py env`
 # before devcontainers/ci reads the config) writes .env first.
 name: ${COMPOSE_PROJECT_NAME:?run python3 tools/dev.py env}
@@ -30,7 +32,8 @@ services:
     network_mode: bridge
 {%- endif %}
     labels:
-      # Rebuilt when .devcontainer/**, compose.yaml or a stack's services.yaml changes (dev.py env).
+      # Rebuilt when .devcontainer/**, compose.yaml or a layer's services.yaml or exports changes
+      # (dev.py env).
       config_hash: ${CONFIG_HASH:?run python3 tools/dev.py env}
     # docker-outside-of-docker: talk to the host's socket directly. Docker Desktop's is root-owned,
     # so the feature would otherwise proxy it through socat, which cuts an exec's output soon after
@@ -44,9 +47,9 @@ services:
       GIT_CONFIG_KEY_0: gc.worktreePruneExpire
       GIT_CONFIG_VALUE_0: never
       DOCKER_HOST: unix:///var/run/docker-host.sock
-{%- if 'db' in stacks %}
-      DATABASE_URL: postgresql://app:app@db:5432/app # db/services.yaml's; db/.env.example
-{%- endif %}
+    # What the layers present export (DATABASE_URL, API_URL, ...): every service reads it, and
+    # `dev.py env` writes it from each <layer>/exports, so no file names another layer (D151).
+    env_file: .exports
 {%- if 'db' in stacks %}
     # An included file can't extend `dev`, so each stack's wait is here (S1).
     depends_on:
@@ -89,8 +92,7 @@ services:
         exec /opt/venv/bin/watchfiles --filter python /opt/venv/bin/{{ project_name }}-worker src
     working_dir: ${DEV_WORKSPACE:?run python3 tools/dev.py env}/python
     restart: unless-stopped
-    environment:
-      DATABASE_URL: postgresql://app:app@db:5432/app # db/services.yaml's; db/.env.example
+    env_file: .exports # the layers' exports, as dev's (D151)
     depends_on:
       db:
         condition: service_healthy

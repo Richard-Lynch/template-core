@@ -67,6 +67,23 @@ def load(path: Path) -> object:
                 return json5.loads(text)  # JSONC (devcontainer.json)
 
 
+def compose_exports(root: Path) -> dict[str, str]:
+    """What every compose service of the checkout at ``root`` gets (D151): the `.exports` its own
+    `tools/dev.py env` writes from each `<layer>/exports`, parsed, without docker."""
+    # Executed from source, not imported: an import would leave __pycache__ in the render.
+    path = root / "tools" / "dev.py"
+    dev: dict[str, object] = {"__name__": "rendered_dev", "__file__": str(path)}
+    code = compile(path.read_text(), str(path), "exec")
+    exec(code, dev)  # ruff: ignore[exec-builtin] the render's own dev.py, from the template
+    dev["ROOT"] = root  # its functions read their module globals: this dict
+    exports = dev["exports"]
+    assert callable(exports)
+    text = exports()
+    assert isinstance(text, str)
+    lines = [line for line in text.splitlines() if not line.startswith("#")]
+    return {key: value for key, _, value in (line.partition("=") for line in lines)}
+
+
 def assert_toml(path: Path, want: Mapping[str, object]) -> None:
     problems = subset(want, load(path))
     assert not problems, f"{path}: {problems}"

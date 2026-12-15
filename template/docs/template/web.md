@@ -10,7 +10,7 @@ config (typescript-eslint `strictTypeChecked`, `tsc` with `exactOptionalProperty
 
 - The dev server is compose's `web` service (`web/services.yaml`): it starts with the devcontainer
   and serves `web/` with hot reload. `make urls` prints its address. With a python app in the repo,
-  it proxies `/api` and `/mcp` to the app's `make serve` (in the dev container, `http://dev:8000`),
+  it proxies `/api` and `/mcp` to the app's `make serve` (`API_URL`, which the app exports),
   so the browser sees one origin and the code calls relative URLs (`fetch('/api/...')`).
 - `make setup` installs the dependencies into `web/node_modules` from `web/pnpm-lock.yaml`
   (commit it, like `python/uv.lock`); pnpm's store is the shared `pnpm-store` volume. Node and pnpm
