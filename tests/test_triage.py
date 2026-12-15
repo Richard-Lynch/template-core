@@ -46,7 +46,7 @@ def test_groups_reports_by_layer_and_path() -> None:
     assert reports[0].age_days == 9
     groups = triage.grouped(reports)
     assert {layer: sorted(paths) for layer, paths in groups.items()} == {
-        "python": ["python/ruff.base.toml", "python/layer.mk"],
+        "python": ["python/layer.mk", "python/ruff.base.toml"],
         "core": ["(no path)", "make/bridge.mk"],
     }
     text = triage.render(reports)
