@@ -26,7 +26,6 @@ jobs:
       contents: read
     env:
       DEVKIT: git+https://github.com/{{ github_owner }}/ansible-devkit@{{ ansible_devkit_ref }}
-      DEVKIT_ROOT: {% raw %}${{ runner.temp }}{% endraw %}/devkit
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,6 +35,9 @@ jobs:
           enable-cache: false
       - name: devkit.toml for the guards
         run: |
+          # the runner context is not available in a job's env, so the path is exported here
+          DEVKIT_ROOT="$RUNNER_TEMP/devkit"
+          echo "DEVKIT_ROOT=$DEVKIT_ROOT" >> "$GITHUB_ENV"
           mkdir -p "$DEVKIT_ROOT"
           cat > "$DEVKIT_ROOT/devkit.toml" <<'EOF'
           [workflow_fork_guard]

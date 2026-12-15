@@ -440,13 +440,15 @@ def test_the_runner_guards_run_on_every_repo(project: Project) -> None:
     )
     steps = job["steps"]
     uses = [s["uses"] for s in steps if "uses" in s]
-    assert uses and all(FULL_SHA.fullmatch(u) for u in uses), uses
+    assert uses
+    assert all(FULL_SHA.fullmatch(u) for u in uses), uses
     runs = [s["run"] for s in steps if "run" in s]
     for check in ("workflow-fork-guard", "lab-triggers"):
         assert any(f"devkit check {check} " in r for r in runs), (check, runs)
     config = next(r for r in runs if "devkit.toml" in r)
     owner, repo = const("github_owner"), const("workflows_repo")
-    assert f'"{owner}/{repo}"' in config and f'"{owner}/workflows-web"' in config
+    assert f'"{owner}/{repo}"' in config
+    assert f'"{owner}/workflows-web"' in config
     assert 'privileged_labels = ["lab"]' in config
     assert 'unprivileged_labels = ["isolated"]' in config
 
