@@ -223,6 +223,13 @@
       "excludes": []
     },
     {
+      "path": ".github/workflows/runner-guards.yml",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": "the fleet's self-hosted runner guardrails (ansible-devkit FORKGUARD, LABTRIGGER)",
+      "excludes": []
+    },
+    {
       "path": ".gitignore",
       "ownership": "owned",
       "owner": "core",

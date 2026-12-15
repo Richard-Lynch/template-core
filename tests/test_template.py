@@ -346,7 +346,7 @@ def test_a_ci_caller_and_required_checks_per_stack(project: Project) -> None:
     stacks = answers(project.path)["stacks"]
     assert isinstance(stacks, list)
     checked = [s for s in stacks if s not in SERVICE_STACKS]
-    assert workflows - {"docs", "drift", "release"} == {"core", *checked}
+    assert workflows - {"docs", "drift", "release", "runner-guards"} == {"core", *checked}
     assert rulesets == {"main", "tags", *(f"ci-{s}" for s in checked)}
 
     core = caller(project, "core")
@@ -416,6 +416,39 @@ def test_the_drift_workflow_checks_the_rulesets(project: Project) -> None:
     (run,) = [s for s in steps if "run" in s]
     assert run["run"] == "python3 tools/dev.py dk repo check --rulesets-only --contexts"
     assert run["env"] == {"GH_TOKEN": "${{ github.token }}"}
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
+def test_the_runner_guards_run_on_every_repo(project: Project) -> None:
+    """D148 (IaaC#936): FORKGUARD-01/02 and LABTRIGGER-01 run on every PR and push to main, hosted,
+    read-only, from ansible-devkit at the pinned release, over the repo's own workflows; and the
+    rendered workflows pass them (the fleet's reusable workflows trusted at their release tag)."""
+    workflow = load(project.path / ".github" / "workflows" / "runner-guards.yml")
+    assert isinstance(workflow, dict)
+    triggers = workflow.get("on", workflow.get(True))
+    assert isinstance(triggers, dict)
+    assert set(triggers) == {"pull_request", "push"}
+    assert triggers["push"] == {"branches": ["main"]}
+    assert workflow["permissions"] == {"contents": "read"}
+    (job,) = workflow["jobs"].values()
+    assert job["runs-on"] == "ubuntu-latest"
+    assert job["permissions"] == {"contents": "read"}
+    ref = const("ansible_devkit_ref")
+    assert re.fullmatch(r"v\d+\.\d+\.\d+", str(ref)), "ansible-devkit is pinned to a release"
+    assert job["env"]["DEVKIT"] == (
+        f"git+https://github.com/{const('github_owner')}/ansible-devkit@{ref}"
+    )
+    steps = job["steps"]
+    uses = [s["uses"] for s in steps if "uses" in s]
+    assert uses and all(FULL_SHA.fullmatch(u) for u in uses), uses
+    runs = [s["run"] for s in steps if "run" in s]
+    for check in ("workflow-fork-guard", "lab-triggers"):
+        assert any(f"devkit check {check} " in r for r in runs), (check, runs)
+    config = next(r for r in runs if "devkit.toml" in r)
+    owner, repo = const("github_owner"), const("workflows_repo")
+    assert f'"{owner}/{repo}"' in config and f'"{owner}/workflows-web"' in config
+    assert 'privileged_labels = ["lab"]' in config
+    assert 'unprivileged_labels = ["isolated"]' in config
 
 
 @pytest.mark.parametrize("project", ALL, indirect=True)
