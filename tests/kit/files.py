@@ -3,7 +3,6 @@
 import fnmatch
 import json
 import tomllib
-import types
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 
@@ -73,12 +72,15 @@ def compose_exports(root: Path) -> dict[str, str]:
     `tools/dev.py env` writes from each `<layer>/exports`, parsed, without docker."""
     # Executed from source, not imported: an import would leave __pycache__ in the render.
     path = root / "tools" / "dev.py"
-    dev = types.ModuleType("rendered_dev")
-    dev.__file__ = str(path)
+    dev: dict[str, object] = {"__name__": "rendered_dev", "__file__": str(path)}
     code = compile(path.read_text(), str(path), "exec")
-    exec(code, dev.__dict__)  # ruff: ignore[exec-builtin] the render's own dev.py, from the template
-    dev.ROOT = root
-    lines = [line for line in dev.exports().splitlines() if not line.startswith("#")]
+    exec(code, dev)  # ruff: ignore[exec-builtin] the render's own dev.py, from the template
+    dev["ROOT"] = root  # its functions read their module globals: this dict
+    exports = dev["exports"]
+    assert callable(exports)
+    text = exports()
+    assert isinstance(text, str)
+    lines = [line for line in text.splitlines() if not line.startswith("#")]
     return {key: value for key, _, value in (line.partition("=") for line in lines)}
 
 
