@@ -7,14 +7,21 @@ disable-model-invocation: true
 
 # Release template-core (L8)
 
-`make release` runs on the host (it tags and pushes as you), so it is never pre-approved: the user
-approves each run. It refuses unless it is on `main`,
-the tree is clean and up to date with origin, the last CI run on that commit passed, VERSION is
-newer than the last tag, and the bump is big enough: a file removed from `template/` since the
-last tag needs a major.
+Feature PRs never bump the version: each adds a fragment to `changelog.d/` (`make fragment`, D146).
+A release is a release PR, then the tag. `make release-pr` and `make release` run on the host (they
+push as you), so neither is pre-approved: the user approves each run.
 
-1. `make release VERSION=vX.Y.Z ARGS=--dry-run`: the checks and the changes since the last tag.
-2. Confirm the version with the user (patch: fixes; minor: new options or pins; major: a removed or
-   renamed owned file, or anything that breaks a generated repo). Pre-stable, breaks are allowed (D67).
-3. `make release VERSION=vX.Y.Z`: the annotated tag is pushed; Renovate opens a copier PR in every
+1. `make release-pr ARGS=--dry-run`: the version the fragments call for and the section it would
+   write. Confirm the version with the user (patch: fixes; minor: new options or pins; major: a
+   removed or renamed owned file, or anything that breaks a generated repo; `breaking` and
+   `removed` fragments make it a major). Pre-stable, breaks are allowed (D67).
+2. `make release-pr`: it rebuilds `release/next` from origin/main (force-push), bumps
+   `[project].version`, writes the CHANGELOG section, deletes the fragments, runs `uv lock` and
+   opens or updates the PR. Add the "Take it with `make update VERSION=vX.Y.Z`" line and any
+   upgrade steps as a commit on that branch (a rerun drops them); merge the PR once green.
+3. `make release VERSION=vX.Y.Z ARGS=--dry-run` on that main: it refuses unless it is on `main`,
+   the tree is clean and up to date with origin, the last CI run on that commit passed, VERSION is
+   newer than the last tag and matches `[project].version`, and the bump is big enough (a file
+   removed from `template/` since the last tag needs a major).
+4. `make release VERSION=vX.Y.Z`: the annotated tag is pushed; Renovate opens a copier PR in every
    generated repo, whose CI decides.

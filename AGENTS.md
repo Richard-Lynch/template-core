@@ -51,5 +51,10 @@ Rules for any agent working in template-core. Read [README.md](README.md) and
   - Setup commands print exactly what is left and point to the right doc; lifecycle docs carry the
     exact steps for every critical action and the example setups stay current.
   - Commands are generic (`make update VERSION=<v>`), never version-specific targets.
+- **Changelog fragments, never a version bump** (D146): a PR that changes a shipped path
+  (`template/**`, `copier.yml`) adds `changelog.d/<slug>.<type>.md` with `make fragment TYPE=
+  TEXT=` (types in `changelog.d/README.md`), or carries the `no-changelog` label when generated
+  repos see no change. It never edits `[project].version` or a `## [x.y.z]` CHANGELOG heading: only
+  the release PR does (`make release-pr`, L8). `make check` enforces both (`make fragments`).
 - Conventional commits on a branch, landed by squash-merged PR (main is protected); record new
   decisions as new rows in DECISIONS.md.

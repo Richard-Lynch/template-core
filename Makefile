@@ -1,8 +1,12 @@
 # template-core's own targets. Same entrypoint as every generated repo (D63): `make` lists them,
 # `make check` is the gate, and on the host every target runs in this repo's devcontainer.
 # Host-only, like bridge.mk's: they act on GitHub as you (tags, issues) through git and gh.
-HOST_TARGETS += release friction-triage fleet-status fleet-pins fleet-clean
+HOST_TARGETS += release release-pr friction-triage fleet-status fleet-pins fleet-clean
 include make/bridge.mk
+
+# Changelog fragments (D146): dk's, with Python at the root (`--layout flat`); see changelog.d/README.md.
+release-pr: ## host: open or update the one release PR (release/next, rebuilt from origin/main) from changelog.d/ (L8): [ARGS=--dry-run]
+	@python3 tools/dev.py dk release pr --layout flat --lock "uv lock" $(ARGS)
 
 release: ## host: tag a green main and push the tag; comments the friction it fixes (L8, `dk release tag`): VERSION=vX.Y.Z [ARGS=--dry-run]
 	$(if $(VERSION),,$(error VERSION is required, e.g. make release VERSION=v2.0.0))
@@ -21,13 +25,13 @@ friction-triage: ## host: open `friction` issues grouped by layer and path, with
 	@python3 tools/triage.py $(ARGS)
 
 ifeq ($(IN_DEVCONTAINER),1)
-.PHONY: setup check fix lint types test e2e audit dogfood model render upgrade
+.PHONY: setup check fix lint types test e2e audit dogfood model render upgrade fragment fragments
 
 setup: ## install dependencies and the git hooks (the devcontainer's postCreateCommand)
 	uv sync --all-groups
 	git config core.hooksPath .githooks
 
-check: lint types test ## the gate: lint, types, fast template tests (no docker)
+check: lint fragments types test ## the gate: lint, the changelog fragments, types, fast template tests (no docker)
 
 fix: ## format + autofix this repo's Python
 	uv run ruff format
@@ -59,6 +63,19 @@ model: ## export the entity model (tools/model) to docs/design/template-core/mod
 
 render: ## render a sample into .render/<name>: ARGS="kind=library has_docs=false"
 	uv run python tools/render.py $(ARGS)
+
+fragment: ## add this PR's changelog fragment to changelog.d/ (its README lists the types): TYPE=fixed TEXT="Fix the worker." [ARGS="--slug name"]
+	$(if $(value TYPE),,$(error TYPE is required, e.g. make fragment TYPE=fixed TEXT="Fix the worker."))
+	$(if $(value TEXT),,$(error TEXT is required, e.g. make fragment TYPE=fixed TEXT="Fix the worker."))
+	dk release fragment --layout flat "$$FRAGMENT_TYPE" "$$FRAGMENT_TEXT" $(ARGS)
+# Through the environment, verbatim, as generated repos' `make fragment` passes them.
+fragment: export FRAGMENT_TYPE := $(value TYPE)
+fragment: export FRAGMENT_TEXT := $(value TEXT)
+
+# CI's gate job has the full history (fetch-depth: 0), gh and GH_TOKEN, which dk needs to find the PR.
+fragments: ## a shipped change needs a fragment (or the `no-changelog` label); version and CHANGELOG move only in release/*
+	@if git rev-parse --quiet --verify origin/main > /dev/null; then dk release check-fragments --layout flat; \
+	else echo "fragments: no origin/main to compare with yet: not checked"; fi
 
 upgrade: ## upgrade this repo's dependencies inside the cooldown, then run the gate
 	uv lock --upgrade

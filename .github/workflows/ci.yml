@@ -2,6 +2,8 @@
 name: ci
 on:
   pull_request:
+    # labeled/unlabeled too: the `no-changelog` label changes what `make fragments` (the gate) says
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
     branches: [main]
 permissions:

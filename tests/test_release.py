@@ -2,11 +2,13 @@
 
 dk's own tests cover the command; these check that template-core's rules make it ship what
 generated repos receive (`template/`, `copier.yml`) and nothing else, and that a removed template
-file needs a major. Real git in a throwaway clone of a throwaway origin; `gh` is a fake on PATH.
+file needs a major. The changelog fragments (D146) are dk's too, run as the make targets run them.
+Real git in a throwaway clone of a throwaway origin; `gh` is a fake on PATH.
 """
 
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -82,3 +84,72 @@ def test_removing_a_template_file_needs_a_major(checkout: Path) -> None:
     assert "template/dropped.txt" in result.stdout + result.stderr
     result = dry_run(checkout, "v2.0.0")
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+# Changelog fragments (D146): dk's, with Python at the root. The make targets pass `--layout flat`.
+FLAT = ("--layout", "flat")
+
+
+@pytest.fixture
+def fragments(checkout: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The clone with template-core's root pyproject, CHANGELOG and changelog.d/, on a feature
+    branch."""
+    monkeypatch.delenv("CI", raising=False)  # a branch checkout: dk reads no PR from GitHub
+    (checkout / "pyproject.toml").write_text('[project]\nname = "t"\nversion = "1.0.0"\n')
+    (checkout / "CHANGELOG.md").write_text(
+        "# Changelog\n\n## [Unreleased]\n\n## [1.0.0] - 2026-12-01\n\n### Fixed\n\n- Old.\n"
+    )
+    (checkout / "changelog.d").mkdir()
+    shutil.copy2(TEMPLATE / "changelog.d" / "README.md", checkout / "changelog.d" / "README.md")
+    publish(checkout, "fragments on")
+    git(checkout, "switch", "--quiet", "-c", "feat/worker")
+    return checkout
+
+
+def dk(work: Path, *argv: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["dk", *argv], cwd=work, capture_output=True, text=True, check=False)
+
+
+def test_the_make_targets_run_dks_fragments_at_the_root() -> None:
+    makefile = (TEMPLATE / "Makefile").read_text()
+    assert 'dk release fragment --layout flat "$$FRAGMENT_TYPE" "$$FRAGMENT_TEXT"' in makefile
+    assert "dk release check-fragments --layout flat" in makefile
+    assert 'dk release pr --layout flat --lock "uv lock"' in makefile
+    assert re.search(r"^check: lint fragments ", makefile, re.MULTILINE)
+
+
+def test_a_shipped_change_needs_a_fragment(fragments: Path) -> None:
+    (fragments / "tools" / "own.py").write_text("v2\n")
+    result = dk(fragments, "release", "check-fragments", *FLAT)
+    assert result.returncode == 0, result.stdout + result.stderr
+    (fragments / "template" / "kept.txt").write_text("v2\n")
+    result = dk(fragments, "release", "check-fragments", *FLAT)
+    assert result.returncode != 0
+    assert "template/kept.txt" in result.stderr
+    result = dk(fragments, "release", "fragment", *FLAT, "fixed", "Kept is v2.")
+    assert result.returncode == 0, result.stderr
+    assert (fragments / "changelog.d" / "worker.fixed.md").read_text() == "Kept is v2.\n"
+    result = dk(fragments, "release", "check-fragments", *FLAT)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_a_feature_pr_may_not_bump_the_version(fragments: Path) -> None:
+    path = fragments / "pyproject.toml"
+    path.write_text(path.read_text().replace('"1.0.0"', '"1.0.1"'))
+    result = dk(fragments, "release", "check-fragments", *FLAT)
+    assert result.returncode != 0
+    assert "[project].version changed" in result.stderr
+
+
+def test_the_release_pr_collects_the_fragments_at_the_root(fragments: Path) -> None:
+    (fragments / "template" / "kept.txt").write_text("v2\n")
+    dk(fragments, "release", "fragment", *FLAT, "added", "A new option.")
+    git(fragments, "add", "-A")
+    git(fragments, "commit", "--quiet", "-m", "feat: kept (#7)")
+    result = dk(fragments, "release", "prepare", *FLAT)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert 'version = "1.1.0"' in (fragments / "pyproject.toml").read_text()
+    changelog = (fragments / "CHANGELOG.md").read_text()
+    assert "## [1.1.0] - " in changelog
+    assert "- A new option. (#7)" in changelog
+    assert sorted(p.name for p in (fragments / "changelog.d").iterdir()) == ["README.md"]
