@@ -107,7 +107,7 @@ The types, in build order (abstract bases in brackets):
 ### 2.1 Layers: core, stack, service
 
 - **Every layer** owns one directory with a `PURPOSE.md` (the core: the root and its areas), a make file that
-  appends its verbs (`<l>/layer.mk`; the core: the `Makefile`), a docs page `docs/template/<l>.md` with a README
+  appends its verbs (`<l>/layer.mk`; the core: `make/layer.mk`, D149), a docs page `docs/template/<l>.md` with a README
   index line, and one CODEOWNERS line. It writes nothing outside its directory but the parts it declares (B).
 - **Isolation** (owner, 2026-12-04; mechanism per briefs/08). Leaf verbs live in their own layer's or port's make
   file. Composite verbs (`setup`, `check`, `lint`, `test`, `audit`, `upgrade`, …) are discovered, not templated:

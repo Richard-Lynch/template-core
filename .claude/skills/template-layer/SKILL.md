@@ -16,7 +16,7 @@ A layer is a plain directory in `template/` that mirrors where it lands in a gen
 
 1. `template/<layer>/` holds `layer.toml` (name, owner, requires, axes, shared, root_owned),
    `copier.<layer>.yml` (its questions, `when: "{{ '<layer>' in stacks }}"`), `PURPOSE.md`,
-   `stack.mk` (feeding `STACK_*` aggregates; internal targets `<layer>-*`), `services.yaml` if it
+   `layer.mk` (feeding the composites' `LAYER_*` lists; internal targets `<layer>-*`), `services.yaml` if it
    runs a service, and `lifecycles.toml` for any lifecycle it adds (the root `lifecycles.toml`
    header has the schema; a variant of a core lifecycle takes the next free letter, e.g. L9e).
 2. `copier.yml`: `!include template/<layer>/copier.<layer>.yml`, its `_exclude` line

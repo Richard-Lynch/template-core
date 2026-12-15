@@ -342,6 +342,13 @@
       "excludes": []
     },
     {
+      "path": "make/layer.mk",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": "the core's verbs, fed to the composites like any layer's",
+      "excludes": []
+    },
+    {
       "path": "project.mk",
       "ownership": "seeded",
       "owner": "core",

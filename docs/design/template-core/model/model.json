@@ -574,6 +574,13 @@
           "excludes": []
         },
         {
+          "path": "make/layer.mk",
+          "ownership": "owned",
+          "purpose": "the core's verbs, fed to the composites like any layer's",
+          "when": [],
+          "excludes": []
+        },
+        {
           "path": "make/bridge.mk",
           "ownership": "owned",
           "purpose": "runs targets in the devcontainer from the host",
@@ -867,7 +874,7 @@
         {
           "path": "python/layer.mk",
           "ownership": "owned",
-          "purpose": "the stack's verbs (v2: stack.mk)",
+          "purpose": "the stack's verbs",
           "when": [],
           "excludes": []
         },
@@ -1047,7 +1054,7 @@
         {
           "path": "web/layer.mk",
           "ownership": "owned",
-          "purpose": "the stack's verbs (v3)",
+          "purpose": "the stack's verbs",
           "when": [],
           "excludes": []
         },

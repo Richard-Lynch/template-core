@@ -64,7 +64,7 @@ STACK = Stack(
     parts=(
         owned("python/PURPOSE.md"),
         seeded("python/README.md"),
-        owned("python/layer.mk", "the stack's verbs (v2: stack.mk)"),
+        owned("python/layer.mk", "the stack's verbs"),
         owned("python/pyproject.toml", "dependencies and tool settings"),
         owned("python/uv.lock", "the lockfile"),
         owned("python/.python-version"),

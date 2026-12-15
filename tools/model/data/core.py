@@ -157,6 +157,7 @@ CORE = Core(
     config_dirs=(".github/", ".devcontainer/", ".claude/"),
     parts=(
         owned("Makefile", "the composites and the make bridge's entry"),
+        owned("make/layer.mk", "the core's verbs, fed to the composites like any layer's"),
         owned("make/bridge.mk", "runs targets in the devcontainer from the host"),
         owned("make/PURPOSE.md"),
         seeded("project.mk", "the project's own targets"),

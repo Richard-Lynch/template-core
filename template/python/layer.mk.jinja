@@ -1,5 +1,5 @@
-# managed by template-core: the python stack's targets. The root Makefile includes every */stack.mk;
-# this one feeds the aggregates (`make setup`, `lint`, `check`, `fix`, `test`, `audit`, `upgrade`).
+# managed by template-core: the python stack's targets. The root Makefile includes every */layer.mk;
+# this one feeds the composites (`make setup`, `lint`, `check`, `fix`, `test`, `audit`, `upgrade`).
 # Stack-internal targets are `python-*`; lifecycle and CI verbs keep their plain names.
 {%- if kind == 'library' %}
 HOST_TARGETS += release-pr
@@ -10,19 +10,19 @@ release-pr: ## host: open or update the one release PR (release/next, rebuilt fr
 
 ifeq ($(IN_DEVCONTAINER),1)
 UV := uv --directory python
-STACK_SETUP += python-setup
-STACK_PREK += python/
-STACK_LINT += python-lint
-STACK_CHECK += python-check
-STACK_FIX += python-fix
-STACK_TEST += python-test
-STACK_AUDIT += python-audit
-STACK_UPGRADE += python-upgrade
+LAYER_SETUP += python-setup
+LAYER_PREK += python/
+LAYER_LINT += python-lint
+LAYER_CHECK += python-check
+LAYER_FIX += python-fix
+LAYER_TEST += python-test
+LAYER_AUDIT += python-audit
+LAYER_UPGRADE += python-upgrade
 {%- if kind == 'library' %}
-STACK_CHECK_CORE += python-fragments
+LAYER_CHECK_CORE += python-fragments
 {%- endif %}
 {%- if kind == 'app' and 'db' in stacks %}
-STACK_SETUP += db-migrate
+LAYER_SETUP += db-migrate
 {%- endif %}
 
 .PHONY: python-setup python-check python-lint python-types python-test python-fix python-audit

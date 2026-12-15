@@ -84,6 +84,7 @@ def test_expected_files(project: Project) -> None:
         # core, always
         "Makefile": True,
         "make/bridge.mk": True,
+        "make/layer.mk": True,  # the core's verbs, a layer like any other (#140)
         "project.mk": True,
         "compose.yaml": True,
         ".devcontainer/Dockerfile": True,
@@ -106,7 +107,8 @@ def test_expected_files(project: Project) -> None:
         "_typos.toml": True,
         # python
         "python": project.python,
-        "python/stack.mk": project.python,
+        "python/layer.mk": project.python,
+        "web/layer.mk": project.web,
         "python/PURPOSE.md": project.python,
         "docs/template/python.md": project.python,
         "python/ruff.base.toml": project.python,
@@ -311,6 +313,39 @@ def test_make_is_the_one_entrypoint(project: Project) -> None:
         assert " --worker" in jobs
     # `make setup` (postCreate) migrates this checkout's database; the gate migrates its own.
     assert ("alembic upgrade heads" in make(project.path, "--dry-run", "setup")) is project.app_db
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
+def test_every_layer_feeds_the_same_composites(project: Project) -> None:
+    """#140: the Makefile is the composites only, the same in every profile; each layer present
+    (the core's in make/) has a layer.mk feeding its gate to LAYER_CHECK; no stack.mk is left."""
+    composites = (TEMPLATE / "template" / "Makefile").read_text()
+    assert (project.path / "Makefile").read_text() == composites
+    present = {"make", *(s for s in ("python", "web") if getattr(project, s))}
+    have = {path.parent.name: path.read_text() for path in project.path.glob("*/layer.mk")}
+    assert set(have) == present
+    for layer, text in have.items():
+        gate = "check-core" if layer == "make" else f"{layer}-check"
+        assert f"LAYER_CHECK += {gate}\n" in text, layer
+        assert "STACK_" not in text, layer
+    assert not list(project.path.glob("*/stack.mk"))
+
+
+def test_a_binding_s_make_file_joins_the_composites_and_old_lists_stop_make(
+    tmp_path: Path,
+) -> None:
+    """#140: a port's binding (`<layer>/<port>.mk`, rendered only while the port is on) is included
+    after the layers' files and feeds the same lists; a STACK_* list left in project.mk (renamed
+    LAYER_* in v3) stops make instead of silently dropping its target from the gate."""
+    out = render(tmp_path / "p", stacks=["web"])
+    probe = "LAYER_CHECK += web-probe\nweb-probe:\n\t@echo probed\n"
+    (out / "web" / "probe.mk").write_text(f"ifeq ($(IN_DEVCONTAINER),1)\n{probe}endif\n")
+    assert "echo probed" in make(out, "--dry-run", "check")
+    project_mk = out / "project.mk"
+    project_mk.write_text(project_mk.read_text() + "STACK_CHECK += mine\n")
+    output = make(out, "--dry-run", "check", check=False)
+    assert "STACK_CHECK is LAYER_CHECK since template-core v3: rename it" in output
+    assert "echo probed" not in output
 
 
 def caller(project: Project, name: str) -> dict[str, object]:
@@ -582,7 +617,7 @@ def test_compose_stack_services(project: Project) -> None:
         )
         # It starts once `make setup` has synced the venv, not once its script exists (#76).
         assert worker["command"][-1].startswith("until [ -f /opt/venv/.synced ]")
-        stack = (project.path / "python" / "stack.mk").read_text()
+        stack = (project.path / "python" / "layer.mk").read_text()
         assert "SYNCED := $(UV_PROJECT_ENVIRONMENT)/.synced" in stack
         assert "\trm -f $(SYNCED)\n\t$(UV) sync --all-groups\n\ttouch $(SYNCED)\n" in stack
         assert worker["restart"] == "unless-stopped"
