@@ -1,0 +1,4 @@
+# managed by template-core: what the python app gives every service in compose (D151).
+# `tools/dev.py env` joins each layer's `exports` into .exports, every service's env_file. API_URL
+# is the app's dev server (`make serve`, port 8000 in the dev service); a library exports nothing.
+API_URL=http://dev:8000

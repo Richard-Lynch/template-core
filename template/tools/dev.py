@@ -2,7 +2,8 @@
 
 managed by template-core.
 
-    python3 tools/dev.py env               write .env; recreate a stale dev container (initialize)
+    python3 tools/dev.py env               write .env and .exports; recreate a stale dev
+                                           container (initialize)
     python3 tools/dev.py run <command...>  run a command in the devcontainer (started if needed)
     python3 tools/dev.py up                build/start this checkout's devcontainer
     python3 tools/dev.py down              stop and remove its containers (volumes are kept)
@@ -39,7 +40,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DEVCONTAINER_CLI_VERSION = "0.91.0"
 # What the dev container is built from: a change to any of these rebuilds it (S1).
-HASHED = (".devcontainer/**/*", "compose.yaml", "*/services.yaml")
+HASHED = (".devcontainer/**/*", "compose.yaml", "*/services.yaml", "*/exports")
+# What each layer gives the others' services (D151): `<layer>/exports`, KEY=value lines, found
+# by presence. `env` joins them into EXPORTS, which every compose service reads as its `env_file`,
+# so no layer names another: a service gets exactly what the layers present export.
+EXPORTS = ".exports"
+EXPORT_LINE = re.compile(r"^([A-Z][A-Z0-9_]*)=(.*)$")
 # Container ports the dev servers listen on, in any of this checkout's services; Docker assigns
 # the host side (no fixed host ports).
 DEV_PORTS = {
@@ -147,6 +153,32 @@ def env_file() -> str:
     )
 
 
+def exports() -> str:
+    """EXPORTS' text: every layer's `<layer>/exports`, joined; a name exported twice fails."""
+    lines = ["# written by tools/dev.py env from every <layer>/exports (D151): never edit"]
+    owner: dict[str, str] = {}
+    for path in sorted(p for p in ROOT.glob("*/exports") if p.is_file()):
+        layer = path.parent.name
+        for line in path.read_text().splitlines():
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue
+            match = EXPORT_LINE.match(line)
+            if match is None:
+                msg = f"{layer}/exports: not a KEY=value line: {line!r}"
+                raise DevError(msg)
+            if match[1] in owner:
+                msg = f"{match[1]} is exported by both {owner[match[1]]} and {layer}"
+                raise DevError(msg)
+            owner[match[1]] = layer
+            lines.append(line)
+    return "\n".join(lines) + "\n"
+
+
+def write_if_changed(path: Path, body: str) -> None:
+    if not path.is_file() or path.read_text() != body:
+        path.write_text(body)
+
+
 def compose(*argv: str) -> list[str]:
     return ["docker", "compose", "--project-directory", str(ROOT), *argv]
 
@@ -185,11 +217,9 @@ def dev_container() -> dict[str, str] | None:
 
 
 def env() -> None:
-    """Write .env, make the shared volumes, and drop a stale dev container so it is rebuilt."""
-    path = ROOT / ".env"
-    body = env_file()
-    if not path.is_file() or path.read_text() != body:
-        path.write_text(body)
+    """Write .env and .exports, make the shared volumes, and drop a stale dev container."""
+    write_if_changed(ROOT / ".env", env_file())
+    write_if_changed(ROOT / EXPORTS, exports())
     for volume in SHARED_VOLUMES:
         capture("docker", "volume", "create", volume)
     labels = dev_container()

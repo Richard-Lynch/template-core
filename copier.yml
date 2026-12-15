@@ -51,6 +51,7 @@ _exclude:
   - "{% if kind != 'app' %}/python/.dockerignore{% endif %}"
   - "{% if kind != 'app' %}/python/importlinter.base.ini{% endif %}"
   - "{% if kind != 'app' %}/python/.importlinter{% endif %}"
+  - "{% if kind != 'app' %}/python/exports{% endif %}" # a library serves nothing (D151)
   - "{% if kind != 'library' %}/python/CHANGELOG.md{% endif %}"
   - "{% if kind != 'library' %}/python/changelog.d{% endif %}"
   - "{% if 'python' not in stacks or kind != 'library' %}/.claude/skills/template-release{% endif %}"

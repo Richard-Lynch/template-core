@@ -101,6 +101,7 @@ PACKAGE_KINDS = (
         parts=(
             owned("python/Dockerfile", "the prod image"),
             owned("python/.dockerignore"),
+            owned("python/exports", "API_URL, the app's dev server, for every service (D151)"),
             seeded(f"{PKG}/main.py", "the app: settings, logging, modules"),
             seeded(f"{PKG}/settings.py"),
             seeded(f"{PKG}/registry.py", "the module registry"),

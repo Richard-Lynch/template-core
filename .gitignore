@@ -8,6 +8,7 @@ __pycache__/
 .coverage.*
 .e2e/
 .env
+/.exports
 *.rej
 *.orig
 .DS_Store

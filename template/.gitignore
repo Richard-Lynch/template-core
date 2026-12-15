@@ -1,5 +1,6 @@
 # managed by template-core (each stack ignores its own build output in <stack>/.gitignore)
 .env
+/.exports
 *.rej
 *.orig
 .DS_Store

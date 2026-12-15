@@ -21,7 +21,7 @@ from hypothesis import strategies as st
 from tests.conftest import DEFAULT_ANSWERS, Project, params
 from tests.kit.answers import answers, assert_no_conflicts, assert_one_answers_file
 from tests.kit.docs import assert_docs_check, assert_links_resolve
-from tests.kit.files import assert_text, load
+from tests.kit.files import assert_text, compose_exports, load
 from tests.kit.gate import assert_lint_clean, assert_targets, devcontainer_env, make
 from tests.kit.render import TEMPLATE, commit, git, render
 from tests.kit.tiers import layers, questions
@@ -164,6 +164,8 @@ def test_expected_files(project: Project) -> None:
         "python/tests/test_live.py": project.python,
         # db, and its python integration (apps)
         "db/services.yaml": project.db,
+        "db/exports": project.db,  # what it gives every compose service (D151)
+        "python/exports": project.app,  # an app's API_URL; a library serves nothing
         "db/PURPOSE.md": project.db,
         "db/.env.example": project.db,
         "docs/template/db.md": project.db,
@@ -579,7 +581,8 @@ def test_compose_devcontainer(project: Project) -> None:
 
 @pytest.mark.parametrize("project", ALL, indirect=True)
 def test_compose_stack_services(project: Project) -> None:
-    """db's Postgres (included, waited for, reached by DATABASE_URL) and the app's worker."""
+    """db's Postgres (included, waited for, reached by its exported DATABASE_URL) and the app's
+    worker."""
     compose = load(project.path / "compose.yaml")
     assert isinstance(compose, dict)
     dev = compose["services"]["dev"]
@@ -588,7 +591,7 @@ def test_compose_stack_services(project: Project) -> None:
     url = "postgresql://app:app@db:5432/app"
     if project.db:
         assert dev["depends_on"] == {"db": {"condition": "service_healthy"}}
-        assert dev["environment"]["DATABASE_URL"] == url
+        assert compose_exports(project.path)["DATABASE_URL"] == url
         db = load(project.path / "db" / "services.yaml")
         assert isinstance(db, dict)
         postgres = db["services"]["db"]
@@ -601,14 +604,17 @@ def test_compose_stack_services(project: Project) -> None:
         assert db["volumes"] == {"pgdata": None}  # this checkout's: `make clean` removes it
     else:
         assert "depends_on" not in dev
-        assert "DATABASE_URL" not in dev["environment"]
+    # Every service's environment beyond its own comes from the layers' exports (D151).
+    assert "DATABASE_URL" not in dev["environment"]
+    assert dev["env_file"] == ".exports"
     # The worker runs in compose, from dev's image and venv, and reloads on a change.
     assert ("worker" in compose["services"]) is ("worker" in project.interfaces)
     if "worker" in project.interfaces:
         worker = compose["services"]["worker"]
         assert worker["build"] == dev["build"]
         assert "venv:/opt/venv" in worker["volumes"]
-        assert worker["environment"]["DATABASE_URL"] == url
+        assert "environment" not in worker
+        assert worker["env_file"] == ".exports"
         assert worker["command"][-1].endswith(
             "watchfiles --filter python /opt/venv/bin/demo-proj-worker src"
         )
@@ -638,7 +644,8 @@ def test_a_lone_dev_service_makes_no_network(project: Project) -> None:
 
 @pytest.mark.parametrize("project", ALL, indirect=True)
 def test_web_dev_server(project: Project) -> None:
-    """D134: Vite is compose's `web` service on the dev image's node stage, proxying to dev:8000."""
+    """D134: Vite is compose's `web` service on the dev image's node stage, proxying to the
+    API_URL a layer exports (D151)."""
     compose = load(project.path / "compose.yaml")
     assert isinstance(compose, dict)
     dev = compose["services"]["dev"]
@@ -651,8 +658,24 @@ def test_web_dev_server(project: Project) -> None:
     vite = web["services"]["web"]
     assert vite["build"] == {"context": "../.devcontainer", "target": "node"}  # the one node pin
     assert vite["ports"] == ["127.0.0.1::5173"]
-    assert vite["environment"] == {"WEB_API_URL": "http://dev:8000"}
+    assert "environment" not in vite
+    assert vite["env_file"] == "../.exports"  # the layers' exports: it names none of them
+    assert_text(project.path / "web" / "vite.base.ts", "process.env['API_URL']")
     assert all(v.endswith(":ro") for v in vite["volumes"])  # it writes nothing in the checkout
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
+def test_compose_wires_only_what_exists(project: Project) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/142 (D151): every service gets what
+    the present layers export, so web alone proxies nowhere and gets no DATABASE_URL, web + db
+    gets the database and no API, and a full stack gets both."""
+    want: dict[str, str] = {}
+    if project.db:
+        want["DATABASE_URL"] = "postgresql://app:app@db:5432/app"
+    if project.app:
+        want["API_URL"] = "http://dev:8000"  # the app's `make serve`, in the dev service
+    assert compose_exports(project.path) == want
+    assert "/.exports" in (project.path / ".gitignore").read_text().splitlines()
 
 
 @pytest.mark.parametrize("project", ALL, indirect=True)

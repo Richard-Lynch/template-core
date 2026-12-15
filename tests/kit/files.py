@@ -3,6 +3,7 @@
 import fnmatch
 import json
 import tomllib
+import types
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 
@@ -65,6 +66,20 @@ def load(path: Path) -> object:
                 return json.loads(text)
             except json.JSONDecodeError:
                 return json5.loads(text)  # JSONC (devcontainer.json)
+
+
+def compose_exports(root: Path) -> dict[str, str]:
+    """What every compose service of the checkout at ``root`` gets (D151): the `.exports` its own
+    `tools/dev.py env` writes from each `<layer>/exports`, parsed, without docker."""
+    # Executed from source, not imported: an import would leave __pycache__ in the render.
+    path = root / "tools" / "dev.py"
+    dev = types.ModuleType("rendered_dev")
+    dev.__file__ = str(path)
+    code = compile(path.read_text(), str(path), "exec")
+    exec(code, dev.__dict__)  # ruff: ignore[exec-builtin] the render's own dev.py, from the template
+    dev.ROOT = root
+    lines = [line for line in dev.exports().splitlines() if not line.startswith("#")]
+    return {key: value for key, _, value in (line.partition("=") for line in lines)}
 
 
 def assert_toml(path: Path, want: Mapping[str, object]) -> None:

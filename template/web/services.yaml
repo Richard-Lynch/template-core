@@ -15,8 +15,9 @@ services:
       # The runner config loader writes nothing next to vite.config.ts: the checkout is read-only here.
       - until [ -x node_modules/.bin/vite ]; do sleep 2; done; exec node_modules/.bin/vite --configLoader runner
     restart: unless-stopped
-    environment:
-      WEB_API_URL: http://dev:8000 # the dev service's port 8000: the python app's `make serve`
+    # Whatever the other layers export (D151; `tools/dev.py env` writes it): with an app, API_URL,
+    # which Vite proxies /api and /mcp to.
+    env_file: ../.exports
     volumes:
       - ${DEV_WORKSPACE:?run python3 tools/dev.py env}:${DEV_WORKSPACE}:ro
     # Loopback only, the host side assigned by Docker: parallel checkouts never collide.

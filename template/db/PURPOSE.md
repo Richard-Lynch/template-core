@@ -4,7 +4,7 @@ name: db
 purpose: The db stack - Postgres for this checkout's devcontainer, and how the app reaches it.
 owner: template
 committed: true
-contents: [services.yaml, .env.example]
+contents: [services.yaml, exports, .env.example]
 ---
 
 # db
@@ -12,9 +12,11 @@ contents: [services.yaml, .env.example]
 The db layer of template-core: Postgres 18 in this checkout's compose project, a service the
 devcontainer waits for. Everything here is the template's (owned, updated by `make update`):
 
-- `services.yaml`: the `db` service (`compose.yaml` includes it; `dev` gets `depends_on` and
-  `DATABASE_URL`). Its data is this checkout's `pgdata` volume: worktrees never share a database,
-  `make down` keeps it and `make clean` removes it.
+- `services.yaml`: the `db` service (`compose.yaml` includes it; `dev` gets `depends_on`). Its
+  data is this checkout's `pgdata` volume: worktrees never share a database, `make down` keeps it
+  and `make clean` removes it.
+- `exports`: `DATABASE_URL` as the services in compose reach it; `tools/dev.py env` gives it to
+  every one of them (D151).
 - `.env.example`: what the app reads (`DATABASE_URL`), for wherever it runs outside the
   devcontainer.
 

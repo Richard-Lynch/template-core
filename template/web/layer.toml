@@ -24,6 +24,10 @@ root_owned = [
   ".github/rulesets/ci-web.json", # the web jobs' required checks
   ".github/workflows/web.yml", # the web jobs (its CI caller)
 ]
+# What it gives every compose service (D151: none) and what it reads when a layer exports it: the
+# Vite dev server proxies /api and /mcp to API_URL.
+exports = []
+consumes = ["API_URL"]
 
 [axes]
 web_example = [true, false]

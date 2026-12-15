@@ -128,6 +128,44 @@ def test_every_pattern_is_anchored() -> None:
             assert not bare or bare.startswith("/"), f"{key}: {pattern}"
 
 
+def test_no_layers_services_name_another_layer() -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/142 (D151): a layer's compose
+    services reach the others only through the exports every service gets (`.exports`)."""
+    names = set(layers())
+    found = []
+    for path in sorted((TEMPLATE / "template").glob("*/services.yaml*")):
+        layer = path.parent.name
+        text = path.read_text()
+        found += [
+            f"{layer}/{path.name} names {other}"
+            for other in sorted(names - {layer})
+            if re.search(rf"(?<![\w.-]){re.escape(other)}(?![\w-])", text)
+        ]
+    assert not found
+
+
+def test_exports_and_consumes_are_declared_and_met() -> None:
+    """D151: each layer's `<layer>/exports` sets exactly its layer.toml `exports`, no two layers
+    export a name, and every name a layer consumes is some other layer's export."""
+    exported: dict[str, str] = {}
+    for name, declared in layers().items():
+        path = TEMPLATE / "template" / name / "exports"
+        keys = []
+        if path.is_file():
+            lines = path.read_text().splitlines()
+            assert MANAGED_HEADER in lines[0]
+            keys = [line.split("=", 1)[0] for line in lines if line and not line.startswith("#")]
+        assert keys == declared.get("exports", []), name
+        for key in keys:
+            assert key not in exported, f"{key}: exported by {exported[key]} and {name}"
+            exported[key] = name
+    for name, declared in layers().items():
+        consumes = declared.get("consumes", [])
+        assert isinstance(consumes, list)
+        for key in consumes:
+            assert exported.get(str(key)) not in {None, name}, f"{name} consumes {key}: no export"
+
+
 def test_every_layer_has_a_layer_mk_and_no_stack_mk_is_left() -> None:
     """#140: each layer's make file is `<layer>/layer.mk` (the core's `make/layer.mk`), and the
     lists are LAYER_*: nothing in template/ names a stack.mk or a STACK_* list."""

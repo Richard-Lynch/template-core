@@ -3,9 +3,9 @@
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
 
-// The python app's dev server, set by web/services.yaml when the repo has one: the dev server
-// proxies /api and /mcp to it, so the browser sees one origin.
-const api = process.env['WEB_API_URL'];
+// The app's dev server, when a layer exports one (API_URL, D151; services.yaml's env_file): the dev
+// server proxies /api and /mcp to it, so the browser sees one origin.
+const api = process.env['API_URL'];
 
 export default defineConfig({
   plugins: [react()],

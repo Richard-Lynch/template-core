@@ -18,5 +18,8 @@ shared = [
   "renovate.json5",
 ]
 root_owned = []
+# What it gives every compose service (db/exports, D151) and what it reads from other layers.
+exports = ["DATABASE_URL"]
+consumes = []
 
 [axes]
