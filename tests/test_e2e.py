@@ -452,6 +452,10 @@ def test_library(workspace: Path) -> None:
     )
     with pytest.raises(pytest.fail.Exception, match="api-check"):
         dc.exec("make", "api-check")
+    # #119: a breaking fragment that names the object declares the break (dk v0.9.0)
+    fragment = workspace / "python" / "changelog.d" / "strict.breaking.md"
+    fragment.write_text("`e2e_library.data.query` takes a required `strict`.\n")
+    assert "e2e_library.data.query: declared in" in dc.exec("make", "api-check")
 
 
 POSTGRES_UP = (

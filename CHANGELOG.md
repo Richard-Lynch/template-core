@@ -6,6 +6,19 @@ versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by 
 
 ## [Unreleased]
 
+A library that scoped `make api-check` by overriding it in `project.mk` (#119's workaround) can
+drop the override and name its API modules in `python/pyproject.toml` instead:
+`[tool.devkit] api = ["pkg.cli", ...]`.
+
+### Added
+
+- **`make api-check` can be scoped, and a break can be declared** (#119): `[tool.devkit] api` in
+  `python/pyproject.toml` names the modules that are the package's API (the header lists it as
+  the project's to edit). A break passes when `[project].version` has a major above the tag, or
+  when a `breaking` or `removed` fragment names each broken object's dotted path. See
+  `docs/template/python.md`, "The API check". Needs devkit-core v0.9.0 or later in the dev image
+  (the v0.9.1 pin bump).
+
 ## [2.1.0] - 2026-12-13
 
 Take it with `make update VERSION=v2.1.0` (Renovate opens the PR). Then, once, in the repo:

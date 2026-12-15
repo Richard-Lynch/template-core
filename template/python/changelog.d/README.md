@@ -19,7 +19,9 @@ Add one with `make fragment TYPE=<type> TEXT="<one line for the changelog>"`. It
 | `security`   | a vulnerability fixed                | patch                       |
 | `notes`      | plain-language release notes (extra) | none: it needs a typed one  |
 
-The body is the bullet's text; the release adds the PR number. The gate (`make check-core`, CI's
+The body is the bullet's text; the release adds the PR number. A `breaking` or `removed` fragment
+that names a broken object's dotted path (`my_package.config.Defaults.__init__`) also lets
+`make api-check` pass that break (docs/template/python.md, "The API check"). The gate (`make check-core`, CI's
 core job) fails a PR that changes a shipped path without a fragment, or that edits
 `[project].version` or a CHANGELOG version heading outside a `release/*` branch. When users see no
 change (tests, docs, tooling), label the PR `no-changelog` instead; Renovate's PRs carry it.

@@ -97,6 +97,32 @@ side effect (a registry filled at import, structlog configured by an earlier tes
 some orders: rerun serially with the seed it printed (`ARGS="-n0 --randomly-seed=<n>"`) and
 reset the shared state in a fixture, as `fresh_structlog` does.
 
+## The API check (libraries)
+
+`make api-check` (part of `make python-check`) runs griffe on the package against the newest `v*`
+tag and fails on a change that breaks callers. Two settings are yours:
+
+- **Scope.** By default the whole package is the API. If only some modules are (a package whose
+  real contract is its CLI or MCP tools, say), name them in `python/pyproject.toml`:
+
+  ```toml
+  [tool.devkit]
+  api = ["my_package.cli", "my_package.mcp_server"]
+  ```
+
+  Each entry must be a module of the package, and the list must not be empty.
+
+- **Declaring a break you mean.** griffe still lists the breaks, and the check passes when either:
+  - `[project].version` has a major above the tag's, which declares every break; or
+  - each broken object is named, by its dotted path, in a `breaking` or `removed` fragment
+    (`make fragment TYPE=breaking TEXT="..."`). The path is the module of the file griffe names,
+    then the object: `python/src/my_package/config.py:0: Defaults.__init__(backend):` is
+    `my_package.config.Defaults.__init__`. Name the object itself: a parent (`my_package.config`)
+    does not cover its members. While 0.x, the release PR moves the fragment into the CHANGELOG
+    section's Breaking or Removed group, where the name still counts.
+
+  A failure lists the breaks no fragment names.
+
 ## Module boundaries
 
 Each module is `domain/` (the models), `ports/` (`inbound.py`, the async use cases;
