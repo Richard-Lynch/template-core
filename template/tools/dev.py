@@ -151,6 +151,21 @@ def compose(*argv: str) -> list[str]:
     return ["docker", "compose", "--project-directory", str(ROOT), *argv]
 
 
+def compose_down(*flags: str, quiet: bool = False) -> None:
+    """`compose down` this project, then its old default network.
+
+    compose removes only the networks the current compose.yaml declares: a checkout whose `dev` now
+    runs on Docker's default bridge (no db or web) would keep the network it made before, and each
+    takes one of the daemon's few address pools
+    (https://github.com/Richard-Lynch/template-core/issues/193). Best effort: gone already, or
+    still in use by a container compose does not know about.
+    """
+    out = sys.stderr if quiet else None
+    subprocess.run(compose("down", *flags), check=True, stdout=out, stderr=out, cwd=ROOT)
+    network = f"{project_name()}_default"
+    subprocess.run(["docker", "network", "rm", network], capture_output=True, check=False)
+
+
 def dev_container() -> dict[str, str] | None:
     """The labels of this project's dev container, running or stopped, if there is one."""
     ids = capture(
@@ -186,7 +201,7 @@ def env() -> None:
     if stale or foreign:
         why = "its config changed" if stale else "it was not started by the devcontainer CLI"
         print(f"dev.py: recreating the dev container ({why})", file=sys.stderr)
-        subprocess.run(compose("down", "--remove-orphans"), check=True, stdout=sys.stderr, cwd=ROOT)
+        compose_down("--remove-orphans", quiet=True)
 
 
 def container_id() -> str | None:
@@ -232,7 +247,7 @@ def run(command: list[str]) -> int:
 
 def down() -> None:
     env()
-    subprocess.run(compose("down", "--remove-orphans"), check=True, cwd=ROOT)
+    compose_down("--remove-orphans")
 
 
 def clean() -> None:
@@ -248,13 +263,7 @@ def clean() -> None:
     for cid in capture("docker", "ps", "--all", "--quiet", "--filter", project).split():
         image = json.loads(capture("docker", "inspect", cid))[0]["Config"]["Image"]
         images |= {image, image.removesuffix("-uid")}
-    subprocess.run(
-        compose("down", "--volumes", "--rmi", "local", "--remove-orphans"),
-        check=True,
-        stdout=sys.stderr,
-        stderr=sys.stderr,
-        cwd=ROOT,
-    )
+    compose_down("--volumes", "--rmi", "local", "--remove-orphans", quiet=True)
     images.add(f"{project_name()}-dev")
     checkout = f"label={CHECKOUT_LABEL}={ROOT}"
     images |= set(capture("docker", "images", "--quiet", "--filter", checkout).split())
