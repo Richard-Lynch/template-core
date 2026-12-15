@@ -49,7 +49,7 @@ web-add: ## web: add dependencies inside the cooldown (exact versions): ARGS="zo
 
 web-example-off: ## web: remove the hello example for good (clean tree only; same template version), then the gate
 	copier update --defaults --vcs-ref :current: --data web_example=false
-	$(MAKE) check
+	$(MAKE) check ARGS=
 
 # Without a python app (its `make module` renders both halves of a feature), web's own.
 ifeq ($(wildcard python/src/*/registry.py),)

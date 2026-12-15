@@ -149,6 +149,24 @@ def test_regenerate_restores_owned_files_and_keeps_project_code(
     assert_answers(out, _commit="v1.0.0")
 
 
+def test_update_args_reach_copier_only(template_repo: TemplateRepo, tmp_path: Path) -> None:
+    """`make update ARGS="-d reseed=[python]"` (v2.1.0's migration step) passes ARGS to copier,
+    never to the gate's pytest: a command-line variable reaches every sub-make
+    (https://github.com/Richard-Lynch/template-core/issues/189). The setup and gate sub-makes run
+    dry (`make -n`), so their commands show what each tool would be given."""
+    out = released_project(template_repo, tmp_path / "p", kind="library")
+    (out / "python" / "changelog.d" / "README.md").unlink()
+    commit(out, "drop the fragments seed")
+    template_repo.release("v1.1.0", {"make/bridge.mk": template_repo.read("make/bridge.mk") + "\n"})
+
+    output = make(out, "update", "ARGS=-d reseed=[python]", "MAKE=make -n")
+
+    assert_exists(out, "python/changelog.d/README.md")  # copier got ARGS
+    pytest = [line for line in output.splitlines() if " pytest" in line]
+    assert pytest, f"the gate never reached pytest:\n{output}"
+    assert not [line for line in pytest if "reseed" in line], pytest
+
+
 def test_drift_fails_until_the_newest_release_is_taken(
     template_repo: TemplateRepo, tmp_path: Path
 ) -> None:
