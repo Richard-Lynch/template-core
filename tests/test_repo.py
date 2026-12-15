@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from tests.kit.render import TEMPLATE, render
+from tools import docs_index
 from tools.dogfood import (
     HELLO,
     HELLO_DIRS,
@@ -70,6 +71,11 @@ def test_the_web_hello_example_is_the_web_module_template_rendered() -> None:
         if p.is_file()
     }
     assert have == want, "run `make dogfood`"
+
+
+def test_the_layer_docs_index_is_fresh() -> None:
+    """docs/template/README.md lists every layer from its PURPOSE.md (D150): `make dogfood`."""
+    assert docs_index.GENERATED_DOC.read_text() == docs_index.generated_doc(), "run `make dogfood`"
 
 
 @pytest.mark.parametrize(

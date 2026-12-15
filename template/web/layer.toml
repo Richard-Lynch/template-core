@@ -12,10 +12,9 @@ shared = [
   ".github/CODEOWNERS",
   ".github/rulesets/ci-web.json",
   ".github/workflows/web.yml",
-  "AGENTS.md",
-  "README.md",
   "REPO.md",
   "compose.yaml",
+  "docs/template/README.md", # the layer docs index lists it (D150)
   "docs/template/lifecycles.md",
   "docs/template/web.md",
   "renovate.json5",

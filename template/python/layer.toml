@@ -21,10 +21,9 @@ shared = [
   ".github/workflows/python.yml",
   ".github/workflows/release.yml",
   ".mcp.json",
-  "AGENTS.md",
-  "README.md",
   "REPO.md",
   "compose.yaml",
+  "docs/template/README.md", # the layer docs index lists it (D150)
   "docs/template/lifecycles.md",
   "docs/template/python.md",
   "renovate.json5",

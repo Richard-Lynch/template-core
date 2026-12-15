@@ -8,10 +8,9 @@ requires = []
 # python integration when the python stack is an app.
 shared = [
   ".claude/skills/template-db-migrations/SKILL.md",
+  "docs/template/README.md", # the layer docs index lists it (D150)
   "docs/template/lifecycles.md",
   ".github/CODEOWNERS",
-  "AGENTS.md",
-  "README.md",
   "REPO.md",
   "compose.yaml",
   "docs/template/db.md",

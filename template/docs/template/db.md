@@ -17,6 +17,11 @@ The db stack runs Postgres 18 as the `db` service of this checkout's compose pro
 | Test databases and sessions           | `python/conftest.py` (`db_sessions`)               | template |
 | The migrations' round trip            | `python/tests/test_migrations.py`                  | template |
 
+- **The rule for agents:** a module reaches Postgres only through a repository port
+  (`ports/outbound.py`) implemented in `adapters/db.py`; `make module NAME=x DB=1` makes one. After
+  changing rows, `make db-revision MSG="..."` writes the migration (never by hand from scratch,
+  never edit an applied one); tests that need Postgres are marked `integration` and use
+  `db_sessions`.
 - **A module's repository** is a driven port in its `ports/outbound.py` (an async `Protocol`), its
   SQLAlchemy implementation in `adapters/db.py` (rows subclass `Base`; map them to the domain models
   with `Model.model_validate(row, from_attributes=True)`), and an in-memory fake in its tests.

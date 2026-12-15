@@ -20,11 +20,11 @@ from hypothesis import strategies as st
 
 from tests.conftest import DEFAULT_ANSWERS, Project, params
 from tests.kit.answers import answers, assert_no_conflicts, assert_one_answers_file
-from tests.kit.docs import assert_docs_check
+from tests.kit.docs import assert_docs_check, assert_links_resolve
 from tests.kit.files import assert_text, load
 from tests.kit.gate import assert_lint_clean, assert_targets, devcontainer_env, make
 from tests.kit.render import TEMPLATE, commit, git, render
-from tests.kit.tiers import questions
+from tests.kit.tiers import layers, questions
 
 ALL = params()
 FULL_LINT = params(full_lint=True)
@@ -95,6 +95,10 @@ def test_expected_files(project: Project) -> None:
         "tools/make_help.py": False,
         "REPO.md": True,
         "docs/PURPOSE.md": True,
+        "docs/template/README.md": True,  # the layer docs index (D150)
+        "docs/template/core.md": True,
+        "docs/template/lifecycles.md": True,
+        "docs/template/web.md": project.web,
         "logs/PURPOSE.md": True,
         "data/PURPOSE.md": True,
         ".github/CODEOWNERS": True,
@@ -777,6 +781,38 @@ def test_the_worker_interface_needs_the_db_stack(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="worker needs the db stack"):
         render(tmp_path / "p", interfaces=["rest", "worker"])
     render(tmp_path / "q", interfaces=["rest", "worker"], stacks=["python", "db"])
+
+
+# The seeds every repo has; they describe only the core and link the layer docs index (D150).
+CORE_SEEDS = ("README.md", "AGENTS.md", "REPO.md")
+
+
+def test_the_core_seeds_carry_no_layer_conditionals() -> None:
+    """#143 (D150): README.md and AGENTS.md are the same in every repo; the layers' prose lives in
+    their docs. (REPO.md's conditionals are `dk docs index`'s generated blocks.)"""
+    for seed in ("README.md.jinja", "AGENTS.md.jinja"):
+        assert "{%" not in (TEMPLATE / "template" / seed).read_text(), seed
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
+def test_the_layer_docs_index_lists_the_layers_present(project: Project) -> None:
+    """#143 (D150): docs/template/README.md links the core's doc and each present layer's, and no
+    other; README.md, AGENTS.md and REPO.md link it, the first two name no layer; links resolve."""
+    docs = project.path / "docs" / "template"
+    stacks = answers(project.path)["stacks"]
+    assert isinstance(stacks, list)
+    linked = assert_links_resolve(docs / "README.md")
+    assert set(linked) == {"core.md", "lifecycles.md", *(f"{name}.md" for name in stacks)}
+    for name in layers():
+        assert (docs / f"{name}.md").exists() is (name in stacks), name
+    for doc in sorted(docs.glob("*.md")):
+        assert_links_resolve(doc)
+    for seed in CORE_SEEDS:
+        assert "docs/template/README.md" in assert_links_resolve(project.path / seed), seed
+    for seed in ("README.md", "AGENTS.md"):  # P4, P6: no prose about a layer the repo lacks
+        text = (project.path / seed).read_text()
+        named = [name for name in layers() if re.search(rf"\b{name}\b", text)]
+        assert not named, f"{seed} names layers {named}"
 
 
 @pytest.mark.parametrize("project", ALL, indirect=True)

@@ -363,10 +363,17 @@
       "excludes": []
     },
     {
+      "path": "docs/template/README.md",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": "the generated index of the layers present (D150)",
+      "excludes": []
+    },
+    {
       "path": "docs/template/core.md",
       "ownership": "owned",
       "owner": "core",
-      "purpose": "the core's docs page (v3)",
+      "purpose": "the core's docs page",
       "excludes": []
     },
     {

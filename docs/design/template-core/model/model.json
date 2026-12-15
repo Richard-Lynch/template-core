@@ -807,7 +807,14 @@
         {
           "path": "docs/template/core.md",
           "ownership": "owned",
-          "purpose": "the core's docs page (v3)",
+          "purpose": "the core's docs page",
+          "when": [],
+          "excludes": []
+        },
+        {
+          "path": "docs/template/README.md",
+          "ownership": "owned",
+          "purpose": "the generated index of the layers present (D150)",
           "when": [],
           "excludes": []
         },

@@ -39,6 +39,7 @@ PYTHON_SHARED = [
     ".mcp.json",
     "REPO.md",  # a seed: `dk stack` sets its stacks and index
     "compose.yaml",
+    "docs/template/README.md",  # the layer docs index (D150)
     "docs/template/lifecycles.md",
     "docs/template/python.md",
     "renovate.json5",  # its ignorePaths gain the stack's owned files (#35)
@@ -53,6 +54,7 @@ DB_SHARED = [
     "REPO.md",
     "compose.yaml",
     "docs/template/db.md",
+    "docs/template/README.md",  # the layer docs index (D150)
     "docs/template/lifecycles.md",
     ".claude/skills/template-db-migrations/SKILL.md",
     "renovate.json5",
@@ -78,6 +80,7 @@ WEB_SHARED = [
     ".copier-answers.yml",
     ".claude/skills/template-web/SKILL.md",
     "REPO.md",
+    "docs/template/README.md",  # the layer docs index (D150)
     "docs/template/lifecycles.md",
     ".devcontainer/devcontainer.json",
     ".github/CODEOWNERS",

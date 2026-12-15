@@ -16,7 +16,9 @@ allowed-tools:
 - the files shared with every generated repo (`tools/dogfood.py` names them), from a fresh render;
 - the `hello` example, which is the module template rendered (never edit `modules/hello/` by hand);
 - the lifecycle tables (README.md and `template/docs/template/lifecycles.md.jinja`) from
-  `lifecycles.toml` and each layer's `lifecycles.toml`.
+  `lifecycles.toml` and each layer's `lifecycles.toml`;
+- the layer docs index (`template/docs/template/README.md.jinja`) from each layer's `PURPOSE.md`
+  `purpose` line (D150).
 
 1. Edit the source: `template/python/scaffold/feature/` (its own `[[ ]]` / `[% %]` dialect, `.tmpl`
    iff it uses Jinja), the shared file in `template/`, or a `lifecycles.toml`.
