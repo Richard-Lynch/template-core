@@ -404,6 +404,13 @@
       "excludes": []
     },
     {
+      "path": "db/exports",
+      "ownership": "owned",
+      "owner": "db",
+      "purpose": "DATABASE_URL for every compose service (D151)",
+      "excludes": []
+    },
+    {
       "path": "db/layer.mk",
       "ownership": "owned",
       "owner": "db",
@@ -576,6 +583,13 @@
       "ownership": "owned",
       "owner": "python.prov.sql",
       "purpose": "the binding's targets (v3)",
+      "excludes": []
+    },
+    {
+      "path": "python/exports",
+      "ownership": "owned",
+      "owner": "python.app",
+      "purpose": "API_URL, the app's dev server, for every service (D151)",
       "excludes": []
     },
     {
