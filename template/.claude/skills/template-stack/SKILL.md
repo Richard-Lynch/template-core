@@ -13,7 +13,7 @@ allowed-tools:
 
 # Add or remove a stack (L3, L9b)
 
-The stacks are the top-level directories with a `stack.mk` (`python/`, `db/`...); `.copier-answers.yml`
+The stacks are the top-level directories such as `python/`, `web/` and `db/`; `.copier-answers.yml`
 lists them under `stacks`. Each stack is a template-core layer: never create or delete one by hand.
 
 ## Add one (L3)

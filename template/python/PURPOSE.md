@@ -4,14 +4,14 @@ name: python
 purpose: The python stack - the package, its tests, its tool config and its make targets.
 owner: template
 committed: true
-contents: [src/, tests/, scaffold/, pyproject.toml, stack.mk, tool config]
+contents: [src/, tests/, scaffold/, pyproject.toml, layer.mk, tool config]
 ---
 
 # python
 
 The python layer of template-core. Who owns what here:
 
-- **template (owned, updated by `make update`):** `stack.mk`, `pyproject.toml` (3-way merged: its
+- **template (owned, updated by `make update`):** `layer.mk`, `pyproject.toml` (3-way merged: its
   `[project]` and `[tool.deptry]` are yours), the `*.base.*` tool configs, `pytest.toml`,
   `.coveragerc.toml`, `.pre-commit-config.yaml`, `Dockerfile`, `scaffold/`,
   `src/<package>/module.py`, `observability.py` and `outbound/` (the integrations' shared

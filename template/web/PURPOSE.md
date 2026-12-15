@@ -4,14 +4,14 @@ name: web
 purpose: The web stack - the React app, its tests, its tool config and its make targets.
 owner: template
 committed: true
-contents: [src/, scaffold/, index.html, package.json, stack.mk, tool config]
+contents: [src/, scaffold/, index.html, package.json, layer.mk, tool config]
 ---
 
 # web
 
 The web layer of template-core: React, TypeScript and Vite. Who owns what here:
 
-- **template (owned, updated by `make update`):** `stack.mk`, `services.yaml`, `package.json`
+- **template (owned, updated by `make update`):** `layer.mk`, `services.yaml`, `package.json`
   (3-way merged: its dependencies are yours), `pnpm-workspace.yaml`, the `*.base.*` tool configs,
   `.prettierrc.json`, `.pre-commit-config.yaml`, `scaffold/` (the module kind), `src/common/` (the
   HTTP client, errors, `WebModule`), `src/test/setup.ts`, and the `hello` example

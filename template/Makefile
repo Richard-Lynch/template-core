@@ -1,82 +1,49 @@
 # managed by template-core: `make` lists targets; `make check` is the gate (D63).
-# The core's targets are here; each stack adds its own in <stack>/stack.mk and feeds the aggregates
-# through STACK_SETUP, STACK_LINT, STACK_CHECK, STACK_FIX, STACK_TEST, STACK_AUDIT and STACK_UPGRADE
-# (not LINT etc.: make predefines some of those). A stack's STACK_CHECK entry is its whole gate,
-# `<stack>-check`, which its CI caller runs (.github/workflows/<stack>.yml); a check that needs the
-# full history (the python library's changelog fragments) goes in STACK_CHECK_CORE, which the core's
-# job runs with every commit fetched. A stack with its own prek project adds it to STACK_PREK
-# (`python/`), and the core's hooks skip it. This project's own targets go in project.mk (seeded;
-# yours), never here. The stacks' files and project.mk come before
-# the bridge, so a `HOST_TARGETS += x` in them reaches it; each keeps its devcontainer targets inside
-# `ifeq ($(IN_DEVCONTAINER),1)`.
-include $(sort $(wildcard */stack.mk))
+# This file holds only the composites, the same in every repo. Every layer's targets are in its own
+# make file: the core's in make/layer.mk, each stack's or service's in <layer>/layer.mk, and a port's
+# binding, rendered only while that port is on, in <layer>/<port>.mk beside it. Each feeds the
+# composites through the per-verb lists LAYER_SETUP, LAYER_LINT, LAYER_CHECK, LAYER_FIX, LAYER_TEST,
+# LAYER_AUDIT and LAYER_UPGRADE (not LINT etc.: make predefines some of those). A layer's
+# LAYER_CHECK entry is its whole gate (`<layer>-check`, the core's `check-core`), which its CI caller
+# runs (.github/workflows/<layer>.yml); a check that needs the full history (the python library's
+# changelog fragments) goes in LAYER_CHECK_CORE, which the core's job runs with every commit fetched.
+# A layer with its own prek project adds it to LAYER_PREK (`python/`), and the core's hooks skip it.
+# This project's own targets go in project.mk (seeded; yours), never here. The layers' files and
+# project.mk come before the bridge, so a `HOST_TARGETS += x` in them reaches it; each keeps its
+# devcontainer targets inside `ifeq ($(IN_DEVCONTAINER),1)`.
+LAYER_MK := make/layer.mk $(filter-out make/layer.mk,$(sort $(wildcard */layer.mk)))
+include $(LAYER_MK)
+include $(filter-out $(LAYER_MK) make/%,$(sort $(wildcard $(addsuffix *.mk,$(dir $(LAYER_MK))))))
 -include project.mk
 include make/bridge.mk
 
 ifeq ($(IN_DEVCONTAINER),1)
-.PHONY: setup setup-core check check-core lint lint-core fix test audit upgrade drift update docs-index
-.PHONY: add-stack remove-stack template-why regenerate
+.PHONY: setup check check-core lint fix test audit upgrade
 
-setup: setup-core $(STACK_SETUP) ## install every stack's dependencies and the git hooks (postCreate)
+setup: $(LAYER_SETUP) ## install every layer's dependencies and the git hooks (postCreate)
+	@:
 
-setup-core:
-	git config core.hooksPath .githooks
+check: $(LAYER_CHECK) ## the gate: everything CI checks (the core's and each layer's)
+	@:
 
-check: check-core $(STACK_CHECK) ## the gate: everything CI checks (the core's and each stack's)
-
-check-core: lint-core $(STACK_CHECK_CORE) ## the core's gate (CI's core job, full history): its lint, the stacks' history checks, then gitleaks over every commit
+check-core: lint-core $(LAYER_CHECK_CORE) ## the core's gate (CI's core job, full history): its lint, the layers' history checks, then gitleaks over every commit
 	gitleaks git --redact --no-banner
 
-lint: lint-core $(STACK_LINT) ## every prek hook over every file (each stack's too), then each stack's lint
-
-# The core's prek hooks over every file (each stack's prek project runs in its own lint).
-lint-core:
-	prek run --all-files $(addprefix --skip ,$(STACK_PREK))
-	dk docs check
-
-docs-index: ## rewrite REPO.md's index and required-checks table from every PURPOSE.md, MODULE.md and ruleset (`make lint` fails if stale)
-	dk docs index
-
-fix: $(STACK_FIX) ## format + autofix every stack
+lint: $(LAYER_LINT) ## every prek hook over every file (each layer's too), then each layer's lint
 	@:
 
-test: $(STACK_TEST) ## every stack's tests; extra arguments: ARGS="-k hello -x"
+fix: $(LAYER_FIX) ## format + autofix every layer
 	@:
 
-audit: $(STACK_AUDIT) ## known vulnerabilities in every stack's locked dependencies
+test: $(LAYER_TEST) ## every layer's tests; extra arguments: ARGS="-k hello -x"
+	@:
+
+audit: $(LAYER_AUDIT) ## known vulnerabilities in every layer's locked dependencies
 	@:
 
 # A recipe that runs the gate (or setup) clears ARGS: a command-line variable reaches every sub-make,
 # so `make update ARGS="-d reseed=[python]"`'s copier arguments would become pytest's
 # (https://github.com/Richard-Lynch/template-core/issues/189).
-upgrade: $(STACK_UPGRADE) ## upgrade every stack's dependencies inside the cooldown, then run the gate
+upgrade: $(LAYER_UPGRADE) ## upgrade every layer's dependencies inside the cooldown, then run the gate
 	$(MAKE) check ARGS=
-
-drift: ## fail if a newer template-core version exists (`make update` takes it)
-	@copier check-update --quiet || { status=$$?; copier check-update; \
-		echo "take it with \`make update\` (Renovate also opens it as a PR)"; exit $$status; }
-
-update: ## take a template-core version, refresh REPO.md's index, then the gate: [VERSION=v2.0.0] [ARGS="-d reseed=[python]"]
-	copier update --defaults $(if $(VERSION),--vcs-ref $(VERSION)) $(ARGS)
-	$(MAKE) setup ARGS=
-	dk docs index
-	$(MAKE) check ARGS=
-
-regenerate: ## re-apply the template with the stored answers: owned files are the template's again, seeds and your code stay (clean tree only): [VERSION=v2.0.0]
-	@git diff --quiet HEAD || { echo "regenerate: commit or stash your changes first" >&2; exit 1; }
-	copier recopy --defaults --overwrite $(if $(VERSION),--vcs-ref $(VERSION))
-	$(MAKE) setup ARGS=
-	dk docs index
-	$(MAKE) check ARGS=
-
-template-why: ## is this path the template's? its owner (owned, seeded, example, project), layer, template version, local edits: FILE=Makefile
-	$(if $(FILE),,$(error FILE is required, e.g. make template-why FILE=Makefile))
-	dk template-why $(FILE)
-
-add-stack: ## add a stack and its seeds (clean tree only); the next host `make` rebuilds: STACK=python
-	dk stack add $(STACK)
-
-remove-stack: ## remove a stack's directory and wiring (clean tree only): STACK=python
-	dk stack remove $(STACK)
-
 endif

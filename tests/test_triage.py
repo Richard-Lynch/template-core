@@ -12,7 +12,7 @@ make lint: ...
 
 ## Paths
 - `python/ruff.base.toml`
-- python/stack.mk
+- python/layer.mk
 
 ## Repo
 Richard-Lynch/app-x at v2.0.0
@@ -31,7 +31,7 @@ def issue(number: int, body: str, comments: int = 0) -> dict[str, object]:
 
 
 def test_reads_the_paths_section() -> None:
-    assert triage.paths(BODY) == ("python/ruff.base.toml", "python/stack.mk")
+    assert triage.paths(BODY) == ("python/ruff.base.toml", "python/layer.mk")
     assert triage.paths("## Paths\n<one owned or seeded path per line>\n") == ()
     assert triage.paths("no sections") == ()
 
@@ -46,7 +46,7 @@ def test_groups_reports_by_layer_and_path() -> None:
     assert reports[0].age_days == 9
     groups = triage.grouped(reports)
     assert {layer: sorted(paths) for layer, paths in groups.items()} == {
-        "python": ["python/ruff.base.toml", "python/stack.mk"],
+        "python": ["python/layer.mk", "python/ruff.base.toml"],
         "core": ["(no path)", "make/bridge.mk"],
     }
     text = triage.render(reports)

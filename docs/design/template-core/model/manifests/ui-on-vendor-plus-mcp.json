@@ -473,6 +473,13 @@
       "excludes": []
     },
     {
+      "path": "make/layer.mk",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": "the core's verbs, fed to the composites like any layer's",
+      "excludes": []
+    },
+    {
       "path": "project.mk",
       "ownership": "seeded",
       "owner": "core",
@@ -567,7 +574,7 @@
       "path": "python/layer.mk",
       "ownership": "owned",
       "owner": "python",
-      "purpose": "the stack's verbs (v2: stack.mk)",
+      "purpose": "the stack's verbs",
       "excludes": []
     },
     {
@@ -907,7 +914,7 @@
       "path": "web/layer.mk",
       "ownership": "owned",
       "owner": "web",
-      "purpose": "the stack's verbs (v3)",
+      "purpose": "the stack's verbs",
       "excludes": []
     },
     {

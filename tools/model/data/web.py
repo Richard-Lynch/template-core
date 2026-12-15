@@ -65,7 +65,7 @@ STACK = Stack(
     parts=(
         owned("web/PURPOSE.md"),
         seeded("web/README.md"),
-        owned("web/layer.mk", "the stack's verbs (v3)"),
+        owned("web/layer.mk", "the stack's verbs"),
         owned("web/package.json"),
         owned("web/pnpm-lock.yaml", "the lockfile"),
         owned("web/pnpm-workspace.yaml", "pnpm settings and accepted advisories"),

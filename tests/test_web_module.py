@@ -1,6 +1,6 @@
 """web's `feature` module kind (D136): the hex layers it renders, and the lint that holds them.
 
-`make module` renders it through devkit-core's `dk module new`: in a web-only repo web's stack.mk
+`make module` renders it through devkit-core's `dk module new`: in a web-only repo web's layer.mk
 asks for web's half alone, in a python app python's `make module` renders both halves. The
 project's own gate (`make web-check`: its prek hooks, tsc, Vitest with coverage, the build) then
 runs on the result.

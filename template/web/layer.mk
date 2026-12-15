@@ -1,17 +1,17 @@
-# managed by template-core: the web stack's targets. The root Makefile includes every */stack.mk;
-# this one feeds the aggregates (`make setup`, `lint`, `check`, `fix`, `test`, `audit`, `upgrade`).
+# managed by template-core: the web stack's targets. The root Makefile includes every */layer.mk;
+# this one feeds the composites (`make setup`, `lint`, `check`, `fix`, `test`, `audit`, `upgrade`).
 # Stack-internal targets are `web-*`; each is one of workflows-web's jobs too (`web-lint`, ...).
 # The dev server is compose's `web` service (web/services.yaml): `make urls` for its address.
 ifeq ($(IN_DEVCONTAINER),1)
 PNPM := pnpm --dir web
-STACK_SETUP += web-setup
-STACK_PREK += web/
-STACK_LINT += web-lint
-STACK_CHECK += web-check
-STACK_FIX += web-fix
-STACK_TEST += web-test
-STACK_AUDIT += web-audit
-STACK_UPGRADE += web-upgrade
+LAYER_SETUP += web-setup
+LAYER_PREK += web/
+LAYER_LINT += web-lint
+LAYER_CHECK += web-check
+LAYER_FIX += web-fix
+LAYER_TEST += web-test
+LAYER_AUDIT += web-audit
+LAYER_UPGRADE += web-upgrade
 
 .PHONY: web-setup web-check web-lint web-types web-test web-build web-fix web-audit web-upgrade web-add
 .PHONY: web-example-off

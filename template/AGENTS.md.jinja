@@ -31,7 +31,7 @@ frontmatter (a flat subset: `key: value` or `key: [a, b]`, one per line):
   patch an owned file: report it with the `template-friction` skill (`make friction`), and work
   around it only in a project-owned place, with a comment linking the issue.
 - Every development operation is a make target (`make` lists them). Add this project's own to
-  `project.mk`, with a `## ` description; never edit the template-owned `Makefile` or `stack.mk`.
+  `project.mk`, with a `## ` description; never edit the template-owned `Makefile` or a `layer.mk`.
 - **Ownership.** Files headed `managed by template-core` are the template's: never edit them here;
   change the template and take it with `make update`. Files headed `Seeded by template-core` (this
   one, README.md, REPO.md, the config overlays such as `python/ruff.toml`) were written once and

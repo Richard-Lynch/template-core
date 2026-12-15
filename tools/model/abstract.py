@@ -118,7 +118,7 @@ class Layer(Entity, ABC):
 
     rules: ClassVar[tuple[Rule, ...]] = (
         rule("owns one directory with a PURPOSE.md (core: the root and its areas)"),
-        rule("has a make file (`<l>/layer.mk`; core: the Makefile) that appends its verbs"),
+        rule("has a make file (`<l>/layer.mk`; core: `make/layer.mk`) that appends its verbs"),
         rule("has a docs page `docs/template/<l>.md` and a README index line"),
         rule("has one CODEOWNERS line"),
         rule("writes nothing outside its directory but the parts it declares", Check.BEHAVIOUR),

@@ -1,7 +1,7 @@
 # managed by template-core: the one entrypoint's plumbing (D63). Every repo includes this file
 # unchanged. `make <target>` is the only command people, Claude Code, CI, hooks and docs use:
 # - host-only targets (HOST_TARGETS) run here: they act on this checkout's containers or on GitHub
-#   as you; a stack adds its own with `HOST_TARGETS += ...` in its stack.mk;
+#   as you; a layer adds its own with `HOST_TARGETS += ...` in its layer.mk;
 # - every other target, run on the host, re-runs itself in this checkout's devcontainer
 #   (tools/dev.py starts it if needed, and rebuilds it first if its config changed); inside the
 #   devcontainer (IN_DEVCONTAINER=1) it runs directly.
