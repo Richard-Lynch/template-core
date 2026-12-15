@@ -372,6 +372,19 @@
       "renovate": "datasource=github-tags depName=Richard-Lynch/workflows-python"
     },
     {
+      "id": "core.ansible-devkit-ref",
+      "title": "ansible_devkit_ref",
+      "summary": "The ansible-devkit tag whose runner guardrail checks every repo runs (D148).",
+      "status": "supported",
+      "since": null,
+      "issue": null,
+      "parts": [],
+      "layer": "core",
+      "key": "ansible_devkit_ref",
+      "value": "v0.8.0",
+      "renovate": "datasource=github-tags depName=Richard-Lynch/ansible-devkit"
+    },
+    {
       "id": "core.renovate-repo",
       "title": "renovate_repo",
       "summary": "The shared Renovate presets.",
@@ -655,6 +668,13 @@
           "path": ".github/rulesets/tags.json",
           "ownership": "owned",
           "purpose": "",
+          "when": [],
+          "excludes": []
+        },
+        {
+          "path": ".github/workflows/runner-guards.yml",
+          "ownership": "owned",
+          "purpose": "the fleet's self-hosted runner guardrails (ansible-devkit FORKGUARD, LABTRIGGER)",
           "when": [],
           "excludes": []
         },

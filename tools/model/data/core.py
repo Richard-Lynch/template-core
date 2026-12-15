@@ -86,6 +86,13 @@ CONSTANTS = (
         "The workflows tag every gate calls.",
         "datasource=github-tags depName=Richard-Lynch/workflows-python",
     ),
+    constant(
+        "core",
+        "ansible_devkit_ref",
+        "v0.8.0",
+        "The ansible-devkit tag whose runner guardrail checks every repo runs (D148).",
+        "datasource=github-tags depName=Richard-Lynch/ansible-devkit",
+    ),
     constant("core", "renovate_repo", "config-renovate", "The shared Renovate presets."),
     constant("core", "cooldown_days", 7, "uv exclude-newer and Renovate minimumReleaseAge (D2)."),
 )
@@ -164,6 +171,10 @@ CORE = Core(
         owned(".github/CODEOWNERS"),
         owned(".github/repo-settings.json", "settings, environments, Pages"),
         owned(".github/rulesets/tags.json"),
+        owned(
+            ".github/workflows/runner-guards.yml",
+            "the fleet's self-hosted runner guardrails (ansible-devkit FORKGUARD, LABTRIGGER)",
+        ),
         owned(".claude/settings.json"),
         owned(".copier-answers.yml", "the answers"),
         owned(".template/model.json", "the manifest (v3)"),
