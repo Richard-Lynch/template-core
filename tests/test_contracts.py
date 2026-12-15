@@ -130,7 +130,7 @@ def test_every_pattern_is_anchored() -> None:
 
 def test_every_layer_has_a_layer_mk_and_no_stack_mk_is_left() -> None:
     """#140: each layer's make file is `<layer>/layer.mk` (the core's `make/layer.mk`), and the
-    lists are LAYER_*. Only the Makefile's guard against a project's leftover lists names STACK_."""
+    lists are LAYER_*: nothing in template/ names a stack.mk or a STACK_* list."""
     source = TEMPLATE / "template"
     names = {p.name.removesuffix(".jinja") for p in source.rglob("*.mk*")}
     assert "stack.mk" not in names
@@ -140,9 +140,7 @@ def test_every_layer_has_a_layer_mk_and_no_stack_mk_is_left() -> None:
     stale = [
         str(path.relative_to(source))
         for path in source.rglob("*")
-        if path.is_file()
-        and path != source / "Makefile"
-        and re.search(r"STACK_|stack\.mk", path.read_text(errors="ignore"))
+        if path.is_file() and re.search(r"STACK_|stack\.mk", path.read_text(errors="ignore"))
     ]
     assert not stale
 

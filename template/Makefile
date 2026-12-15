@@ -15,10 +15,6 @@ LAYER_MK := make/layer.mk $(filter-out make/layer.mk,$(sort $(wildcard */layer.m
 include $(LAYER_MK)
 include $(filter-out $(LAYER_MK) make/%,$(sort $(wildcard $(addsuffix *.mk,$(dir $(LAYER_MK))))))
 -include project.mk
-# template-core v3 renamed the STACK_* lists LAYER_* (#140): a target still fed to an old list
-# would silently leave the gate, so a list set in a make file (project.mk, say) stops make.
-$(foreach v,$(filter STACK_%,$(.VARIABLES)),$(if $(filter file override,$(origin $(v))),\
-	$(error $(v) is LAYER_$(v:STACK_%=%) since template-core v3: rename it)))
 include make/bridge.mk
 
 ifeq ($(IN_DEVCONTAINER),1)

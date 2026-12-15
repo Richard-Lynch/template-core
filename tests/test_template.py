@@ -331,21 +331,14 @@ def test_every_layer_feeds_the_same_composites(project: Project) -> None:
     assert not list(project.path.glob("*/stack.mk"))
 
 
-def test_a_binding_s_make_file_joins_the_composites_and_old_lists_stop_make(
-    tmp_path: Path,
-) -> None:
+def test_a_binding_s_make_file_joins_the_composites(tmp_path: Path) -> None:
     """#140: a port's binding (`<layer>/<port>.mk`, rendered only while the port is on) is included
-    after the layers' files and feeds the same lists; a STACK_* list left in project.mk (renamed
-    LAYER_* in v3) stops make instead of silently dropping its target from the gate."""
+    after the layers' files and feeds the same lists; a `.mk` file in the core's make/ is not."""
     out = render(tmp_path / "p", stacks=["web"])
     probe = "LAYER_CHECK += web-probe\nweb-probe:\n\t@echo probed\n"
     (out / "web" / "probe.mk").write_text(f"ifeq ($(IN_DEVCONTAINER),1)\n{probe}endif\n")
+    (out / "make" / "stray.mk").write_text("$(error make/ is the core's, not a binding)\n")
     assert "echo probed" in make(out, "--dry-run", "check")
-    project_mk = out / "project.mk"
-    project_mk.write_text(project_mk.read_text() + "STACK_CHECK += mine\n")
-    output = make(out, "--dry-run", "check", check=False)
-    assert "STACK_CHECK is LAYER_CHECK since template-core v3: rename it" in output
-    assert "echo probed" not in output
 
 
 def caller(project: Project, name: str) -> dict[str, object]:
