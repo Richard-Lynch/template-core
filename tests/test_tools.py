@@ -562,7 +562,7 @@ class FakeHost:
 
     def ran(self) -> list[list[str]]:
         """The calls that act (not git's own queries)."""
-        quiet = {"rev-parse", "remote"}
+        quiet = {"rev-parse", "remote", "ls-tree"}
         return [c for c in self.calls if not (c[0] == "git" and c[1] in quiet)]
 
 
@@ -701,11 +701,22 @@ def test_push_workflows_are_those_a_push_to_main_starts(
         quoted='name: quoted\n"on": [push]\n',
         quotedblock="name: quotedblock\n'on':\n  \"push\":\n    branches: [main]\n",
         listed="name: listed\non:\n  - pull_request\n  - push\n",
+        dispatch="name: dispatch\non:\n  workflow_dispatch: {}\n  push:\n    branches: [main]\n",
+        runname="name: runname\non:\n  push:\nrun-name: '[built'\n",
+        src=on.format("src", "  push:\n    paths: ['src/**']\n"),
+        rootmd=on.format("rootmd", "  push:\n    paths: ['*.md']\n"),
+        rootpy=on.format("rootpy", "  push:\n    paths: ['*.py']\n"),
+        anydepth=on.format("anydepth", "  push:\n    paths: ['**/main.py']\n"),
+        regex=on.format("regex", "  push:\n    paths: ['src/app/m?in.py']\n"),
+        srcbutapp=on.format("srcbutapp", "  push:\n    paths: ['src/**', '!src/app/**']\n"),
+        notdocs=on.format("notdocs", "  push:\n    paths-ignore: ['docs/**']\n"),
+        allignored=on.format("allignored", "  push:\n    paths-ignore: ['**']\n"),
     )
     want = {"core", "python", "short", ".github/workflows/nameless.yml", "glob", "later"}
     want |= {"regained", "quoted", "quotedblock"}
-    want |= {"lint, test", "issue#3 fix", "listed"}
-    assert dev.push_workflows() == Counter(want)
+    want |= {"lint, test", "issue#3 fix", "listed", "dispatch", "runname"}
+    want |= {"src", "rootmd", "anydepth", "regex", "notdocs"}
+    assert dev.push_workflows(["README.md", "src/app/main.py"]) == Counter(want)
 
 
 def test_push_workflows_counts_workflows_that_share_a_name(
@@ -713,13 +724,14 @@ def test_push_workflows_counts_workflows_that_share_a_name(
 ) -> None:
     monkeypatch.setattr(dev, "ROOT", tmp_path)
     workflows(tmp_path, core=CORE_YML, again=CORE_YML, python=PYTHON_YML)
-    assert dev.push_workflows() == Counter({"core": 2, "python": 1})
+    assert dev.push_workflows(["README.md"]) == Counter({"core": 2, "python": 1})
 
 
 def test_bootstrap_waits_for_each_workflow_that_shares_a_name(
-    dev: ModuleType, fresh_copy: tuple[Path, FakeHost]
+    dev: ModuleType, fresh_copy: tuple[Path, FakeHost], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Two workflows named core: one green core run does not stand for both."""
+    monkeypatch.setattr(dev, "CI_APPEAR_TIMEOUT_S", 0)
     root, host = fresh_copy
     workflows(root, core=CORE_YML, again=CORE_YML)
     host.ci = FakeCI({1: [ci_run(1, "core")]})
@@ -761,7 +773,20 @@ def test_push_workflows_refuses_a_trigger_it_cannot_read(
     monkeypatch.setattr(dev, "ROOT", tmp_path)
     workflows(tmp_path, flow=text)
     with pytest.raises(dev.DevError, match=r"^\.github/workflows/flow\.yml: bootstrap can't read"):
-        dev.push_workflows()
+        dev.push_workflows(["README.md"])
+
+
+def test_bootstrap_waits_for_a_path_filtered_run_the_first_commit_starts(
+    dev: ModuleType, fresh_copy: tuple[Path, FakeHost]
+) -> None:
+    """Every file is new in the first commit: a path filter that matches one is a run to wait for,
+    even when it starts after the other runs finished."""
+    root, host = fresh_copy
+    workflows(root, core=CORE_YML, paths="name: paths\non:\n  push:\n    paths: ['**']\n")
+    views = {1: [ci_run(1, "core")], 2: [ci_run(2, "paths", "failure")]}
+    host.ci = FakeCI(views, late={2: 4})
+    with pytest.raises(dev.DevError, match=r"not green .*paths failure: .*/runs/2$"):
+        dev.main(["bootstrap"])
 
 
 def test_bootstrap_reads_every_run_past_gh_default_page(

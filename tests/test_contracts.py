@@ -488,8 +488,8 @@ def starts_on_push_to_main(on: object) -> bool:
     if not isinstance(on, dict) or "push" not in on:
         return False
     push = on["push"] or {}
-    if {"paths", "paths-ignore"} & set(push):
-        return False
+    # No rendered workflow filters a push by path; dev.py's GitHub glob is tested in test_tools.
+    assert not {"paths", "paths-ignore"} & set(push), "a path filter: compare it with GitHub's glob"
     if "branches" in push:  # in order: the last pattern that matches main decides
         verdicts = [
             not b.startswith("!")
@@ -510,11 +510,16 @@ def test_bootstrap_waits_for_every_workflow_a_push_starts(project: Project) -> N
     assert spec.loader is not None
     dev = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(dev)
+    files = [
+        str(p.relative_to(project.path))
+        for p in project.path.rglob("*")
+        if p.is_file() and ".git" not in p.relative_to(project.path).parts
+    ]
     want = Counter[str]()
     for path in (project.path / ".github" / "workflows").glob("*.y*ml"):
         workflow = yaml.safe_load(path.read_text())
         on = workflow.get("on", workflow.get(True))  # YAML 1.1 reads a bare `on` as true
         if starts_on_push_to_main(on):
             want[workflow.get("name", f".github/workflows/{path.name}")] += 1
-    assert dev.push_workflows() == want
+    assert dev.push_workflows(files) == want
     assert "core" in want

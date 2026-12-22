@@ -36,6 +36,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -403,6 +404,8 @@ def yaml_items(value: str) -> list[str]:
     A flow mapping or a flow list split over lines is refused: misread, it would drop a workflow.
     """
     value = re.sub(r"\s+#.*$", "", value).strip()
+    if value == "{}":
+        return []  # `workflow_dispatch: {}`: an event with no filters
     if value.startswith("{") or (value.startswith("[") and not value.endswith("]")):
         msg = f"bootstrap can't read `{value}` in `on:` (a flow mapping or a multi-line list)"
         raise DevError(msg)
@@ -418,13 +421,15 @@ def yaml_scalar(value: str) -> str:
     return re.sub(r"\s+#.*$", "", value).strip()
 
 
-def runs_on_main(push: dict[str, list[str]]) -> bool:
-    """Does a `push:` trigger with these filters surely start for a push to main?
+def runs_on_main(push: dict[str, list[str]], files: Sequence[str]) -> bool:
+    """Does a `push:` trigger with these filters start for a push of ``files`` to main?
 
-    A path filter may or may not match, so its workflow is not expected (its run is still judged
-    when it starts); a tag filter alone never matches a branch.
+    ``files`` are those the push changes: on the first commit, every file. A tag filter alone never
+    matches a branch.
     """
-    if {"paths", "paths-ignore"} & set(push):
+    if "paths" in push and not any(taken(f, push["paths"]) for f in files):
+        return False
+    if "paths-ignore" in push and all(taken(f, push["paths-ignore"]) for f in files):
         return False
     branches, ignored = push.get("branches"), push.get("branches-ignore")
     if branches is None and ignored is None:
@@ -439,12 +444,32 @@ def matches_main(branches: list[str]) -> bool:
 
     The last pattern that matches decides: a `!pattern` excludes until a later one includes again.
     """
-    taken = False
+    hit = False
     for pattern in branches:
         negated = pattern.startswith("!")
         if fnmatch.fnmatchcase("main", pattern.removeprefix("!")):
-            taken = not negated
-    return taken
+            hit = not negated
+    return hit
+
+
+def taken(path: str, patterns: list[str]) -> bool:
+    """Does a `paths:` list take ``path``? In order, as for branches, with GitHub's glob."""
+    hit = False
+    for pattern in patterns:
+        negated = pattern.startswith("!")
+        if filter_glob(pattern.removeprefix("!")).fullmatch(path):
+            hit = not negated
+    return hit
+
+
+def filter_glob(pattern: str) -> re.Pattern[str]:
+    """GitHub's filter glob: `*` and `?` stay within a directory, `**` crosses them."""
+    out = ""
+    for token in re.findall(r"\*\*/|\*\*|\*|\?|[^*?]+", pattern):
+        out += {"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*", "?": "[^/]"}.get(
+            token, re.escape(token)
+        )
+    return re.compile(out)
 
 
 def push_trigger(text: str) -> tuple[str, bool, dict[str, list[str]]]:
@@ -459,7 +484,7 @@ def push_trigger(text: str) -> tuple[str, bool, dict[str, list[str]]]:
     for line in text.splitlines():
         if not line.strip() or line.lstrip().startswith("#"):
             continue
-        if top := re.match(r"""^(["']?)([A-Za-z_]+)\1:\s*(.*?)\s*$""", line):
+        if top := re.match(r"""^(["']?)([\w-]+)\1:\s*(.*?)\s*$""", line):
             block, trigger, key, value = top.group(2), "", "", top.group(3)
             name = yaml_scalar(value) if block == "name" and value else name
             pushes |= block == "on" and "push" in yaml_items(value)  # `on: [push, ...]`
@@ -482,8 +507,8 @@ def push_trigger(text: str) -> tuple[str, bool, dict[str, list[str]]]:
     return name, pushes, push
 
 
-def push_workflows() -> collections.Counter[str]:
-    """The names of the workflows a push to main surely starts, as `gh run list` names them.
+def push_workflows(files: Sequence[str]) -> collections.Counter[str]:
+    """The names of the workflows a push of ``files`` to main starts, as `gh run list` names them.
 
     Read from `.github/workflows/*.yml` with the stdlib (the rendered files are plain YAML in one
     layout). A workflow without `name:` is named by its path, as GitHub does. Counted, so two
@@ -496,7 +521,7 @@ def push_workflows() -> collections.Counter[str]:
         except DevError as e:
             msg = f"{path.relative_to(ROOT)}: {e}"
             raise DevError(msg) from e
-        if pushes and runs_on_main(push):
+        if pushes and runs_on_main(push, files):
             names[name or f".github/workflows/{path.name}"] += 1
     return names
 
@@ -635,7 +660,9 @@ def wait_for_ci(sha: str) -> None:
     a named warning.
     """
     print("bootstrap: wait for every CI run on the first commit", file=sys.stderr)
-    states = finished(sha, ci_runs(sha, push_workflows()))
+    # Every file is new in the first commit, so a path filter matches if any file does.
+    files = capture("git", "ls-tree", "-r", "--name-only", sha).splitlines()
+    states = finished(sha, ci_runs(sha, push_workflows(files)))
     retried = {
         i: s.get("attempt", 1)
         for i, s in states.items()
