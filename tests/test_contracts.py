@@ -489,12 +489,13 @@ def starts_on_push_to_main(on: object) -> bool:
     push = on["push"] or {}
     if {"paths", "paths-ignore"} & set(push):
         return False
-    if "branches" in push:
-        branches = push["branches"]
-        wanted = any(fnmatch.fnmatchcase("main", b) for b in branches if not b.startswith("!"))
-        return wanted and not any(
-            fnmatch.fnmatchcase("main", b[1:]) for b in branches if b[0] == "!"
-        )
+    if "branches" in push:  # in order: the last pattern that matches main decides
+        verdicts = [
+            not b.startswith("!")
+            for b in push["branches"]
+            if fnmatch.fnmatchcase("main", b.removeprefix("!"))
+        ]
+        return bool(verdicts) and verdicts[-1]
     if "branches-ignore" in push:
         return not any(fnmatch.fnmatchcase("main", b) for b in push["branches-ignore"])
     return not {"tags", "tags-ignore"} & set(push)
@@ -509,7 +510,7 @@ def test_bootstrap_waits_for_every_workflow_a_push_starts(project: Project) -> N
     dev = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(dev)
     want = set()
-    for path in (project.path / ".github" / "workflows").glob("*.yml"):
+    for path in (project.path / ".github" / "workflows").glob("*.y*ml"):
         workflow = yaml.safe_load(path.read_text())
         on = workflow.get("on", workflow.get(True))  # YAML 1.1 reads a bare `on` as true
         if starts_on_push_to_main(on):

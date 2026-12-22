@@ -67,6 +67,7 @@ CI_APPEAR_TIMEOUT_S = 120
 CI_FINISH_TIMEOUT_S = 45 * 60
 CI_POLL_S = 10
 CI_GH_TRIES = 3
+CI_LIST_LIMIT = 200
 CI_GREEN = {"success", "skipped", "neutral"}
 # The only job bootstrap reruns, once: the devcontainer image-cache push (workflows-python's `image`
 # job), when it is the first attempt's sole failure, it failed (not timed out or was cancelled) and
@@ -74,19 +75,25 @@ CI_GREEN = {"success", "skipped", "neutral"}
 # permissions settle (template-core#222). A log that also shows a build or pull failure, every
 # other job and any other failure of this one are never retried.
 CI_RETRY_JOB = "devcontainer image (cache)"
+# devcontainers/ci prints `error from registry: denied` (as in
+# https://github.com/Richard-Lynch/finances/actions/runs/50321100541); buildx's wordings too.
 CI_PUSH_DENIED = re.compile(
-    r"failed to push ghcr\.io/\S+: denied\b|\bdenied: (permission_denied: write_package|"
-    r"installation not allowed to write)",
+    r"\berror from registry: denied\b|failed to push ghcr\.io/\S+: denied\b"
+    r"|\bdenied: (permission_denied: write_package|installation not allowed to write)",
     re.IGNORECASE,
 )
 CI_BUILD_FAILED = re.compile(r"failed to solve|failed to build|pull access denied", re.IGNORECASE)
 # Workflows whose failure on the first commit is a named warning, not a failure, when only these
-# jobs failed: a library's release publishes its first version, which needs PyPI's trusted
-# publishers set up first (its later jobs are then skipped).
+# jobs failed and their log shows the reason: a library's release publishes its first version,
+# which PyPI refuses until its trusted publishers are set up (its later jobs are then skipped).
 CI_WARN_ONLY = {
     "release": (
         {"testpypi", "pypi"},
-        "it publishes once its PyPI trusted publishers exist (README: Releasing a library to PyPI)",
+        re.compile(r"`invalid-publisher`: valid token, but no corresponding publisher"),
+        (
+            "it publishes once the PyPI trusted publishers are set up: "
+            "https://github.com/Richard-Lynch/template-core#releasing-a-library-to-pypi"
+        ),
     ),
 }
 # Git's per-invocation environment, set for hooks: `commit -a` / `commit <paths>` stage into
@@ -420,11 +427,21 @@ def runs_on_main(push: dict[str, list[str]]) -> bool:
     if branches is None and ignored is None:
         return not {"tags", "tags-ignore"} & set(push)
     if branches is not None:
-        wanted = any(fnmatch.fnmatchcase("main", b) for b in branches if not b.startswith("!"))
-        return wanted and not any(
-            fnmatch.fnmatchcase("main", b[1:]) for b in branches if b[:1] == "!"
-        )
+        return matches_main(branches)
     return not any(fnmatch.fnmatchcase("main", b) for b in ignored or [])
+
+
+def matches_main(branches: list[str]) -> bool:
+    """Does a `branches:` list take main? GitHub reads it in order.
+
+    The last pattern that matches decides: a `!pattern` excludes until a later one includes again.
+    """
+    taken = False
+    for pattern in branches:
+        negated = pattern.startswith("!")
+        if fnmatch.fnmatchcase("main", pattern.removeprefix("!")):
+            taken = not negated
+    return taken
 
 
 def push_trigger(text: str) -> tuple[str, bool, dict[str, list[str]]]:
@@ -486,7 +503,11 @@ def gh_json(*argv: str) -> Any:  # ruff: ignore[any-type] gh's JSON, read by key
 def listed_runs(sha: str) -> dict[str, dict[str, Any]]:
     """The workflow runs GitHub has started on ``sha``, by id: status, conclusion, attempt, url."""
     fields = "databaseId,workflowName,headSha,status,conclusion,url,attempt"
-    runs = gh_json("gh", "run", "list", "--commit", sha, "--json", fields) or []
+    limit = str(CI_LIST_LIMIT)  # gh lists 20 runs unless told otherwise
+    runs = gh_json("gh", "run", "list", "--commit", sha, "--json", fields, "--limit", limit) or []
+    if len(runs) >= CI_LIST_LIMIT:
+        msg = f"{len(runs)} CI runs on {sha[:12]}: more than bootstrap reads ({CI_LIST_LIMIT})"
+        raise DevError(msg)
     return {str(r["databaseId"]): r for r in runs if r.get("headSha", sha) == sha}
 
 
@@ -556,15 +577,21 @@ def cache_denied(run_id: str, state: dict[str, Any]) -> bool:
     return bool(CI_PUSH_DENIED.search(log)) and not CI_BUILD_FAILED.search(log)
 
 
-def warning(state: dict[str, Any]) -> str | None:
+def warning(run_id: str, state: dict[str, Any]) -> str | None:
     """Why this run's failure is only a warning, or None when it is a failure."""
-    jobs, why = CI_WARN_ONLY.get(state["workflowName"], (set(), ""))
+    if state["workflowName"] not in CI_WARN_ONLY:
+        return None
+    jobs, proof, why = CI_WARN_ONLY[state["workflowName"]]
     red = red_jobs(state)
     if state["conclusion"] != "failure" or not red:
         return None
-    if all(j.get("conclusion") == "failure" and j.get("name", "") in jobs for j in red):
-        return why
-    return None
+    if not all(j.get("conclusion") == "failure" and j.get("name", "") in jobs for j in red):
+        return None
+    try:
+        log = capture("gh", "run", "view", run_id, "--log-failed")
+    except DevError:
+        return None  # no log, no proof of the reason: the failure stands
+    return why if proof.search(log) else None
 
 
 def rerun(run_id: str, url: str) -> bool:
@@ -583,7 +610,8 @@ def wait_for_ci(sha: str) -> None:
 
     A run whose first attempt failed only on a denied image-cache push is rerun once (that job
     only); any other failure, a timeout, a cancel or a missing run stays a failure. A release that
-    failed only in its publish jobs (CI_WARN_ONLY) is a named warning.
+    failed only in its publish jobs, because PyPI has no trusted publisher yet (CI_WARN_ONLY), is
+    a named warning.
     """
     print("bootstrap: wait for every CI run on the first commit", file=sys.stderr)
     states = finished(sha, ci_runs(sha, push_workflows()))
@@ -595,13 +623,16 @@ def wait_for_ci(sha: str) -> None:
     if retried:
         states = finished(sha, set(states), retried)
     red = [s for s in states.values() if s["conclusion"] not in CI_GREEN]
-    warned = [(s, why) for s in red if (why := warning(s))]
+    warned = [(s, why) for i, s in states.items() if s in red and (why := warning(i, s))]
     if failed := [s for s in red if all(s is not w for w, _ in warned)]:
         names = "; ".join(f"{s['workflowName']} {s['conclusion']}: {s['url']}" for s in failed)
         msg = f"CI is not green for {sha[:12]}: {names}"
         raise DevError(msg)
     names = ", ".join(sorted(s["workflowName"] for s in states.values() if s not in red))
-    print(f"bootstrap: done: CI is green ({names})", file=sys.stderr)
+    if warned:
+        print(f"bootstrap: done: CI passed ({names}) with warnings:", file=sys.stderr)
+    else:
+        print(f"bootstrap: done: CI is green ({names})", file=sys.stderr)
     for s, why in warned:
         line = f"bootstrap: warning: {s['workflowName']} {s['conclusion']}: {s['url']}: {why}"
         print(line, file=sys.stderr)

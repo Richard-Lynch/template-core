@@ -497,13 +497,15 @@ class FakeCI:
         self.current: dict[int, dict] = {}
         self.reruns: list[str] = []
 
-    def runs(self, sha: str) -> str:
+    def runs(self, sha: str, limit: int = 20) -> str:
+        """`gh run list`: the newest ``limit`` runs (gh's default is 20)."""
         self.sha = sha
         self.lists += 1
         for i, queue in self.views.items():
             if self.late.get(i, 1) <= self.lists:
                 self.current[i] = self.state(queue.pop(0) if len(queue) > 1 else queue[0])
-        return json.dumps([{k: r[k] for k in r if k != "jobs"} for r in self.current.values()])
+        newest = sorted(self.current.values(), key=lambda r: -r["databaseId"])[:limit]
+        return json.dumps([{k: r[k] for k in r if k != "jobs"} for r in newest])
 
     def state(self, state: dict) -> dict:
         return {**state, "headSha": state["headSha"] or self.sha}
@@ -545,7 +547,8 @@ class FakeHost:
             self.real(["git", "push", "--quiet", "origin", "HEAD"], cwd=cwd, check=True)
         code, stdout = 0, ""
         if argv[:3] == ["gh", "run", "list"]:
-            stdout = self.ci.runs(argv[4])
+            limit = int(argv[argv.index("--limit") + 1]) if "--limit" in argv else 20
+            stdout = self.ci.runs(argv[4], limit)
         elif argv[:3] == ["gh", "run", "view"]:
             code, stdout = self.ci.view(argv)
         elif argv[:3] == ["gh", "run", "rerun"]:
@@ -633,7 +636,29 @@ CORE_YML = "name: core\non:\n  pull_request:\n  push:\n    branches: [main]\njob
 PYTHON_YML = "name: python\non:\n  push:\n    branches: [main]\njobs: {}\n"
 CACHE_JOB = "core / devcontainer image (cache)"
 CHECK_JOB = "core / make check-core (devcontainer)"
-DENIED = "devcontainer image (cache)\tpush\terror: denied: permission_denied: write_package\n"
+# The tail of the failed cache job's log in
+# https://github.com/Richard-Lynch/finances/actions/runs/50321100541 (attempt 1).
+DENIED = (
+    "core / devcontainer image (cache)\tUNKNOWN STEP\t2026-12-18T15:00:52.5Z 05036a4aba11: Pushed\n"
+    "core / devcontainer image (cache)\tUNKNOWN STEP\t2026-12-18T15:00:53.1Z error from registry:"
+    " denied\n"
+    "core / devcontainer image (cache)\tUNKNOWN STEP\t2026-12-18T15:00:53.1Z denied\n"
+    "core / devcontainer image (cache)\tUNKNOWN STEP\t2026-12-18T15:00:53.1Z ##[error]Error: push"
+    " failed with 1\n"
+)
+# The same job's build log prints this on success too: on its own it is no denied push.
+RC_DENIED = "#34 6.936 invoke-rc.d: policy-rc.d denied execution of start.\n"
+# testpypi's log in https://github.com/Richard-Lynch/lazy-mcp/actions/runs/49778737912.
+NO_PUBLISHER = (
+    "testpypi\tRun pypa/gh-action-pypi-publish\t##[error]Trusted publishing exchange failure: \n"
+    "testpypi\tRun pypa/gh-action-pypi-publish\t* `invalid-publisher`: valid token, but no"
+    " corresponding publisher (Publisher with matching claims was not found)\n"
+)
+# testpypi's log in https://github.com/Richard-Lynch/agent-sessions/actions/runs/47512667675.
+NO_ARTIFACT = (
+    "testpypi\tRun actions/download-artifact\t##[error]Unable to download artifact(s): Artifact"
+    " not found for name: dist\n"
+)
 
 
 def workflows(root: Path, **files: str) -> None:
@@ -666,8 +691,11 @@ def test_push_workflows_are_those_a_push_to_main_starts(
         other=on.format("other", "  push:\n    branches: [release/*]\n"),
         ignored=on.format("ignored", "  push:\n    branches-ignore: [main]\n"),
         negated=on.format("negated", "  push:\n    branches: ['**', '!main']\n"),
+        regained=on.format("regained", "  push:\n    branches: ['**', '!main', 'main']\n"),
+        regated=on.format("regated", "  push:\n    branches: [main, '!m*']\n"),
     )
     want = {"core", "python", "short", ".github/workflows/nameless.yml", "glob", "later"}
+    want |= {"regained"}
     want |= {"lint, test", "issue#3 fix"}
     assert dev.push_workflows() == want
 
@@ -688,6 +716,19 @@ def test_bootstrap_is_not_green_when_any_run_fails(
     with pytest.raises(dev.DevError, match=r"not green .*core failure: .*/runs/1$"):
         dev.main(["bootstrap"])
     assert host.ci.reruns == []
+
+
+def test_bootstrap_reads_every_run_past_gh_default_page(
+    dev: ModuleType, fresh_copy: tuple[Path, FakeHost]
+) -> None:
+    """gh lists 20 runs by default: an older red run past them still fails bootstrap."""
+    root, host = fresh_copy
+    names = [f"w{i:02}" for i in range(1, 23)]
+    workflows(root, **{n: f"name: {n}\non:\n  push:\n" for n in names})
+    views = {i: [ci_run(i, n, "failure" if i == 1 else "success")] for i, n in enumerate(names, 1)}
+    host.ci = FakeCI(views)
+    with pytest.raises(dev.DevError, match=r"not green .*: w01 failure: .*/runs/1$"):
+        dev.main(["bootstrap"])
 
 
 def test_bootstrap_waits_for_every_expected_workflow(
@@ -761,11 +802,26 @@ def test_bootstrap_warns_about_a_first_release_that_fails(
     """A library's release publishes on its first push: until PyPI is set up, a named warning."""
     root, host = fresh_copy
     workflows(root, core=CORE_YML, release=RELEASE_YML)
-    host.ci = FakeCI({1: [ci_run(1, "core")], 2: [release("failure", "failure")]})
+    views = {1: [ci_run(1, "core")], 2: [release("failure", "failure")]}
+    host.ci = FakeCI(views, logs={2: NO_PUBLISHER})
     assert dev.main(["bootstrap"]) == 0
     err = capsys.readouterr().err
-    assert "done: CI is green (core)" in err
+    assert "done: CI passed (core) with warnings:" in err
+    assert "CI is green" not in err
     assert re.search(r"warning: release failure: \S+/runs/2: .*trusted publishers", err)
+
+
+@pytest.mark.parametrize("log", [NO_ARTIFACT, ""], ids=["artifact-missing", "no-log"])
+def test_bootstrap_fails_a_publish_that_failed_for_another_reason(
+    dev: ModuleType, fresh_copy: tuple[Path, FakeHost], log: str
+) -> None:
+    """Only PyPI refusing an unknown publisher is a warning; any other publish failure fails."""
+    root, host = fresh_copy
+    workflows(root, core=CORE_YML, release=RELEASE_YML)
+    views = {1: [ci_run(1, "core")], 2: [release("failure", "failure")]}
+    host.ci = FakeCI(views, logs={2: log})
+    with pytest.raises(dev.DevError, match=r"not green .*release failure: .*/runs/2$"):
+        dev.main(["bootstrap"])
 
 
 @pytest.mark.parametrize(
@@ -858,6 +914,7 @@ def test_bootstrap_reports_a_refused_rerun_as_the_red_run(
         ("failure", "success", "RUN chmod +x /x\nchmod: /x: permission denied\n"),
         ("failure", "success", "pull access denied for base, repository does not exist\n"),
         ("failure", "success", DENIED + "ERROR: failed to solve: exit code 1\n"),  # mixed
+        ("failure", "success", RC_DENIED + "##[error]Error: push failed with 1\n"),
     ],
     ids=[
         "check-failed",
@@ -869,6 +926,7 @@ def test_bootstrap_reports_a_refused_rerun_as_the_red_run(
         "build-permission-denied",
         "pull-access-denied",
         "denied-and-build-failed",
+        "rc-denied-only",
     ],
 )
 def test_bootstrap_never_reruns_anything_but_a_denied_cache_push(
