@@ -11,6 +11,7 @@ import os
 import re
 import subprocess
 import sys
+from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
 from types import ModuleType
@@ -474,8 +475,8 @@ class FakeCI:
     """GitHub's runs for the pushed commit. Each `gh run list` moves every listed run to its next
     state in ``views`` (the last one repeats); `gh run view` shows a run's current state, jobs
     included. ``late`` lists a run from that `gh run list` call on (counting from 1); ``logs`` is
-    each run's `--log-failed`; ``blips`` fails that many `gh run view` calls first; ``refuse``
-    fails `gh run rerun`. Reruns are recorded.
+    each run's `--log-failed`; ``blips`` fails that many `gh run view` calls first (``log_blips``
+    those of `--log-failed`); ``refuse`` fails `gh run rerun`. Reruns are recorded.
     """
 
     def __init__(
@@ -491,6 +492,7 @@ class FakeCI:
         self.late = late or {}
         self.logs = logs or {}
         self.blips = blips
+        self.log_blips = 0  # set by a test, like `blips` but for `--log-failed`
         self.refuse = refuse
         self.sha = ""
         self.lists = 0
@@ -513,6 +515,9 @@ class FakeCI:
     def view(self, argv: list[str]) -> tuple[int, str]:
         run_id = int(argv[3])
         if "--log-failed" in argv:
+            if self.log_blips:
+                self.log_blips -= 1
+                return 1, ""
             return 0, self.logs.get(run_id, "")
         if self.blips:
             self.blips -= 1
@@ -695,11 +700,31 @@ def test_push_workflows_are_those_a_push_to_main_starts(
         regated=on.format("regated", "  push:\n    branches: [main, '!m*']\n"),
         quoted='name: quoted\n"on": [push]\n',
         quotedblock="name: quotedblock\n'on':\n  \"push\":\n    branches: [main]\n",
+        listed="name: listed\non:\n  - pull_request\n  - push\n",
     )
     want = {"core", "python", "short", ".github/workflows/nameless.yml", "glob", "later"}
     want |= {"regained", "quoted", "quotedblock"}
-    want |= {"lint, test", "issue#3 fix"}
-    assert dev.push_workflows() == want
+    want |= {"lint, test", "issue#3 fix", "listed"}
+    assert dev.push_workflows() == Counter(want)
+
+
+def test_push_workflows_counts_workflows_that_share_a_name(
+    dev: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(dev, "ROOT", tmp_path)
+    workflows(tmp_path, core=CORE_YML, again=CORE_YML, python=PYTHON_YML)
+    assert dev.push_workflows() == Counter({"core": 2, "python": 1})
+
+
+def test_bootstrap_waits_for_each_workflow_that_shares_a_name(
+    dev: ModuleType, fresh_copy: tuple[Path, FakeHost]
+) -> None:
+    """Two workflows named core: one green core run does not stand for both."""
+    root, host = fresh_copy
+    workflows(root, core=CORE_YML, again=CORE_YML)
+    host.ci = FakeCI({1: [ci_run(1, "core")]})
+    with pytest.raises(dev.DevError, match=r"no CI run started .*: core$"):
+        dev.main(["bootstrap"])
 
 
 @pytest.mark.parametrize("failing_first", [True, False], ids=["fails-first", "fails-last"])
@@ -720,13 +745,22 @@ def test_bootstrap_is_not_green_when_any_run_fails(
     assert host.ci.reruns == []
 
 
-def test_push_workflows_refuses_an_on_flow_mapping(
-    dev: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    "text",
+    [
+        "name: flow\non: {push: {branches: [main]}}\n",
+        "name: flow\non:\n  push: {tags: ['v*']}\n",
+        "name: flow\non:\n  push:\n    branches: [\n      main,\n    ]\n",
+    ],
+    ids=["on-mapping", "push-mapping", "multi-line-list"],
+)
+def test_push_workflows_refuses_a_trigger_it_cannot_read(
+    dev: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str
 ) -> None:
     """A trigger syntax the stdlib reader does not parse fails; it never drops the workflow."""
     monkeypatch.setattr(dev, "ROOT", tmp_path)
-    workflows(tmp_path, flow="name: flow\non: {push: {branches: [main]}}\n")
-    with pytest.raises(dev.DevError, match="flow mapping"):
+    workflows(tmp_path, flow=text)
+    with pytest.raises(dev.DevError, match=r"^\.github/workflows/flow\.yml: bootstrap can't read"):
         dev.push_workflows()
 
 
@@ -881,6 +915,31 @@ def test_bootstrap_reruns_a_denied_image_cache_push_once(
     assert host.ci.reruns == ["1"]
     assert not host.ci.views[1][1:]  # every state was listed: bootstrap waited for attempt 2
     assert ["gh", "run", "rerun", "1", "--failed"] in host.calls
+
+
+def test_bootstrap_rides_out_a_blip_reading_the_denied_log(
+    dev: ModuleType, fresh_copy: tuple[Path, FakeHost]
+) -> None:
+    root, host = fresh_copy
+    workflows(root, core=CORE_YML)
+    views = {1: [denied_core(), denied_core(), ci_run(1, "core", attempt=2)]}
+    host.ci = FakeCI(views, logs={1: DENIED})
+    host.ci.log_blips = dev.CI_GH_TRIES - 1
+    assert dev.main(["bootstrap"]) == 0
+    assert host.ci.reruns == ["1"]
+
+
+def test_bootstrap_says_when_it_cannot_read_a_failed_log(
+    dev: ModuleType, fresh_copy: tuple[Path, FakeHost], capsys: pytest.CaptureFixture[str]
+) -> None:
+    root, host = fresh_copy
+    workflows(root, core=CORE_YML)
+    host.ci = FakeCI({1: [denied_core()]}, logs={1: DENIED})
+    host.ci.log_blips = dev.CI_GH_TRIES
+    with pytest.raises(dev.DevError, match="core failure"):
+        dev.main(["bootstrap"])
+    assert host.ci.reruns == []
+    assert "could not read the failed log of run 1" in capsys.readouterr().err
 
 
 def test_bootstrap_fails_when_the_cache_rerun_fails_again(

@@ -25,6 +25,7 @@ rebuilds it. The devcontainer CLI runs `env` first (initializeCommand) from the 
 CI alike. Stdlib only; needs docker (with compose) and the devcontainer CLI (or npx) on the host.
 """
 
+import collections
 import fnmatch
 import hashlib
 import json
@@ -397,8 +398,14 @@ def answer(name: str) -> str:
 
 
 def yaml_items(value: str) -> list[str]:
-    """A plain YAML scalar or flow list (`[a, 'b']`) as strings; empty when the list follows."""
+    """A plain YAML scalar or flow list (`[a, 'b']`) as strings; empty when the list follows.
+
+    A flow mapping or a flow list split over lines is refused: misread, it would drop a workflow.
+    """
     value = re.sub(r"\s+#.*$", "", value).strip()
+    if value.startswith("{") or (value.startswith("[") and not value.endswith("]")):
+        msg = f"bootstrap can't read `{value}` in `on:` (a flow mapping or a multi-line list)"
+        raise DevError(msg)
     if value.startswith("[") and value.endswith("]"):
         value = value[1:-1]
     return [item.strip().strip("'\"") for item in value.split(",") if item.strip()]
@@ -444,7 +451,8 @@ def push_trigger(text: str) -> tuple[str, bool, dict[str, list[str]]]:
     """A workflow file's `name:`, whether its `on:` has `push`, and that trigger's filters.
 
     The name is empty when the file has none; the filters are keyed as in YAML (`branches`, ...).
-    Keys may be quoted (`"on":`); an `on:` flow mapping is refused rather than misread.
+    Keys may be quoted (`"on":`) and events listed (`- push`); a flow mapping or a multi-line flow
+    list is refused rather than misread.
     """
     name, block, trigger, key, indent = "", "", "", "", -1
     pushes, push = False, dict[str, list[str]]()
@@ -454,18 +462,18 @@ def push_trigger(text: str) -> tuple[str, bool, dict[str, list[str]]]:
         if top := re.match(r"""^(["']?)([A-Za-z_]+)\1:\s*(.*?)\s*$""", line):
             block, trigger, key, value = top.group(2), "", "", top.group(3)
             name = yaml_scalar(value) if block == "name" and value else name
-            if block == "on" and value.startswith("{"):
-                msg = "bootstrap reads `on:` as a block or a list, not a {flow mapping}"
-                raise DevError(msg)
             pushes |= block == "on" and "push" in yaml_items(value)  # `on: [push, ...]`
             continue
         if block != "on":
             continue
         depth = len(line) - len(line.lstrip())
         indent = depth if indent < 0 else indent
-        if depth == indent and (event := re.match(r"""\s*(["']?)([\w-]+)\1:""", line)):
+        if depth == indent and (event := re.match(r"""\s*(["']?)([\w-]+)\1:(.*)$""", line)):
             trigger, key = event.group(2), ""
             pushes |= trigger == "push"
+            yaml_items(event.group(3))  # `push: {branches: [x]}` is refused, not read as no filter
+        elif depth == indent and (listed := re.match(r"\s*-\s*(.+)$", line)):
+            pushes |= "push" in yaml_items(listed.group(1))  # `on:` then `- push`
         elif trigger == "push" and (field := re.match(r"\s*([\w-]+):\s*(.*)$", line)):
             key = field.group(1)
             push[key] = yaml_items(field.group(2))
@@ -474,49 +482,68 @@ def push_trigger(text: str) -> tuple[str, bool, dict[str, list[str]]]:
     return name, pushes, push
 
 
-def push_workflows() -> set[str]:
+def push_workflows() -> collections.Counter[str]:
     """The names of the workflows a push to main surely starts, as `gh run list` names them.
 
     Read from `.github/workflows/*.yml` with the stdlib (the rendered files are plain YAML in one
-    layout). A workflow without `name:` is named by its path, as GitHub does.
+    layout). A workflow without `name:` is named by its path, as GitHub does. Counted, so two
+    workflows that share a name expect two runs.
     """
-    names: set[str] = set()
+    names = collections.Counter[str]()
     for path in sorted((ROOT / ".github" / "workflows").glob("*.y*ml")):
-        name, pushes, push = push_trigger(path.read_text())
+        try:
+            name, pushes, push = push_trigger(path.read_text())
+        except DevError as e:
+            msg = f"{path.relative_to(ROOT)}: {e}"
+            raise DevError(msg) from e
         if pushes and runs_on_main(push):
-            names.add(name or f".github/workflows/{path.name}")
+            names[name or f".github/workflows/{path.name}"] += 1
     return names
 
 
-def gh_json(*argv: str) -> Any:  # ruff: ignore[any-type] gh's JSON, read by key
-    """`gh ... --json` parsed, riding out a few failures in a row (a network or API blip)."""
+def gh_text(*argv: str) -> str:
+    """A `gh` command's output, riding out a few failures in a row (a network or API blip)."""
     for attempt in range(1, CI_GH_TRIES + 1):
         try:
-            return json.loads(capture(*argv) or "null")
+            return capture(*argv)
         except DevError:
             if attempt == CI_GH_TRIES:
                 raise
             time.sleep(CI_POLL_S)
-    return None  # unreachable: the last attempt returns or raises
+    return ""  # unreachable: the last attempt returns or raises
+
+
+def gh_json(*argv: str) -> Any:  # ruff: ignore[any-type] gh's JSON, read by key
+    """`gh ... --json` parsed, riding out a few failures in a row."""
+    return json.loads(gh_text(*argv) or "null")
+
+
+def failed_log(run_id: str) -> str:
+    """A run's `--log-failed`, or empty (said on stderr) when GitHub still will not serve it."""
+    try:
+        return gh_text("gh", "run", "view", run_id, "--log-failed")
+    except DevError as e:
+        print(f"bootstrap: could not read the failed log of run {run_id}: {e}", file=sys.stderr)
+        return ""
 
 
 def listed_runs(sha: str) -> dict[str, dict[str, Any]]:
     """The workflow runs GitHub has started on ``sha``, by id: status, conclusion, attempt, url."""
     fields = "databaseId,workflowName,headSha,status,conclusion,url,attempt"
-    limit = str(CI_LIST_LIMIT)  # gh lists 20 runs unless told otherwise
+    limit = str(CI_LIST_LIMIT + 1)  # gh lists 20 runs unless told otherwise
     runs = gh_json("gh", "run", "list", "--commit", sha, "--json", fields, "--limit", limit) or []
-    if len(runs) >= CI_LIST_LIMIT:
+    if len(runs) > CI_LIST_LIMIT:
         msg = f"{len(runs)} CI runs on {sha[:12]}: more than bootstrap reads ({CI_LIST_LIMIT})"
         raise DevError(msg)
     return {str(r["databaseId"]): r for r in runs if r.get("headSha", sha) == sha}
 
 
-def ci_runs(sha: str, expected: set[str]) -> set[str]:
+def ci_runs(sha: str, expected: collections.Counter[str]) -> set[str]:
     """The ids of the runs on ``sha``, once GitHub has started one for each expected workflow."""
     deadline = time.monotonic() + CI_APPEAR_TIMEOUT_S
     while True:
         runs = listed_runs(sha)
-        missing = expected - {r["workflowName"] for r in runs.values()}
+        missing = expected - collections.Counter(r["workflowName"] for r in runs.values())
         if runs and not missing:
             return set(runs)
         if time.monotonic() > deadline:
@@ -570,10 +597,7 @@ def cache_denied(run_id: str, state: dict[str, Any]) -> bool:
         j.get("name", "").endswith(CI_RETRY_JOB) and j.get("conclusion") == "failure" for j in red
     ):
         return False
-    try:
-        log = capture("gh", "run", "view", run_id, "--log-failed")
-    except DevError:
-        return False  # no log, no proof of a denial: the failure stands
+    log = failed_log(run_id)  # no log, no proof of a denial: the failure stands
     return bool(CI_PUSH_DENIED.search(log)) and not CI_BUILD_FAILED.search(log)
 
 
@@ -587,10 +611,7 @@ def warning(run_id: str, state: dict[str, Any]) -> str | None:
         return None
     if not all(j.get("conclusion") == "failure" and j.get("name", "") in jobs for j in red):
         return None
-    try:
-        log = capture("gh", "run", "view", run_id, "--log-failed")
-    except DevError:
-        return None  # no log, no proof of the reason: the failure stands
+    log = failed_log(run_id)  # no log, no proof of the reason: the failure stands
     return why if proof.search(log) else None
 
 
