@@ -36,7 +36,7 @@ cd my-service && make bootstrap   # [ARGS=--public] [ARGS=--local: no GitHub]
 `make bootstrap` (L1, on the host) runs `git init`, `make up` (the devcontainer; postCreate runs
 `make setup`, which installs the hooks and writes `python/uv.lock`), the first commit with the hooks
 running, `gh repo create` (private unless `--public`) and push, `make repo-apply` (rulesets, merge
-settings, environments, Pages, as admin) and waits for the first CI run. A step already done is
+settings, environments, Pages, as admin) and waits for every CI run on that commit. A step already done is
 skipped, so after a failure run it again. Claude Code's `new-repo` skill
 ([cc-marketplace](https://github.com/Richard-Lynch/cc-marketplace)) asks the questions and runs both.
 

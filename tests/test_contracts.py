@@ -10,6 +10,7 @@
 """
 
 import fnmatch
+import importlib.util
 import json
 import re
 import subprocess
@@ -477,3 +478,24 @@ def test_the_devcontainer_lock_has_a_renovate_manager() -> None:
                 .replace("{{{newDigest}}}", pin["currentDigest"])
             )
             assert rewrite == match.group(0), rel
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
+def test_bootstrap_waits_for_every_workflow_a_push_starts(project: Project) -> None:
+    """dev.py's stdlib reading of the workflows names exactly those a push to main runs (#222)."""
+    spec = importlib.util.spec_from_file_location("rendered_dev", project.path / "tools" / "dev.py")
+    assert spec is not None
+    assert spec.loader is not None
+    dev = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(dev)
+    want = set()
+    for path in (project.path / ".github" / "workflows").glob("*.yml"):
+        workflow = yaml.safe_load(path.read_text())
+        on = workflow.get("on", workflow.get(True))  # YAML 1.1 reads a bare `on` as true
+        push = on.get("push", False) if isinstance(on, dict) else "push" in on
+        if push is not False and not (
+            isinstance(push, dict) and {"paths", "paths-ignore"} & set(push)
+        ):
+            want.add(workflow.get("name", path.stem))
+    assert dev.push_workflows() == want
+    assert "core" in want

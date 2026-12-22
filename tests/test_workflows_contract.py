@@ -1,4 +1,6 @@
-"""The contract between a library's `release.yml` and workflows-python's `build.yml` (#98).
+"""The contracts between generated repos and workflows-python, read at the pinned tag.
+
+A library's `release.yml` and workflows-python's `build.yml` (#98):
 
 `release.yml` calls `build.yml` at `workflows_ref` and downloads its artifacts by name. Nothing
 else checks that `build.yml` uploads them: at v3.2.0 it uploaded only `notes`, so every library's
@@ -15,7 +17,7 @@ import pytest
 import yaml
 
 from tests.conftest import DEFAULT_ANSWERS
-from tests.kit.render import render
+from tests.kit.render import TEMPLATE, render
 
 # `name: x` downloads x; a name-less download takes every artifact into <path>/<name>/, and
 # `gh release create` reads them back as artifacts/<name>/...
@@ -64,3 +66,16 @@ def test_release_downloads_only_what_build_uploads(release: Path) -> None:
 def test_the_check_sees_the_v3_2_0_gap(release: Path) -> None:
     """The near-miss that must fail: v3.2.0 is the release that shipped without `dist`."""
     assert release_downloads(release) - build_uploads("v3.2.0") == {"dist"}
+
+
+def test_bootstrap_retries_the_job_workflows_python_names() -> None:
+    """`make bootstrap` reruns only the image-cache job, by name (#222): it must still exist."""
+    owner, repo = DEFAULT_ANSWERS["github_owner"], DEFAULT_ANSWERS["workflows_repo"]
+    ref = DEFAULT_ANSWERS["workflows_ref"]
+    url = f"https://raw.githubusercontent.com/{owner}/{repo}/{ref}/.github/workflows/python.yml"
+    with urllib.request.urlopen(url, timeout=30) as response:
+        workflow = yaml.safe_load(response.read())
+    dev_py = (TEMPLATE / "template" / "tools" / "dev.py").read_text()
+    retry = re.search(r'^CI_RETRY_JOB = "(.+)"$', dev_py, re.MULTILINE)
+    assert retry is not None
+    assert workflow["jobs"]["image"]["name"] == retry.group(1)

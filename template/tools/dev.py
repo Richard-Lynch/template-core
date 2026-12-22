@@ -35,6 +35,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 DEVCONTAINER_CLI_VERSION = "0.91.0"
@@ -59,8 +60,15 @@ DEVKIT_CORE = "https://github.com/Richard-Lynch/devkit-core"
 DEVKIT_PIN = re.compile(r"^ARG DEVKIT_CORE_REF=([0-9a-f]{40})$", re.MULTILINE)
 # Claude Code waits 30 s for an MCP server (MCP_TIMEOUT); leave room for the bridge itself.
 MCP_START_TIMEOUT_S = 25
-# `bootstrap`: how long the first CI run may take to appear after the push.
+# `bootstrap`: how long every first CI run may take to appear after the push, and to finish.
 CI_APPEAR_TIMEOUT_S = 120
+CI_FINISH_TIMEOUT_S = 45 * 60
+CI_POLL_S = 10
+# The only job bootstrap reruns (once) when it is a run's sole failure: the devcontainer image
+# cache push (workflows-python's `image` job), which ghcr can refuse with `denied` on a new repo's
+# first push while the package's permissions settle (template-core#222). The check jobs never retry.
+CI_RETRY_JOB = "devcontainer image (cache)"
+CI_GREEN = {"success", "skipped", "neutral"}
 # Git's per-invocation environment, set for hooks: `commit -a` / `commit <paths>` stage into
 # index.lock or a temporary index (GIT_INDEX_FILE), and a worktree's GIT_DIR is in the main
 # checkout. Forwarded so a hook run in the devcontainer sees the same repository state; the paths
@@ -365,17 +373,110 @@ def answer(name: str) -> str:
     return found.group(1).strip().strip("'\"")
 
 
-def first_ci_run(sha: str) -> str:
-    """The id of the first CI run on ``sha``, once GitHub has started one."""
+def push_workflows() -> set[str]:
+    """The names of the workflows a push to main starts.
+
+    Each `.github/workflows/*.yml` whose `on:` has `push:` and no path filter (stdlib only: the
+    rendered files are plain YAML in one layout).
+    """
+    names: set[str] = set()
+    for path in sorted((ROOT / ".github" / "workflows").glob("*.y*ml")):
+        name, block, pushes, filtered = path.stem, None, False, False
+        for line in path.read_text().splitlines():
+            if top := re.match(r"^([A-Za-z_]+):\s*(.*?)\s*$", line):
+                block = top.group(1)
+                if block == "name" and top.group(2):
+                    name = top.group(2).strip("'\"")
+                elif block == "on" and re.search(r"\bpush\b", top.group(2)):
+                    pushes = True  # `on: push` or `on: [push, ...]`
+            elif block == "on" and re.match(r"^\s+push:", line):
+                pushes = True
+            elif block == "on" and pushes and re.match(r"^\s+paths(-ignore)?:", line):
+                filtered = True
+        if pushes and not filtered:
+            names.add(name)
+    return names
+
+
+def ci_runs(sha: str, expected: set[str]) -> list[dict[str, Any]]:
+    """Every workflow run on ``sha``, once GitHub has started one for each expected workflow."""
     deadline = time.monotonic() + CI_APPEAR_TIMEOUT_S
+    fields = "databaseId,workflowName,headSha,status,conclusion,url"
     while True:
-        runs = capture("gh", "run", "list", "--commit", sha, "--json", "databaseId")
-        if found := json.loads(runs or "[]"):
-            return str(found[-1]["databaseId"])
+        out = capture("gh", "run", "list", "--commit", sha, "--json", fields)
+        runs = [r for r in json.loads(out or "[]") if r.get("headSha", sha) == sha]
+        missing = expected - {r["workflowName"] for r in runs}
+        if runs and not missing:
+            return runs
         if time.monotonic() > deadline:
-            msg = f"no CI run started for {sha[:12]} within {CI_APPEAR_TIMEOUT_S}s"
+            what = ", ".join(sorted(missing)) if missing else "any workflow"
+            msg = f"no CI run started for {sha[:12]} within {CI_APPEAR_TIMEOUT_S}s: {what}"
             raise DevError(msg)
-        time.sleep(5)
+        time.sleep(CI_POLL_S)
+
+
+def run_state(run_id: str) -> dict[str, Any]:
+    """A run's status, conclusion, url and jobs (`gh run view`)."""
+    fields = "databaseId,workflowName,headSha,status,conclusion,url,attempt,jobs"
+    return json.loads(capture("gh", "run", "view", run_id, "--json", fields))
+
+
+def finished(run_ids: list[str], attempts: dict[str, int] | None = None) -> list[dict[str, Any]]:
+    """Wait until every run has completed; a run still going at the deadline is a failure.
+
+    For a rerun, ``attempts`` holds each run's attempt before it: an older one is not done.
+    """
+    deadline = time.monotonic() + CI_FINISH_TIMEOUT_S
+    past = attempts or {}
+    while True:
+        states = [run_state(i) for i in run_ids]
+        going = [
+            s
+            for s in states
+            if s["status"] != "completed"
+            or s.get("attempt", 1) <= past.get(str(s["databaseId"]), 0)
+        ]
+        if not going:
+            return states
+        if time.monotonic() > deadline:
+            names = ", ".join(f"{s['workflowName']} {s['url']}" for s in going)
+            msg = f"CI did not finish within {CI_FINISH_TIMEOUT_S}s: {names}"
+            raise DevError(msg)
+        time.sleep(CI_POLL_S)
+
+
+def only_cache_failed(state: dict[str, Any]) -> bool:
+    """Did this run fail in the image-cache job alone, with every other job green?"""
+    jobs = state.get("jobs") or []
+    red = [j for j in jobs if j.get("conclusion") not in CI_GREEN]
+    return bool(red) and all(j.get("name", "").endswith(CI_RETRY_JOB) for j in red)
+
+
+def wait_for_ci(sha: str) -> None:
+    """Wait for every workflow run on the bootstrap commit; fail naming each one that is not green.
+
+    A run whose only failure is the image-cache push is rerun once (its failed job only), since
+    ghcr can refuse a new repo's first push; any other failure, a timeout or a run on another
+    commit stays a failure.
+    """
+    print("bootstrap: wait for every CI run on the first commit", file=sys.stderr)
+    runs = ci_runs(sha, push_workflows())
+    states = finished([str(r["databaseId"]) for r in runs])
+    retried = [s for s in states if s["conclusion"] not in CI_GREEN and only_cache_failed(s)]
+    for state in retried:
+        print(f"bootstrap: rerun {CI_RETRY_JOB} in {state['url']}", file=sys.stderr)
+        capture("gh", "run", "rerun", str(state["databaseId"]), "--failed")
+    if retried:
+        attempts = {str(s["databaseId"]): s.get("attempt", 1) for s in retried}
+        again = {s["databaseId"]: s for s in finished(list(attempts), attempts)}
+        states = [again.get(s["databaseId"], s) for s in states]
+    red = [s for s in states if s["conclusion"] not in CI_GREEN or s.get("headSha", sha) != sha]
+    if red:
+        names = "; ".join(f"{s['workflowName']} {s['conclusion']}: {s['url']}" for s in red)
+        msg = f"CI is not green for {sha[:12]}: {names}"
+        raise DevError(msg)
+    names = ", ".join(sorted(s["workflowName"] for s in states))
+    print(f"bootstrap: done: CI is green ({names})", file=sys.stderr)
 
 
 def succeeds(*argv: str) -> bool:
@@ -388,8 +489,8 @@ def bootstrap(args: list[str]) -> None:
 
     git init, `make up` (postCreate `make setup` installs the hooks and writes python/uv.lock), the
     first commit (the hooks run in the devcontainer), then unless --local: `gh repo create` (private
-    unless --public) and push, `make repo-apply`, and wait for the first CI run. A step already done
-    is skipped, so after a failure `make bootstrap` again resumes.
+    unless --public) and push, `make repo-apply`, and wait for every CI run on that commit. A step
+    already done is skipped, so after a failure `make bootstrap` again resumes.
     """
     if unknown := set(args) - {"--local", "--public"}:
         msg = f"unknown option(s) {sorted(unknown)}: --local (no GitHub), --public"
@@ -412,9 +513,7 @@ def bootstrap(args: list[str]) -> None:
         step("create the GitHub repo and push", *create, "--push")
     myself = str(Path(__file__).resolve())
     step("apply the repo settings", sys.executable, myself, "dk", "repo", "apply")
-    run_id = first_ci_run(capture("git", "rev-parse", "HEAD"))
-    step("wait for the first CI run", "gh", "run", "watch", run_id, "--exit-status")
-    print("bootstrap: done: CI is green", file=sys.stderr)
+    wait_for_ci(capture("git", "rev-parse", "HEAD"))
 
 
 def main(argv: list[str]) -> int:
