@@ -693,9 +693,11 @@ def test_push_workflows_are_those_a_push_to_main_starts(
         negated=on.format("negated", "  push:\n    branches: ['**', '!main']\n"),
         regained=on.format("regained", "  push:\n    branches: ['**', '!main', 'main']\n"),
         regated=on.format("regated", "  push:\n    branches: [main, '!m*']\n"),
+        quoted='name: quoted\n"on": [push]\n',
+        quotedblock="name: quotedblock\n'on':\n  \"push\":\n    branches: [main]\n",
     )
     want = {"core", "python", "short", ".github/workflows/nameless.yml", "glob", "later"}
-    want |= {"regained"}
+    want |= {"regained", "quoted", "quotedblock"}
     want |= {"lint, test", "issue#3 fix"}
     assert dev.push_workflows() == want
 
@@ -716,6 +718,16 @@ def test_bootstrap_is_not_green_when_any_run_fails(
     with pytest.raises(dev.DevError, match=r"not green .*core failure: .*/runs/1$"):
         dev.main(["bootstrap"])
     assert host.ci.reruns == []
+
+
+def test_push_workflows_refuses_an_on_flow_mapping(
+    dev: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A trigger syntax the stdlib reader does not parse fails; it never drops the workflow."""
+    monkeypatch.setattr(dev, "ROOT", tmp_path)
+    workflows(tmp_path, flow="name: flow\non: {push: {branches: [main]}}\n")
+    with pytest.raises(dev.DevError, match="flow mapping"):
+        dev.push_workflows()
 
 
 def test_bootstrap_reads_every_run_past_gh_default_page(
@@ -859,11 +871,15 @@ def test_bootstrap_reruns_a_denied_image_cache_push_once(
     """The cache job alone failed, its log says denied: rerun it, and the new attempt decides."""
     root, host = fresh_copy
     workflows(root, core=CORE_YML, python=PYTHON_YML)
-    stale = denied_core()  # GitHub still shows attempt 1 just after the rerun request
-    views = {1: [denied_core(), stale, ci_run(1, "core", attempt=2)], 2: [ci_run(2, "python")]}
+    # Listed on discovery and when finished; then GitHub still shows attempt 1 after the rerun
+    # request, then attempt 2 running, then attempt 2 done.
+    queue = [denied_core(), denied_core(), denied_core(), denied_core()]
+    queue += [ci_run(1, "core", attempt=2, status="in_progress"), ci_run(1, "core", attempt=2)]
+    views = {1: queue, 2: [ci_run(2, "python")]}
     host.ci = FakeCI(views, logs={1: DENIED})
     assert dev.main(["bootstrap"]) == 0
     assert host.ci.reruns == ["1"]
+    assert not host.ci.views[1][1:]  # every state was listed: bootstrap waited for attempt 2
     assert ["gh", "run", "rerun", "1", "--failed"] in host.calls
 
 

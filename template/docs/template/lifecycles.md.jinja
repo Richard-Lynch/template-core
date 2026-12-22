@@ -8,7 +8,7 @@ the target, never the tools underneath it.
 
 | ID | Lifecycle | Target | How | Verifies | Skill |
 | --- | --- | --- | --- | --- | --- |
-| L1 | Create a repo | `make bootstrap` | `uvx copier copy gh:Richard-Lynch/template-core <dir>` (the one raw command, OD-8), then `make bootstrap` in it | one commit, pushed to a new GitHub repo, settings applied, every CI run on the first commit green | `cc-marketplace:new-repo` |
+| L1 | Create a repo | `make bootstrap` | `uvx copier copy gh:Richard-Lynch/template-core <dir>` (the one raw command, OD-8), then `make bootstrap` in it | one commit, pushed to a new GitHub repo, settings applied, every CI run on the first commit green (a library's first release only warned until PyPI is set up) | `cc-marketplace:new-repo` |
 {%- if 'python' in stacks and (kind == 'app') %}
 | L2 | Add a module | `make module` | `make module NAME=<name> [KIND=feature] [DESCRIPTION=...]` (`make module` alone lists the kinds): a feature's domain, ports, application and an adapter per interface (REST, MCP, CLI: `<app> <module> <command>`) with tests; `KIND=cli`: commands only | MODULE.md valid, the module registered, the gate passes | `template-module` |
 {%- endif %}

@@ -75,13 +75,9 @@ CI_GREEN = {"success", "skipped", "neutral"}
 # permissions settle (template-core#222). A log that also shows a build or pull failure, every
 # other job and any other failure of this one are never retried.
 CI_RETRY_JOB = "devcontainer image (cache)"
-# devcontainers/ci prints `error from registry: denied` (as in
-# https://github.com/Richard-Lynch/finances/actions/runs/50321100541); buildx's wordings too.
-CI_PUSH_DENIED = re.compile(
-    r"\berror from registry: denied\b|failed to push ghcr\.io/\S+: denied\b"
-    r"|\bdenied: (permission_denied: write_package|installation not allowed to write)",
-    re.IGNORECASE,
-)
+# What devcontainers/ci prints when ghcr denies the push, as in
+# https://github.com/Richard-Lynch/finances/actions/runs/50321100541.
+CI_PUSH_DENIED = re.compile(r"\berror from registry: denied\b", re.IGNORECASE)
 CI_BUILD_FAILED = re.compile(r"failed to solve|failed to build|pull access denied", re.IGNORECASE)
 # Workflows whose failure on the first commit is a named warning, not a failure, when only these
 # jobs failed and their log shows the reason: a library's release publishes its first version,
@@ -448,23 +444,27 @@ def push_trigger(text: str) -> tuple[str, bool, dict[str, list[str]]]:
     """A workflow file's `name:`, whether its `on:` has `push`, and that trigger's filters.
 
     The name is empty when the file has none; the filters are keyed as in YAML (`branches`, ...).
+    Keys may be quoted (`"on":`); an `on:` flow mapping is refused rather than misread.
     """
     name, block, trigger, key, indent = "", "", "", "", -1
     pushes, push = False, dict[str, list[str]]()
     for line in text.splitlines():
         if not line.strip() or line.lstrip().startswith("#"):
             continue
-        if top := re.match(r"^([A-Za-z_]+):\s*(.*?)\s*$", line):
-            block, trigger, key, value = top.group(1), "", "", top.group(2)
+        if top := re.match(r"""^(["']?)([A-Za-z_]+)\1:\s*(.*?)\s*$""", line):
+            block, trigger, key, value = top.group(2), "", "", top.group(3)
             name = yaml_scalar(value) if block == "name" and value else name
+            if block == "on" and value.startswith("{"):
+                msg = "bootstrap reads `on:` as a block or a list, not a {flow mapping}"
+                raise DevError(msg)
             pushes |= block == "on" and "push" in yaml_items(value)  # `on: [push, ...]`
             continue
         if block != "on":
             continue
         depth = len(line) - len(line.lstrip())
         indent = depth if indent < 0 else indent
-        if depth == indent and (event := re.match(r"\s*([\w-]+):", line)):
-            trigger, key = event.group(1), ""
+        if depth == indent and (event := re.match(r"""\s*(["']?)([\w-]+)\1:""", line)):
+            trigger, key = event.group(2), ""
             pushes |= trigger == "push"
         elif trigger == "push" and (field := re.match(r"\s*([\w-]+):\s*(.*)$", line)):
             key = field.group(1)
