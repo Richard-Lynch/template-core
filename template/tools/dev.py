@@ -69,16 +69,25 @@ CI_POLL_S = 10
 CI_GH_TRIES = 3
 CI_GREEN = {"success", "skipped", "neutral"}
 # The only job bootstrap reruns, once: the devcontainer image-cache push (workflows-python's `image`
-# job), when it is a run's sole failure, it failed (not timed out or was cancelled) and its log says
-# ghcr `denied` it, as ghcr can on a new repo's first push while the package's permissions settle
-# (template-core#222). Every other job, and any other failure of this one, is never retried.
+# job), when it is the first attempt's sole failure, it failed (not timed out or was cancelled) and
+# its log shows ghcr denying the push, as ghcr can on a new repo's first push while the package's
+# permissions settle (template-core#222). A log that also shows a build or pull failure, every
+# other job and any other failure of this one are never retried.
 CI_RETRY_JOB = "devcontainer image (cache)"
-CI_RETRY_LOG = "denied"
-# Workflows whose failure on the first commit is a named warning, not a failure: a library's
-# release publishes its first version, which needs PyPI's trusted publishers set up first.
+CI_PUSH_DENIED = re.compile(
+    r"failed to push ghcr\.io/\S+: denied\b|\bdenied: (permission_denied: write_package|"
+    r"installation not allowed to write)",
+    re.IGNORECASE,
+)
+CI_BUILD_FAILED = re.compile(r"failed to solve|failed to build|pull access denied", re.IGNORECASE)
+# Workflows whose failure on the first commit is a named warning, not a failure, when only these
+# jobs failed: a library's release publishes its first version, which needs PyPI's trusted
+# publishers set up first (its later jobs are then skipped).
 CI_WARN_ONLY = {
-    "release": "it publishes once the PyPI trusted publishers are set up "
-    "(README: Releasing a library to PyPI)",
+    "release": (
+        {"testpypi", "pypi"},
+        "it publishes once its PyPI trusted publishers exist (README: Releasing a library to PyPI)",
+    ),
 }
 # Git's per-invocation environment, set for hooks: `commit -a` / `commit <paths>` stage into
 # index.lock or a temporary index (GIT_INDEX_FILE), and a worktree's GIT_DIR is in the main
@@ -392,6 +401,13 @@ def yaml_items(value: str) -> list[str]:
     return [item.strip().strip("'\"") for item in value.split(",") if item.strip()]
 
 
+def yaml_scalar(value: str) -> str:
+    """A plain or quoted YAML scalar, without a trailing comment."""
+    if quoted := re.match(r"""^(['"])(.*)\1""", value):
+        return quoted.group(2)
+    return re.sub(r"\s+#.*$", "", value).strip()
+
+
 def runs_on_main(push: dict[str, list[str]]) -> bool:
     """Does a `push:` trigger with these filters surely start for a push to main?
 
@@ -423,7 +439,7 @@ def push_trigger(text: str) -> tuple[str, bool, dict[str, list[str]]]:
             continue
         if top := re.match(r"^([A-Za-z_]+):\s*(.*?)\s*$", line):
             block, trigger, key, value = top.group(1), "", "", top.group(2)
-            name = yaml_items(value)[0] if block == "name" and value else name
+            name = yaml_scalar(value) if block == "name" and value else name
             pushes |= block == "on" and "push" in yaml_items(value)  # `on: [push, ...]`
             continue
         if block != "on":
@@ -468,8 +484,8 @@ def gh_json(*argv: str) -> Any:  # ruff: ignore[any-type] gh's JSON, read by key
 
 
 def listed_runs(sha: str) -> dict[str, dict[str, Any]]:
-    """The workflow runs GitHub has started on ``sha``, by id."""
-    fields = "databaseId,workflowName,headSha,status,conclusion,url"
+    """The workflow runs GitHub has started on ``sha``, by id: status, conclusion, attempt, url."""
+    fields = "databaseId,workflowName,headSha,status,conclusion,url,attempt"
     runs = gh_json("gh", "run", "list", "--commit", sha, "--json", fields) or []
     return {str(r["databaseId"]): r for r in runs if r.get("headSha", sha) == sha}
 
@@ -489,32 +505,30 @@ def ci_runs(sha: str, expected: set[str]) -> set[str]:
         time.sleep(CI_POLL_S)
 
 
-def run_state(run_id: str) -> dict[str, Any]:
-    """A run's status, conclusion, url, attempt and jobs (`gh run view`)."""
-    fields = "databaseId,workflowName,headSha,status,conclusion,url,attempt,jobs"
-    return gh_json("gh", "run", "view", run_id, "--json", fields)
-
-
 def finished(
     sha: str, run_ids: set[str], attempts: dict[str, int] | None = None
 ) -> dict[str, dict[str, Any]]:
-    """Wait until every run on ``sha`` has completed, by id; one still going at the deadline fails.
+    """Wait until every run on ``sha`` has completed, then each one's state with its jobs, by id.
 
-    A run that starts while waiting is waited for too. For a rerun, ``attempts`` holds each run's
-    attempt before it: that attempt is not the result.
+    One `gh run list` a poll (not one call a run: the API's rate limit); a run that starts while
+    waiting is waited for too; one still going at the deadline fails. For a rerun, ``attempts``
+    holds each run's attempt before it: that attempt is not the result.
     """
     deadline = time.monotonic() + CI_FINISH_TIMEOUT_S
     past = attempts or {}
     while True:
-        run_ids |= set(listed_runs(sha))
-        states = {i: run_state(i) for i in sorted(run_ids)}
+        runs = listed_runs(sha)
+        run_ids |= set(runs)
         going = [
-            s
-            for i, s in states.items()
-            if s["status"] != "completed" or s.get("attempt", 1) <= past.get(i, 0)
+            runs.get(i, {"workflowName": i, "url": "(not listed)"})
+            for i in sorted(run_ids)
+            if i not in runs
+            or runs[i]["status"] != "completed"
+            or runs[i].get("attempt", 1) <= past.get(i, 0)
         ]
-        if not going and set(listed_runs(sha)) <= run_ids:
-            return states
+        if not going:
+            fields = "databaseId,workflowName,headSha,status,conclusion,url,attempt,jobs"
+            return {i: gh_json("gh", "run", "view", i, "--json", fields) for i in sorted(run_ids)}
         if time.monotonic() > deadline:
             names = ", ".join(f"{s['workflowName']} {s['url']}" for s in going)
             msg = f"CI did not finish within {CI_FINISH_TIMEOUT_S}s: {names}"
@@ -522,10 +536,16 @@ def finished(
         time.sleep(CI_POLL_S)
 
 
+def red_jobs(state: dict[str, Any]) -> list[dict[str, Any]]:
+    return [j for j in state.get("jobs") or [] if j.get("conclusion") not in CI_GREEN]
+
+
 def cache_denied(run_id: str, state: dict[str, Any]) -> bool:
-    """Did this run fail only because ghcr denied its image-cache push, every other job green?"""
-    red = [j for j in state.get("jobs") or [] if j.get("conclusion") not in CI_GREEN]
-    if not red or not all(
+    """Did this run's first attempt fail only because ghcr denied its image-cache push?"""
+    red = red_jobs(state)
+    if state.get("attempt", 1) != 1 or not red:
+        return False  # once per run, across resumed bootstraps too
+    if not all(
         j.get("name", "").endswith(CI_RETRY_JOB) and j.get("conclusion") == "failure" for j in red
     ):
         return False
@@ -533,45 +553,58 @@ def cache_denied(run_id: str, state: dict[str, Any]) -> bool:
         log = capture("gh", "run", "view", run_id, "--log-failed")
     except DevError:
         return False  # no log, no proof of a denial: the failure stands
-    return CI_RETRY_LOG in log.lower()
+    return bool(CI_PUSH_DENIED.search(log)) and not CI_BUILD_FAILED.search(log)
+
+
+def warning(state: dict[str, Any]) -> str | None:
+    """Why this run's failure is only a warning, or None when it is a failure."""
+    jobs, why = CI_WARN_ONLY.get(state["workflowName"], (set(), ""))
+    red = red_jobs(state)
+    if state["conclusion"] != "failure" or not red:
+        return None
+    if all(j.get("conclusion") == "failure" and j.get("name", "") in jobs for j in red):
+        return why
+    return None
+
+
+def rerun(run_id: str, url: str) -> bool:
+    """Rerun a run's failed jobs; False when GitHub refuses (the failure then stands)."""
+    print(f"bootstrap: rerun {CI_RETRY_JOB} (ghcr denied its push) in {url}", file=sys.stderr)
+    try:
+        capture("gh", "run", "rerun", run_id, "--failed")
+    except DevError as error:
+        print(f"bootstrap: the rerun failed: {error}", file=sys.stderr)
+        return False
+    return True
 
 
 def wait_for_ci(sha: str) -> None:
     """Wait for every workflow run on the bootstrap commit; fail naming each one that is not green.
 
-    A run whose only failure is a denied image-cache push is rerun once (that job only); any other
-    failure, a timeout, a cancel or a missing run stays a failure. A failed run of a workflow in
-    CI_WARN_ONLY is a named warning.
+    A run whose first attempt failed only on a denied image-cache push is rerun once (that job
+    only); any other failure, a timeout, a cancel or a missing run stays a failure. A release that
+    failed only in its publish jobs (CI_WARN_ONLY) is a named warning.
     """
     print("bootstrap: wait for every CI run on the first commit", file=sys.stderr)
     states = finished(sha, ci_runs(sha, push_workflows()))
     retried = {
         i: s.get("attempt", 1)
         for i, s in states.items()
-        if s["conclusion"] not in CI_GREEN and cache_denied(i, s)
+        if s["conclusion"] not in CI_GREEN and cache_denied(i, s) and rerun(i, s["url"])
     }
-    for run_id in retried:
-        print(
-            f"bootstrap: rerun {CI_RETRY_JOB} (ghcr denied it) in {states[run_id]['url']}",
-            file=sys.stderr,
-        )
-        capture("gh", "run", "rerun", run_id, "--failed")
     if retried:
         states = finished(sha, set(states), retried)
     red = [s for s in states.values() if s["conclusion"] not in CI_GREEN]
-    warned = [s for s in red if s["workflowName"] in CI_WARN_ONLY]
-    if failed := [s for s in red if s not in warned]:
+    warned = [(s, why) for s in red if (why := warning(s))]
+    if failed := [s for s in red if all(s is not w for w, _ in warned)]:
         names = "; ".join(f"{s['workflowName']} {s['conclusion']}: {s['url']}" for s in failed)
         msg = f"CI is not green for {sha[:12]}: {names}"
         raise DevError(msg)
-    names = ", ".join(sorted(s["workflowName"] for s in states.values() if s not in warned))
+    names = ", ".join(sorted(s["workflowName"] for s in states.values() if s not in red))
     print(f"bootstrap: done: CI is green ({names})", file=sys.stderr)
-    for s in warned:
-        why = CI_WARN_ONLY[s["workflowName"]]
-        print(
-            f"bootstrap: warning: {s['workflowName']} {s['conclusion']}: {s['url']}: {why}",
-            file=sys.stderr,
-        )
+    for s, why in warned:
+        line = f"bootstrap: warning: {s['workflowName']} {s['conclusion']}: {s['url']}: {why}"
+        print(line, file=sys.stderr)
 
 
 def succeeds(*argv: str) -> bool:
