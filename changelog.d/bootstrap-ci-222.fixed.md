@@ -1,1 +1,1 @@
-`make bootstrap` waits for every CI run on the first commit and fails naming any that is not green; a first image-cache push that ghcr denies is rerun once.
+`make bootstrap` waits for every CI run on the first commit (each workflow a push to main starts, and any run that starts while it waits) and fails naming each run that failed, timed out or never started; an image-cache push that ghcr denied is rerun once, and a library's first `release` run that fails before PyPI is set up is a named warning.

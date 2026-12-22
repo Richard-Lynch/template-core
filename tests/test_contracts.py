@@ -480,6 +480,26 @@ def test_the_devcontainer_lock_has_a_renovate_manager() -> None:
             assert rewrite == match.group(0), rel
 
 
+def starts_on_push_to_main(on: object) -> bool:
+    """PyYAML's reading of whether a workflow's `on:` surely starts for a push to main."""
+    if isinstance(on, str | list):
+        return "push" in ([on] if isinstance(on, str) else on)
+    if not isinstance(on, dict) or "push" not in on:
+        return False
+    push = on["push"] or {}
+    if {"paths", "paths-ignore"} & set(push):
+        return False
+    if "branches" in push:
+        branches = push["branches"]
+        wanted = any(fnmatch.fnmatchcase("main", b) for b in branches if not b.startswith("!"))
+        return wanted and not any(
+            fnmatch.fnmatchcase("main", b[1:]) for b in branches if b[0] == "!"
+        )
+    if "branches-ignore" in push:
+        return not any(fnmatch.fnmatchcase("main", b) for b in push["branches-ignore"])
+    return not {"tags", "tags-ignore"} & set(push)
+
+
 @pytest.mark.parametrize("project", ALL, indirect=True)
 def test_bootstrap_waits_for_every_workflow_a_push_starts(project: Project) -> None:
     """dev.py's stdlib reading of the workflows names exactly those a push to main runs (#222)."""
@@ -492,10 +512,7 @@ def test_bootstrap_waits_for_every_workflow_a_push_starts(project: Project) -> N
     for path in (project.path / ".github" / "workflows").glob("*.yml"):
         workflow = yaml.safe_load(path.read_text())
         on = workflow.get("on", workflow.get(True))  # YAML 1.1 reads a bare `on` as true
-        push = on.get("push", False) if isinstance(on, dict) else "push" in on
-        if push is not False and not (
-            isinstance(push, dict) and {"paths", "paths-ignore"} & set(push)
-        ):
-            want.add(workflow.get("name", path.stem))
+        if starts_on_push_to_main(on):
+            want.add(workflow.get("name", f".github/workflows/{path.name}"))
     assert dev.push_workflows() == want
     assert "core" in want

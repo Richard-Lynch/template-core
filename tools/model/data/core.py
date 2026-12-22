@@ -271,7 +271,7 @@ LIFECYCLES = (
         owner="core",
         verbs=("bootstrap",),
         out_of_band=("renovate-app",),
-        verifies="one commit, pushed, settings applied, first CI run green",
+        verifies="one commit, pushed, settings applied, every CI run on the first commit green",
     ),
     Lifecycle(
         id="core.add-stack",
