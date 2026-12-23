@@ -467,6 +467,7 @@ def ci_run(run_id: int, workflow: str, conclusion: str = "success", **kw: object
         "conclusion": conclusion,
         "url": f"https://github.com/o/my-svc/actions/runs/{run_id}",
         "attempt": kw.pop("attempt", 1),
+        "event": kw.pop("event", "push"),
         "jobs": jobs,
     }
 
@@ -636,7 +637,8 @@ def test_bootstrap_refuses_an_unknown_option(dev: ModuleType) -> None:
         dev.bootstrap(["--everyone"])
 
 
-# --- bootstrap's CI wait: every run on the first commit (template-core#222) -----------------------
+# --- bootstrap's CI wait: every run on the first commit ---------------------------------------
+# https://github.com/Richard-Lynch/template-core/issues/222
 
 CORE_YML = "name: core\non:\n  pull_request:\n  push:\n    branches: [main]\njobs: {}\n"
 PYTHON_YML = "name: python\non:\n  push:\n    branches: [main]\njobs: {}\n"
@@ -687,7 +689,9 @@ def test_push_workflows_are_those_a_push_to_main_starts(
         nameless="on:\n  push:\n",
         comma='name: "lint, test" # a comma and a comment\non:\n  push:\n',
         hashed="name: issue#3 fix  # a comment\non:\n  push:\n",
-        glob=on.format("glob", "  push:\n    branches:\n      - 'release/*'\n      - '**'\n"),
+        glob=on.format(
+            "glob", "  push:\n    branches: # why?\n      - 'release/*'\n      - '**'\n"
+        ),
         later=on.format(
             "later", "  push:\n    branches: [main]\n  pull_request:\n    paths: [x/**]\n"
         ),
@@ -772,6 +776,9 @@ def test_bootstrap_is_not_green_when_any_run_fails(
         "name: flow\non:\n  push:\n    branches: ['mai?n']\n",
         "name: flow\non:\n  push:\n    branches:\n      [main]\n",
         "name: flow\non:\n  push:\n    - main\n",
+        "name: flow\non:\n  pull_request:\n    branches: &b [main]\n  push:\n    branches: *b\n",
+        "name: flow\non:\n  push:\n    branches: [dev, *b]\n",
+        "name: flow\non:\n  push:\n    branches:\n      - *b\n",
     ],
     ids=[
         "on-mapping",
@@ -786,6 +793,9 @@ def test_bootstrap_is_not_green_when_any_run_fails(
         "branch-question",
         "list-below-key",
         "item-without-key",
+        "anchor",
+        "alias-in-list",
+        "alias-item",
     ],
 )
 def test_push_workflows_refuses_a_trigger_it_cannot_read(
@@ -832,6 +842,19 @@ def test_bootstrap_waits_for_every_expected_workflow(
     workflows(root, core=CORE_YML, python=PYTHON_YML)
     monkeypatch.setattr(dev, "CI_APPEAR_TIMEOUT_S", 0)
     host.ci = FakeCI({2: [ci_run(2, "python")]})
+    with pytest.raises(dev.DevError, match=r"no CI run started .*: core$"):
+        dev.main(["bootstrap"])
+
+
+def test_bootstrap_does_not_count_a_dispatched_run_as_the_push_run(
+    dev: ModuleType, fresh_copy: tuple[Path, FakeHost], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A `workflow_dispatch` run of `core` on the same commit is not the run the push starts."""
+    root, host = fresh_copy
+    workflows(root, core=CORE_YML, python=PYTHON_YML)
+    monkeypatch.setattr(dev, "CI_APPEAR_TIMEOUT_S", 0)
+    views = {1: [ci_run(1, "core", event="workflow_dispatch")], 2: [ci_run(2, "python")]}
+    host.ci = FakeCI(views)
     with pytest.raises(dev.DevError, match=r"no CI run started .*: core$"):
         dev.main(["bootstrap"])
 

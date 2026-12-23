@@ -69,7 +69,10 @@ def test_the_check_sees_the_v3_2_0_gap(release: Path) -> None:
 
 
 def test_bootstrap_retries_the_job_workflows_python_names() -> None:
-    """`make bootstrap` reruns only the image-cache job, by name (#222): it must still exist."""
+    """`make bootstrap` reruns only the image-cache job, by name: it must still exist.
+
+    https://github.com/Richard-Lynch/template-core/issues/222
+    """
     owner, repo = DEFAULT_ANSWERS["github_owner"], DEFAULT_ANSWERS["workflows_repo"]
     ref = DEFAULT_ANSWERS["workflows_ref"]
     url = f"https://raw.githubusercontent.com/{owner}/{repo}/{ref}/.github/workflows/python.yml"

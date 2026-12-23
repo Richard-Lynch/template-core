@@ -504,7 +504,10 @@ def starts_on_push_to_main(on: object) -> bool:
 
 @pytest.mark.parametrize("project", ALL, indirect=True)
 def test_bootstrap_waits_for_every_workflow_a_push_starts(project: Project) -> None:
-    """dev.py's stdlib reading of the workflows names exactly those a push to main runs (#222)."""
+    """dev.py's stdlib reading of the workflows names exactly those a push to main runs.
+
+    https://github.com/Richard-Lynch/template-core/issues/222
+    """
     spec = importlib.util.spec_from_file_location("rendered_dev", project.path / "tools" / "dev.py")
     assert spec is not None
     assert spec.loader is not None

@@ -75,8 +75,8 @@ CI_GREEN = {"success", "skipped", "neutral"}
 # The only job bootstrap reruns, once: the devcontainer image-cache push (workflows-python's `image`
 # job), when it is the first attempt's sole failure, it failed (not timed out or was cancelled) and
 # its log shows ghcr denying the push, as ghcr can on a new repo's first push while the package's
-# permissions settle (template-core#222). A log that also shows a build or pull failure, every
-# other job and any other failure of this one are never retried.
+# permissions settle. A log that also shows a build or pull failure, every other job and any
+# other failure of this one are never retried. https://github.com/Richard-Lynch/template-core/issues/222
 CI_RETRY_JOB = "devcontainer image (cache)"
 # What devcontainers/ci prints when ghcr denies the push, as in
 # https://github.com/Richard-Lynch/finances/actions/runs/50321100541.
@@ -402,9 +402,13 @@ def answer(name: str) -> str:
 def yaml_items(value: str) -> list[str]:
     """A plain YAML scalar or flow list (`[a, 'b']`) as strings; empty when the list follows.
 
-    A flow mapping or a flow list split over lines is refused: misread, it would drop a workflow.
+    A flow mapping, a flow list split over lines and a YAML anchor or alias (`&x`, `*x`) are
+    refused: misread, they would drop a workflow.
     """
-    value = re.sub(r"\s+#.*$", "", value).strip()
+    value = re.sub(r"(^|\s+)#.*$", "", value).strip()  # `branches: # why` has no space before #
+    if re.match(r"[&*]", value) or re.search(r"[\[,]\s*[&*]", value):
+        msg = f"bootstrap can't read `{value}` in `on:` (a YAML anchor or alias)"
+        raise DevError(msg)
     if value == "{}":
         return []  # `workflow_dispatch: {}`: an event with no filters
     if value.startswith("{") or (value.startswith("[") and not value.endswith("]")):
@@ -570,7 +574,7 @@ def failed_log(run_id: str) -> str:
 
 def listed_runs(sha: str) -> dict[str, dict[str, Any]]:
     """The workflow runs GitHub has started on ``sha``, by id: status, conclusion, attempt, url."""
-    fields = "databaseId,workflowName,headSha,status,conclusion,url,attempt"
+    fields = "databaseId,workflowName,headSha,status,conclusion,url,attempt,event"
     limit = str(CI_LIST_LIMIT + 1)  # gh lists 20 runs unless told otherwise
     runs = gh_json("gh", "run", "list", "--commit", sha, "--json", fields, "--limit", limit) or []
     if len(runs) > CI_LIST_LIMIT:
@@ -584,7 +588,10 @@ def ci_runs(sha: str, expected: collections.Counter[str]) -> set[str]:
     deadline = time.monotonic() + CI_APPEAR_TIMEOUT_S
     while True:
         runs = listed_runs(sha)
-        missing = expected - collections.Counter(r["workflowName"] for r in runs.values())
+        pushed = collections.Counter(
+            r["workflowName"] for r in runs.values() if r["event"] == "push"
+        )
+        missing = expected - pushed  # a dispatched run of `core` does not stand in for the push's
         if runs and not missing:
             return set(runs)
         if time.monotonic() > deadline:
