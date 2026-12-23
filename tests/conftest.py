@@ -1,10 +1,20 @@
-"""Fixtures shared by the template tests: every tier combination, rendered once per session."""
+"""Fixtures shared by the template tests: every tier combination, rendered once per session.
 
+`make test` (the local gate) runs only the `all` combination: `params()` marks every other one
+`matrix`, which it deselects. `make test-full`, which CI's gate runs, takes them all (D153).
+"""
+
+import os
+import shutil
+import tempfile
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+from _pytest.mark import ParameterSet
 
+from tests.kit.gate import SHARED_DIR
 from tests.kit.render import TEMPLATE, TemplateRepo, git, render
 from tests.kit.tiers import Combo, combos, questions
 
@@ -81,13 +91,48 @@ class Project:
         return str(self.combo.answers.get("package_name", "demo_proj"))
 
 
-def params(*, full_lint: bool = False) -> list[object]:
-    """One pytest param per combination, grouped so one xdist worker renders each."""
+def marks(combo: Combo) -> list[pytest.MarkDecorator]:
+    """Grouped so one xdist worker renders each; `matrix` on all but the one `make test` runs."""
+    group = pytest.mark.xdist_group(combo.id)
+    return [group] if "all" in combo.tiers else [group, pytest.mark.matrix]
+
+
+def params(*, full_lint: bool = False) -> list[ParameterSet]:
+    """One pytest param per combination."""
     return [
-        pytest.param(combo, id=combo.id, marks=pytest.mark.xdist_group(combo.id))
+        pytest.param(combo, id=combo.id, marks=marks(combo))
         for combo in COMBOS
         if combo.full_lint or not full_lint
     ]
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """A directory every worker of this run shares (their environment is the controller's)."""
+    if not hasattr(config, "workerinput"):
+        os.environ[SHARED_DIR] = tempfile.mkdtemp(prefix="template-core-run-")
+        config.add_cleanup(lambda: shutil.rmtree(os.environ.pop(SHARED_DIR), ignore_errors=True))
+
+
+def combinations_run(nodeids: Iterable[str]) -> list[str]:
+    """The combinations these tests ran on, in the tiers' order."""
+    ids = {nodeid.partition("[")[2].rpartition("]")[0] for nodeid in nodeids}
+    return [combo.id for combo in COMBOS if combo.id in ids]
+
+
+def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter) -> None:
+    """Say which combinations ran, read from the results, so a partial run never looks full."""
+    reports = [r for key in ("passed", "failed") for r in terminalreporter.stats.get(key, [])]
+    ran = combinations_run(report.nodeid for report in reports)
+    if len(ran) == len(COMBOS):
+        terminalreporter.write_line(f"option combinations: ran all {len(COMBOS)}")
+        for combo in ran:
+            terminalreporter.write_line(f"  {combo}")
+    elif ran:
+        which = ran[0] if len(ran) == 1 else f"{len(ran)} of them"
+        terminalreporter.write_line(
+            f"option combinations: ran {len(ran)} of {len(COMBOS)} ({which}); "
+            "`make test-full` runs them all"
+        )
 
 
 @pytest.fixture(scope="session")

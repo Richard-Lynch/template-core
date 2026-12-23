@@ -1,7 +1,10 @@
 """Gate assertions: run a rendered project's own make targets as its devcontainer does."""
 
+import fcntl
+import hashlib
 import os
 import re
+import shutil
 import subprocess
 import sys
 from collections.abc import Iterable
@@ -9,6 +12,8 @@ from pathlib import Path
 
 from tests.kit.render import git
 
+# Names the directory this test run's processes share (tests/conftest.py makes and removes it).
+SHARED_DIR = "TEMPLATE_TESTS_SHARED_DIR"
 # A green gate is a quiet one: any tool's warning line fails (D37).
 WARNING = re.compile(r"^.*\b(warn|warning|deprecat\w*)\b.*$", re.IGNORECASE | re.MULTILINE)
 
@@ -69,13 +74,38 @@ def assert_warning_free(output: str) -> None:
     assert not found, "warnings:\n" + "\n".join(found)
 
 
+def web_setup(out: Path) -> None:
+    """`make web-setup`, with web/'s versions resolved and downloaded once per test run.
+
+    The first project with a given package.json installs as a new repo does and shares the lockfile
+    it made. The others start from that lockfile, so pnpm links them from its store, offline.
+    """
+    web = out / "web"
+    lock = web / "pnpm-lock.yaml"
+    if lock.is_file():
+        make(out, "web-setup")
+        return
+    sources = [(web / name).read_bytes() for name in ("package.json", "pnpm-workspace.yaml")]
+    digest = hashlib.sha256(b"\0".join(sources)).hexdigest()[:16]
+    shared = Path(os.environ[SHARED_DIR]) / f"pnpm-lock-{digest}.yaml"
+    with shared.with_suffix(".mutex").open("w") as mutex:
+        fcntl.flock(mutex, fcntl.LOCK_EX)  # the others wait for the first, not download beside it
+        if not shared.is_file():
+            make(out, "web-setup")
+            shutil.copyfile(lock, shared)
+            return
+    shutil.copyfile(shared, lock)
+    make(out, "web-setup", env=devcontainer_env(out) | {"pnpm_config_offline": "true"})
+    assert lock.read_bytes() == shared.read_bytes(), "pnpm changed the shared lockfile"
+
+
 def assert_lint_clean(out: Path) -> str:
     """The project's own `make lint` passes with no warning; its output."""
     if not (out / ".git").exists():
         git(out, "init", "--quiet")
     git(out, "add", "-A")
     if (out / "web").is_dir():
-        make(out, "web-setup")  # the web hooks run the tools from web/node_modules
+        web_setup(out)  # the web hooks run the tools from web/node_modules
     output = make(out, "lint")
     assert_warning_free(output)
     return output

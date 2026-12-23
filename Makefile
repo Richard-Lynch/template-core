@@ -31,7 +31,10 @@ setup: ## install dependencies and the git hooks (the devcontainer's postCreateC
 	uv sync --all-groups
 	git config core.hooksPath .githooks
 
-check: lint fragments types test ## the gate: lint, the changelog fragments, types, fast template tests (no docker)
+# CI's gate job runs this same `make check` (its name is a required check), so CI=true, which
+# workflows-python's devcontainer-run always sets in the container, picks every combination there.
+# The host's CI is never passed into the devcontainer, so a local run can't pick them by accident.
+check: lint fragments types $(if $(filter true,$(CI)),test-full,test) ## the gate: lint, the changelog fragments, types, `make test` (CI: `make test-full`); no docker
 
 fix: ## format + autofix this repo's Python
 	uv run ruff format
@@ -46,7 +49,10 @@ lint: ## prek hooks over every file, gitleaks over every commit, the Jinja sourc
 types: ## pyrefly
 	uv run pyrefly check
 
-test: ## fast tests: render every tier's combinations, lint them, contracts; ARGS="-k ..."
+test: ## fast tests on one option combination, everything on: render, lint, contracts; ARGS="-k ..."
+	uv run pytest -m 'not e2e and not matrix' $(ARGS)
+
+test-full: ## the fast tests on every tier's combinations, as CI's gate runs them (heavy); ARGS="-k ..."
 	uv run pytest -m 'not e2e' $(ARGS)
 
 e2e: ## render an app and a library and run their gates in their own devcontainers, as CI does

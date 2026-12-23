@@ -92,7 +92,10 @@ addopts = [
   "--dist",
   "loadgroup",
 ]
-markers = ["e2e: renders a project and runs its gate in its devcontainer (host only: docker + node)"]
+markers = [
+  "e2e: renders a project and runs its gate in its devcontainer (host only: docker + node)",
+  "matrix: an option combination other than `all`: `make test-full` and CI only (D153)",
+]
 filterwarnings = [
   "error",
   # copier warns that it rendered uncommitted template changes: that is what the tests want

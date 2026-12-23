@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from copier import run_copy
 
-from tests.kit.gate import make
+from tests.kit.gate import make, web_setup
 from tests.kit.render import TEMPLATE, commit, git, render
 
 SCAFFOLD = TEMPLATE / "template" / "web" / "scaffold" / "feature"
@@ -29,7 +29,7 @@ def web(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """A rendered web-only project with its dependencies installed, committed."""
     out = render(tmp_path_factory.mktemp("web") / "demo-proj", stacks=["web"])
     commit(out, "rendered")
-    make(out, "web-setup")
+    web_setup(out)
     commit(out, "lock")
     git(out, "tag", "rendered")
     return out
