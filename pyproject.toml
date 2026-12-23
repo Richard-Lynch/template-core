@@ -79,8 +79,8 @@ minversion = "9.0"
 strict = true
 testpaths = ["tests"]
 # One worker renders each combination; no .pytest_cache in the bind-mounted checkout.
-# At most 4 workers, whatever the machine has: several sessions share one Docker VM. In CI (4 cores)
-# 8 workers were slower than 4 and took half as much memory again (D153).
+# At most 4 workers, whatever the machine has: several sessions share one Docker VM, and 8 took at
+# least half as much memory again as 4 (D153).
 addopts = [
   "-p",
   "no:cacheprovider",
