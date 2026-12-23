@@ -436,7 +436,7 @@ def runs_on_main(push: dict[str, list[str]], files: Sequence[str]) -> bool:
         return not {"tags", "tags-ignore"} & set(push)
     if branches is not None:
         return matches_main(branches)
-    return not any(fnmatch.fnmatchcase("main", b) for b in ignored or [])
+    return not any(fnmatch.fnmatchcase("main", readable(b, "+")) for b in ignored or [])
 
 
 def matches_main(branches: list[str]) -> bool:
@@ -447,7 +447,7 @@ def matches_main(branches: list[str]) -> bool:
     hit = False
     for pattern in branches:
         negated = pattern.startswith("!")
-        if fnmatch.fnmatchcase("main", pattern.removeprefix("!")):
+        if fnmatch.fnmatchcase("main", readable(pattern.removeprefix("!"), "+")):
             hit = not negated
     return hit
 
@@ -462,8 +462,20 @@ def taken(path: str, patterns: list[str]) -> bool:
     return hit
 
 
+def readable(pattern: str, unread: str) -> str:
+    """``pattern``, unless it uses a filter character bootstrap does not read (`+`, `[...]`).
+
+    Misread, a pattern would drop a workflow the push starts, and bootstrap would not wait for it.
+    """
+    if any(c in pattern for c in unread):
+        msg = f"bootstrap can't read `{pattern}` in `on:` (a filter pattern with `+` or `[...]`)"
+        raise DevError(msg)
+    return pattern
+
+
 def filter_glob(pattern: str) -> re.Pattern[str]:
     """GitHub's filter glob: `*` and `?` stay within a directory, `**` crosses them."""
+    readable(pattern, "+[]")
     out = ""
     for token in re.findall(r"\*\*/|\*\*|\*|\?|[^*?]+", pattern):
         out += {"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*", "?": "[^/]"}.get(
@@ -518,11 +530,11 @@ def push_workflows(files: Sequence[str]) -> collections.Counter[str]:
     for path in sorted((ROOT / ".github" / "workflows").glob("*.y*ml")):
         try:
             name, pushes, push = push_trigger(path.read_text())
+            if pushes and runs_on_main(push, files):
+                names[name or f".github/workflows/{path.name}"] += 1
         except DevError as e:
             msg = f"{path.relative_to(ROOT)}: {e}"
             raise DevError(msg) from e
-        if pushes and runs_on_main(push, files):
-            names[name or f".github/workflows/{path.name}"] += 1
     return names
 
 

@@ -763,8 +763,22 @@ def test_bootstrap_is_not_green_when_any_run_fails(
         "name: flow\non: {push: {branches: [main]}}\n",
         "name: flow\non:\n  push: {tags: ['v*']}\n",
         "name: flow\non:\n  push:\n    branches: [\n      main,\n    ]\n",
+        "name: flow\non:\n  push:\n    paths: ['src/[ab].py']\n",
+        "name: flow\non:\n  push:\n    paths-ignore:\n      - 'docs/[!x]*'\n",
+        "name: flow\non:\n  push:\n    paths: ['src/a+.py']\n",
+        "name: flow\non:\n  push:\n    branches: ['mai+n']\n",
+        "name: flow\non:\n  push:\n    branches-ignore: ['ma+in']\n",
     ],
-    ids=["on-mapping", "push-mapping", "multi-line-list"],
+    ids=[
+        "on-mapping",
+        "push-mapping",
+        "multi-line-list",
+        "path-class",
+        "ignored-path-class",
+        "path-plus",
+        "branch-plus",
+        "ignored-branch-plus",
+    ],
 )
 def test_push_workflows_refuses_a_trigger_it_cannot_read(
     dev: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str
