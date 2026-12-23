@@ -197,9 +197,11 @@ def test_xdist_still_ignores_a_group_with_a_bracket_in_its_name(tmp_path: Path) 
 # --- the record of what ran ---
 
 
-def report(nodeid: str, data: dict[str, object], outcome: Any = "passed") -> pytest.TestReport:
+def report(
+    nodeid: str, data: dict[str, object], outcome: Any = "passed", when: Any = "call"
+) -> pytest.TestReport:
     return pytest.TestReport(
-        nodeid, ("x.py", 1, "x"), {}, outcome, None, "call", user_properties=list(data.items())
+        nodeid, ("x.py", 1, "x"), {}, outcome, None, when, user_properties=list(data.items())
     )
 
 
@@ -230,9 +232,8 @@ def test_a_run_says_how_often_it_rendered_each_combination() -> None:
         ("setup", "stacks=[]"),
         ("setup", "stacks=[]"),
     ]:
-        rendered = report("x", {COMBINATION: combination, RENDERED: True})
-        rendered.when = when
-        record.pytest_runtest_logreport(rendered)
+        data: dict[str, object] = {COMBINATION: combination, RENDERED: True}
+        record.pytest_runtest_logreport(report("x", data, when=when))
     assert record.lines()[-2:] == [
         "  3 renders of 2 combinations",
         "  rendered 2 times: stacks=[]",
