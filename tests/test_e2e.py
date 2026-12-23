@@ -433,7 +433,6 @@ def check_fragments(dc: Devcontainer, workspace: Path) -> None:
 @pytest.mark.parametrize("workspace", ["library"], indirect=True)
 def test_library(workspace: Path) -> None:
     dc = Devcontainer(workspace)
-    assert workspace is None, "broken on purpose: the required check must go red"
     # https://github.com/Richard-Lynch/template-core/issues/193: `dev` alone makes no network (each
     # takes one of the daemon's ~31 address pools); one a checkout made before is removed when
     # tools/dev.py takes the project down (`make clean` here; assert_cleaned checks it).

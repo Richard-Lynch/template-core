@@ -35,15 +35,15 @@ jobs:
         include:
           - part: app
             tests: tests/test_e2e.py::test_app
-          - part: web and db
+          - part: web and rebuild
             tests: >-
               tests/test_e2e.py::test_web
-              tests/test_e2e.py::test_db_alone
-          - part: library, hooks and rebuild
+              tests/test_e2e.py::test_a_changed_config_rebuilds_the_dev_container
+          - part: library, hooks and db
             tests: >-
               tests/test_e2e.py::test_library
               tests/test_e2e.py::test_host_commits_and_worktrees_run_their_own_checkouts_hooks
-              tests/test_e2e.py::test_a_changed_config_rebuilds_the_dev_container
+              tests/test_e2e.py::test_db_alone
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
