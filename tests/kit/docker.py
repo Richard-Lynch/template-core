@@ -6,6 +6,7 @@ import os
 import re
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,27 @@ from tests.kit.gate import assert_warning_free
 DEVCONTAINER_CLI = ["npx", "--yes", "@devcontainers/cli@0.91.0"]
 CI_ENV = ["--remote-env", "CI=true", "--remote-env", "UV_LOCKED=1"]
 CHECKOUT_LABEL = "template-core.checkout"
+
+
+TRACE: list[str] = []
+
+
+def traced(proc: subprocess.Popen[str], what: str) -> str:
+    """DIAGNOSTIC: the output, with the quiet gaps of at least a second recorded."""
+    assert proc.stdout is not None
+    begin = last = time.monotonic()
+    lines, previous, at = [], "(start)", len(TRACE)
+    for line in proc.stdout:
+        now = time.monotonic()
+        if now - last >= 1:
+            TRACE.append(f"    {now - last:6.1f}s after: {previous.strip()[:110]!r}")
+        lines.append(line)
+        previous, last = line, now
+    now = time.monotonic()
+    if now - last >= 1:
+        TRACE.append(f"    {now - last:6.1f}s after: {previous.strip()[:110]!r}")
+    TRACE.insert(at, f"STEP {now - begin:6.1f}s {what[:150]}")
+    return "".join(lines)
 
 
 def project_name(folder: Path) -> str:
@@ -93,8 +115,7 @@ def host(workspace: Path, *argv: str, ok: bool = True, env: dict[str, str] | Non
         stderr=subprocess.STDOUT,
         text=True,
     ) as proc:
-        assert proc.stdout is not None
-        output = proc.stdout.read()
+        output = traced(proc, f"host {workspace.name}: {' '.join(argv)}")
         returncode = proc.wait()
     assert (returncode == 0) is ok, f"{argv} exited {returncode}:\n{output[-8000:]}"
     return output
@@ -153,8 +174,7 @@ class Devcontainer:
                 text=True,
             ) as proc,
         ):
-            assert proc.stdout is not None
-            output = proc.stdout.read()
+            output = traced(proc, f"cli: {' '.join(args)}")
             returncode = proc.wait()
             stderr.seek(0)
             logs = stderr.read()

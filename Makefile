@@ -56,7 +56,7 @@ test: ## fast tests: render every tier's combinations, lint them, contracts; ARG
 	uv run pytest -m 'not e2e' $(ARGS)
 
 e2e: ## render an app and a library and run their gates in their own devcontainers, as CI does
-	uv run pytest -m e2e -n 0 --basetemp=.e2e $(ARGS)
+	uv run pytest -m e2e -n 0 --basetemp=.e2e --durations=0 --durations-min=0.5 $(ARGS)
 
 audit: ## known vulnerabilities in the locked dependencies (the reusable workflow's audit job)
 	uv audit

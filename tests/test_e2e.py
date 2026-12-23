@@ -20,6 +20,7 @@ import pytest
 
 from tests.kit.docker import (
     CI_ENV,
+    TRACE,
     Devcontainer,
     assert_cleaned,
     docker,
@@ -54,7 +55,9 @@ ANSWERS: dict[str, dict[str, object]] = {
 
 @pytest.fixture
 def workspace(
-    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
+    request: pytest.FixtureRequest,
+    tmp_path_factory: pytest.TempPathFactory,
+    capsys: pytest.CaptureFixture[str],
 ) -> Iterator[Path]:
     """A rendered project bootstrapped as L1 does it (`make bootstrap`, without GitHub)."""
     kind = request.param
@@ -84,6 +87,9 @@ def workspace(
         yield out
     finally:
         dc.remove()
+        with capsys.disabled():
+            print(f"\n== {request.node.name}", *TRACE, sep="\n")  # ruff: ignore[print] diagnostic
+            TRACE.clear()
 
 
 def gate(dc: Devcontainer) -> None:
