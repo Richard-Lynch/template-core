@@ -23,21 +23,76 @@ jobs:
     with:
       fetch-depth: 0 # copier renders this repo from its own git history
 
-  e2e:
-    # `make e2e` in this repo's devcontainer, which reaches the runner's docker daemon
-    # (docker-outside-of-docker) to build and gate the rendered projects' own devcontainers.
-    name: make e2e (devcontainer)
+  # The end-to-end tests, as three jobs side by side (D154). Each runs `make e2e` for its own tests in
+  # this repo's devcontainer, which reaches the runner's docker daemon (docker-outside-of-docker) to
+  # build and gate the rendered projects' own devcontainers. Each has its own runner, so they share
+  # nothing. Three named jobs, not a matrix: GitHub gives a matrix one result, which has been
+  # `success` with a part cancelled before it got a runner. tests/test_repo.py checks that every test,
+  # and the check that the gate is wired up (D153), is in exactly one job and that the required check below reads every job's own result.
+  e2e-app:
+    name: e2e app
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    permissions:
+    timeout-minutes: 20
+    permissions: &e2e-permissions
       contents: read
       packages: read
-    steps:
+    env:
+      TESTS: tests/test_e2e.py::test_app
+    steps: &e2e-steps
+      - run: echo "STARTED=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0 # copier renders this repo from its own git history
       - uses: Richard-Lynch/workflows-python/.github/actions/devcontainer-run@v4.0.0
         with:
-          run: make e2e
+          run: make e2e ARGS="${{ env.TESTS }}"
           env: GH_TOKEN=${{ github.token }}
+      - if: always() # a slow job that failed says so too
+        run: |
+          took=$(( $(date +%s) - ${STARTED:-$(date +%s)} ))
+          echo "this job has taken ${took}s"
+          [ "$took" -lt 600 ] || echo "::warning title=Slow end-to-end tests::This job took ${took}s; the limit to look into is 600s. Its log times every step."
+
+  e2e-web:
+    name: e2e web and rebuild
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions: *e2e-permissions
+    env:
+      TESTS: >-
+        tests/test_e2e.py::test_web
+        tests/test_e2e.py::test_a_changed_config_rebuilds_the_dev_container
+    steps: *e2e-steps
+
+  e2e-library:
+    name: e2e library, hooks and db
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions: *e2e-permissions
+    env:
+      TESTS: >-
+        tests/test_e2e.py::test_library
+        tests/test_e2e.py::test_host_commits_and_worktrees_run_their_own_checkouts_hooks
+        tests/test_e2e.py::test_db_alone
+        tests/test_gate.py::test_cis_gate_is_wired_to_run_make_check
+    steps: *e2e-steps
+
+  e2e:
+    # The required check: green only when every job above passed. It must always run: GitHub counts a
+    # skipped required check as passed, so a failed, cancelled or skipped job has to fail here. It
+    # runs no repo code, so in the runner's own shell, not the devcontainer (D154, an exception to D41).
+    name: make e2e (devcontainer)
+    needs: [e2e-app, e2e-web, e2e-library]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - env:
+          APP: ${{ needs.e2e-app.result }}
+          WEB: ${{ needs.e2e-web.result }}
+          LIBRARY: ${{ needs.e2e-library.result }}
+        run: |
+          echo "app: $APP; web and rebuild: $WEB; library, hooks and db: $LIBRARY"
+          [ "$APP" = success ] && [ "$WEB" = success ] && [ "$LIBRARY" = success ]

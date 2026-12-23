@@ -61,8 +61,10 @@ test: ## fast tests on one option combination, everything on: render, lint, cont
 test-full: ## the fast tests on every tier's combinations, as CI's gate runs them (heavy); ARGS="-k ..."
 	uv run pytest -m 'not e2e' $(ARGS)
 
-e2e: ## render an app and a library and run their gates in their own devcontainers, as CI does
-	uv run pytest --not-the-gate=e2e -m 'e2e or ci_contract' -n 0 --basetemp=.e2e $(ARGS)
+# One test at a time: each runs up to four containers. CI runs the same tests as parallel jobs, each
+# on its own runner (.github/workflows/ci.yml, D154); without ARGS this is the serial way to run all.
+e2e: ## render an app and a library and run their gates in their own devcontainers, as CI does: [ARGS=tests/test_e2e.py::test_web]
+	uv run pytest --not-the-gate=e2e -m 'e2e or ci_contract' -n 0 --basetemp=.e2e --durations=0 --durations-min=1 $(ARGS)
 
 audit: ## known vulnerabilities in the locked dependencies (the reusable workflow's audit job)
 	uv audit

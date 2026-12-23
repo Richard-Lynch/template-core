@@ -11,6 +11,7 @@ import os
 import re
 import signal
 import subprocess
+import sys
 import threading
 import time
 from collections.abc import Iterator, Mapping
@@ -31,6 +32,7 @@ from tests.kit.docker import (
 )
 from tests.kit.gate import WARNING, assert_no_diff, assert_warning_free
 from tests.kit.render import TemplateRepo, add_module, commit, git, render, update
+from tests.kit.timing import STEPS
 
 pytestmark = pytest.mark.e2e
 IDENTITY_ENV = {
@@ -54,7 +56,9 @@ ANSWERS: dict[str, dict[str, object]] = {
 
 @pytest.fixture
 def workspace(
-    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
+    request: pytest.FixtureRequest,
+    tmp_path_factory: pytest.TempPathFactory,
+    capsys: pytest.CaptureFixture[str],
 ) -> Iterator[Path]:
     """A rendered project bootstrapped as L1 does it (`make bootstrap`, without GitHub)."""
     kind = request.param
@@ -83,7 +87,11 @@ def workspace(
         dc.up("--remove-existing-container", *CI_ENV)  # CI flow: postCreate under UV_LOCKED=1
         yield out
     finally:
-        dc.remove()
+        try:
+            dc.remove()
+        finally:
+            with capsys.disabled():  # in every log, passed or failed: slow growth shows
+                sys.stdout.write(f"\n{STEPS.report(request.node.name)}\n")
 
 
 def gate(dc: Devcontainer) -> None:
@@ -161,9 +169,9 @@ def check_mcp_bridge(workspace: Path) -> None:
     }
     initialized = {"jsonrpc": "2.0", "method": "notifications/initialized"}
     command = json.loads((workspace / ".mcp.json").read_text())["mcpServers"]["e2e-app"]
-    replies = mcp_session(
-        workspace, [command["command"], *command["args"]], initialize, initialized, call, last_id=2
-    )
+    argv = [command["command"], *command["args"]]
+    with STEPS.step(f"{workspace.name}, host: MCP over stdio (starts the dev server)"):
+        replies = mcp_session(workspace, argv, initialize, initialized, call, last_id=2)
     server = replies[1]["result"]
     assert isinstance(server, dict)
     # serverInfo is the stdio proxy's (`fastmcp run`); the app's own name and version are checked by

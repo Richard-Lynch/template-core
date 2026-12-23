@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from tests.kit.gate import assert_warning_free
+from tests.kit.timing import STEPS
 
 DEVCONTAINER_CLI = ["npx", "--yes", "@devcontainers/cli@0.91.0"]
 CI_ENV = ["--remote-env", "CI=true", "--remote-env", "UV_LOCKED=1"]
@@ -84,15 +85,18 @@ def host_env() -> dict[str, str]:
 def host(workspace: Path, *argv: str, ok: bool = True, env: dict[str, str] | None = None) -> str:
     """Run a command as on the host (plus ``env``); it must succeed (or, with ``ok=False``, fail).
     stdin stays open (see Devcontainer.cli)."""
-    with subprocess.Popen(
-        argv,
-        cwd=workspace,
-        env=host_env() | (env or {}),
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-    ) as proc:
+    with (
+        STEPS.step(f"{workspace.name}, host: {' '.join(argv)}"),
+        subprocess.Popen(
+            argv,
+            cwd=workspace,
+            env=host_env() | (env or {}),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        ) as proc,
+    ):
         assert proc.stdout is not None
         output = proc.stdout.read()
         returncode = proc.wait()
@@ -108,19 +112,23 @@ class Devcontainer:
 
     def up(self, *extra: str) -> str:
         """`devcontainer up`; the container id. The build and postCreate must be warning-free."""
-        out = self.cli("up", "--workspace-folder", str(self.workspace), *extra)
+        with STEPS.step(f"{self.workspace.name}: devcontainer up"):
+            out = self.cli("up", "--workspace-folder", str(self.workspace), *extra)
         assert_warning_free(out)
         outcome = next(line for line in reversed(out.splitlines()) if line.startswith("{"))
         return str(json.loads(outcome)["containerId"])
 
     def exec(self, *command: str) -> str:
-        return self.cli("exec", "--workspace-folder", str(self.workspace), *CI_ENV, *command)
+        argv = ("exec", "--workspace-folder", str(self.workspace), *CI_ENV, *command)
+        with STEPS.step(f"{self.workspace.name}: {' '.join(command)}"):
+            return self.cli(*argv)
 
     def stdout(self, *command: str) -> str:
         """A command's stdout alone, as a pipe gets it: its logs (stderr) stay out (#90). Merged,
         they arrive in no fixed order, since the CLI forwards the two streams separately."""
         argv = ("exec", "--workspace-folder", str(self.workspace), *CI_ENV, *command)
-        return self.cli(*argv, merged=False)
+        with STEPS.step(f"{self.workspace.name}: {' '.join(command)}"):
+            return self.cli(*argv, merged=False)
 
     def label(self, name: str) -> str:
         """A label of the running dev container."""
