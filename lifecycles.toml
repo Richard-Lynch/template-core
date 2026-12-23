@@ -28,12 +28,15 @@ id = "L1"
 name = "Create a repo"
 runs = "generated"
 targets = ["bootstrap"]
-verifies = "one commit, pushed to a new GitHub repo, settings applied, first CI run green"
+verifies = "one commit, pushed to a new GitHub repo, settings applied, every CI run on the first commit green (a library's first release only warned until PyPI is set up)"
 skill = "cc-marketplace:new-repo"
 how = "`uvx copier copy gh:Richard-Lynch/template-core <dir>` (the one raw command, OD-8), then `make bootstrap` in it"
 tests = [
   "tests/test_tools.py::test_bootstrap_takes_a_fresh_copy_to_green_ci",
   "tests/test_tools.py::test_bootstrap_skips_the_steps_already_done",
+  "tests/test_tools.py::test_bootstrap_is_not_green_when_any_run_fails",
+  "tests/test_tools.py::test_bootstrap_waits_for_every_expected_workflow",
+  "tests/test_tools.py::test_bootstrap_reruns_a_denied_image_cache_push_once",
   "tests/test_e2e.py::test_app",
 ]
 

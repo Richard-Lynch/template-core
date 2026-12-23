@@ -10,10 +10,12 @@
 """
 
 import fnmatch
+import importlib.util
 import json
 import re
 import subprocess
 import tomllib
+from collections import Counter
 from pathlib import Path
 
 import pathspec
@@ -477,3 +479,50 @@ def test_the_devcontainer_lock_has_a_renovate_manager() -> None:
                 .replace("{{{newDigest}}}", pin["currentDigest"])
             )
             assert rewrite == match.group(0), rel
+
+
+def starts_on_push_to_main(on: object) -> bool:
+    """PyYAML's reading of whether a workflow's `on:` surely starts for a push to main."""
+    if isinstance(on, str | list):
+        return "push" in ([on] if isinstance(on, str) else on)
+    if not isinstance(on, dict) or "push" not in on:
+        return False
+    push = on["push"] or {}
+    # No rendered workflow filters a push by path; dev.py's GitHub glob is tested in test_tools.
+    assert not {"paths", "paths-ignore"} & set(push), "a path filter: compare it with GitHub's glob"
+    if "branches" in push:  # in order: the last pattern that matches main decides
+        verdicts = [
+            not b.startswith("!")
+            for b in push["branches"]
+            if fnmatch.fnmatchcase("main", b.removeprefix("!"))
+        ]
+        return bool(verdicts) and verdicts[-1]
+    if "branches-ignore" in push:
+        return not any(fnmatch.fnmatchcase("main", b) for b in push["branches-ignore"])
+    return not {"tags", "tags-ignore"} & set(push)
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
+def test_bootstrap_waits_for_every_workflow_a_push_starts(project: Project) -> None:
+    """dev.py's stdlib reading of the workflows names exactly those a push to main runs.
+
+    https://github.com/Richard-Lynch/template-core/issues/222
+    """
+    spec = importlib.util.spec_from_file_location("rendered_dev", project.path / "tools" / "dev.py")
+    assert spec is not None
+    assert spec.loader is not None
+    dev = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(dev)
+    files = [
+        str(p.relative_to(project.path))
+        for p in project.path.rglob("*")
+        if p.is_file() and ".git" not in p.relative_to(project.path).parts
+    ]
+    want = Counter[str]()
+    for path in (project.path / ".github" / "workflows").glob("*.y*ml"):
+        workflow = yaml.safe_load(path.read_text())
+        on = workflow.get("on", workflow.get(True))  # YAML 1.1 reads a bare `on` as true
+        if starts_on_push_to_main(on):
+            want[workflow.get("name", f".github/workflows/{path.name}")] += 1
+    assert dev.push_workflows(files) == want
+    assert "core" in want

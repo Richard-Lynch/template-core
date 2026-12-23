@@ -180,7 +180,7 @@ _skip_if_exists:
 
 _message_after_copy: |
   Next: `cd {{ _copier_conf.dst_path }} && make bootstrap` (git init, the devcontainer, the first
-  commit, a private GitHub repo, its settings, the first CI run; ARGS=--local skips GitHub).
+  commit, a private GitHub repo, its settings, every CI run on that commit; ARGS=--local skips GitHub).
   `make` lists every target; docs/template/lifecycles.md lists every lifecycle.
 
 

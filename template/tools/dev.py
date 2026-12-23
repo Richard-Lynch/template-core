@@ -25,6 +25,8 @@ rebuilds it. The devcontainer CLI runs `env` first (initializeCommand) from the 
 CI alike. Stdlib only; needs docker (with compose) and the devcontainer CLI (or npx) on the host.
 """
 
+import collections
+import fnmatch
 import hashlib
 import json
 import os
@@ -34,7 +36,9 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 DEVCONTAINER_CLI_VERSION = "0.91.0"
@@ -59,8 +63,38 @@ DEVKIT_CORE = "https://github.com/Richard-Lynch/devkit-core"
 DEVKIT_PIN = re.compile(r"^ARG DEVKIT_CORE_REF=([0-9a-f]{40})$", re.MULTILINE)
 # Claude Code waits 30 s for an MCP server (MCP_TIMEOUT); leave room for the bridge itself.
 MCP_START_TIMEOUT_S = 25
-# `bootstrap`: how long the first CI run may take to appear after the push.
+# `bootstrap`: how long every first CI run may take to appear after the push, and to finish; how
+# often it asks, and how many `gh` failures in a row it rides out while asking.
 CI_APPEAR_TIMEOUT_S = 120
+CI_FINISH_TIMEOUT_S = 45 * 60
+CI_POLL_S = 10
+CI_RERUN_WAIT_S = 60  # ghcr may still be setting up the new package: let it settle
+CI_GH_TRIES = 3
+CI_LIST_LIMIT = 200
+CI_GREEN = {"success", "skipped", "neutral"}
+# The only job bootstrap reruns, once: the devcontainer image-cache push (workflows-python's `image`
+# job), when it is the first attempt's sole failure, it failed (not timed out or was cancelled) and
+# its log shows ghcr denying the push, as ghcr can on a new repo's first push while the package's
+# permissions settle. A log that also shows a build or pull failure, every other job and any
+# other failure of this one are never retried. https://github.com/Richard-Lynch/template-core/issues/222
+CI_RETRY_JOB = "devcontainer image (cache)"
+# What devcontainers/ci prints when ghcr denies the push, as in
+# https://github.com/Richard-Lynch/finances/actions/runs/50321100541.
+CI_PUSH_DENIED = re.compile(r"\berror from registry: denied\b", re.IGNORECASE)
+CI_BUILD_FAILED = re.compile(r"failed to solve|failed to build|pull access denied", re.IGNORECASE)
+# Workflows whose failure on the first commit is a named warning, not a failure, when only these
+# jobs failed and their log shows the reason: a library's release publishes its first version,
+# which PyPI refuses until its trusted publishers are set up (its later jobs are then skipped).
+CI_WARN_ONLY = {
+    "release": (
+        {"testpypi", "pypi"},
+        re.compile(r"`invalid-publisher`: valid token, but no corresponding publisher"),
+        (
+            "it publishes once the PyPI trusted publishers are set up: "
+            "https://github.com/Richard-Lynch/template-core#releasing-a-library-to-pypi"
+        ),
+    ),
+}
 # Git's per-invocation environment, set for hooks: `commit -a` / `commit <paths>` stage into
 # index.lock or a temporary index (GIT_INDEX_FILE), and a worktree's GIT_DIR is in the main
 # checkout. Forwarded so a hook run in the devcontainer sees the same repository state; the paths
@@ -365,17 +399,375 @@ def answer(name: str) -> str:
     return found.group(1).strip().strip("'\"")
 
 
-def first_ci_run(sha: str) -> str:
-    """The id of the first CI run on ``sha``, once GitHub has started one."""
+# A filter pattern or event name bootstrap reads: plain, or quoted with no escapes. Anything else
+# (an anchor, an alias, a tag, a flow mapping, a comma or space inside quotes) is refused.
+YAML_ITEM = re.compile(r"""'([\w./*!?+\[\]-]*)'|"([\w./*!?+\[\]-]*)"|([\w./-][\w./*!?+-]*)""")
+
+
+def yaml_items(value: str) -> list[str]:
+    """A plain YAML scalar or flow list (`[a, 'b']`) as strings; empty when the list follows.
+
+    Strict: every item must be a plain or simply quoted pattern (YAML_ITEM). Any other shape is
+    refused rather than read, since a misread filter would drop a workflow.
+    """
+    value = re.sub(r"(^|\s+)#.*$", "", value).strip()  # `branches: # why` has no space before #
+    if value in {"", "{}"}:
+        return []  # the list follows, or `workflow_dispatch: {}` (an event with no filters)
+    body = value[1:-1] if value.startswith("[") and value.endswith("]") else value
+    items = [item.strip() for item in body.split(",")]
+    if body == value and len(items) > 1:
+        items = [value]  # a plain scalar's comma is part of it: refused below
+    found = [YAML_ITEM.fullmatch(item) for item in items if item]
+    if not all(found):
+        msg = f"bootstrap can't read `{value}` in `on:` (only plain or simply quoted patterns)"
+        raise DevError(msg)
+    return [next(g for g in m.groups() if g is not None) for m in found if m]
+
+
+def yaml_scalar(value: str) -> str:
+    """A plain or simply quoted YAML scalar, without a trailing comment.
+
+    A quoted one with an escape or a quote inside it is refused rather than misread.
+    """
+    if value[:1] in {"'", '"'}:
+        if not (quoted := re.fullmatch(r"""(['"])([^'"\\]*)\1\s*(#.*)?""", value)):
+            msg = f"bootstrap can't read `{value}` (a quoted name with a quote or escape in it)"
+            raise DevError(msg)
+        return quoted.group(2)
+    return re.sub(r"\s+#.*$", "", value).strip()
+
+
+def runs_on_main(push: dict[str, list[str]], files: Sequence[str]) -> bool:
+    """Does a `push:` trigger with these filters start for a push of ``files`` to main?
+
+    ``files`` are those the push changes: on the first commit, every file. A tag filter alone never
+    matches a branch.
+    """
+    if "paths" in push and not any(taken(f, push["paths"]) for f in files):
+        return False
+    if "paths-ignore" in push and all(taken(f, push["paths-ignore"]) for f in files):
+        return False
+    branches, ignored = push.get("branches"), push.get("branches-ignore")
+    if branches is None and ignored is None:
+        return not {"tags", "tags-ignore"} & set(push)
+    if branches is not None:
+        return matches_main(branches)
+    return not any(fnmatch.fnmatchcase("main", readable(b)) for b in ignored or [])
+
+
+def matches_main(branches: list[str]) -> bool:
+    """Does a `branches:` list take main? GitHub reads it in order.
+
+    The last pattern that matches decides: a `!pattern` excludes until a later one includes again.
+    """
+    hit = False
+    for pattern in branches:
+        negated = pattern.startswith("!")
+        if fnmatch.fnmatchcase("main", readable(pattern.removeprefix("!"))):
+            hit = not negated
+    return hit
+
+
+def taken(path: str, patterns: list[str]) -> bool:
+    """Does a `paths:` list take ``path``? In order, as for branches, with GitHub's glob."""
+    hit = False
+    for pattern in patterns:
+        negated = pattern.startswith("!")
+        if filter_glob(pattern.removeprefix("!")).fullmatch(path):
+            hit = not negated
+    return hit
+
+
+def readable(pattern: str) -> str:
+    """``pattern``, unless it uses a filter character bootstrap does not read: `+`, `?`, `[...]`.
+
+    GitHub reads `+` and `?` as "one or more" and "zero or one" of the character before them, not as
+    the globs fnmatch knows. Misread, a pattern would drop a workflow the push starts.
+    """
+    if any(c in pattern for c in "+?[]"):
+        msg = (
+            f"bootstrap can't read `{pattern}` in `on:` (a filter pattern with `+`, `?` or `[...]`)"
+        )
+        raise DevError(msg)
+    return pattern
+
+
+def filter_glob(pattern: str) -> re.Pattern[str]:
+    """GitHub's filter glob: `*` stays within a directory, `**` crosses them."""
+    out = ""
+    for token in re.findall(r"\*\*/|\*\*|\*|[^*]+", readable(pattern)):
+        out += {"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*"}.get(token, re.escape(token))
+    return re.compile(out)
+
+
+def push_trigger(text: str) -> tuple[str, bool, dict[str, list[str]]]:
+    """A workflow file's `name:`, whether its `on:` has `push`, and that trigger's filters.
+
+    The name is empty when the file has none; the filters are keyed as in YAML (`branches`, ...).
+    Keys may be quoted (`"on":`) and events listed (`- push`). A top-level or event line it does
+    not read, a flow mapping, a multi-line flow list or any other line under `push:` it does not
+    read is refused rather than misread.
+    """
+    name, block, on_value, on_lines = "", "", "", list[str]()
+    for line in text.splitlines():
+        if not line.strip() or line.lstrip().startswith("#") or line.rstrip() in {"---", "..."}:
+            continue
+        if line[0].isspace():
+            on_lines += [line] if block == "on" else []
+            continue
+        if not (top := re.match(r"""^(["']?)([\w-]+)\1\s*:\s*(.*?)\s*$""", line)):
+            msg = f"bootstrap can't read `{line.strip()}` at the top level"
+            raise DevError(msg)
+        block, value = top.group(2), top.group(3)
+        name = yaml_scalar(value) if block == "name" and value else name
+        on_value = value if block == "on" else on_value
+    return name, *on_trigger(on_value, on_lines)
+
+
+def on_trigger(value: str, lines: list[str]) -> tuple[bool, dict[str, list[str]]]:
+    """Whether an `on:` (its inline value, then its lines) has `push`, and that push's filters."""
+    pushes, trigger, key = "push" in yaml_items(value), "", ""
+    push = dict[str, list[str]]()
+    indent = len(lines[0]) - len(lines[0].lstrip()) if lines else 0
+    for line in lines:
+        if len(line) - len(line.lstrip()) == indent:
+            trigger, key = on_event(line), ""
+            pushes |= trigger == "push"
+        elif trigger == "push":
+            key = push_filter_line(line, key, push)
+    return pushes, push
+
+
+def on_event(line: str) -> str:
+    """The event an `on:` line names: `push:` (`push :` too) or a listed `- push`."""
+    if event := re.match(r"""\s*(["']?)([\w-]+)\1\s*:(.*)$""", line):
+        if event.group(2) == "push":  # `push: {branches: [x]}` is refused, not read as no filter
+            yaml_items(event.group(3))
+        return event.group(2)
+    if listed := re.match(r"\s*-\s*(.+)$", line):
+        return "push" if "push" in yaml_items(listed.group(1)) else "listed"
+    msg = f"bootstrap can't read `{line.strip()}` in `on:`"
+    raise DevError(msg)
+
+
+def push_filter_line(line: str, key: str, push: dict[str, list[str]]) -> str:
+    """Read one line under `push:` into ``push``; the filter key it belongs to.
+
+    A key (`branches: [main]`) or an item of the key before it (`- main`); any other line, such as
+    `branches:` then `[main]` below it, is refused rather than dropped.
+    """
+    if field := re.match(r"\s*([\w-]+)\s*:\s*(.*)$", line):
+        push[field.group(1)] = yaml_items(field.group(2))
+        return field.group(1)
+    if key and (item := re.match(r"\s*-\s*(.+)$", line)):
+        push[key] += yaml_items(item.group(1))
+        return key
+    msg = f"bootstrap can't read `{line.strip()}` in `on: push:`"
+    raise DevError(msg)
+
+
+def push_workflows(files: Sequence[str]) -> collections.Counter[str]:
+    """The names of the workflows a push of ``files`` to main starts, as `gh run list` names them.
+
+    Read from `.github/workflows/*.yml` with the stdlib (the rendered files are plain YAML in one
+    layout). A workflow without `name:` is named by its path, as GitHub does. Counted, so two
+    workflows that share a name expect two runs.
+    """
+    names = collections.Counter[str]()
+    for path in sorted((ROOT / ".github" / "workflows").glob("*.y*ml")):
+        try:
+            name, pushes, push = push_trigger(path.read_text())
+            if pushes and runs_on_main(push, files):
+                names[name or f".github/workflows/{path.name}"] += 1
+        except DevError as e:
+            msg = f"{path.relative_to(ROOT)}: {e}"
+            raise DevError(msg) from e
+    return names
+
+
+def gh_text(*argv: str) -> str:
+    """A `gh` command's output, riding out a few failures in a row (a network or API blip)."""
+    for attempt in range(1, CI_GH_TRIES + 1):
+        try:
+            return capture(*argv)
+        except DevError:
+            if attempt == CI_GH_TRIES:
+                raise
+            time.sleep(CI_POLL_S)
+    return ""  # unreachable: the last attempt returns or raises
+
+
+def gh_json(*argv: str) -> Any:  # ruff: ignore[any-type] gh's JSON, read by key
+    """`gh ... --json` parsed, riding out a few failures in a row (empty or cut-off output too)."""
+    for attempt in range(1, CI_GH_TRIES + 1):
+        text = gh_text(*argv)
+        try:
+            return json.loads(text)
+        except json.JSONDecodeError:
+            if attempt == CI_GH_TRIES:
+                msg = f"`{' '.join(argv)}` did not print JSON: {text[:200]!r}"
+                raise DevError(msg) from None
+            time.sleep(CI_POLL_S)
+    return None  # unreachable: the last attempt returns or raises
+
+
+def failed_log(run_id: str) -> str:
+    """A run's `--log-failed`, or empty (said on stderr) when GitHub still will not serve it."""
+    try:
+        return gh_text("gh", "run", "view", run_id, "--log-failed")
+    except DevError as e:
+        print(f"bootstrap: could not read the failed log of run {run_id}: {e}", file=sys.stderr)
+        return ""
+
+
+def listed_runs(sha: str) -> dict[str, dict[str, Any]]:
+    """The workflow runs GitHub has started on ``sha``, by id: status, conclusion, attempt, url."""
+    fields = "databaseId,workflowName,headSha,status,conclusion,url,attempt,event"
+    limit = str(CI_LIST_LIMIT + 1)  # gh lists 20 runs unless told otherwise
+    runs = gh_json("gh", "run", "list", "--commit", sha, "--json", fields, "--limit", limit) or []
+    if len(runs) > CI_LIST_LIMIT:
+        msg = f"{len(runs)} CI runs on {sha[:12]}: more than bootstrap reads ({CI_LIST_LIMIT})"
+        raise DevError(msg)
+    return {str(r["databaseId"]): r for r in runs if r.get("headSha", sha) == sha}
+
+
+def ci_runs(sha: str, expected: collections.Counter[str]) -> set[str]:
+    """The ids of the runs on ``sha``, once GitHub has started one for each expected workflow."""
     deadline = time.monotonic() + CI_APPEAR_TIMEOUT_S
     while True:
-        runs = capture("gh", "run", "list", "--commit", sha, "--json", "databaseId")
-        if found := json.loads(runs or "[]"):
-            return str(found[-1]["databaseId"])
+        runs = listed_runs(sha)
+        pushed = collections.Counter(
+            r["workflowName"] for r in runs.values() if r["event"] == "push"
+        )
+        missing = expected - pushed  # a dispatched run of `core` does not stand in for the push's
+        if runs and not missing:
+            return set(runs)
         if time.monotonic() > deadline:
-            msg = f"no CI run started for {sha[:12]} within {CI_APPEAR_TIMEOUT_S}s"
+            what = ", ".join(sorted(missing)) if missing else "any workflow"
+            msg = f"no CI run started for {sha[:12]} within {CI_APPEAR_TIMEOUT_S}s: {what}"
             raise DevError(msg)
-        time.sleep(5)
+        time.sleep(CI_POLL_S)
+
+
+def finished(
+    sha: str, run_ids: set[str], attempts: dict[str, int] | None = None
+) -> dict[str, dict[str, Any]]:
+    """Wait until every run on ``sha`` has completed, then each one's state with its jobs, by id.
+
+    One `gh run list` a poll (not one call a run: the API's rate limit); a run that starts while
+    waiting is waited for too; one still going at the deadline fails. For a rerun, ``attempts``
+    holds each run's attempt before it: that attempt is not the result.
+    """
+    deadline = time.monotonic() + CI_FINISH_TIMEOUT_S
+    past = attempts or {}
+    while True:
+        runs = listed_runs(sha)
+        run_ids |= set(runs)
+        going = [
+            runs.get(i, {"workflowName": i, "url": "(not listed)"})
+            for i in sorted(run_ids)
+            if i not in runs
+            or runs[i]["status"] != "completed"
+            or runs[i].get("attempt", 1) <= past.get(i, 0)
+        ]
+        if not going:
+            fields = "databaseId,workflowName,headSha,status,conclusion,url,attempt,jobs"
+            return {i: gh_json("gh", "run", "view", i, "--json", fields) for i in sorted(run_ids)}
+        if time.monotonic() > deadline:
+            names = ", ".join(f"{s['workflowName']} {s['url']}" for s in going)
+            msg = f"CI did not finish within {CI_FINISH_TIMEOUT_S}s: {names}"
+            raise DevError(msg)
+        time.sleep(CI_POLL_S)
+
+
+def red_jobs(state: dict[str, Any]) -> list[dict[str, Any]]:
+    return [j for j in state.get("jobs") or [] if j.get("conclusion") not in CI_GREEN]
+
+
+def cache_denied(run_id: str, state: dict[str, Any]) -> bool:
+    """Did this run's first attempt fail only because ghcr denied its image-cache push?"""
+    red = red_jobs(state)
+    if state.get("attempt", 1) != 1 or not red:
+        return False  # once per run, across resumed bootstraps too
+    if not all(
+        j.get("name", "").endswith(CI_RETRY_JOB) and j.get("conclusion") == "failure" for j in red
+    ):
+        return False
+    log = failed_log(run_id)  # no log, no proof of a denial: the failure stands
+    return bool(CI_PUSH_DENIED.search(log)) and not CI_BUILD_FAILED.search(log)
+
+
+def warning(run_id: str, state: dict[str, Any]) -> str | None:
+    """Why this run's failure is only a warning, or None when it is a failure."""
+    if state["workflowName"] not in CI_WARN_ONLY:
+        return None
+    jobs, proof, why = CI_WARN_ONLY[state["workflowName"]]
+    red = red_jobs(state)
+    if state["conclusion"] != "failure" or not red:
+        return None
+    if not all(j.get("conclusion") == "failure" and j.get("name", "") in jobs for j in red):
+        return None
+    log = failed_log(run_id)  # no log, no proof of the reason: the failure stands
+    return why if proof.search(log) else None
+
+
+def rerun(run_id: str, url: str) -> bool:
+    """Rerun a run's failed jobs; False when GitHub refuses (the failure then stands)."""
+    print(f"bootstrap: rerun {CI_RETRY_JOB} (ghcr denied its push) in {url}", file=sys.stderr)
+    time.sleep(CI_RERUN_WAIT_S)
+    try:
+        capture("gh", "run", "rerun", run_id, "--failed")
+    except DevError as error:
+        print(f"bootstrap: the rerun failed: {error}", file=sys.stderr)
+        return False
+    return True
+
+
+def pushed_files(sha: str) -> list[str]:
+    """The files a push of ``sha`` changed, as its path filters see them.
+
+    Every file on the first commit (--root); on a later commit (bootstrap resumed after one) those
+    it changed against its first parent, a merge included.
+    """
+    argv = ["diff-tree", "--root", "--diff-merges=first-parent", "--no-commit-id", "--name-only"]
+    changed = capture("git", *argv, "-r", "-z", sha)
+    return [f for f in changed.split("\0") if f]
+
+
+def wait_for_ci(sha: str) -> None:
+    """Wait for every workflow run on the bootstrap commit; fail naming each one that is not green.
+
+    A run whose first attempt failed only on a denied image-cache push is rerun once (that job
+    only); any other failure, a timeout, a cancel or a missing run stays a failure. A release that
+    failed only in its publish jobs, because PyPI has no trusted publisher yet (CI_WARN_ONLY), is
+    a named warning.
+    """
+    print("bootstrap: wait for every CI run on the first commit", file=sys.stderr)
+    if capture("git", "status", "--porcelain", "--", ".github/workflows"):
+        msg = "bootstrap can't judge CI: .github/workflows has changes the pushed commit does not"
+        raise DevError(msg)
+    states = finished(sha, ci_runs(sha, push_workflows(pushed_files(sha))))
+    retried = {
+        i: s.get("attempt", 1)
+        for i, s in states.items()
+        if s["conclusion"] not in CI_GREEN and cache_denied(i, s) and rerun(i, s["url"])
+    }
+    if retried:
+        states = finished(sha, set(states), retried)
+    red = [s for s in states.values() if s["conclusion"] not in CI_GREEN]
+    warned = [(s, why) for i, s in states.items() if s in red and (why := warning(i, s))]
+    if failed := [s for s in red if all(s is not w for w, _ in warned)]:
+        names = "; ".join(f"{s['workflowName']} {s['conclusion']}: {s['url']}" for s in failed)
+        msg = f"CI is not green for {sha[:12]}: {names}"
+        raise DevError(msg)
+    names = ", ".join(sorted(s["workflowName"] for s in states.values() if s not in red))
+    if warned:
+        print(f"bootstrap: done: CI passed ({names}) with warnings:", file=sys.stderr)
+    else:
+        print(f"bootstrap: done: CI is green ({names})", file=sys.stderr)
+    for s, why in warned:
+        line = f"bootstrap: warning: {s['workflowName']} {s['conclusion']}: {s['url']}: {why}"
+        print(line, file=sys.stderr)
 
 
 def succeeds(*argv: str) -> bool:
@@ -388,8 +780,8 @@ def bootstrap(args: list[str]) -> None:
 
     git init, `make up` (postCreate `make setup` installs the hooks and writes python/uv.lock), the
     first commit (the hooks run in the devcontainer), then unless --local: `gh repo create` (private
-    unless --public) and push, `make repo-apply`, and wait for the first CI run. A step already done
-    is skipped, so after a failure `make bootstrap` again resumes.
+    unless --public) and push, `make repo-apply`, and wait for every CI run on that commit. A step
+    already done is skipped, so after a failure `make bootstrap` again resumes.
     """
     if unknown := set(args) - {"--local", "--public"}:
         msg = f"unknown option(s) {sorted(unknown)}: --local (no GitHub), --public"
@@ -412,9 +804,7 @@ def bootstrap(args: list[str]) -> None:
         step("create the GitHub repo and push", *create, "--push")
     myself = str(Path(__file__).resolve())
     step("apply the repo settings", sys.executable, myself, "dk", "repo", "apply")
-    run_id = first_ci_run(capture("git", "rev-parse", "HEAD"))
-    step("wait for the first CI run", "gh", "run", "watch", run_id, "--exit-status")
-    print("bootstrap: done: CI is green", file=sys.stderr)
+    wait_for_ci(capture("git", "rev-parse", "HEAD"))
 
 
 def main(argv: list[str]) -> int:

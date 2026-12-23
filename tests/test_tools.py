@@ -11,6 +11,7 @@ import os
 import re
 import subprocess
 import sys
+from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
 from types import ModuleType
@@ -455,6 +456,81 @@ def test_dk_on_the_host_runs_the_dev_images_pin(
 # --- dev.py bootstrap (L1) ------------------------------------------------------------------------
 
 
+def ci_run(run_id: int, workflow: str, conclusion: str = "success", **kw: object) -> dict:
+    """A `gh run view` state: a completed run whose jobs all have ``conclusion``."""
+    jobs = kw.pop("jobs", [{"name": f"{workflow} / make check", "conclusion": conclusion}])
+    return {
+        "databaseId": run_id,
+        "workflowName": workflow,
+        "headSha": kw.pop("sha", None),
+        "status": kw.pop("status", "completed"),
+        "conclusion": conclusion,
+        "url": f"https://github.com/o/my-svc/actions/runs/{run_id}",
+        "attempt": kw.pop("attempt", 1),
+        "event": kw.pop("event", "push"),
+        "jobs": jobs,
+    }
+
+
+class FakeCI:
+    """GitHub's runs for the pushed commit. Each `gh run list` moves every listed run to its next
+    state in ``views`` (the last one repeats); `gh run view` shows a run's current state, jobs
+    included. ``late`` lists a run from that `gh run list` call on (counting from 1); ``logs`` is
+    each run's `--log-failed`; ``blips`` fails that many `gh run view` calls first (``log_blips``
+    those of `--log-failed`); ``refuse`` fails `gh run rerun`. Reruns are recorded.
+    """
+
+    def __init__(
+        self,
+        views: dict[int, list[dict]],
+        *,
+        late: dict[int, int] | None = None,
+        logs: dict[int, str] | None = None,
+        blips: int = 0,
+        refuse: bool = False,
+    ) -> None:
+        self.views = views
+        self.late = late or {}
+        self.logs = logs or {}
+        self.blips = blips
+        self.log_blips = 0  # set by a test, like `blips` but for `--log-failed`
+        self.garbled = 0  # set by a test: that many `gh run list` calls print cut-off JSON
+        self.refuse = refuse
+        self.sha = ""
+        self.lists = 0
+        self.current: dict[int, dict] = {}
+        self.reruns: list[str] = []
+
+    def runs(self, sha: str, limit: int = 20) -> str:
+        """`gh run list`: the newest ``limit`` runs (gh's default is 20)."""
+        self.sha = sha
+        self.lists += 1
+        for i, queue in self.views.items():
+            if self.late.get(i, 1) <= self.lists:
+                self.current[i] = self.state(queue.pop(0) if len(queue) > 1 else queue[0])
+        newest = sorted(self.current.values(), key=lambda r: -r["databaseId"])[:limit]
+        return json.dumps([{k: r[k] for k in r if k != "jobs"} for r in newest])
+
+    def state(self, state: dict) -> dict:
+        return {**state, "headSha": state["headSha"] or self.sha}
+
+    def view(self, argv: list[str]) -> tuple[int, str]:
+        run_id = int(argv[3])
+        if "--log-failed" in argv:
+            if self.log_blips:
+                self.log_blips -= 1
+                return 1, ""
+            return 0, self.logs.get(run_id, "")
+        if self.blips:
+            self.blips -= 1
+            return 1, ""
+        return 0, json.dumps(self.current[run_id])
+
+    def rerun(self, run_id: str) -> int:
+        self.reruns.append(run_id)
+        return 1 if self.refuse else 0
+
+
 class FakeHost:
     """git runs for real in the copy; GitHub (gh) and `dk repo apply` are recorded and faked."""
 
@@ -462,9 +538,11 @@ class FakeHost:
         self.origin = origin
         self.calls: list[list[str]] = []
         self.real = subprocess.run
+        self.ci = FakeCI({7: [ci_run(7, "core")]})
 
     def __call__(self, argv: Sequence[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
         argv = list(argv)
+        assert all(isinstance(a, str) for a in argv), f"argv must be strings: {argv}"
         self.calls.append(argv)
         if argv[0] == "git":
             cwd = str(kwargs["cwd"])  # dev.py reads only git's returncode and its captured text
@@ -474,12 +552,22 @@ class FakeHost:
             self.real(["git", "init", "--quiet", "--bare", str(self.origin)], check=True)
             self.real(["git", "remote", "add", "origin", str(self.origin)], cwd=cwd, check=True)
             self.real(["git", "push", "--quiet", "origin", "HEAD"], cwd=cwd, check=True)
-        stdout = '[{"databaseId": 7}]' if argv[:3] == ["gh", "run", "list"] else ""
-        return subprocess.CompletedProcess(argv, 0, stdout, "")
+        code, stdout = 0, ""
+        if argv[:3] == ["gh", "run", "list"]:
+            limit = int(argv[argv.index("--limit") + 1]) if "--limit" in argv else 20
+            stdout = self.ci.runs(argv[4], limit)
+            if self.ci.garbled:
+                self.ci.garbled -= 1
+                stdout = stdout[: len(stdout) // 2]
+        elif argv[:3] == ["gh", "run", "view"]:
+            code, stdout = self.ci.view(argv)
+        elif argv[:3] == ["gh", "run", "rerun"]:
+            code = self.ci.rerun(argv[3])
+        return subprocess.CompletedProcess(argv, code, stdout, "")
 
     def ran(self) -> list[list[str]]:
         """The calls that act (not git's own queries)."""
-        quiet = {"rev-parse", "remote"}
+        quiet = {"rev-parse", "remote", "diff-tree", "status"}
         return [c for c in self.calls if not (c[0] == "git" and c[1] in quiet)]
 
 
@@ -498,6 +586,8 @@ def fresh_copy(
         monkeypatch.setenv(var, "t@example.com")
     monkeypatch.setattr(dev, "ROOT", root)
     monkeypatch.setattr(dev, "up", lambda: None)
+    monkeypatch.setattr(dev, "CI_POLL_S", 0)
+    monkeypatch.setattr(dev, "CI_RERUN_WAIT_S", 0)
     host = FakeHost(tmp_path / "origin.git")
     monkeypatch.setattr(dev.subprocess, "run", host)
     return root, host
@@ -509,23 +599,21 @@ def test_bootstrap_takes_a_fresh_copy_to_green_ci(
     root, host = fresh_copy
     assert dev.main(["bootstrap"]) == 0
     dev_py = str((TEMPLATE / "template" / "tools" / "dev.py").resolve())
-    assert host.ran() == [
+    sha = git(root, "rev-parse", "HEAD").strip()
+    acted = host.ran()
+    assert acted[:5] == [
         ["git", "init", "--quiet", "--initial-branch=main"],
         ["git", "add", "--all"],
         ["git", "commit", "--quiet", "--message", "chore: generate from template-core"],
         ["gh", "repo", "create", "my-svc", "--private", "--source", ".", "--push"],
         [sys.executable, dev_py, "dk", "repo", "apply"],
-        [
-            "gh",
-            "run",
-            "list",
-            "--commit",
-            git(root, "rev-parse", "HEAD").strip(),
-            "--json",
-            "databaseId",
-        ],
-        ["gh", "run", "watch", "7", "--exit-status"],
     ]
+    listing = ["gh", "run", "list", "--commit", sha, "--json"]
+    view = ["gh", "run", "view", "7", "--json"]
+    assert acted[5][:6] == listing
+    ci = [c for c in acted[5:] if c[0] == "gh"]
+    assert all(c[:6] == listing or c[:5] == view for c in ci), ci
+    assert any(c[:5] == view for c in acted)
     assert git(root, "status", "--porcelain") == ""
 
 
@@ -551,3 +639,521 @@ def test_bootstrap_skips_the_steps_already_done(
 def test_bootstrap_refuses_an_unknown_option(dev: ModuleType) -> None:
     with pytest.raises(dev.DevError, match="unknown option"):
         dev.bootstrap(["--everyone"])
+
+
+# --- bootstrap's CI wait: every run on the first commit ---------------------------------------
+# https://github.com/Richard-Lynch/template-core/issues/222
+
+CORE_YML = "name: core\non:\n  pull_request:\n  push:\n    branches: [main]\njobs: {}\n"
+PYTHON_YML = "name: python\non:\n  push:\n    branches: [main]\njobs: {}\n"
+CACHE_JOB = "core / devcontainer image (cache)"
+CHECK_JOB = "core / make check-core (devcontainer)"
+# The tail of the failed cache job's log in
+# https://github.com/Richard-Lynch/finances/actions/runs/50321100541 (attempt 1).
+DENIED = (
+    "core / devcontainer image (cache)\tUNKNOWN STEP\t2026-12-18T15:00:52.5Z 05036a4aba11: Pushed\n"
+    "core / devcontainer image (cache)\tUNKNOWN STEP\t2026-12-18T15:00:53.1Z error from registry:"
+    " denied\n"
+    "core / devcontainer image (cache)\tUNKNOWN STEP\t2026-12-18T15:00:53.1Z denied\n"
+    "core / devcontainer image (cache)\tUNKNOWN STEP\t2026-12-18T15:00:53.1Z ##[error]Error: push"
+    " failed with 1\n"
+)
+# The same job's build log prints this on success too: on its own it is no denied push.
+RC_DENIED = "#34 6.936 invoke-rc.d: policy-rc.d denied execution of start.\n"
+# testpypi's log in https://github.com/Richard-Lynch/lazy-mcp/actions/runs/49778737912.
+NO_PUBLISHER = (
+    "testpypi\tRun pypa/gh-action-pypi-publish\t##[error]Trusted publishing exchange failure: \n"
+    "testpypi\tRun pypa/gh-action-pypi-publish\t* `invalid-publisher`: valid token, but no"
+    " corresponding publisher (Publisher with matching claims was not found)\n"
+)
+# testpypi's log in https://github.com/Richard-Lynch/agent-sessions/actions/runs/47512667675.
+NO_ARTIFACT = (
+    "testpypi\tRun actions/download-artifact\t##[error]Unable to download artifact(s): Artifact"
+    " not found for name: dist\n"
+)
+
+
+def workflows(root: Path, **files: str) -> None:
+    folder = root / ".github" / "workflows"
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, text in files.items():
+        (folder / f"{name}.yml").write_text(text)
+
+
+def test_push_workflows_are_those_a_push_to_main_starts(
+    dev: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(dev, "ROOT", tmp_path)
+    on = "name: {0}\non:\n{1}jobs: {{}}\n"
+    workflows(
+        tmp_path,
+        core=CORE_YML,
+        python=PYTHON_YML,
+        short="name: 'short' # quoted\non: [push, pull_request]\n",
+        nameless="on:\n  push:\n",
+        comma='name: "lint, test" # a comma and a comment\non:\n  push:\n',
+        hashed="name: issue#3 fix  # a comment\non:\n  push:\n",
+        glob=on.format(
+            "glob", "  push:\n    branches: # why?\n      - 'release/*'\n      - '**'\n"
+        ),
+        later=on.format(
+            "later", "  push:\n    branches: [main]\n  pull_request:\n    paths: [x/**]\n"
+        ),
+        drift=on.format("drift", "  schedule:\n    - cron: '17 6 * * 1'\n  workflow_dispatch:\n"),
+        docs=on.format("docs", "  push:\n    branches: [main]\n    paths: [docs/**]\n"),
+        tags=on.format("tags", "  push:\n    tags: ['v*']\n"),
+        other=on.format("other", "  push:\n    branches: [release/*]\n"),
+        ignored=on.format("ignored", "  push:\n    branches-ignore: [main]\n"),
+        negated=on.format("negated", "  push:\n    branches: ['**', '!main']\n"),
+        regained=on.format("regained", "  push:\n    branches: ['**', '!main', 'main']\n"),
+        regated=on.format("regated", "  push:\n    branches: [main, '!m*']\n"),
+        quoted='name: quoted\n"on": [push]\n',
+        quotedblock="name: quotedblock\n'on':\n  \"push\":\n    branches: [main]\n",
+        listed="name: listed\non:\n  - pull_request\n  - push\n",
+        dispatch="name: dispatch\non:\n  workflow_dispatch: {}\n  push:\n    branches: [main]\n",
+        quotecomment="name: 'qc' # it's\non:\n  push:\n",
+        spaced="name: spaced\non :\n  push :\n    branches : [main]\n",
+        prmap=on.format(
+            "prmap", "  pull_request: {branches: [main]}\n  push:\n    branches: [main]\n"
+        ),
+        runname="name: runname\non:\n  push:\nrun-name: '[built'\n",
+        src=on.format("src", "  push:\n    paths: ['src/**']\n"),
+        rootmd=on.format("rootmd", "  push:\n    paths: ['*.md']\n"),
+        rootpy=on.format("rootpy", "  push:\n    paths: ['*.py']\n"),
+        anydepth=on.format("anydepth", "  push:\n    paths: ['**/main.py']\n"),
+        srcbutapp=on.format("srcbutapp", "  push:\n    paths: ['src/**', '!src/app/**']\n"),
+        notdocs=on.format("notdocs", "  push:\n    paths-ignore: ['docs/**']\n"),
+        allignored=on.format("allignored", "  push:\n    paths-ignore: ['**']\n"),
+    )
+    want = {"core", "python", "short", ".github/workflows/nameless.yml", "glob", "later"}
+    want |= {"regained", "quoted", "quotedblock"}
+    want |= {"lint, test", "issue#3 fix", "listed", "dispatch", "prmap", "spaced", "qc", "runname"}
+    want |= {"src", "rootmd", "anydepth", "notdocs"}
+    assert dev.push_workflows(["README.md", "src/app/main.py"]) == Counter(want)
+
+
+def test_pushed_files_are_those_the_commit_changed_against_its_first_parent(
+    dev: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first commit pushes every file; a later one or a merge only what it changed."""
+    monkeypatch.setattr(dev, "ROOT", tmp_path)
+
+    def commit(*files: str) -> str:
+        for f in files:
+            (tmp_path / f).write_text(f)
+        git(tmp_path, "add", "-A")
+        git(tmp_path, "commit", "--quiet", "-m", "x")
+        return git(tmp_path, "rev-parse", "HEAD").strip()
+
+    git(tmp_path, "init", "--quiet", "-b", "main")
+    root = commit("a.md", "b.py")
+    later = commit("c.py")
+    git(tmp_path, "checkout", "--quiet", "-b", "side", root)
+    commit("side.py")
+    git(tmp_path, "checkout", "--quiet", "main")
+    git(tmp_path, "merge", "--quiet", "--no-ff", "-m", "m", "side")
+    merge = git(tmp_path, "rev-parse", "HEAD").strip()
+    assert dev.pushed_files(root) == ["a.md", "b.py"]
+    assert dev.pushed_files(later) == ["c.py"]
+    assert dev.pushed_files(merge) == ["side.py"]
+
+
+def test_push_workflows_counts_workflows_that_share_a_name(
+    dev: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(dev, "ROOT", tmp_path)
+    workflows(tmp_path, core=CORE_YML, again=CORE_YML, python=PYTHON_YML)
+    assert dev.push_workflows(["README.md"]) == Counter({"core": 2, "python": 1})
+
+
+def test_bootstrap_waits_for_each_workflow_that_shares_a_name(
+    dev: ModuleType, fresh_copy: tuple[Path, FakeHost], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two workflows named core: one green core run does not stand for both."""
+    monkeypatch.setattr(dev, "CI_APPEAR_TIMEOUT_S", 0)
+    root, host = fresh_copy
+    workflows(root, core=CORE_YML, again=CORE_YML)
+    host.ci = FakeCI({1: [ci_run(1, "core")]})
+    with pytest.raises(dev.DevError, match=r"no CI run started .*: core$"):
+        dev.main(["bootstrap"])
+
+
+@pytest.mark.parametrize("failing_first", [True, False], ids=["fails-first", "fails-last"])
+def test_bootstrap_is_not_green_when_any_run_fails(
+    dev: ModuleType, fresh_copy: tuple[Path, FakeHost], failing_first: bool
+) -> None:
+    """Two workflows with opposite outcomes, in either completion order: never green."""
+    root, host = fresh_copy
+    workflows(root, core=CORE_YML, python=PYTHON_YML)
+    going = {"status": "in_progress", "jobs": []}
+    core = [ci_run(1, "core", "failure")]
+    python = [ci_run(2, "python")]
+    later = python if failing_first else core
+    later.insert(0, ci_run(later[0]["databaseId"], later[0]["workflowName"], "", **going))
+    host.ci = FakeCI({1: core, 2: python})
+    with pytest.raises(dev.DevError, match=r"not green .*core failure: .*/runs/1$"):
+        dev.main(["bootstrap"])
+    assert host.ci.reruns == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "name: flow\non: {push: {branches: [main]}}\n",
+        "name: flow\non:\n  push: {tags: ['v*']}\n",
+        "name: flow\non:\n  push:\n    branches: [\n      main,\n    ]\n",
+        "name: flow\non:\n  push:\n    paths: ['src/[ab].py']\n",
+        "name: flow\non:\n  push:\n    paths-ignore:\n      - 'docs/[!x]*'\n",
+        "name: flow\non:\n  push:\n    paths: ['src/a+.py']\n",
+        "name: flow\non:\n  push:\n    branches: ['mai+n']\n",
+        "name: flow\non:\n  push:\n    branches-ignore: ['ma+in']\n",
+        "name: flow\non:\n  push:\n    paths: ['src/app/m?in.py']\n",
+        "name: flow\non:\n  push:\n    branches: ['mai?n']\n",
+        "name: flow\non:\n  push:\n    branches:\n      [main]\n",
+        "name: flow\non:\n  push:\n    - main\n",
+        "name: flow\non:\n  pull_request:\n    branches: &b [main]\n  push:\n    branches: *b\n",
+        "name: flow\non:\n  push:\n    branches: [dev, *b]\n",
+        "name: flow\non:\n  push:\n    branches:\n      - *b\n",
+        "name: flow\non:\n  push:\n    paths: ['src/a,b.py']\n",
+        "name: flow\non:\n  push:\n    branches: ['it''s']\n",
+        "name: flow\non:\n  push:\n    branches: [!main]\n",
+        "name: flow\non:\n  push:\n    branches: main, dev\n",
+        "name: flow\non:\n  ? push\n",
+        "name: flow\n? on\n: push\n",
+        'name: "say \\"hi\\""\non:\n  push:\n',
+    ],
+    ids=[
+        "on-mapping",
+        "push-mapping",
+        "multi-line-list",
+        "path-class",
+        "ignored-path-class",
+        "path-plus",
+        "branch-plus",
+        "ignored-branch-plus",
+        "path-question",
+        "branch-question",
+        "list-below-key",
+        "item-without-key",
+        "anchor",
+        "alias-in-list",
+        "alias-item",
+        "quoted-comma",
+        "quote-escape",
+        "tag",
+        "plain-comma",
+        "complex-event-key",
+        "complex-top-key",
+        "name-escape",
+    ],
+)
+def test_push_workflows_refuses_a_trigger_it_cannot_read(
+    dev: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
+    """A trigger syntax the stdlib reader does not parse fails; it never drops the workflow."""
+    monkeypatch.setattr(dev, "ROOT", tmp_path)
+    workflows(tmp_path, flow=text)
+    with pytest.raises(dev.DevError, match=r"^\.github/workflows/flow\.yml: bootstrap can't read"):
+        dev.push_workflows(["README.md"])
+
+
+def test_bootstrap_waits_for_a_path_filtered_run_the_first_commit_starts(
+    dev: ModuleType, fresh_copy: tuple[Path, FakeHost]
+) -> None:
+    """Every file is new in the first commit: a path filter that matches one is a run to wait for,
+    even when it starts after the other runs finished."""
+    root, host = fresh_copy
+    workflows(root, core=CORE_YML, paths="name: paths\non:\n  push:\n    paths: ['**']\n")
+    views = {1: [ci_run(1, "core")], 2: [ci_run(2, "paths", "failure")]}
+    host.ci = FakeCI(views, late={2: 4})
+    with pytest.raises(dev.DevError, match=r"not green .*paths failure: .*/runs/2$"):
+        dev.main(["bootstrap"])
+
+
+def test_bootstrap_reads_every_run_past_gh_default_page(
+    dev: ModuleType, fresh_copy: tuple[Path, FakeHost]
+) -> None:
+    """gh lists 20 runs by default: an older red run past them still fails bootstrap."""
+    root, host = fresh_copy
+    names = [f"w{i:02}" for i in range(1, 23)]
+    workflows(root, **{n: f"name: {n}\non:\n  push:\n" for n in names})
+    views = {i: [ci_run(i, n, "failure" if i == 1 else "success")] for i, n in enumerate(names, 1)}
+    host.ci = FakeCI(views)
+    with pytest.raises(dev.DevError, match=r"not green .*: w01 failure: .*/runs/1$"):
+        dev.main(["bootstrap"])
+
+
+def test_bootstrap_waits_for_every_expected_workflow(
+    dev: ModuleType, fresh_copy: tuple[Path, FakeHost], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A green run does not stand in for a workflow whose run never started."""
+    root, host = fresh_copy
+    workflows(root, core=CORE_YML, python=PYTHON_YML)
+    monkeypatch.setattr(dev, "CI_APPEAR_TIMEOUT_S", 0)
+    host.ci = FakeCI({2: [ci_run(2, "python")]})
+    with pytest.raises(dev.DevError, match=r"no CI run started .*: core$"):
+        dev.main(["bootstrap"])
+
+
+def test_bootstrap_does_not_count_a_dispatched_run_as_the_push_run(
+    dev: ModuleType, fresh_copy: tuple[Path, FakeHost], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A `workflow_dispatch` run of `core` on the same commit is not the run the push starts."""
+    root, host = fresh_copy
+    workflows(root, core=CORE_YML, python=PYTHON_YML)
+    monkeypatch.setattr(dev, "CI_APPEAR_TIMEOUT_S", 0)
+    views = {1: [ci_run(1, "core", event="workflow_dispatch")], 2: [ci_run(2, "python")]}
+    host.ci = FakeCI(views)
+    with pytest.raises(dev.DevError, match=r"no CI run started .*: core$"):
+        dev.main(["bootstrap"])
+
+
+def test_bootstrap_judges_a_run_that_starts_late(
+    dev: ModuleType, fresh_copy: tuple[Path, FakeHost]
+) -> None:
+    """A run not in the expected set (a path-filtered workflow) that starts while waiting counts."""
+    root, host = fresh_copy
+    workflows(root, core=CORE_YML)
+    going = ci_run(1, "core", "", status="in_progress", jobs=[])
+    host.ci = FakeCI(
+        {1: [going, ci_run(1, "core")], 3: [ci_run(3, "docs", "failure")]}, late={3: 2}
+    )
+    with pytest.raises(dev.DevError, match=r"not green .*docs failure: .*/runs/3$"):
+        dev.main(["bootstrap"])
+
+
+def test_bootstrap_ignores_a_run_on_another_commit(
+    dev: ModuleType, fresh_copy: tuple[Path, FakeHost], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, host = fresh_copy
+    workflows(root, core=CORE_YML)
+    monkeypatch.setattr(dev, "CI_APPEAR_TIMEOUT_S", 0)
+    host.ci = FakeCI({1: [ci_run(1, "core", sha="0" * 40)]})
+    with pytest.raises(dev.DevError, match="no CI run started"):
+        dev.main(["bootstrap"])
+
+
+def test_bootstrap_fails_a_run_that_does_not_finish(
+    dev: ModuleType, fresh_copy: tuple[Path, FakeHost], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, host = fresh_copy
+    workflows(root, core=CORE_YML)
+    monkeypatch.setattr(dev, "CI_FINISH_TIMEOUT_S", 0)
+    host.ci = FakeCI({1: [ci_run(1, "core", "", status="in_progress", jobs=[])]})
+    with pytest.raises(dev.DevError, match=r"did not finish .*core .*/runs/1$"):
+        dev.main(["bootstrap"])
+
+
+def test_bootstrap_rides_out_a_gh_blip(dev: ModuleType, fresh_copy: tuple[Path, FakeHost]) -> None:
+    root, host = fresh_copy
+    workflows(root, core=CORE_YML)
+    host.ci = FakeCI({1: [ci_run(1, "core")]}, blips=dev.CI_GH_TRIES - 1)
+    assert dev.main(["bootstrap"]) == 0
+
+
+RELEASE_YML = "name: release\non:\n  push:\n    branches: [main]\n"
+BUILD_JOB = "build / build (devcontainer)"
+
+
+def release(conclusion: str, publish: str, build: str = "success") -> dict:
+    jobs = [{"name": BUILD_JOB, "conclusion": build}, {"name": "testpypi", "conclusion": publish}]
+    jobs += [{"name": "pypi", "conclusion": "skipped"}]
+    return ci_run(2, "release", conclusion, jobs=jobs)
+
+
+def test_bootstrap_warns_about_a_first_release_that_fails(
+    dev: ModuleType, fresh_copy: tuple[Path, FakeHost], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A library's release publishes on its first push: until PyPI is set up, a named warning."""
+    root, host = fresh_copy
+    workflows(root, core=CORE_YML, release=RELEASE_YML)
+    views = {1: [ci_run(1, "core")], 2: [release("failure", "failure")]}
+    host.ci = FakeCI(views, logs={2: NO_PUBLISHER})
+    assert dev.main(["bootstrap"]) == 0
+    err = capsys.readouterr().err
+    assert "done: CI passed (core) with warnings:" in err
+    assert "CI is green" not in err
+    assert re.search(r"warning: release failure: \S+/runs/2: .*trusted publishers", err)
+
+
+@pytest.mark.parametrize("log", [NO_ARTIFACT, ""], ids=["artifact-missing", "no-log"])
+def test_bootstrap_fails_a_publish_that_failed_for_another_reason(
+    dev: ModuleType, fresh_copy: tuple[Path, FakeHost], log: str
+) -> None:
+    """Only PyPI refusing an unknown publisher is a warning; any other publish failure fails."""
+    root, host = fresh_copy
+    workflows(root, core=CORE_YML, release=RELEASE_YML)
+    views = {1: [ci_run(1, "core")], 2: [release("failure", "failure")]}
+    host.ci = FakeCI(views, logs={2: log})
+    with pytest.raises(dev.DevError, match=r"not green .*release failure: .*/runs/2$"):
+        dev.main(["bootstrap"])
+
+
+@pytest.mark.parametrize(
+    ("conclusion", "publish", "build"),
+    [
+        ("failure", "skipped", "failure"),  # the build failed: nothing was published
+        ("failure", "failure", "failure"),
+        ("failure", "timed_out", "success"),
+        ("cancelled", "cancelled", "success"),
+        ("timed_out", "success", "timed_out"),
+    ],
+    ids=["build-failed", "build-and-publish-failed", "publish-timed-out", "cancelled", "timed-out"],
+)
+def test_bootstrap_fails_a_release_that_failed_before_publishing(
+    dev: ModuleType, fresh_copy: tuple[Path, FakeHost], conclusion: str, publish: str, build: str
+) -> None:
+    root, host = fresh_copy
+    workflows(root, core=CORE_YML, release=RELEASE_YML)
+    host.ci = FakeCI({1: [ci_run(1, "core")], 2: [release(conclusion, publish, build)]})
+    with pytest.raises(dev.DevError, match=rf"not green .*release {conclusion}: .*/runs/2$"):
+        dev.main(["bootstrap"])
+
+
+def denied_core(**kw: object) -> dict:
+    jobs = [
+        {"name": CACHE_JOB, "conclusion": "failure"},
+        {"name": CHECK_JOB, "conclusion": "success"},
+    ]
+    return ci_run(1, "core", "failure", jobs=jobs, **kw)
+
+
+def test_bootstrap_reruns_a_denied_image_cache_push_once(
+    dev: ModuleType, fresh_copy: tuple[Path, FakeHost]
+) -> None:
+    """The cache job alone failed, its log says denied: rerun it, and the new attempt decides."""
+    root, host = fresh_copy
+    workflows(root, core=CORE_YML, python=PYTHON_YML)
+    # Listed on discovery and when finished; then GitHub still shows attempt 1 after the rerun
+    # request, then attempt 2 running, then attempt 2 done.
+    queue = [denied_core(), denied_core(), denied_core(), denied_core()]
+    queue += [ci_run(1, "core", attempt=2, status="in_progress"), ci_run(1, "core", attempt=2)]
+    views = {1: queue, 2: [ci_run(2, "python")]}
+    host.ci = FakeCI(views, logs={1: DENIED})
+    assert dev.main(["bootstrap"]) == 0
+    assert host.ci.reruns == ["1"]
+    assert not host.ci.views[1][1:]  # every state was listed: bootstrap waited for attempt 2
+    assert ["gh", "run", "rerun", "1", "--failed"] in host.calls
+
+
+def test_bootstrap_rides_out_a_blip_reading_the_denied_log(
+    dev: ModuleType, fresh_copy: tuple[Path, FakeHost]
+) -> None:
+    root, host = fresh_copy
+    workflows(root, core=CORE_YML)
+    views = {1: [denied_core(), denied_core(), ci_run(1, "core", attempt=2)]}
+    host.ci = FakeCI(views, logs={1: DENIED})
+    host.ci.log_blips = dev.CI_GH_TRIES - 1
+    assert dev.main(["bootstrap"]) == 0
+    assert host.ci.reruns == ["1"]
+
+
+def test_bootstrap_rides_out_cut_off_json_from_gh(
+    dev: ModuleType, fresh_copy: tuple[Path, FakeHost]
+) -> None:
+    root, host = fresh_copy
+    workflows(root, core=CORE_YML)
+    host.ci = FakeCI({1: [ci_run(1, "core")]})
+    host.ci.garbled = dev.CI_GH_TRIES - 1
+    assert dev.main(["bootstrap"]) == 0
+
+
+def test_bootstrap_will_not_judge_ci_by_workflows_the_commit_does_not_have(
+    dev: ModuleType, fresh_copy: tuple[Path, FakeHost]
+) -> None:
+    """A resumed bootstrap reads the expected workflows from disk: they must be the pushed ones."""
+    root, host = fresh_copy
+    workflows(root, core=CORE_YML, python=PYTHON_YML)
+    host.ci = FakeCI({1: [ci_run(1, "core")], 2: [ci_run(2, "python")]})
+    assert dev.main(["bootstrap"]) == 0
+    (root / ".github" / "workflows" / "python.yml").write_text("name: python\non: [pull_request]\n")
+    with pytest.raises(dev.DevError, match=r"\.github/workflows has changes"):
+        dev.main(["bootstrap"])
+
+
+def test_bootstrap_says_when_it_cannot_read_a_failed_log(
+    dev: ModuleType, fresh_copy: tuple[Path, FakeHost], capsys: pytest.CaptureFixture[str]
+) -> None:
+    root, host = fresh_copy
+    workflows(root, core=CORE_YML)
+    host.ci = FakeCI({1: [denied_core()]}, logs={1: DENIED})
+    host.ci.log_blips = dev.CI_GH_TRIES
+    with pytest.raises(dev.DevError, match="core failure"):
+        dev.main(["bootstrap"])
+    assert host.ci.reruns == []
+    assert "could not read the failed log of run 1" in capsys.readouterr().err
+
+
+def test_bootstrap_fails_when_the_cache_rerun_fails_again(
+    dev: ModuleType, fresh_copy: tuple[Path, FakeHost]
+) -> None:
+    root, host = fresh_copy
+    workflows(root, core=CORE_YML)
+    views = {1: [denied_core(), denied_core(), denied_core(attempt=2)]}
+    host.ci = FakeCI(views, logs={1: DENIED})
+    with pytest.raises(dev.DevError, match="core failure"):
+        dev.main(["bootstrap"])
+    assert host.ci.reruns == ["1"]
+
+
+def test_bootstrap_resumed_never_reruns_a_second_time(
+    dev: ModuleType, fresh_copy: tuple[Path, FakeHost]
+) -> None:
+    """`make bootstrap` again after a failed rerun: attempt 2 is the result, not a new retry."""
+    root, host = fresh_copy
+    workflows(root, core=CORE_YML)
+    host.ci = FakeCI({1: [denied_core(attempt=2)]}, logs={1: DENIED})
+    with pytest.raises(dev.DevError, match="core failure"):
+        dev.main(["bootstrap"])
+    assert host.ci.reruns == []
+
+
+def test_bootstrap_reports_a_refused_rerun_as_the_red_run(
+    dev: ModuleType, fresh_copy: tuple[Path, FakeHost]
+) -> None:
+    root, host = fresh_copy
+    workflows(root, core=CORE_YML)
+    host.ci = FakeCI({1: [denied_core()]}, logs={1: DENIED}, refuse=True)
+    with pytest.raises(dev.DevError, match=r"not green .*core failure: .*/runs/1$"):
+        dev.main(["bootstrap"])
+    assert host.ci.reruns == ["1"]
+
+
+@pytest.mark.parametrize(
+    ("cache", "check", "log"),
+    [
+        ("failure", "failure", DENIED),  # a failed check beside the denial
+        ("failure", "timed_out", DENIED),
+        ("failure", "cancelled", DENIED),
+        ("timed_out", "success", DENIED),  # the cache job itself timed out
+        ("cancelled", "success", DENIED),
+        ("failure", "success", "error: failed to solve: process did not complete\n"),  # a build
+        ("failure", "success", "RUN chmod +x /x\nchmod: /x: permission denied\n"),
+        ("failure", "success", "pull access denied for base, repository does not exist\n"),
+        ("failure", "success", DENIED + "ERROR: failed to solve: exit code 1\n"),  # mixed
+        ("failure", "success", RC_DENIED + "##[error]Error: push failed with 1\n"),
+    ],
+    ids=[
+        "check-failed",
+        "check-timed-out",
+        "check-cancelled",
+        "cache-timed-out",
+        "cache-cancelled",
+        "build-failed",
+        "build-permission-denied",
+        "pull-access-denied",
+        "denied-and-build-failed",
+        "rc-denied-only",
+    ],
+)
+def test_bootstrap_never_reruns_anything_but_a_denied_cache_push(
+    dev: ModuleType, fresh_copy: tuple[Path, FakeHost], cache: str, check: str, log: str
+) -> None:
+    """A cache denial is retried only when every other job passed on its own; nothing else is."""
+    root, host = fresh_copy
+    workflows(root, core=CORE_YML)
+    jobs = [{"name": CACHE_JOB, "conclusion": cache}, {"name": CHECK_JOB, "conclusion": check}]
+    host.ci = FakeCI({1: [ci_run(1, "core", "failure", jobs=jobs)]}, logs={1: log})
+    with pytest.raises(dev.DevError, match="core failure"):
+        dev.main(["bootstrap"])
+    assert host.ci.reruns == []

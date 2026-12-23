@@ -271,7 +271,10 @@ LIFECYCLES = (
         owner="core",
         verbs=("bootstrap",),
         out_of_band=("renovate-app",),
-        verifies="one commit, pushed, settings applied, first CI run green",
+        verifies=(
+            "one commit, pushed, settings applied, every CI run on the first commit green"
+            " (a library's first release only warned until PyPI is set up)"
+        ),
     ),
     Lifecycle(
         id="core.add-stack",
