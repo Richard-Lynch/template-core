@@ -425,8 +425,14 @@ def yaml_items(value: str) -> list[str]:
 
 
 def yaml_scalar(value: str) -> str:
-    """A plain or quoted YAML scalar, without a trailing comment."""
-    if quoted := re.match(r"""^(['"])(.*)\1""", value):
+    """A plain or simply quoted YAML scalar, without a trailing comment.
+
+    A quoted one with an escape or a quote inside it is refused rather than misread.
+    """
+    if value[:1] in {"'", '"'}:
+        if not (quoted := re.fullmatch(r"""(['"])([^'"\\]*)\1\s*(#.*)?""", value)):
+            msg = f"bootstrap can't read `{value}` (a quoted name with a quote or escape in it)"
+            raise DevError(msg)
         return quoted.group(2)
     return re.sub(r"\s+#.*$", "", value).strip()
 
@@ -498,33 +504,50 @@ def push_trigger(text: str) -> tuple[str, bool, dict[str, list[str]]]:
     """A workflow file's `name:`, whether its `on:` has `push`, and that trigger's filters.
 
     The name is empty when the file has none; the filters are keyed as in YAML (`branches`, ...).
-    Keys may be quoted (`"on":`) and events listed (`- push`); a flow mapping, a multi-line flow
-    list or any other line under `push:` it does not read is refused rather than misread.
+    Keys may be quoted (`"on":`) and events listed (`- push`). A top-level or event line it does
+    not read, a flow mapping, a multi-line flow list or any other line under `push:` it does not
+    read is refused rather than misread.
     """
-    name, block, trigger, key, indent = "", "", "", "", -1
-    pushes, push = False, dict[str, list[str]]()
+    name, block, on_value, on_lines = "", "", "", list[str]()
     for line in text.splitlines():
-        if not line.strip() or line.lstrip().startswith("#"):
+        if not line.strip() or line.lstrip().startswith("#") or line.rstrip() in {"---", "..."}:
             continue
-        if top := re.match(r"""^(["']?)([\w-]+)\1:\s*(.*?)\s*$""", line):
-            block, trigger, key, value = top.group(2), "", "", top.group(3)
-            name = yaml_scalar(value) if block == "name" and value else name
-            pushes |= block == "on" and "push" in yaml_items(value)  # `on: [push, ...]`
+        if line[0].isspace():
+            on_lines += [line] if block == "on" else []
             continue
-        if block != "on":
-            continue
-        depth = len(line) - len(line.lstrip())
-        indent = depth if indent < 0 else indent
-        if depth == indent and (event := re.match(r"""\s*(["']?)([\w-]+)\1:(.*)$""", line)):
-            trigger, key = event.group(2), ""
-            if trigger == "push":  # `push: {branches: [x]}` is refused, not read as no filter
-                pushes = True
-                yaml_items(event.group(3))
-        elif depth == indent and (listed := re.match(r"\s*-\s*(.+)$", line)):
-            pushes |= "push" in yaml_items(listed.group(1))  # `on:` then `- push`
+        if not (top := re.match(r"""^(["']?)([\w-]+)\1\s*:\s*(.*?)\s*$""", line)):
+            msg = f"bootstrap can't read `{line.strip()}` at the top level"
+            raise DevError(msg)
+        block, value = top.group(2), top.group(3)
+        name = yaml_scalar(value) if block == "name" and value else name
+        on_value = value if block == "on" else on_value
+    return name, *on_trigger(on_value, on_lines)
+
+
+def on_trigger(value: str, lines: list[str]) -> tuple[bool, dict[str, list[str]]]:
+    """Whether an `on:` (its inline value, then its lines) has `push`, and that push's filters."""
+    pushes, trigger, key = "push" in yaml_items(value), "", ""
+    push = dict[str, list[str]]()
+    indent = len(lines[0]) - len(lines[0].lstrip()) if lines else 0
+    for line in lines:
+        if len(line) - len(line.lstrip()) == indent:
+            trigger, key = on_event(line), ""
+            pushes |= trigger == "push"
         elif trigger == "push":
             key = push_filter_line(line, key, push)
-    return name, pushes, push
+    return pushes, push
+
+
+def on_event(line: str) -> str:
+    """The event an `on:` line names: `push:` (`push :` too) or a listed `- push`."""
+    if event := re.match(r"""\s*(["']?)([\w-]+)\1\s*:(.*)$""", line):
+        if event.group(2) == "push":  # `push: {branches: [x]}` is refused, not read as no filter
+            yaml_items(event.group(3))
+        return event.group(2)
+    if listed := re.match(r"\s*-\s*(.+)$", line):
+        return "push" if "push" in yaml_items(listed.group(1)) else "listed"
+    msg = f"bootstrap can't read `{line.strip()}` in `on:`"
+    raise DevError(msg)
 
 
 def push_filter_line(line: str, key: str, push: dict[str, list[str]]) -> str:
@@ -533,7 +556,7 @@ def push_filter_line(line: str, key: str, push: dict[str, list[str]]) -> str:
     A key (`branches: [main]`) or an item of the key before it (`- main`); any other line, such as
     `branches:` then `[main]` below it, is refused rather than dropped.
     """
-    if field := re.match(r"\s*([\w-]+):\s*(.*)$", line):
+    if field := re.match(r"\s*([\w-]+)\s*:\s*(.*)$", line):
         push[field.group(1)] = yaml_items(field.group(2))
         return field.group(1)
     if key and (item := re.match(r"\s*-\s*(.+)$", line)):
@@ -700,6 +723,17 @@ def rerun(run_id: str, url: str) -> bool:
     return True
 
 
+def pushed_files(sha: str) -> list[str]:
+    """The files a push of ``sha`` changed, as its path filters see them.
+
+    Every file on the first commit (--root); on a later commit (bootstrap resumed after one) those
+    it changed against its first parent, a merge included.
+    """
+    argv = ["diff-tree", "--root", "--diff-merges=first-parent", "--no-commit-id", "--name-only"]
+    changed = capture("git", *argv, "-r", "-z", sha)
+    return [f for f in changed.split("\0") if f]
+
+
 def wait_for_ci(sha: str) -> None:
     """Wait for every workflow run on the bootstrap commit; fail naming each one that is not green.
 
@@ -712,22 +746,7 @@ def wait_for_ci(sha: str) -> None:
     if capture("git", "status", "--porcelain", "--", ".github/workflows"):
         msg = "bootstrap can't judge CI: .github/workflows has changes the pushed commit does not"
         raise DevError(msg)
-    # The files the push changed: every file on the first commit (--root), and on a later commit
-    # (bootstrap resumed after one) the files it changed against its first parent.
-    changed = capture(
-        "git",
-        "diff-tree",
-        "--root",
-        "-m",
-        "--first-parent",
-        "--no-commit-id",
-        "--name-only",
-        "-r",
-        "-z",
-        sha,
-    )
-    files = [f for f in changed.split("\0") if f]
-    states = finished(sha, ci_runs(sha, push_workflows(files)))
+    states = finished(sha, ci_runs(sha, push_workflows(pushed_files(sha))))
     retried = {
         i: s.get("attempt", 1)
         for i, s in states.items()

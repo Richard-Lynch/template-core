@@ -711,6 +711,8 @@ def test_push_workflows_are_those_a_push_to_main_starts(
         quotedblock="name: quotedblock\n'on':\n  \"push\":\n    branches: [main]\n",
         listed="name: listed\non:\n  - pull_request\n  - push\n",
         dispatch="name: dispatch\non:\n  workflow_dispatch: {}\n  push:\n    branches: [main]\n",
+        quotecomment="name: 'qc' # it's\non:\n  push:\n",
+        spaced="name: spaced\non :\n  push :\n    branches : [main]\n",
         prmap=on.format(
             "prmap", "  pull_request: {branches: [main]}\n  push:\n    branches: [main]\n"
         ),
@@ -725,9 +727,35 @@ def test_push_workflows_are_those_a_push_to_main_starts(
     )
     want = {"core", "python", "short", ".github/workflows/nameless.yml", "glob", "later"}
     want |= {"regained", "quoted", "quotedblock"}
-    want |= {"lint, test", "issue#3 fix", "listed", "dispatch", "prmap", "runname"}
+    want |= {"lint, test", "issue#3 fix", "listed", "dispatch", "prmap", "spaced", "qc", "runname"}
     want |= {"src", "rootmd", "anydepth", "notdocs"}
     assert dev.push_workflows(["README.md", "src/app/main.py"]) == Counter(want)
+
+
+def test_pushed_files_are_those_the_commit_changed_against_its_first_parent(
+    dev: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first commit pushes every file; a later one or a merge only what it changed."""
+    monkeypatch.setattr(dev, "ROOT", tmp_path)
+
+    def commit(*files: str) -> str:
+        for f in files:
+            (tmp_path / f).write_text(f)
+        git(tmp_path, "add", "-A")
+        git(tmp_path, "commit", "--quiet", "-m", "x")
+        return git(tmp_path, "rev-parse", "HEAD").strip()
+
+    git(tmp_path, "init", "--quiet", "-b", "main")
+    root = commit("a.md", "b.py")
+    later = commit("c.py")
+    git(tmp_path, "checkout", "--quiet", "-b", "side", root)
+    commit("side.py")
+    git(tmp_path, "checkout", "--quiet", "main")
+    git(tmp_path, "merge", "--quiet", "--no-ff", "-m", "m", "side")
+    merge = git(tmp_path, "rev-parse", "HEAD").strip()
+    assert dev.pushed_files(root) == ["a.md", "b.py"]
+    assert dev.pushed_files(later) == ["c.py"]
+    assert dev.pushed_files(merge) == ["side.py"]
 
 
 def test_push_workflows_counts_workflows_that_share_a_name(
@@ -790,6 +818,9 @@ def test_bootstrap_is_not_green_when_any_run_fails(
         "name: flow\non:\n  push:\n    branches: ['it''s']\n",
         "name: flow\non:\n  push:\n    branches: [!main]\n",
         "name: flow\non:\n  push:\n    branches: main, dev\n",
+        "name: flow\non:\n  ? push\n",
+        "name: flow\n? on\n: push\n",
+        'name: "say \\"hi\\""\non:\n  push:\n',
     ],
     ids=[
         "on-mapping",
@@ -811,6 +842,9 @@ def test_bootstrap_is_not_green_when_any_run_fails(
         "quote-escape",
         "tag",
         "plain-comma",
+        "complex-event-key",
+        "complex-top-key",
+        "name-escape",
     ],
 )
 def test_push_workflows_refuses_a_trigger_it_cannot_read(
