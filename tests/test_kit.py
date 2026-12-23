@@ -7,6 +7,7 @@ import pytest
 from tests.kit import answers as copier_kit
 from tests.kit import docs, files, gate
 from tests.kit.render import commit
+from tests.kit.timing import Steps
 
 
 @pytest.fixture
@@ -52,6 +53,19 @@ def test_changed_only(tree: Path) -> None:
     files.assert_changed_only(tree, ["b.txt", "new/*"])
     with pytest.raises(AssertionError, match=r"new/x\.py"):
         files.assert_changed_only(tree, ["b.txt"])
+
+
+def test_steps_report_what_was_timed_once() -> None:
+    steps = Steps()
+    with steps.step("make check"):
+        pass
+    with pytest.raises(KeyError), steps.step("make smoke"):
+        raise KeyError
+    first = steps.report("test_app")
+    assert first.startswith("test_app: 0s in 2 steps\n")
+    assert "make check" in first
+    assert "make smoke" in first  # a step that failed is timed too
+    assert steps.report("test_web") == "test_web: 0s in 0 steps"
 
 
 def test_warning_free() -> None:

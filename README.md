@@ -171,6 +171,8 @@ plugin in [cc-marketplace](https://github.com/Richard-Lynch/cc-marketplace).
    runs its full gate as CI does (failing on any warning line); then the app's smoke test, MCP
    bridge, `make` bridge, the rebuild guard and a worktree, and the library's matrix, build,
    versioned docs and API-break check. Each is removed by `make clean`, which must leave nothing.
+   It runs one test at a time; CI runs the same tests as parallel jobs (D154). Every test ends with
+   a line per step and its seconds, and the run with each test's setup, call and teardown.
 4. `make dogfood` after changing a file this repo shares (`tools/dogfood.py` names them) or the
    module template (the `hello` example is generated from it), or a layer's axes or questions (the
    tests read the chosen combinations from `tests/kit/combos.json`).

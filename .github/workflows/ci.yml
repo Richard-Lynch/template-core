@@ -23,12 +23,29 @@ jobs:
     with:
       fetch-depth: 0 # copier renders this repo from its own git history
 
-  e2e:
+  e2e-part:
     # `make e2e` in this repo's devcontainer, which reaches the runner's docker daemon
-    # (docker-outside-of-docker) to build and gate the rendered projects' own devcontainers.
-    name: make e2e (devcontainer)
+    # (docker-outside-of-docker) to build and gate the rendered projects' own devcontainers. Split
+    # into parts of about the same length, each on its own runner, so nothing is shared between them
+    # (D154). tests/test_repo.py fails unless every end-to-end test is in exactly one part.
+    name: e2e ${{ matrix.part }}
+    strategy:
+      fail-fast: false # a failure in one part never hides another's result
+      matrix:
+        include:
+          - part: app
+            tests: tests/test_e2e.py::test_app
+          - part: web and db
+            tests: >-
+              tests/test_e2e.py::test_web
+              tests/test_e2e.py::test_db_alone
+          - part: library, hooks and rebuild
+            tests: >-
+              tests/test_e2e.py::test_library
+              tests/test_e2e.py::test_host_commits_and_worktrees_run_their_own_checkouts_hooks
+              tests/test_e2e.py::test_a_changed_config_rebuilds_the_dev_container
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 20
     permissions:
       contents: read
       packages: read
@@ -39,28 +56,21 @@ jobs:
           fetch-depth: 0 # copier renders this repo from its own git history
       - uses: Richard-Lynch/workflows-python/.github/actions/devcontainer-run@v4.0.0
         with:
-          run: make e2e
+          run: make e2e ARGS="${{ matrix.tests }}"
           env: GH_TOKEN=${{ github.token }}
 
-  # DIAGNOSTIC, temporary: the same six tests, three at a time on one runner.
-  e2e-experiment:
-    name: experiment (three at a time)
+  e2e:
+    # The required check: green only when every part passed. It must always run: GitHub counts a
+    # skipped required check as passed, so a failed, cancelled or skipped part has to fail here.
+    name: make e2e (devcontainer)
+    needs: e2e-part
+    if: always()
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      packages: read
+    timeout-minutes: 5
+    permissions: {}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0 # copier renders this repo from its own git history
-      - run: |
-          nproc; free -m; df -h /
-          nohup sh -c 'while sleep 10; do echo "$(date +%T) load $(cut -d" " -f1 /proc/loadavg) used $(free -m | awk "/Mem/{print \$3}")MB disk $(df -m / | awk "NR==2{print \$3}")MB"; done' > /tmp/stats 2>&1 &
-      - uses: Richard-Lynch/workflows-python/.github/actions/devcontainer-run@v4.0.0
-        with:
-          run: make e2e ARGS="-n 3"
-          env: GH_TOKEN=${{ github.token }}
-      - if: always()
-        run: cat /tmp/stats
+      - env:
+          RESULT: ${{ needs.e2e-part.result }}
+        run: |
+          echo "the end-to-end parts together: $RESULT"
+          [ "$RESULT" = success ]

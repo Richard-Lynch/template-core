@@ -6,37 +6,16 @@ import os
 import re
 import subprocess
 import tempfile
-import time
 from pathlib import Path
 
 import pytest
 
 from tests.kit.gate import assert_warning_free
+from tests.kit.timing import STEPS
 
 DEVCONTAINER_CLI = ["npx", "--yes", "@devcontainers/cli@0.91.0"]
 CI_ENV = ["--remote-env", "CI=true", "--remote-env", "UV_LOCKED=1"]
 CHECKOUT_LABEL = "template-core.checkout"
-
-
-TRACE: list[str] = []
-
-
-def traced(proc: subprocess.Popen[str], what: str) -> str:
-    """DIAGNOSTIC: the output, with the quiet gaps of at least a second recorded."""
-    assert proc.stdout is not None
-    begin = last = time.monotonic()
-    lines, previous, at = [], "(start)", len(TRACE)
-    for line in proc.stdout:
-        now = time.monotonic()
-        if now - last >= 1:
-            TRACE.append(f"    {now - last:6.1f}s after: {previous.strip()[:110]!r}")
-        lines.append(line)
-        previous, last = line, now
-    now = time.monotonic()
-    if now - last >= 1:
-        TRACE.append(f"    {now - last:6.1f}s after: {previous.strip()[:110]!r}")
-    TRACE.insert(at, f"STEP {now - begin:6.1f}s {what[:150]}")
-    return "".join(lines)
 
 
 def project_name(folder: Path) -> str:
@@ -106,16 +85,20 @@ def host_env() -> dict[str, str]:
 def host(workspace: Path, *argv: str, ok: bool = True, env: dict[str, str] | None = None) -> str:
     """Run a command as on the host (plus ``env``); it must succeed (or, with ``ok=False``, fail).
     stdin stays open (see Devcontainer.cli)."""
-    with subprocess.Popen(
-        argv,
-        cwd=workspace,
-        env=host_env() | (env or {}),
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-    ) as proc:
-        output = traced(proc, f"host {workspace.name}: {' '.join(argv)}")
+    with (
+        STEPS.step(f"{workspace.name}, host: {' '.join(argv)}"),
+        subprocess.Popen(
+            argv,
+            cwd=workspace,
+            env=host_env() | (env or {}),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        ) as proc,
+    ):
+        assert proc.stdout is not None
+        output = proc.stdout.read()
         returncode = proc.wait()
     assert (returncode == 0) is ok, f"{argv} exited {returncode}:\n{output[-8000:]}"
     return output
@@ -129,19 +112,23 @@ class Devcontainer:
 
     def up(self, *extra: str) -> str:
         """`devcontainer up`; the container id. The build and postCreate must be warning-free."""
-        out = self.cli("up", "--workspace-folder", str(self.workspace), *extra)
+        with STEPS.step(f"{self.workspace.name}: devcontainer up"):
+            out = self.cli("up", "--workspace-folder", str(self.workspace), *extra)
         assert_warning_free(out)
         outcome = next(line for line in reversed(out.splitlines()) if line.startswith("{"))
         return str(json.loads(outcome)["containerId"])
 
     def exec(self, *command: str) -> str:
-        return self.cli("exec", "--workspace-folder", str(self.workspace), *CI_ENV, *command)
+        argv = ("exec", "--workspace-folder", str(self.workspace), *CI_ENV, *command)
+        with STEPS.step(f"{self.workspace.name}: {' '.join(command)}"):
+            return self.cli(*argv)
 
     def stdout(self, *command: str) -> str:
         """A command's stdout alone, as a pipe gets it: its logs (stderr) stay out (#90). Merged,
         they arrive in no fixed order, since the CLI forwards the two streams separately."""
         argv = ("exec", "--workspace-folder", str(self.workspace), *CI_ENV, *command)
-        return self.cli(*argv, merged=False)
+        with STEPS.step(f"{self.workspace.name}: {' '.join(command)}"):
+            return self.cli(*argv, merged=False)
 
     def label(self, name: str) -> str:
         """A label of the running dev container."""
@@ -174,7 +161,8 @@ class Devcontainer:
                 text=True,
             ) as proc,
         ):
-            output = traced(proc, f"cli: {' '.join(args)}")
+            assert proc.stdout is not None
+            output = proc.stdout.read()
             returncode = proc.wait()
             stderr.seek(0)
             logs = stderr.read()
