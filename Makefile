@@ -40,7 +40,7 @@ setup: ## install dependencies and the git hooks (the devcontainer's postCreateC
 # CI's gate job runs this same `make check` (its name is a required check), so CI=true, which
 # workflows-python's devcontainer-run always sets in the container, picks every combination there.
 # The host's CI is never passed into the devcontainer, so a local run can't pick them by accident.
-check: lint fragments types $(if $(filter true,$(CI)),test-full,test) ## the gate: lint, the changelog fragments, types, `make test` (CI: `make test-full`); no docker
+check: lint fragments types test ## the gate: lint, the changelog fragments, types, `make test` (CI: `make test-full`); no docker
 
 fix: ## format + autofix this repo's Python
 	uv run ruff format
@@ -52,6 +52,8 @@ lint: ## prek hooks over every file, gitleaks over every commit, the Jinja sourc
 	uv run python tools/lint_jinja.py
 	uv run ast-grep test --skip-snapshot-tests
 
+# TEMPORARY: proves in a real CI job that a gate without CI=true fails. Reverted in the next commit.
+test: export CI :=
 types: ## pyrefly
 	uv run pyrefly check
 
