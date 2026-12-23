@@ -3,10 +3,9 @@
 Usage: `make test-plan [BASE=origin/main] [ARGS=--json]`, on the host or in the devcontainer. The
 script itself also takes the changed paths instead of a base (both names of a renamed file).
 
-Lint, types and the rest of the fast tests always run. This selects only the slow, wide parts: which
-combinations of the fixed PR set, and which end-to-end tests. When it is unclear what a file
-affects, the answer is everything: all the combinations of tests/kit/tiers.py and all the end-to-end
-tests.
+Lint, types, the fast tests and every combination of the fixed PR set run on every PR. This selects
+the end-to-end tests by what the change can affect. When that is unclear, the answer is everything:
+all the combinations of tests/kit/tiers.py and all the end-to-end tests.
 
 What a file under template/ affects is derived, not listed: copier.yml's `_exclude` says which
 stacks a path needs, and tests/test_e2e.py says which stacks each end-to-end test renders. RULES
@@ -32,10 +31,11 @@ from typing import Literal
 ROOT = Path(__file__).resolve().parents[1]
 E2E = "tests/test_e2e.py"
 
-# The fixed PR set (D152): each combination's answers on top of the defaults. A combination joins it
-# with a reason, such as a bug only the full run found. ALL_ON is the `all` tier of
-# tests/kit/tiers.py, which works out its answers: every layer, every option on.
+# The fixed PR set (D152), the same on every PR: each combination's answers on top of the defaults.
+# A combination joins it with a reason, such as a bug only the full run found. ALL_ON is the `all`
+# tier of tests/kit/tiers.py, which works out its answers: every layer, every option on.
 ALL_ON = "all"
+OUTSIDE = "every one outside the PR set"
 PR_SET: dict[str, dict[str, object]] = {
     "default": {},
     ALL_ON: {},
@@ -45,12 +45,12 @@ PR_SET: dict[str, dict[str, object]] = {
     "core": {"stacks": []},
 }
 
-type Runs = Literal["everything", "template", "combinations", "nothing"]
+type Runs = Literal["everything", "template", "no e2e"]
 
 
 @dataclass(frozen=True)
 class Rule:
-    """What a change to the paths matching ``pattern`` (a glob, or a directory ending in /) runs."""
+    """What a change to paths matching ``pattern`` (a glob, or a directory ending in /) adds."""
 
     pattern: str
     runs: Runs
@@ -66,7 +66,7 @@ SELECTION = "decides which tests run"
 ENVIRONMENT = "the environment or entrypoint every test runs in"
 CODE = "this repo's own code and tests: end-to-end tests never use it"
 CONFIG = "this repo's own config: lint and the fast tests cover it"
-DOCS = "this repo's docs: never rendered"
+DOCS = "this repo's docs: end-to-end tests never read them"
 
 # The first match wins; a path nothing matches runs everything.
 RULES = (
@@ -91,30 +91,30 @@ RULES = (
     Rule("pyproject.toml", "everything", ENVIRONMENT),
     Rule("tools/dev.py", "everything", ENVIRONMENT),
     Rule("uv.lock", "everything", ENVIRONMENT),
-    Rule("tests/test_*.py", "combinations", CODE),
-    Rule("tools/", "combinations", CODE),
-    Rule("fleet.toml", "combinations", CODE),
-    Rule("lifecycles.toml", "combinations", CODE),
-    Rule(".editorconfig", "nothing", CONFIG),
-    Rule(".githooks/", "nothing", CONFIG),
-    Rule(".github/", "nothing", CONFIG),
-    Rule(".gitignore", "nothing", CONFIG),
-    Rule(".hadolint.yaml", "nothing", CONFIG),
-    Rule(".pre-commit-config.yaml", "nothing", CONFIG),
-    Rule(".prekignore", "nothing", CONFIG),
-    Rule("_typos.toml", "nothing", CONFIG),
-    Rule("renovate.json5", "nothing", CONFIG),
-    Rule("sgconfig.yml", "nothing", CONFIG),
-    Rule("typos.base.toml", "nothing", CONFIG),
-    Rule("zizmor.yml", "nothing", CONFIG),
-    Rule(".claude/", "nothing", DOCS),
-    Rule("AGENTS.md", "nothing", DOCS),
-    Rule("CHANGELOG.md", "nothing", DOCS),
-    Rule("CLAUDE.md", "nothing", DOCS),
-    Rule("DECISIONS.md", "nothing", DOCS),
-    Rule("README.md", "nothing", DOCS),
-    Rule("changelog.d/", "nothing", DOCS),
-    Rule("docs/", "nothing", DOCS),
+    Rule("tests/test_*.py", "no e2e", CODE),
+    Rule("tools/", "no e2e", CODE),
+    Rule("fleet.toml", "no e2e", CODE),
+    Rule("lifecycles.toml", "no e2e", CODE),
+    Rule(".editorconfig", "no e2e", CONFIG),
+    Rule(".githooks/", "no e2e", CONFIG),
+    Rule(".github/", "no e2e", CONFIG),
+    Rule(".gitignore", "no e2e", CONFIG),
+    Rule(".hadolint.yaml", "no e2e", CONFIG),
+    Rule(".pre-commit-config.yaml", "no e2e", CONFIG),
+    Rule(".prekignore", "no e2e", CONFIG),
+    Rule("_typos.toml", "no e2e", CONFIG),
+    Rule("renovate.json5", "no e2e", CONFIG),
+    Rule("sgconfig.yml", "no e2e", CONFIG),
+    Rule("typos.base.toml", "no e2e", CONFIG),
+    Rule("zizmor.yml", "no e2e", CONFIG),
+    Rule(".claude/", "no e2e", DOCS),
+    Rule("AGENTS.md", "no e2e", DOCS),
+    Rule("CHANGELOG.md", "no e2e", DOCS),
+    Rule("CLAUDE.md", "no e2e", DOCS),
+    Rule("DECISIONS.md", "no e2e", DOCS),
+    Rule("README.md", "no e2e", DOCS),
+    Rule("changelog.d/", "no e2e", DOCS),
+    Rule("docs/", "no e2e", DOCS),
 )
 
 # copier.yml's `_exclude` lines, such as "{% if 'web' not in stacks %}/web{% endif %}". Each stack
@@ -131,20 +131,19 @@ class Plan:
     """What to run, what that leaves out, and why."""
 
     everything: bool = False
-    combinations: list[str] = field(default_factory=list)
     e2e: list[str] = field(default_factory=list)
-    skipped_combinations: list[str] = field(default_factory=list)
     skipped_e2e: list[str] = field(default_factory=list)
     reasons: list[tuple[str, str]] = field(default_factory=list)  # (changed path or "", why)
 
     def json(self) -> str:
         """One line, so it fits a GitHub Actions output."""
+        outside = "none" if self.everything else OUTSIDE
         return json.dumps(
             {
                 "everything": self.everything,
-                "combinations": self.combinations,
+                "combinations": list(PR_SET),
                 "e2e": self.e2e,
-                "skipped": {"combinations": self.skipped_combinations, "e2e": self.skipped_e2e},
+                "skipped": {"combinations": outside, "e2e": self.skipped_e2e},
                 "reasons": [{"path": path, "why": why} for path, why in self.reasons],
             }
         )
@@ -159,10 +158,9 @@ class Plan:
             ]
         else:
             lines = [
-                f"Run combinations: {names(self.combinations)}",
+                f"Run combinations: {names(list(PR_SET))} (the PR set, on every PR)",
                 f"Run end-to-end tests: {names(self.e2e)}",
-                f"Skipped combinations: {names(self.skipped_combinations)}",
-                "Skipped as well: every combination outside the PR set",
+                f"Skipped combinations: {OUTSIDE}",
                 f"Skipped end-to-end tests: {names(self.skipped_e2e)}",
             ]
         lines += ["Lint, types and the other fast tests always run.", "Why:"]
@@ -174,11 +172,6 @@ class Plan:
         return "\n".join(lines)
 
 
-def layers() -> set[str]:
-    """Every layer: a directory of template/ with a layer.toml."""
-    return {path.parent.name for path in (ROOT / "template").glob("*/layer.toml")}
-
-
 def default_stacks() -> set[str]:
     """The `stacks` question's default (template/copier.core.yml)."""
     text = (ROOT / "template" / "copier.core.yml").read_text()
@@ -187,17 +180,6 @@ def default_stacks() -> set[str]:
         msg = "template/copier.core.yml: no default for `stacks`"
         raise ValueError(msg)
     return set(re.findall(r"\w+", found.group(1)))
-
-
-def combination_stacks() -> dict[str, set[str]]:
-    """The stacks each combination of the PR set renders."""
-    default = default_stacks()
-    found = {}
-    for name, answers in PR_SET.items():
-        stacks = answers.get("stacks", default)
-        assert isinstance(stacks, list | set)
-        found[name] = layers() if name == ALL_ON else set(stacks)
-    return found
 
 
 def e2e_stacks() -> dict[str, list[set[str]]]:
@@ -264,7 +246,7 @@ def everything(reasons: list[tuple[str, str]]) -> Plan:
         tests = list(e2e_stacks())
     except Exception:  # ruff: ignore[blind-except] whatever is wrong with it, the whole file runs
         tests = [E2E]
-    return Plan(everything=True, combinations=list(PR_SET), e2e=tests, reasons=reasons)
+    return Plan(everything=True, e2e=tests, reasons=reasons)
 
 
 def select(paths: Iterable[str]) -> Plan:
@@ -272,7 +254,7 @@ def select(paths: Iterable[str]) -> Plan:
     changed = sorted(set(paths))
     if not changed:
         return everything([("", "no changed files found, so what changed is unknown")])
-    combinations, tests, gated = combination_stacks(), e2e_stacks(), gates()
+    tests, gated = e2e_stacks(), gates()
     chosen: set[str] = set()
     reasons: list[tuple[str, str]] = []
     wide: list[tuple[str, str]] = []  # the reasons to run everything
@@ -284,24 +266,20 @@ def select(paths: Iterable[str]) -> Plan:
             wide.append((path, rule.why))
         elif rule.runs == "template":
             needed = needs(path, gated)
-            hit = {name for name, stacks in combinations.items() if needed <= stacks}
-            hit_e2e = {name for name, made in tests.items() if any(needed <= s for s in made)}
+            hit = {name for name, made in tests.items() if any(needed <= s for s in made)}
             label = " + ".join(sorted(needed))
             why = f"rendered only in repos with {label}" if needed else "rendered in every repo"
-            if hit and hit_e2e:
-                chosen |= hit | hit_e2e
+            if hit:
+                chosen |= hit
                 reasons.append((path, why))
             else:
-                wide.append((path, f"no combination or no end-to-end test covers {label}"))
+                wide.append((path, f"no end-to-end test covers {label}"))
         else:
-            chosen |= set(combinations) if rule.runs == "combinations" else set()
             reasons.append((path, rule.why))
     if wide:
         return everything(wide)
     return Plan(
-        combinations=[name for name in combinations if name in chosen],
         e2e=[name for name in tests if name in chosen],
-        skipped_combinations=[name for name in combinations if name not in chosen],
         skipped_e2e=[name for name in tests if name not in chosen],
         reasons=reasons,
     )

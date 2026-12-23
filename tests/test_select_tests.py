@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 from tests import test_e2e
 from tests.kit.render import TEMPLATE, commit, git, render
@@ -16,9 +17,18 @@ from tests.kit.tiers import TIERS
 from tools import select_tests
 from tools.select_tests import ALL_ON, E2E, PR_SET, RULES, classify, select
 
-LAYERS = sorted(select_tests.layers())
-COMBINATIONS = select_tests.combination_stacks()
-E2E_TESTS = select_tests.e2e_stacks()
+LAYERS = sorted(path.parent.name for path in (TEMPLATE / "template").glob("*/layer.toml"))
+SIX = ["default", "all", "library", "db", "web", "core"]
+# The stacks each end-to-end test depends on, written by hand on purpose: the script reads them from
+# tests/test_e2e.py, and only a second source can show it reading them wrong. Add new tests here.
+EXPECTED = {
+    "test_app": {"python", "db"},
+    "test_web": {"python", "web"},
+    "test_a_changed_config_rebuilds_the_dev_container": {"python", "db"},
+    "test_host_commits_and_worktrees_run_their_own_checkouts_hooks": {"python", "db"},
+    "test_library": {"python"},
+    "test_db_alone": {"db"},
+}
 PACKAGE = "{{ package_name }}"
 
 
@@ -32,6 +42,24 @@ def run(capsys: pytest.CaptureFixture[str], *argv: str) -> tuple[dict[str, objec
     select_tests.main([*argv, "--json"])
     printed = capsys.readouterr()
     return json.loads(printed.out), printed.err
+
+
+# Goes between a test's decorator and its name: one more test with the same project.
+NEW_TEST = """def test_new(workspace): ...
+
+
+@pytest.mark.parametrize("workspace", ["library"], indirect=True)
+"""
+
+
+def e2e(*needs: str) -> list[str]:
+    """The end-to-end tests expected to cover a file that needs these stacks."""
+    return [f"{E2E}::{name}" for name, stacks in EXPECTED.items() if set(needs) <= stacks]
+
+
+def check_dependencies() -> None:
+    """The script's reading of tests/test_e2e.py is EXPECTED: no test and no stack missing."""
+    assert select_tests.e2e_stacks() == {f"{E2E}::{n}": [s] for n, s in EXPECTED.items()}
 
 
 # --- what a change selects ---
@@ -64,63 +92,86 @@ def test_an_unclear_or_test_selection_path_runs_everything(path: str) -> None:
     """Also beside files that need nothing."""
     plan = select(["README.md", path])
     assert plan.everything
-    assert plan.combinations == list(PR_SET)
-    assert plan.e2e == list(E2E_TESTS)
+    assert plan.e2e == e2e()
     assert path in [changed for changed, _ in plan.reasons]
 
 
-def test_a_docs_only_change_runs_no_combination_and_no_e2e_test() -> None:
-    plan = select(["README.md", "DECISIONS.md", "docs/design/x.md", "changelog.d/x.fixed.md"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "README.md",
+        ".pre-commit-config.yaml",
+        "tools/fleet.py",
+        "tests/test_template.py",
+        "template/web/package.json",
+        "template/Makefile",
+        "copier.yml",
+    ],
+)
+def test_every_pr_runs_the_same_six_combinations(
+    capsys: pytest.CaptureFixture[str], path: str
+) -> None:
+    """The PR set is fixed (D152): what changed never narrows it, a docs-only PR included."""
+    answer, explained = run(capsys, path)
+    assert answer["combinations"] == SIX
+    assert answer["everything"] is (path == "copier.yml")
+    assert answer["everything"] or f"Run combinations: {', '.join(SIX)}" in explained
+
+
+@pytest.mark.parametrize(
+    "paths",
+    [
+        ["README.md", "DECISIONS.md", "docs/design/x.md", "changelog.d/x.fixed.md"],
+        ["tools/fleet.py", "tests/test_template.py", ".pre-commit-config.yaml"],
+    ],
+    ids=["docs", "code-and-config"],
+)
+def test_a_change_the_e2e_tests_never_use_runs_none(paths: list[str]) -> None:
+    plan = select(paths)
     assert not plan.everything
-    assert plan.combinations == plan.e2e == []
-    assert plan.skipped_combinations == list(PR_SET)
-    assert plan.skipped_e2e == list(E2E_TESTS)
+    assert plan.e2e == []
+    assert plan.skipped_e2e == e2e()
 
 
 @pytest.mark.parametrize("layer", LAYERS)
-def test_a_layers_file_runs_what_renders_that_layer(layer: str) -> None:
+def test_a_layers_file_runs_the_e2e_tests_with_that_layer(layer: str) -> None:
     plan = select([f"template/{layer}/some/file.txt"])
     assert not plan.everything
-    assert plan.combinations == [name for name, has in COMBINATIONS.items() if layer in has]
-    assert plan.e2e == [name for name, made in E2E_TESTS.items() if any(layer in s for s in made)]
+    assert plan.e2e == e2e(layer)
+    assert sorted(plan.e2e + plan.skipped_e2e) == sorted(e2e())
 
 
-def test_the_web_layer_leaves_the_other_layers_tests_out() -> None:
-    """The derivation, checked against names once: web's files in and outside template/web/."""
+def test_a_python_app_change_runs_the_web_test() -> None:
+    """test_web's project is a python app behind the web stack."""
+    plan = select(["template/python/src/{{ package_name }}/main.py.jinja"])
+    assert f"{E2E}::test_web" in plan.e2e
+    assert plan.skipped_e2e == [f"{E2E}::test_db_alone"]
+
+
+def test_the_web_layers_files_outside_its_directory_count_as_web() -> None:
     web = select(["template/web/package.json", "template/.github/workflows/web.yml.jinja"])
-    assert web.combinations == ["all", "web"]
     assert web.e2e == [f"{E2E}::test_web"]
-    assert f"{E2E}::test_db_alone" in web.skipped_e2e
 
 
 def test_a_file_that_needs_two_stacks_runs_only_what_has_both() -> None:
     plan = select(["template/python/src/{{ package_name }}/migrations/env.py.jinja"])
-    assert plan.combinations == ["all"]
-    assert f"{E2E}::test_app" in plan.e2e
-    assert not {f"{E2E}::test_web", f"{E2E}::test_db_alone"} & set(plan.e2e)
+    assert plan.e2e == e2e("python", "db")
+    assert f"{E2E}::test_library" in plan.skipped_e2e
 
 
-def test_a_core_file_runs_the_whole_pr_set() -> None:
+def test_a_core_file_runs_every_e2e_test() -> None:
     plan = select(["template/Makefile"])
     assert not plan.everything
-    assert plan.combinations == list(PR_SET)
-    assert plan.e2e == list(E2E_TESTS)
-
-
-def test_this_repos_code_runs_the_combinations_only() -> None:
-    plan = select(["tools/fleet.py", "tests/test_template.py"])
-    assert plan.combinations == list(PR_SET)
-    assert plan.e2e == []
+    assert plan.e2e == e2e()
 
 
 def test_changes_add_up() -> None:
     both = select(["template/web/package.json", "template/db/services.yaml", "README.md"])
-    assert both.combinations == ["all", "db", "web"]
+    assert set(both.e2e) == {*e2e("web"), *e2e("db")}
 
 
 def test_a_layer_no_e2e_test_renders_runs_everything(monkeypatch: pytest.MonkeyPatch) -> None:
-    without = {name: made for name, made in E2E_TESTS.items() if not name.endswith("test_web")}
-    monkeypatch.setattr(select_tests, "e2e_stacks", lambda: without)
+    monkeypatch.setattr(select_tests, "e2e_stacks", lambda: {f"{E2E}::test_app": [{"python"}]})
     assert select(["template/web/package.json"]).everything
 
 
@@ -176,6 +227,26 @@ def test_an_empty_or_failed_diff_runs_everything(
     assert "unknown" in explained or "could not be worked out" in explained
 
 
+@pytest.mark.parametrize("branches", ["--no-single-branch", "--single-branch"])
+def test_a_shallow_clone_runs_everything(
+    repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    branches: str,
+) -> None:
+    """Its history has no merge base with main, or no main at all."""
+    git(repo, "switch", "--quiet", "-c", "feature")
+    (repo / "docs" / "edited.md").write_text("mine\n")
+    commit(repo)
+    shallow = repo.parent / f"{repo.name}-shallow"
+    git(repo.parent, "clone", "--quiet", "--depth=1", branches, repo.as_uri(), str(shallow))
+    assert git(shallow, "rev-parse", "--is-shallow-repository").strip() == "true"
+    monkeypatch.setattr(select_tests, "ROOT", shallow)
+    answer, explained = run(capsys, "--base=origin/main")
+    assert answer["everything"] is True
+    assert "could not be worked out" in explained
+
+
 def test_no_paths_at_all_runs_everything(capsys: pytest.CaptureFixture[str]) -> None:
     assert run(capsys)[0]["everything"] is True
 
@@ -187,10 +258,10 @@ def test_the_output_says_what_is_skipped_and_why(capsys: pytest.CaptureFixture[s
     answer, explained = run(capsys, "template/web/package.json")
     skipped = answer["skipped"]
     assert isinstance(skipped, dict)
-    assert skipped["combinations"] == ["default", "library", "db", "core"]
-    for test in skipped["e2e"]:
-        assert test in explained
-    assert "every combination outside the PR set" in explained
+    assert skipped["combinations"] == "every one outside the PR set"
+    assert "Skipped combinations: every one outside the PR set" in explained
+    assert skipped["e2e"] == [test for test in e2e() if test not in e2e("web")]
+    assert f"Skipped end-to-end tests: {', '.join(skipped['e2e'])}" in explained
     assert answer["reasons"] == [
         {"path": "template/web/package.json", "why": "rendered only in repos with web"}
     ]
@@ -222,10 +293,10 @@ def test_every_rule_still_has_a_file() -> None:
 
 
 def test_every_e2e_test_is_known() -> None:
-    """The names read from the syntax tree are the module's tests, and no other file has any."""
+    """EXPECTED names every test of the module, and no other file has any."""
     names = {name for name, _ in inspect.getmembers(test_e2e, inspect.isfunction)}
     defined = {name for name in names if name.startswith("test_")}
-    assert {f"{E2E}::{name}" for name in defined} == set(E2E_TESTS)
+    assert defined == set(EXPECTED), "say in EXPECTED which stacks a new test depends on"
     assert not [n for n, _ in inspect.getmembers(test_e2e, inspect.isclass) if n[:4] == "Test"]
     marked = {
         str(path.relative_to(TEMPLATE))
@@ -233,6 +304,45 @@ def test_every_e2e_test_is_known() -> None:
         if re.search(r"\bmark\.e2e\b", path.read_text()) and path != Path(__file__)
     }
     assert marked == {E2E}
+
+
+def test_the_e2e_dependencies_are_the_expected_ones() -> None:
+    check_dependencies()
+
+
+def test_a_dependency_read_wrong_is_caught(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The fault of a reader that loses test_web's python: a python change would skip it."""
+    read = select_tests.e2e_stacks() | {f"{E2E}::test_web": [{"web"}]}
+    monkeypatch.setattr(select_tests, "e2e_stacks", lambda: read)
+    with pytest.raises(AssertionError):
+        check_dependencies()
+    with pytest.raises(AssertionError):
+        test_a_python_app_change_runs_the_web_test()
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ('{"stacks": ["python", "web"],', '{"stacks": ["web"],'),
+        ("def test_library(", "def test_renamed("),
+        ("def test_library(", f"{NEW_TEST}def test_library("),
+    ],
+    ids=["a-stack-dropped", "a-test-renamed", "a-new-test"],
+)
+def test_an_edit_to_the_e2e_file_without_an_expectation_is_caught(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, old: str, new: str
+) -> None:
+    """The same guard on the real file, edited."""
+    text = (TEMPLATE / E2E).read_text()
+    assert text.count(old) == 1
+    for path in ("template/copier.core.yml", E2E):
+        (tmp_path / path).parent.mkdir(exist_ok=True)
+        (tmp_path / path).write_text((TEMPLATE / path).read_text())
+    monkeypatch.setattr(select_tests, "ROOT", tmp_path)
+    check_dependencies()
+    (tmp_path / E2E).write_text(text.replace(old, new))
+    with pytest.raises(AssertionError):
+        check_dependencies()
 
 
 @pytest.mark.parametrize(
@@ -251,23 +361,22 @@ def test_an_e2e_file_it_cant_read_runs_everything(
     capsys: pytest.CaptureFixture[str],
     source: str,
 ) -> None:
-    e2e = tmp_path / "test_e2e.py"
-    e2e.write_text(source)
-    monkeypatch.setattr(select_tests, "E2E", str(e2e))
+    file = tmp_path / "test_e2e.py"
+    file.write_text(source)
+    monkeypatch.setattr(select_tests, "E2E", str(file))
     answer, _ = run(capsys, "README.md")
     assert answer["everything"] is True
-    assert answer["e2e"] == [str(e2e)]
+    assert answer["e2e"] == [str(file)]
 
 
 @pytest.mark.parametrize("layer", LAYERS)
 def test_every_layer_is_covered(layer: str) -> None:
-    """copier.yml drops the layer's directory with its stack, and a PR to it runs something."""
+    """copier.yml drops the layer's directory with its stack, and an end-to-end test has it."""
     files = [path for path in repo_files() if path.startswith(f"template/{layer}/")]
     gated = select_tests.gates()
     assert files
     assert all(layer in select_tests.needs(path, gated) for path in files)
-    assert any(layer in stacks for stacks in COMBINATIONS.values())
-    assert any(layer in stacks for made in E2E_TESTS.values() for stacks in made)
+    assert e2e(layer)
 
 
 def test_the_e2e_tests_use_only_code_whose_change_runs_everything() -> None:
@@ -297,23 +406,23 @@ def test_the_e2e_tests_use_only_code_whose_change_runs_everything() -> None:
 
 def test_everything_on_is_a_tier() -> None:
     assert ALL_ON in TIERS
-    assert COMBINATIONS[ALL_ON] == set(LAYERS)
+    assert ALL_ON in PR_SET
 
 
-@pytest.mark.parametrize("name", ["default", "db", "web", "core"])  # one per set of stacks
-def test_a_skipped_combination_never_has_the_changed_file(tmp_path: Path, name: str) -> None:
-    """The claim behind every skip, on real renders: a template file the script says a combination
-    doesn't have is not in it."""
-    out = render(tmp_path / "p", PR_SET[name])
+@pytest.mark.parametrize("kind", test_e2e.ANSWERS)
+def test_a_skipped_e2e_project_never_has_the_changed_file(tmp_path: Path, kind: str) -> None:
+    """The claim behind every skip, on real renders: a template file the script says an end-to-end
+    project doesn't have is not in it."""
+    out = render(tmp_path / "p", test_e2e.ANSWERS[kind])
+    stacks = set(yaml.safe_load((out / ".copier-answers.yml").read_text())["stacks"])
     gated = select_tests.gates()
-    skipped = [
+    absent = [
         path.removeprefix("template/").removesuffix(".jinja").replace(PACKAGE, "demo_proj")
         for path in repo_files()
-        if path.startswith("template/")
-        and not select_tests.needs(path, gated) <= COMBINATIONS[name]
+        if path.startswith("template/") and not select_tests.needs(path, gated) <= stacks
     ]
-    assert skipped
-    assert [path for path in skipped if (out / path).exists()] == []
+    assert absent
+    assert [path for path in absent if (out / path).exists()] == []
 
 
 def test_no_template_file_reads_another() -> None:
