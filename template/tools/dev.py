@@ -68,6 +68,7 @@ MCP_START_TIMEOUT_S = 25
 CI_APPEAR_TIMEOUT_S = 120
 CI_FINISH_TIMEOUT_S = 45 * 60
 CI_POLL_S = 10
+CI_RERUN_WAIT_S = 60  # ghcr may still be setting up the new package: let it settle
 CI_GH_TRIES = 3
 CI_LIST_LIMIT = 200
 CI_GREEN = {"success", "skipped", "neutral"}
@@ -436,7 +437,7 @@ def runs_on_main(push: dict[str, list[str]], files: Sequence[str]) -> bool:
         return not {"tags", "tags-ignore"} & set(push)
     if branches is not None:
         return matches_main(branches)
-    return not any(fnmatch.fnmatchcase("main", readable(b, "+")) for b in ignored or [])
+    return not any(fnmatch.fnmatchcase("main", readable(b)) for b in ignored or [])
 
 
 def matches_main(branches: list[str]) -> bool:
@@ -447,7 +448,7 @@ def matches_main(branches: list[str]) -> bool:
     hit = False
     for pattern in branches:
         negated = pattern.startswith("!")
-        if fnmatch.fnmatchcase("main", readable(pattern.removeprefix("!"), "+")):
+        if fnmatch.fnmatchcase("main", readable(pattern.removeprefix("!"))):
             hit = not negated
     return hit
 
@@ -462,25 +463,25 @@ def taken(path: str, patterns: list[str]) -> bool:
     return hit
 
 
-def readable(pattern: str, unread: str) -> str:
-    """``pattern``, unless it uses a filter character bootstrap does not read (`+`, `[...]`).
+def readable(pattern: str) -> str:
+    """``pattern``, unless it uses a filter character bootstrap does not read: `+`, `?`, `[...]`.
 
-    Misread, a pattern would drop a workflow the push starts, and bootstrap would not wait for it.
+    GitHub reads `+` and `?` as "one or more" and "zero or one" of the character before them, not as
+    the globs fnmatch knows. Misread, a pattern would drop a workflow the push starts.
     """
-    if any(c in pattern for c in unread):
-        msg = f"bootstrap can't read `{pattern}` in `on:` (a filter pattern with `+` or `[...]`)"
+    if any(c in pattern for c in "+?[]"):
+        msg = (
+            f"bootstrap can't read `{pattern}` in `on:` (a filter pattern with `+`, `?` or `[...]`)"
+        )
         raise DevError(msg)
     return pattern
 
 
 def filter_glob(pattern: str) -> re.Pattern[str]:
-    """GitHub's filter glob: `*` and `?` stay within a directory, `**` crosses them."""
-    readable(pattern, "+[]")
+    """GitHub's filter glob: `*` stays within a directory, `**` crosses them."""
     out = ""
-    for token in re.findall(r"\*\*/|\*\*|\*|\?|[^*?]+", pattern):
-        out += {"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*", "?": "[^/]"}.get(
-            token, re.escape(token)
-        )
+    for token in re.findall(r"\*\*/|\*\*|\*|[^*]+", readable(pattern)):
+        out += {"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*"}.get(token, re.escape(token))
     return re.compile(out)
 
 
@@ -488,8 +489,8 @@ def push_trigger(text: str) -> tuple[str, bool, dict[str, list[str]]]:
     """A workflow file's `name:`, whether its `on:` has `push`, and that trigger's filters.
 
     The name is empty when the file has none; the filters are keyed as in YAML (`branches`, ...).
-    Keys may be quoted (`"on":`) and events listed (`- push`); a flow mapping or a multi-line flow
-    list is refused rather than misread.
+    Keys may be quoted (`"on":`) and events listed (`- push`); a flow mapping, a multi-line flow
+    list or any other line under `push:` it does not read is refused rather than misread.
     """
     name, block, trigger, key, indent = "", "", "", "", -1
     pushes, push = False, dict[str, list[str]]()
@@ -516,6 +517,9 @@ def push_trigger(text: str) -> tuple[str, bool, dict[str, list[str]]]:
             push[key] = yaml_items(field.group(2))
         elif trigger == "push" and key and (item := re.match(r"\s*-\s*(.+)$", line)):
             push[key] += yaml_items(item.group(1))
+        elif trigger == "push":  # `branches:` then `[main]` below it, say: refused, not dropped
+            msg = f"bootstrap can't read `{line.strip()}` in `on: push:`"
+            raise DevError(msg)
     return name, pushes, push
 
 
@@ -655,6 +659,7 @@ def warning(run_id: str, state: dict[str, Any]) -> str | None:
 def rerun(run_id: str, url: str) -> bool:
     """Rerun a run's failed jobs; False when GitHub refuses (the failure then stands)."""
     print(f"bootstrap: rerun {CI_RETRY_JOB} (ghcr denied its push) in {url}", file=sys.stderr)
+    time.sleep(CI_RERUN_WAIT_S)
     try:
         capture("gh", "run", "rerun", run_id, "--failed")
     except DevError as error:
@@ -672,8 +677,12 @@ def wait_for_ci(sha: str) -> None:
     a named warning.
     """
     print("bootstrap: wait for every CI run on the first commit", file=sys.stderr)
-    # Every file is new in the first commit, so a path filter matches if any file does.
-    files = capture("git", "ls-tree", "-r", "--name-only", sha).splitlines()
+    # The files the push changed: every file on the first commit (--root), and on a later commit
+    # (bootstrap resumed after one) only the files that commit changed.
+    changed = capture(
+        "git", "diff-tree", "--root", "--no-commit-id", "--name-only", "-r", "-z", sha
+    )
+    files = [f for f in changed.split("\0") if f]
     states = finished(sha, ci_runs(sha, push_workflows(files)))
     retried = {
         i: s.get("attempt", 1)

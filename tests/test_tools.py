@@ -562,7 +562,7 @@ class FakeHost:
 
     def ran(self) -> list[list[str]]:
         """The calls that act (not git's own queries)."""
-        quiet = {"rev-parse", "remote", "ls-tree"}
+        quiet = {"rev-parse", "remote", "diff-tree"}
         return [c for c in self.calls if not (c[0] == "git" and c[1] in quiet)]
 
 
@@ -582,6 +582,7 @@ def fresh_copy(
     monkeypatch.setattr(dev, "ROOT", root)
     monkeypatch.setattr(dev, "up", lambda: None)
     monkeypatch.setattr(dev, "CI_POLL_S", 0)
+    monkeypatch.setattr(dev, "CI_RERUN_WAIT_S", 0)
     host = FakeHost(tmp_path / "origin.git")
     monkeypatch.setattr(dev.subprocess, "run", host)
     return root, host
@@ -707,7 +708,6 @@ def test_push_workflows_are_those_a_push_to_main_starts(
         rootmd=on.format("rootmd", "  push:\n    paths: ['*.md']\n"),
         rootpy=on.format("rootpy", "  push:\n    paths: ['*.py']\n"),
         anydepth=on.format("anydepth", "  push:\n    paths: ['**/main.py']\n"),
-        regex=on.format("regex", "  push:\n    paths: ['src/app/m?in.py']\n"),
         srcbutapp=on.format("srcbutapp", "  push:\n    paths: ['src/**', '!src/app/**']\n"),
         notdocs=on.format("notdocs", "  push:\n    paths-ignore: ['docs/**']\n"),
         allignored=on.format("allignored", "  push:\n    paths-ignore: ['**']\n"),
@@ -715,7 +715,7 @@ def test_push_workflows_are_those_a_push_to_main_starts(
     want = {"core", "python", "short", ".github/workflows/nameless.yml", "glob", "later"}
     want |= {"regained", "quoted", "quotedblock"}
     want |= {"lint, test", "issue#3 fix", "listed", "dispatch", "runname"}
-    want |= {"src", "rootmd", "anydepth", "regex", "notdocs"}
+    want |= {"src", "rootmd", "anydepth", "notdocs"}
     assert dev.push_workflows(["README.md", "src/app/main.py"]) == Counter(want)
 
 
@@ -768,6 +768,10 @@ def test_bootstrap_is_not_green_when_any_run_fails(
         "name: flow\non:\n  push:\n    paths: ['src/a+.py']\n",
         "name: flow\non:\n  push:\n    branches: ['mai+n']\n",
         "name: flow\non:\n  push:\n    branches-ignore: ['ma+in']\n",
+        "name: flow\non:\n  push:\n    paths: ['src/app/m?in.py']\n",
+        "name: flow\non:\n  push:\n    branches: ['mai?n']\n",
+        "name: flow\non:\n  push:\n    branches:\n      [main]\n",
+        "name: flow\non:\n  push:\n    - main\n",
     ],
     ids=[
         "on-mapping",
@@ -778,6 +782,10 @@ def test_bootstrap_is_not_green_when_any_run_fails(
         "path-plus",
         "branch-plus",
         "ignored-branch-plus",
+        "path-question",
+        "branch-question",
+        "list-below-key",
+        "item-without-key",
     ],
 )
 def test_push_workflows_refuses_a_trigger_it_cannot_read(
