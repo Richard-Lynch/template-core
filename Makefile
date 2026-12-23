@@ -2,6 +2,8 @@
 # `make check` is the gate, and on the host every target runs in this repo's devcontainer.
 # Host-only, like bridge.mk's: they act on GitHub as you (tags, issues) through git and gh.
 HOST_TARGETS += release release-pr friction-triage fleet-status fleet-pins fleet-clean
+# Also a host target, but only because it needs no devcontainer: standard-library Python and git.
+HOST_TARGETS += test-plan
 include make/bridge.mk
 
 # Changelog fragments (D146): dk's, with Python at the root (`--layout flat`); see changelog.d/README.md.
@@ -23,6 +25,10 @@ fleet-clean: ## host: merged branches, finished worktrees, containers of deleted
 
 friction-triage: ## host: open `friction` issues grouped by layer and path, with report counts (L15): [ARGS=--json]
 	@python3 tools/triage.py $(ARGS)
+
+test-plan: BASE ?= origin/main
+test-plan: ## host: what this branch's changes have to run under the testing policy, and why (D152): [BASE=origin/main] [ARGS=--json]
+	@python3 tools/select_tests.py --base "$(BASE)" $(ARGS)
 
 ifeq ($(IN_DEVCONTAINER),1)
 .PHONY: setup check fix lint types test test-full e2e audit dogfood model render upgrade fragment fragments
