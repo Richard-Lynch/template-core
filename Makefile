@@ -62,7 +62,7 @@ test-full: ## the fast tests on every tier's combinations, as CI's gate runs the
 	uv run pytest -m 'not e2e' $(ARGS)
 
 e2e: ## render an app and a library and run their gates in their own devcontainers, as CI does
-	uv run pytest -m e2e -n 0 --basetemp=.e2e $(ARGS)
+	uv run pytest -m 'e2e or ci_contract' -n 0 --basetemp=.e2e $(ARGS)
 
 audit: ## known vulnerabilities in the locked dependencies (the reusable workflow's audit job)
 	uv audit
