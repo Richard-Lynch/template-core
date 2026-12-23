@@ -1,7 +1,10 @@
 """Gate assertions: run a rendered project's own make targets as its devcontainer does."""
 
+import fcntl
+import hashlib
 import os
 import re
+import shutil
 import subprocess
 import sys
 from collections.abc import Iterable
@@ -9,6 +12,9 @@ from pathlib import Path
 
 from tests.kit.render import git
 
+# Names the directory this test run's processes share (tests/conftest.py makes and removes it).
+SHARED_DIR = "TEMPLATE_TESTS_SHARED_DIR"
+WEB_LINT = "web-lint-"  # one file there per distinct web/ linted (claim_web_lint)
 # A green gate is a quiet one: any tool's warning line fails (D37).
 WARNING = re.compile(r"^.*\b(warn|warning|deprecat\w*)\b.*$", re.IGNORECASE | re.MULTILINE)
 
@@ -69,14 +75,63 @@ def assert_warning_free(output: str) -> None:
     assert not found, "warnings:\n" + "\n".join(found)
 
 
+def web_setup(out: Path) -> None:
+    """`make web-setup`, with web/'s versions resolved and downloaded once per test run.
+
+    The first project with a given package.json installs as a new repo does and shares the lockfile
+    it made. The others start from that lockfile, so pnpm links them from its store, offline.
+    """
+    web = out / "web"
+    lock = web / "pnpm-lock.yaml"
+    if lock.is_file():
+        make(out, "web-setup")
+        return
+    sources = [(web / name).read_bytes() for name in ("package.json", "pnpm-workspace.yaml")]
+    digest = hashlib.sha256(b"\0".join(sources)).hexdigest()[:16]
+    shared = Path(os.environ[SHARED_DIR]) / f"pnpm-lock-{digest}.yaml"
+    with shared.with_suffix(".mutex").open("w") as mutex:
+        fcntl.flock(mutex, fcntl.LOCK_EX)  # the others wait for the first, not download beside it
+        if not shared.is_file():
+            make(out, "web-setup")
+            shutil.copyfile(lock, shared)
+            return
+    shutil.copyfile(shared, lock)
+    make(out, "web-setup", env=devcontainer_env(out) | {"pnpm_config_offline": "true"})
+    assert lock.read_bytes() == shared.read_bytes(), "pnpm changed the shared lockfile"
+
+
+def claim_web_lint(out: Path) -> bool:
+    """Whether ``out`` is the first project of this test run with exactly this web/ (staged).
+
+    web/'s hooks read only web/ and the root .editorconfig (Prettier's), and most combinations
+    render those byte for byte the same: linting them again repeats ESLint's ~450 MB typed program
+    for the same answer. A changed byte or path is a new tree, linted in full.
+    """
+    tree = git(out, "ls-files", "--stage", "web", ".editorconfig")
+    claim = Path(os.environ[SHARED_DIR]) / f"{WEB_LINT}{hashlib.sha256(tree.encode()).hexdigest()}"
+    try:
+        claim.touch(exist_ok=False)
+    except FileExistsError:
+        return False
+    return True
+
+
 def assert_lint_clean(out: Path) -> str:
-    """The project's own `make lint` passes with no warning; its output."""
+    """The project's own `make lint` passes with no warning; its output.
+
+    `web-lint` runs once per distinct web/ in a test run (`claim_web_lint`): if it fails, that test
+    fails the run. Everything else runs for every project.
+    """
     if not (out / ".git").exists():
         git(out, "init", "--quiet")
     git(out, "add", "-A")
+    linted: list[str] = []
     if (out / "web").is_dir():
-        make(out, "web-setup")  # the web hooks run the tools from web/node_modules
-    output = make(out, "lint")
+        if claim_web_lint(out):
+            web_setup(out)  # the web hooks run the tools from web/node_modules
+        else:
+            linted = ["--old-file=web-lint"]  # make counts the target as already made
+    output = make(out, *linted, "lint")
     assert_warning_free(output)
     return output
 

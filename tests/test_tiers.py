@@ -13,7 +13,7 @@ from tests.kit.tiers import COMBOS_FILE, combos, dumps, pairs, reachable
 COLLECT = """
 import pytest
 from tests.kit import tiers
-code = pytest.main(["--collect-only", "-q", "-n", "0"])
+code = pytest.main(["--collect-only", "-q", "-n", "0", "--not-the-gate=nested"])
 print(f"exit={int(code)} searches={tiers.reachable.cache_info().misses}")
 """
 

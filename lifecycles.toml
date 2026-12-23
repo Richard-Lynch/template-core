@@ -89,7 +89,7 @@ runs = "template"
 targets = ["check"]
 verifies = "the tiers cover its axes; the layer contracts pass"
 skill = "template-layer"
-how = "`template/<layer>/` with layer.toml, copier.<layer>.yml, PURPOSE.md, layer.mk, lifecycles.toml; include it in copier.yml; `make check`"
+how = "`template/<layer>/` with layer.toml, copier.<layer>.yml, PURPOSE.md, layer.mk, lifecycles.toml; include it in copier.yml; `make check`, then `make test-full ARGS=\"-k <layer>\"` for its combinations"
 tests = [
   "tests/test_contracts.py::test_a_layer_touches_only_its_directory_and_shared",
   "tests/test_tiers.py::test_every_tier_is_generated_once_per_combination",

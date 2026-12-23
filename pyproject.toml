@@ -79,8 +79,8 @@ minversion = "9.0"
 strict = true
 testpaths = ["tests"]
 # One worker renders each combination; no .pytest_cache in the bind-mounted checkout.
-# At most 8 workers: each full-lint render runs the web stack's ESLint, whose typed program takes
-# ~450 MB; one worker per core (14) ran the Docker VM out of memory.
+# At most 4 workers, whatever the machine has: several sessions share one Docker VM, and 8 took at
+# least half as much memory again as 4 (D153).
 addopts = [
   "-p",
   "no:cacheprovider",
@@ -88,11 +88,15 @@ addopts = [
   "-n",
   "auto",
   "--maxprocesses",
-  "8",
+  "4",
   "--dist",
   "loadgroup",
 ]
-markers = ["e2e: renders a project and runs its gate in its devcontainer (host only: docker + node)"]
+markers = [
+  "e2e: renders a project and runs its gate in its devcontainer (host only: docker + node)",
+  "ci_contract: how CI's gate is wired; both required jobs check it, so neither can lose it alone",
+  "matrix: an option combination other than `all`: `make test-full` and CI only (D153)",
+]
 filterwarnings = [
   "error",
   # copier warns that it rendered uncommitted template changes: that is what the tests want
