@@ -248,6 +248,7 @@ def test_gits_per_invocation_environment_reaches_the_devcontainer(
     monkeypatch.setenv("GIT_PREFIX", "")
     monkeypatch.setenv("GIT_AUTHOR_NAME", "t")
     monkeypatch.setenv("HOME", "/host/home")
+    monkeypatch.setenv("CI", "true")  # it would make `make check` run every combination (D153)
     assert dev.run(["prek"]) == 0
     assert bridged == [
         [

@@ -61,6 +61,37 @@ def test_warning_free() -> None:
         gate.assert_warning_free("x\nDeprecationWarning: old\n")
 
 
+def test_warning_free_allows_only_the_kits_own_skip() -> None:
+    line = "warning: selector `SKIP={}` did not match any hooks\n"
+    gate.assert_warning_free(line.format("uv-lock"))
+    gate.assert_warning_free(line.format("eslint"), ["uv-lock", "eslint"])
+    with pytest.raises(AssertionError, match="SKIP=eslint"):
+        gate.assert_warning_free(line.format("eslint"))
+
+
+def test_each_web_tree_is_linted_once_and_any_change_is_a_new_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "shared").mkdir()
+    monkeypatch.setenv(gate.SHARED_DIR, str(tmp_path / "shared"))
+
+    def project(name: str, files: dict[str, str]) -> Path:
+        out = tmp_path / name
+        for path, text in (
+            {"web/a.ts": "1", ".editorconfig": "x", "README.md": name} | files
+        ).items():
+            (out / path).parent.mkdir(parents=True, exist_ok=True)
+            (out / path).write_text(text)
+        commit(out)
+        return out
+
+    assert gate.claim_web_lint(project("first", {}))
+    assert not gate.claim_web_lint(project("same-web", {"python/b.py": "2"}))
+    assert gate.claim_web_lint(project("changed", {"web/a.ts": "2"}))
+    assert gate.claim_web_lint(project("added", {"web/b.ts": ""}))
+    assert gate.claim_web_lint(project("prettier-config", {".editorconfig": "y"}))
+
+
 def test_git_clean_and_no_diff(tree: Path) -> None:
     commit(tree, "base")
     gate.assert_git_clean(tree)

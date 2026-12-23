@@ -17,11 +17,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: before-8, ref: 1a5f4e2a, args: "-n 8" }
+          - { name: before-8, ref: 1a5f4e2a, args: "-n 8 --maxprocesses 8" }
           - { name: before-4, ref: 1a5f4e2a, args: "-n 4" }
-          - { name: full-8, ref: "", args: "-n 8", target: test-full }
+          - { name: full-8, ref: "", args: "-n 8 --maxprocesses 8", target: test-full }
           - { name: full-4, ref: "", args: "-n 4", target: test-full }
-          - { name: local-8, ref: "", args: "-n 8" }
+          - { name: local-8, ref: "", args: "-n 8 --maxprocesses 8" }
           - { name: local-4, ref: "", args: "-n 4" }
           - { name: local-2, ref: "", args: "-n 2" }
     steps:
@@ -37,7 +37,7 @@ jobs:
           REF: ${{ matrix.ref }}
       - uses: Richard-Lynch/workflows-python/.github/actions/devcontainer-run@v4.0.0
         with:
-          run: python3 .git/measure.py make "$TARGET" ARGS="$PYTEST"
+          run: python3 .git/measure.py env PYTEST_ADDOPTS="$PYTEST" make "$TARGET"
           env: |
             GH_TOKEN=${{ github.token }}
             TARGET=${{ matrix.target || 'test' }}
