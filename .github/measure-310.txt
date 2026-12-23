@@ -1,0 +1,106 @@
+"""Temporary (issue 310): run a command and report wall time, peak memory, balance and renders.
+
+As a script it samples the container's cgroup while the command runs. As a pytest plugin
+(`-p measure_310`) it counts renders and adds up each worker's time.
+"""
+
+import collections
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+CGROUP = Path("/sys/fs/cgroup")
+LOG = Path("/tmp/measure-310-renders.jsonl")
+
+
+def used() -> int:
+    rows = (line.split() for line in (CGROUP / "memory.stat").read_text().splitlines())
+    stat = {key: int(value) for key, value in rows}
+    return stat["anon"] + stat["shmem"]
+
+
+def main() -> int:
+    start, peak = time.monotonic(), 0
+    child = subprocess.Popen(sys.argv[1:])
+    while child.poll() is None:
+        peak = max(peak, used())
+        time.sleep(0.5)
+    print(
+        f"M310 exit={child.returncode} wall={time.monotonic() - start:.0f}s "
+        f"peak={peak // 1024**2}MiB",
+        flush=True,
+    )
+    return child.returncode
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+
+import copier  # ruff: ignore[module-import-not-at-top-of-file]
+
+real = copier.run_copy
+
+
+def run_copy(src, dst=".", data=None, **kwargs):
+    start = time.monotonic()
+    try:
+        return real(src, dst, data=data, **kwargs)
+    finally:
+        row = {
+            "worker": os.environ.get("PYTEST_XDIST_WORKER", "main"),
+            "combo": Path(dst).parent.name.startswith("combo"),
+            "data": json.dumps(data, sort_keys=True, default=str),
+            "seconds": time.monotonic() - start,
+        }
+        with LOG.open("a") as log:
+            log.write(json.dumps(row) + "\n")
+
+
+copier.run_copy = run_copy
+
+
+class Balance:
+    def __init__(self):
+        self.busy = collections.Counter()
+        self.last = {}
+        self.first = time.time()
+        self.combos = collections.defaultdict(set)
+        self.units = collections.Counter()
+
+    def pytest_runtest_logreport(self, report):
+        worker = getattr(getattr(report, "node", None), "gateway", None)
+        worker = worker.id if worker else "main"
+        self.busy[worker] += report.duration
+        self.last[worker] = report.stop
+        self.first = min(self.first, report.start)
+        combo = dict(report.user_properties).get("combination")
+        if combo:
+            self.combos[combo].add(worker)
+        self.units[combo or report.nodeid] += report.duration
+
+    def pytest_terminal_summary(self, terminalreporter):
+        rows = [json.loads(line) for line in LOG.read_text().splitlines()] if LOG.exists() else []
+        combos = [row for row in rows if row["combo"]]
+        say = terminalreporter.write_line
+        end = max(self.last.values())
+        say(
+            f"M310 summed={sum(self.busy.values()):.0f}s tests_wall={end - self.first:.0f}s "
+            f"busy={ {w: round(s) for w, s in sorted(self.busy.items())} } "
+            f"idle_at_end={ {w: round(end - s) for w, s in sorted(self.last.items())} }"
+        )
+        say(
+            f"M310 combination_renders={len(combos)} distinct={len({r['data'] for r in combos})} "
+            f"render_seconds={sum(r['seconds'] for r in combos):.0f} all_renders={len(rows)} "
+            f"on_more_than_one_worker={sum(len(w) > 1 for w in self.combos.values())}"
+        )
+        for unit, seconds in self.units.most_common(25):
+            say(f"M310 unit {seconds:6.1f}s {unit}")
+
+
+def pytest_configure(config):
+    if not hasattr(config, "workerinput"):
+        LOG.unlink(missing_ok=True)
+        config.pluginmanager.register(Balance())

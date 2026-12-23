@@ -1,0 +1,42 @@
+# Temporary: figures for https://github.com/Richard-Lynch/template-core/issues/310. Removed before review.
+name: measure-310
+on:
+  push:
+    branches: [fix/xdist-groups-310]
+permissions:
+  contents: read
+concurrency:
+  group: measure-310
+  cancel-in-progress: true
+jobs:
+  measure:
+    name: ${{ matrix.target }} ${{ matrix.side }} ${{ matrix.seed }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        target: [test-full, test]
+        side: [before, after]
+        seed: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: |
+          cp .github/measure-310.txt .git/measure_310.py
+          if [ "$SIDE" = before ]; then git switch --detach d7b37fa; fi
+        env:
+          SIDE: ${{ matrix.side }}
+      - uses: Richard-Lynch/workflows-python/.github/actions/devcontainer-run@v4.0.0
+        with:
+          run: python3 .git/measure_310.py env PYTHONPATH="$PWD/.git" PYTEST_ADDOPTS="$PYTEST" make "$TARGET"
+          env: |
+            GH_TOKEN=${{ github.token }}
+            TARGET=${{ matrix.target }}
+            PYTEST=-p measure_310 -p no:cacheprovider --randomly-seed=${{ matrix.seed }}
