@@ -8,6 +8,7 @@ services:
       context: ../.devcontainer
       target: node
     user: node
+    init: true
     working_dir: ${DEV_WORKSPACE:?run python3 tools/dev.py env}/web
     command:
       - sh
