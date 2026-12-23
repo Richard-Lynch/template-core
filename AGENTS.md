@@ -14,9 +14,12 @@ Rules for any agent working in template-core. Read [README.md](README.md) and
 - **What to test, and when** (D152): the agreed policy is that wide testing runs nightly and before
   a release, and every PR runs the same small set of combinations (docs-only PRs too), plus the
   end-to-end tests its change can affect.
-  - Enforced now: `make check` and `make e2e` still run everything, and CI runs both on every PR and
-    on main. The narrower runs, the nightly run and the release check follow in
+  - Enforced now: `make check` runs one combination here, everything on; in CI it still runs every
+    combination, on every PR and on main, as `make test-full` does (D153). `make e2e` runs
+    everything in both. The narrower runs, the nightly run and the release check follow in
     https://github.com/Richard-Lynch/template-core/issues/305 (step 2).
+  - Don't run `make test-full` here in full: it is heavy and CI runs it. Narrow it to what you
+    touched (`ARGS="-k library"`).
   - `make test-plan` says what your branch needs under the policy, what that skips and why. It is
     advice until step 2: never use it to skip a required check.
   - A new top-level path needs a rule in `tools/select_tests.py` (`RULES`), and an end-to-end test
