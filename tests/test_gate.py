@@ -34,7 +34,7 @@ CI_YML = TEMPLATE / ".github" / "workflows" / "ci.yml"
 RULESET = TEMPLATE / ".github" / "rulesets" / "main.json"
 ACTION = "Richard-Lynch/workflows-python/.github/actions/devcontainer-run"
 LOCAL = "not e2e and not matrix"
-GITHUB = {"GITHUB_STEP_SUMMARY": "/dev/null"}
+IN_JOB, NOT_IN_JOB = "IN_GITHUB_JOB=yes", "IN_GITHUB_JOB="  # as the Makefile finds out itself
 (EVERYTHING_ON,) = [combo.id for combo in COMBOS if "all" in combo.tiers]
 
 
@@ -66,7 +66,7 @@ def in_github(line: str, **env: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         ["bash", "-c", pretend],
         cwd=TEMPLATE,
-        env=environment(**GITHUB, **env),
+        env=environment(**env),
         capture_output=True,
         text=True,
         check=False,
@@ -74,22 +74,40 @@ def in_github(line: str, **env: str) -> subprocess.CompletedProcess[str]:
 
 
 def test_a_github_job_picks_the_full_run_and_anything_else_one_combination() -> None:
-    assert command("check", **GITHUB) == command("test-full") == "pytest -m 'not e2e'"
-    assert command("check", "IN_GITHUB_JOB=") == command("test") == f"pytest -m '{LOCAL}'"
+    assert command("check", IN_JOB) == command("test-full") == "pytest -m 'not e2e'"
+    assert command("check", NOT_IN_JOB) == command("test") == f"pytest -m '{LOCAL}'"
 
 
-@pytest.mark.parametrize("ci", ["", "false", "1", "true"])
-def test_ci_alone_is_not_a_github_job(tmp_path: Path, ci: str) -> None:
-    """Set in a person's devcontainer, it neither picks the full run nor enforces one."""
-    assert not in_github_job({"CI": ci}, tmp_path / "none")
-    assert in_github_job({"CI": ci}, tmp_path)  # the mount, whatever CI says
-    assert in_github_job({"CI": ci, **GITHUB}, tmp_path / "none")
-    if not in_github_job():  # in CI, the mount is there for the Makefile too
-        assert command("check", CI=ci) == command("test")
+def test_only_a_mounted_command_file_is_a_github_job(tmp_path: Path) -> None:
+    """Not a path that is missing, or that is there but was left behind rather than mounted."""
+    leftover = tmp_path / "step-summary"
+    leftover.touch()
+    for path in (tmp_path / "missing", tmp_path, leftover, Path("/dev/null")):
+        assert not in_github_job(path), path
+    assert in_github_job(Path("/dev"))  # a mount on Linux and macOS
+
+
+@pytest.mark.skipif(in_github_job(), reason="the job's own mount decides, whatever is set")
+@pytest.mark.parametrize(
+    "env",
+    [
+        *({"CI": ci} for ci in ("", "false", "1", "true")),
+        *({"GITHUB_STEP_SUMMARY": path} for path in ("/dev/null", "/no/such/file", __file__)),
+    ],
+    ids=str,
+)
+def test_variables_do_not_make_a_run_a_github_job(
+    monkeypatch: pytest.MonkeyPatch, env: dict[str, str]
+) -> None:
+    """Set in a person's devcontainer, they neither pick the full run nor enforce one."""
+    assert command("check", **env) == command("test")
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    assert not in_github_job()
 
 
 def test_a_gate_that_runs_every_combination_passes() -> None:
-    done = in_github(command("check", **GITHUB))
+    done = in_github(command("check", IN_JOB))
     assert done.returncode == 0, done.stdout + done.stderr
     assert f"option combinations: ran all {len(COMBOS)}\n" in done.stdout
     assert all(f"\n  {combo.id}\n" in done.stdout for combo in COMBOS)
@@ -111,13 +129,13 @@ def test_a_gate_that_ran_the_local_tests_fails() -> None:
 )
 def test_a_gate_given_narrower_arguments_fails(args: str) -> None:
     """Through ARGS, as a workflow could: `make e2e`'s own marker expression is no way out."""
-    done = in_github(command("check", ARGS=args, **GITHUB))
+    done = in_github(command("check", IN_JOB, ARGS=args))
     assert done.returncode == 1, done.stdout + done.stderr
     assert "ERROR: this is CI's gate" in done.stdout
 
 
 def test_a_gate_that_skips_a_combination_fails() -> None:
-    done = in_github(command("check", **GITHUB), PRETEND_SKIP="stacks=[]")
+    done = in_github(command("check", IN_JOB), PRETEND_SKIP="stacks=[]")
     assert done.returncode == 1, done.stdout + done.stderr
     assert "  skipped, not run: stacks=[]\n" in done.stdout
     assert "  not run: stacks=[]\n" in done.stdout
