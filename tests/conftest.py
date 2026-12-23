@@ -1,10 +1,21 @@
-"""Fixtures shared by the template tests: every tier combination, rendered once per session."""
+"""Fixtures shared by the template tests: every tier combination, rendered once per session.
 
+`make test` (the local gate) runs only the `all` combination: `params()` marks every other one
+`matrix`, which it deselects. `make test-full`, which CI's gate runs, takes them all (D153).
+"""
+
+import os
+import shutil
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+from _pytest.mark import ParameterSet
 
+from tests.kit.combinations import COMBINATION, Combinations
+from tests.kit.gate import SHARED_DIR
+from tests.kit.github_job import in_github_job
 from tests.kit.render import TEMPLATE, TemplateRepo, git, render
 from tests.kit.tiers import Combo, combos, questions
 
@@ -81,13 +92,41 @@ class Project:
         return str(self.combo.answers.get("package_name", "demo_proj"))
 
 
-def params(*, full_lint: bool = False) -> list[object]:
-    """One pytest param per combination, grouped so one xdist worker renders each."""
+def marks(combo: Combo) -> list[pytest.MarkDecorator]:
+    """Grouped so one xdist worker renders each; `matrix` on all but the one `make test` runs."""
+    group = pytest.mark.xdist_group(combo.id)
+    return [group] if "all" in combo.tiers else [group, pytest.mark.matrix]
+
+
+def params(*, full_lint: bool = False) -> list[ParameterSet]:
+    """One pytest param per combination."""
     return [
-        pytest.param(combo, id=combo.id, marks=pytest.mark.xdist_group(combo.id))
+        pytest.param(combo, id=combo.id, marks=marks(combo))
         for combo in COMBOS
         if combo.full_lint or not full_lint
     ]
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption("--not-the-gate", metavar="WHAT", help="what this run is, if not CI's gate")
+
+
+def pytest_itemcollected(item: pytest.Item) -> None:
+    """Before anything can skip the test."""
+    combo = getattr(item, "callspec", None) and item.callspec.params.get("project")
+    if isinstance(combo, Combo):
+        item.user_properties.append((COMBINATION, combo.id))
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """A directory every worker of this run shares (their environment is the controller's), and the
+    record of the combinations it runs, which fails CI's gate if any is left out."""
+    if hasattr(config, "workerinput"):
+        return
+    os.environ[SHARED_DIR] = tempfile.mkdtemp(prefix="template-core-run-")
+    config.add_cleanup(lambda: shutil.rmtree(os.environ.pop(SHARED_DIR), ignore_errors=True))
+    gate = in_github_job() and not config.getoption("--not-the-gate")
+    config.pluginmanager.register(Combinations(COMBOS, gate=gate))
 
 
 @pytest.fixture(scope="session")

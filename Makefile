@@ -31,13 +31,16 @@ test-plan: ## host: what this branch's changes have to run under the testing pol
 	@python3 tools/select_tests.py --base "$(BASE)" $(ARGS)
 
 ifeq ($(IN_DEVCONTAINER),1)
-.PHONY: setup check fix lint types test e2e audit dogfood model render upgrade fragment fragments
+.PHONY: setup check fix lint types test test-full e2e audit dogfood model render upgrade fragment fragments
 
 setup: ## install dependencies and the git hooks (the devcontainer's postCreateCommand)
 	uv sync --all-groups
 	git config core.hooksPath .githooks
 
-check: lint fragments types test ## the gate: lint, the changelog fragments, types, fast template tests (no docker)
+# CI's gate job runs this same `make check` (its name is a required check), so being in a GitHub job
+# picks every combination there. `CI` doesn't: it can be set in anyone's devcontainer.
+IN_GITHUB_JOB := $(shell python3 tests/kit/github_job.py)
+check: lint fragments types $(if $(IN_GITHUB_JOB),test-full,test) ## the gate: lint, the changelog fragments, types, `make test` (in CI `make test-full`); no docker
 
 fix: ## format + autofix this repo's Python
 	uv run ruff format
@@ -52,13 +55,16 @@ lint: ## prek hooks over every file, gitleaks over every commit, the Jinja sourc
 types: ## pyrefly
 	uv run pyrefly check
 
-test: ## fast tests: render every tier's combinations, lint them, contracts; ARGS="-k ..."
+test: ## fast tests on one option combination, everything on: render, lint, contracts; ARGS="-k ..."
+	uv run pytest -m 'not e2e and not matrix' $(ARGS)
+
+test-full: ## the fast tests on every tier's combinations, as CI's gate runs them (heavy); ARGS="-k ..."
 	uv run pytest -m 'not e2e' $(ARGS)
 
 # One test at a time: each runs up to four containers. CI runs the same tests as parallel jobs, each
 # on its own runner (.github/workflows/ci.yml, D154); without ARGS this is the serial way to run all.
 e2e: ## render an app and a library and run their gates in their own devcontainers, as CI does: [ARGS=tests/test_e2e.py::test_web]
-	uv run pytest -m e2e -n 0 --basetemp=.e2e --durations=0 --durations-min=1 $(ARGS)
+	uv run pytest --not-the-gate=e2e -m 'e2e or ci_contract' -n 0 --basetemp=.e2e --durations=0 --durations-min=1 $(ARGS)
 
 audit: ## known vulnerabilities in the locked dependencies (the reusable workflow's audit job)
 	uv audit

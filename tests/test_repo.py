@@ -58,6 +58,7 @@ def test_makefile_has_the_targets_ci_runs() -> None:
 
 
 type Job = dict[str, Any]
+CI_CONTRACT = re.compile(r"^@pytest\.mark\.ci_contract\n(?:@.*\n)*def (test_\w+)\(", re.MULTILINE)
 RESULT = re.compile(r"\$\{\{ needs\.([\w-]+)\.result \}\}")
 
 
@@ -80,8 +81,20 @@ def e2e_jobs(jobs: dict[str, Job]) -> dict[str, Job]:
     return {name: job for name, job in jobs.items() if "make e2e" in json.dumps(job.get("steps"))}
 
 
+def make_e2e_tests() -> list[str]:
+    """What `make e2e` runs without ARGS: the end-to-end tests, and the checks of the gate's wiring
+    (D153, `ci_contract`), which a list of tests would drop without a word."""
+    contracts = [
+        f"tests/{path.name}::{name}"
+        for path in (TEMPLATE / "tests").glob("test_*.py")
+        for name in CI_CONTRACT.findall(path.read_text())
+    ]
+    assert contracts, "no test is marked ci_contract"
+    return [*e2e_stacks(), *contracts]
+
+
 def assert_e2e_tests_run_once(jobs: dict[str, Job]) -> None:
-    """Each end-to-end test runs in exactly one job, and nothing can skip or excuse that job."""
+    """Each test of `make e2e` runs in exactly one job, and nothing can skip or excuse that job."""
     found = e2e_jobs(jobs)
     listed: list[str] = []
     for name, job in found.items():
@@ -89,13 +102,17 @@ def assert_e2e_tests_run_once(jobs: dict[str, Job]) -> None:
         # has one result for all its jobs.
         extra = set(job) - {"name", "runs-on", "timeout-minutes", "permissions", "env", "steps"}
         assert not extra, f"{name} has {sorted(extra)}"
-        for step in job["steps"]:
+        *steps, warning = job["steps"]
+        for step in steps:
             assert set(step) <= {"uses", "with", "run"}, f"{name} has a step with {sorted(step)}"
-        runs = [s["with"]["run"] for s in job["steps"] if "run" in s.get("with", {})]
+        # The one condition: the last step, which only warns of a slow job, always runs.
+        assert set(warning) == {"if", "run"}, f"{name} ends with {sorted(warning)}"
+        assert warning["if"] == "always()", f"{name} ends with if: {warning['if']}"
+        runs = [s["with"]["run"] for s in steps if "run" in s.get("with", {})]
         assert runs == ['make e2e ARGS="${{ env.TESTS }}"'], f"{name} runs {runs}"
         assert set(job["env"]) == {"TESTS"}, name
         listed += job["env"]["TESTS"].split()
-    assert sorted(listed) == sorted(e2e_stacks()), "each test in exactly one job"
+    assert sorted(listed) == sorted(make_e2e_tests()), "each test in exactly one job"
     same = [{k: v for k, v in job.items() if k not in {"name", "env"}} for job in found.values()]
     assert all(job == same[0] for job in same), "the jobs differ in more than name and tests"
 
@@ -149,6 +166,15 @@ def test_the_e2e_guard_sees_a_test_in_no_job_or_two(ci_jobs: dict[str, Job]) -> 
         assert_e2e_tests_run_once(ci_jobs)
 
 
+def test_the_e2e_guard_sees_the_wiring_check_dropped(ci_jobs: dict[str, Job]) -> None:
+    wiring = "tests/test_gate.py::test_cis_gate_is_wired_to_run_make_check"
+    env = ci_jobs["e2e-library"]["env"]
+    assert wiring in env["TESTS"].split()
+    env["TESTS"] = env["TESTS"].replace(wiring, "")
+    with pytest.raises(AssertionError, match="exactly one job"):
+        assert_e2e_tests_run_once(ci_jobs)
+
+
 @pytest.mark.parametrize(
     "extra",
     [
@@ -164,10 +190,21 @@ def test_the_e2e_guard_sees_a_job_that_may_not_count(ci_jobs: dict[str, Job], ex
         assert_e2e_tests_run_once(ci_jobs)
 
 
-@pytest.mark.parametrize("extra", [{"if": "failure()"}, {"continue-on-error": True}], ids=str)
+@pytest.mark.parametrize(
+    "extra", [{"if": "failure()"}, {"if": "always()"}, {"continue-on-error": True}], ids=str
+)
 def test_the_e2e_guard_sees_a_step_that_may_not_count(ci_jobs: dict[str, Job], extra: Job) -> None:
     ci_jobs["e2e-web"]["steps"][2] |= extra
     with pytest.raises(AssertionError, match="e2e-web has a step with"):
+        assert_e2e_tests_run_once(ci_jobs)
+
+
+@pytest.mark.parametrize("extra", [{"if": "success()"}, {"continue-on-error": True}], ids=str)
+def test_the_e2e_guard_allows_the_slow_warning_only_always(
+    ci_jobs: dict[str, Job], extra: Job
+) -> None:
+    ci_jobs["e2e-web"]["steps"][-1] |= extra
+    with pytest.raises(AssertionError, match="e2e-web ends with"):
         assert_e2e_tests_run_once(ci_jobs)
 
 
@@ -192,6 +229,9 @@ def test_a_slow_e2e_job_warns(ci_jobs: dict[str, Job]) -> None:
     assert slow.returncode == quick.returncode == 0
     assert "::warning " in slow.stdout
     assert "::warning " not in quick.stdout
+    unknown = bash(script)  # cancelled before the first step
+    assert unknown.returncode == 0
+    assert "::warning " not in unknown.stdout
 
 
 def test_the_hello_example_is_the_module_template_rendered() -> None:

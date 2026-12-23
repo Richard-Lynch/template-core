@@ -1,7 +1,8 @@
 """Fast checks on rendered projects, one per tier combination: no docker, no network.
 
-Every combination of tests/kit/tiers.py is rendered once (tests/conftest.py) and checked here; the
-single, all-but-one and all tiers also run the project's own `make lint` (pairwise rows skip it).
+The combinations of tests/kit/tiers.py are rendered (tests/conftest.py) and checked here: every
+one in `make test-full` and CI, only the one with everything on in `make test`. The single,
+all-but-one and all tiers also run the project's own `make lint` (pairwise rows skip it).
 """
 
 import json
@@ -11,6 +12,7 @@ import shutil
 import tempfile
 import textwrap
 import tomllib
+from collections.abc import Callable
 from pathlib import Path
 
 import json5
@@ -20,6 +22,7 @@ from hypothesis import strategies as st
 
 from tests.conftest import DEFAULT_ANSWERS, Project, params
 from tests.kit.answers import answers, assert_no_conflicts, assert_one_answers_file
+from tests.kit.combinations import LINTED
 from tests.kit.docs import assert_docs_check, assert_links_resolve
 from tests.kit.files import assert_text, load
 from tests.kit.gate import assert_lint_clean, assert_targets, devcontainer_env, make
@@ -675,13 +678,16 @@ def test_claude_code_config(project: Project) -> None:
 
 
 @pytest.mark.parametrize("project", FULL_LINT, indirect=True)
-def test_rendered_project_passes_its_own_lint(project: Project) -> None:
+def test_rendered_project_passes_its_own_lint(
+    project: Project, record_property: Callable[[str, object], None]
+) -> None:
     """The rendered project's real `make lint`: its prek hooks (every stack's), rule tests, deptry.
 
     The checks are the project's own, read from its files: a hook added to the template is exercised
     here with no change to this test. Pyrefly, pytest and the lock run in the e2e.
     """
     assert_lint_clean(project.path)
+    record_property(LINTED, True)
 
 
 GH_STUB = """#!/bin/sh
