@@ -69,6 +69,7 @@ class Balance:
         self.first = time.time()
         self.combos = collections.defaultdict(set)
         self.units = collections.Counter()
+        self.kind = collections.Counter()
 
     def pytest_runtest_logreport(self, report):
         worker = getattr(getattr(report, "node", None), "gateway", None)
@@ -80,6 +81,7 @@ class Balance:
         if combo:
             self.combos[combo].add(worker)
         self.units[combo or report.nodeid] += report.duration
+        self.kind["combination" if combo else "other"] += report.duration
 
     def pytest_terminal_summary(self, terminalreporter):
         rows = [json.loads(line) for line in LOG.read_text().splitlines()] if LOG.exists() else []
@@ -91,6 +93,7 @@ class Balance:
             f"busy={ {w: round(s) for w, s in sorted(self.busy.items())} } "
             f"idle_at_end={ {w: round(end - s) for w, s in sorted(self.last.items())} }"
         )
+        say(f"M310 by_kind={ {k: round(s) for k, s in sorted(self.kind.items())} }")
         say(
             f"M310 combination_renders={len(combos)} distinct={len({r['data'] for r in combos})} "
             f"render_seconds={sum(r['seconds'] for r in combos):.0f} all_renders={len(rows)} "
@@ -101,6 +104,8 @@ class Balance:
 
 
 def pytest_configure(config):
-    if not hasattr(config, "workerinput"):
+    if hasattr(config, "workerinput"):
+        os.environ.pop("PYTEST_ADDOPTS", None)  # not for the pytest runs that tests start
+    else:
         LOG.unlink(missing_ok=True)
         config.pluginmanager.register(Balance())

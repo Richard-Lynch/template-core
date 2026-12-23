@@ -39,4 +39,28 @@ jobs:
           env: |
             GH_TOKEN=${{ github.token }}
             TARGET=${{ matrix.target }}
-            PYTEST=-p measure_310 -p no:cacheprovider --randomly-seed=${{ matrix.seed }}
+            PYTEST=-p measure_310 -p no:cacheprovider --randomly-seed=${{ matrix.seed }} ${{ matrix.target == 'test' && '--not-the-gate=measure' || '' }}
+
+  prove:
+    # The new test fails with xdist 3.8, and with 3.9 when the group is the bare id.
+    name: prove ${{ matrix.with }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        with: [as-is, xdist-3.8, bare-id]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - if: matrix.with == 'bare-id'
+        run: sed -i 's/xdist_group(group_name(combo))/xdist_group(combo.id)/' tests/conftest.py && git diff --exit-code && exit 1 || true
+      - uses: Richard-Lynch/workflows-python/.github/actions/devcontainer-run@v4.0.0
+        with:
+          run: bash .github/prove-310.sh
+          env: WITH=${{ matrix.with }}
