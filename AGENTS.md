@@ -11,6 +11,20 @@ Rules for any agent working in template-core. Read [README.md](README.md) and
   that is not exercised by a rendered-project test is not done: add the assertion to the fast tests
   (`tests/test_template.py`, `tests/test_contracts.py`, `tests/test_update.py`) or the e2e. Build
   assertions from `tests/kit/` rather than by hand.
+- **What to test, and when** (D152): the agreed policy is that wide testing runs nightly and before
+  a release, and every PR runs the same small set of combinations (docs-only PRs too), plus the
+  end-to-end tests its change can affect.
+  - Enforced now: `make check` and `make e2e` still run everything, and CI runs both on every PR and
+    on main. The narrower runs, the nightly run and the release check follow in
+    https://github.com/Richard-Lynch/template-core/issues/305 (step 2).
+  - `make test-plan` says what your branch needs under the policy, what that skips and why. It is
+    advice until step 2: never use it to skip a required check.
+  - A new top-level path needs a rule in `tools/select_tests.py` (`RULES`), and an end-to-end test
+    names its projects with the `workspace` parameter and its stacks in `EXPECTED`
+    (`tests/test_select_tests.py`, which fails otherwise). When unsure what a path affects, choose
+    `everything`.
+  - A new option adds no combination to the PR set (`PR_SET` in `tools/select_tests.py`) without a
+    reason. A bug only a full run finds is one.
 - **`make <target>` is the only entrypoint** (`make` lists them), on the host and in the
   devcontainer alike (D63). Never introduce another runner or document a raw tool command.
 - **Layers.** `template/` mirrors a generated repo: the core at its root, each stack in a plain
