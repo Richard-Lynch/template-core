@@ -230,7 +230,8 @@ tests/                test_template (every combination), test_contracts, test_up
                       test_tools (dev.py), test_bridge, test_repo (dogfood), test_tiers, test_e2e
 lifecycles.toml       every lifecycle L1-L12 (a layer adds rows in template/<layer>/lifecycles.toml)
 tools/                dev.py (shared with generated repos), render.py, lint_jinja.py, dogfood.py,
-                      lifecycles.py (the lifecycle docs), triage.py (`make friction-triage`)
+                      lifecycles.py (the lifecycle docs), triage.py (`make friction-triage`),
+                      select_tests.py (`make test-plan`: what a PR has to run, D152)
 changelog.d/          changelog fragments waiting for the next release PR (D146)
 docs/design/          the design this implements
 ```
