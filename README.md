@@ -172,7 +172,8 @@ plugin in [cc-marketplace](https://github.com/Richard-Lynch/cc-marketplace).
    bridge, `make` bridge, the rebuild guard and a worktree, and the library's matrix, build,
    versioned docs and API-break check. Each is removed by `make clean`, which must leave nothing.
 4. `make dogfood` after changing a file this repo shares (`tools/dogfood.py` names them) or the
-   module template (the `hello` example is generated from it).
+   module template (the `hello` example is generated from it), or a layer's axes or questions (the
+   tests read the chosen combinations from `tests/kit/combos.json`).
 5. If the PR changes `template/` or `copier.yml`: `make fragment TYPE=fixed TEXT="..."`
    (`changelog.d/README.md` lists the types), or label the PR `no-changelog` when generated repos
    see no change. Never bump the version or add a CHANGELOG section in a feature PR (D146).

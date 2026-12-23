@@ -17,6 +17,9 @@
 - The generated repos' layer docs index (docs/template/README.md), from each layer's PURPOSE.md
   (tools/docs_index.py).
 
+- The combinations the tests render (tests/kit/combos.json), chosen from each layer's axes and
+  questions (tests/kit/tiers.py), so that no test process has to search for them.
+
 Usage: `make dogfood` after changing any of these sources.
 """
 
@@ -28,6 +31,7 @@ from pathlib import Path
 
 from copier import run_copy
 
+from tests.kit import tiers
 from tools import docs_index, lifecycles
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -194,6 +198,8 @@ def main() -> None:
         print(f"dogfood: {path}")
     for written in [*lifecycles.write(), *docs_index.write()]:
         print(f"dogfood: {written.relative_to(ROOT)}")
+    tiers.COMBOS_FILE.write_text(tiers.dumps())
+    print(f"dogfood: {tiers.COMBOS_FILE.relative_to(ROOT)}")
 
 
 if __name__ == "__main__":

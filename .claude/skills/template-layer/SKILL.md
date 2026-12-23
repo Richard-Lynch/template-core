@@ -29,7 +29,7 @@ A layer is a plain directory in `template/` that mirrors where it lands in a gen
 4. Anything it writes outside its directory (`docs/template/README.md` among them) goes in
    `layer.toml`'s `shared`; its skills live in `template/.claude/skills/template-*/` (owned) and
    are listed there too.
-5. `make dogfood` (it regenerates the lifecycle docs and the layer docs index), then `make check`:
+5. `make dogfood` (it regenerates the lifecycle docs, the layer docs index and the tiers' combinations), then `make check`:
    the tiers pick up its axes, and the contracts (ownership, shared paths, CODEOWNERS, docs, pins, lifecycles) run on it.
 6. `make e2e` before calling it done. Record the decision in DECISIONS.md.
 
