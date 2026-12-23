@@ -10,22 +10,15 @@ import os
 import pytest
 
 from tests.kit.combinations import COMBINATION, LINTED
-from tests.kit.tiers import Combo
 
 LINT_TEST = "test_rendered_project_passes_its_own_lint"
 
 
 @pytest.hookimpl(tryfirst=True)
 def pytest_runtest_protocol(item: pytest.Item) -> bool:
-    callspec = getattr(item, "callspec", None)
-    combo = callspec.params.get("project") if callspec else None
-    data: list[tuple[str, object]] = []
-    skipped = False
-    if isinstance(combo, Combo):
-        data.append((COMBINATION, combo.id))
-        skipped = combo.id == os.environ.get("PRETEND_SKIP")
-        if item.name.startswith(LINT_TEST) and not skipped:
-            data.append((LINTED, True))
+    skipped = (COMBINATION, os.environ.get("PRETEND_SKIP")) in item.user_properties
+    if item.name.startswith(LINT_TEST):
+        item.user_properties.append((LINTED, True))
     report = pytest.TestReport(
         nodeid=item.nodeid,
         location=item.location,
@@ -33,7 +26,7 @@ def pytest_runtest_protocol(item: pytest.Item) -> bool:
         outcome="skipped" if skipped else "passed",
         longrepr=(str(item.path), 1, "Skipped: pretended") if skipped else None,
         when="call",
-        user_properties=data,
+        user_properties=item.user_properties,
     )
     item.ihook.pytest_runtest_logreport(report=report)
     return True

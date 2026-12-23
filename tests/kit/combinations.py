@@ -1,16 +1,14 @@
 """Which option combinations a test run executed, and whether CI's gate executed them all (D153).
 
-Each test says what it ran as data on its report (`user_properties`), which xdist carries to the
-controller unchanged. The test id is no source for it: xdist rewrites ids.
+tests/conftest.py puts each test's combination on it as data (`user_properties`), which its reports
+carry to the controller unchanged. The test id is no source for it: xdist rewrites ids.
 
-In a GitHub job, a run that leaves a combination out fails, however that came about: a lost
-`CI=true`, another target, narrower arguments, skipped tests. Whether this is such a job is read
-from more than the `CI=true` that picks the full run: devcontainers/ci mounts GitHub's command files
-into the container, whatever the command does to its environment.
+In a GitHub job (tests/kit/github_job.py) a run that leaves a combination out fails, unless its
+command says it is not the gate (`--not-the-gate`). That catches coverage lost by accident: a bumped
+workflow, another target, a filter left in. It is no defence against someone removing it on purpose.
 """
 
-from collections.abc import Mapping, Sequence
-from pathlib import Path
+from collections.abc import Sequence
 
 import pytest
 
@@ -18,17 +16,6 @@ from tests.kit.tiers import Combo
 
 COMBINATION = "combination"
 LINTED = "linted"
-GITHUB_MOUNT = Path("/mnt/github")
-# The one run in a GitHub job that is not the gate: `make e2e`'s marker expression.
-E2E_RUN = "e2e or ci_contract"
-
-
-def github_signals(environ: Mapping[str, str], mount: Path = GITHUB_MOUNT) -> list[str]:
-    """What shows that this process runs in a GitHub job's devcontainer; empty anywhere else."""
-    found = [name for name in ("GITHUB_ACTIONS", "GITHUB_STEP_SUMMARY") if environ.get(name)]
-    if environ.get("CI", "").lower() not in {"", "0", "false"}:
-        found.append("CI")
-    return found + ([str(mount)] if mount.is_dir() else [])
 
 
 class Combinations:
@@ -83,7 +70,7 @@ class Combinations:
         if self.gate and (missing := self.missing()):
             terminalreporter.write_line(
                 "ERROR: this is CI's gate, which must run every combination, and it did not. Check "
-                "what it was given: CI=true, `make check`, no ARGS (tests/kit/combinations.py)",
+                "what it was given: `make check`, no ARGS (tests/kit/combinations.py)",
                 red=True,
             )
             for line in missing:

@@ -37,10 +37,10 @@ setup: ## install dependencies and the git hooks (the devcontainer's postCreateC
 	uv sync --all-groups
 	git config core.hooksPath .githooks
 
-# CI's gate job runs this same `make check` (its name is a required check), so CI=true, which
-# workflows-python's devcontainer-run always sets in the container, picks every combination there.
-# The host's CI is never passed into the devcontainer, so a local run can't pick them by accident.
-check: lint fragments types $(if $(filter true,$(CI)),test-full,test) ## the gate: lint, the changelog fragments, types, `make test` (CI: `make test-full`); no docker
+# CI's gate job runs this same `make check` (its name is a required check), so being in a GitHub job
+# picks every combination there. `CI` doesn't: it can be set in anyone's devcontainer.
+IN_GITHUB_JOB := $(shell python3 tests/kit/github_job.py)
+check: lint fragments types $(if $(IN_GITHUB_JOB),test-full,test) ## the gate: lint, the changelog fragments, types, `make test` (in CI `make test-full`); no docker
 
 fix: ## format + autofix this repo's Python
 	uv run ruff format
@@ -62,7 +62,7 @@ test-full: ## the fast tests on every tier's combinations, as CI's gate runs the
 	uv run pytest -m 'not e2e' $(ARGS)
 
 e2e: ## render an app and a library and run their gates in their own devcontainers, as CI does
-	uv run pytest -m 'e2e or ci_contract' -n 0 --basetemp=.e2e $(ARGS)
+	uv run pytest --not-the-gate=e2e -m 'e2e or ci_contract' -n 0 --basetemp=.e2e $(ARGS)
 
 audit: ## known vulnerabilities in the locked dependencies (the reusable workflow's audit job)
 	uv audit

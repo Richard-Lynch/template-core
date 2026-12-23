@@ -13,8 +13,9 @@ from pathlib import Path
 import pytest
 from _pytest.mark import ParameterSet
 
-from tests.kit.combinations import COMBINATION, E2E_RUN, Combinations, github_signals
+from tests.kit.combinations import COMBINATION, Combinations
 from tests.kit.gate import SHARED_DIR
+from tests.kit.github_job import in_github_job
 from tests.kit.render import TEMPLATE, TemplateRepo, git, render
 from tests.kit.tiers import Combo, combos, questions
 
@@ -106,15 +107,25 @@ def params(*, full_lint: bool = False) -> list[ParameterSet]:
     ]
 
 
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption("--not-the-gate", metavar="WHAT", help="what this run is, if not CI's gate")
+
+
+def pytest_itemcollected(item: pytest.Item) -> None:
+    """Before anything can skip the test."""
+    combo = getattr(item, "callspec", None) and item.callspec.params.get("project")
+    if isinstance(combo, Combo):
+        item.user_properties.append((COMBINATION, combo.id))
+
+
 def pytest_configure(config: pytest.Config) -> None:
     """A directory every worker of this run shares (their environment is the controller's), and the
     record of the combinations it runs, which fails CI's gate if any is left out."""
     if hasattr(config, "workerinput"):
         return
-    nested = SHARED_DIR in os.environ  # a test's own pytest: the run around it is the one to check
     os.environ[SHARED_DIR] = tempfile.mkdtemp(prefix="template-core-run-")
     config.add_cleanup(lambda: shutil.rmtree(os.environ.pop(SHARED_DIR), ignore_errors=True))
-    gate = bool(github_signals(os.environ)) and config.option.markexpr != E2E_RUN and not nested
+    gate = in_github_job() and not config.getoption("--not-the-gate")
     config.pluginmanager.register(Combinations(COMBOS, gate=gate))
 
 
@@ -131,7 +142,6 @@ def project(
 ) -> Project:
     """The combination ``request.param``, rendered on first use and shared after: read-only."""
     combo: Combo = request.param
-    request.node.user_properties.append((COMBINATION, combo.id))
     if combo.id not in renders:
         out = render(tmp_path_factory.mktemp("combo") / "demo-proj", combo.answers)
         git(out, "init", "--quiet")
