@@ -6,12 +6,12 @@ from pathlib import Path
 import pytest
 
 from tests.kit.render import TEMPLATE, TemplateRepo, git, render
-from tests.kit.tiers import Combo, generate, questions
+from tests.kit.tiers import Combo, combos, questions
 
 # The long name checks that the template's code stays formatted for any package name.
 LONG = Combo("long-package-name", {"package_name": "a_quite_long_package_name_for_wrapping"})
 LONG.tiers.add("single")
-COMBOS = [*generate(), LONG]
+COMBOS = [*combos(), LONG]
 DEFAULT_ANSWERS = {
     name: spec.get("default")
     for name, spec in questions().items()

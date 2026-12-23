@@ -1,0 +1,732 @@
+[
+  {
+    "id": "default",
+    "answers": {
+      "stacks": [
+        "python"
+      ],
+      "kind": "app",
+      "interfaces": [
+        "rest",
+        "mcp"
+      ],
+      "features": [],
+      "has_docs": false,
+      "python_example": true
+    },
+    "tiers": [
+      "default",
+      "single"
+    ]
+  },
+  {
+    "id": "stacks=[python,db]",
+    "answers": {
+      "stacks": [
+        "python",
+        "db"
+      ],
+      "kind": "app",
+      "interfaces": [
+        "rest",
+        "mcp"
+      ],
+      "features": [],
+      "has_docs": false,
+      "python_example": true
+    },
+    "tiers": [
+      "single"
+    ]
+  },
+  {
+    "id": "stacks=[]",
+    "answers": {
+      "stacks": []
+    },
+    "tiers": [
+      "pairwise",
+      "single"
+    ]
+  },
+  {
+    "id": "stacks=[python,web] web_example=true",
+    "answers": {
+      "stacks": [
+        "python",
+        "web"
+      ],
+      "kind": "app",
+      "interfaces": [
+        "rest",
+        "mcp"
+      ],
+      "features": [],
+      "has_docs": false,
+      "python_example": true,
+      "web_example": true
+    },
+    "tiers": [
+      "single"
+    ]
+  },
+  {
+    "id": "kind=library has_docs=true",
+    "answers": {
+      "stacks": [
+        "python"
+      ],
+      "kind": "library",
+      "features": [],
+      "has_docs": true
+    },
+    "tiers": [
+      "single"
+    ]
+  },
+  {
+    "id": "interfaces=[mcp]",
+    "answers": {
+      "stacks": [
+        "python"
+      ],
+      "kind": "app",
+      "interfaces": [
+        "mcp"
+      ],
+      "features": [],
+      "has_docs": false,
+      "python_example": true
+    },
+    "tiers": [
+      "single"
+    ]
+  },
+  {
+    "id": "interfaces=[rest]",
+    "answers": {
+      "stacks": [
+        "python"
+      ],
+      "kind": "app",
+      "interfaces": [
+        "rest"
+      ],
+      "features": [],
+      "has_docs": false,
+      "python_example": true
+    },
+    "tiers": [
+      "single"
+    ]
+  },
+  {
+    "id": "interfaces=[rest,mcp,cli]",
+    "answers": {
+      "stacks": [
+        "python"
+      ],
+      "kind": "app",
+      "interfaces": [
+        "rest",
+        "mcp",
+        "cli"
+      ],
+      "features": [],
+      "has_docs": false,
+      "python_example": true
+    },
+    "tiers": [
+      "single"
+    ]
+  },
+  {
+    "id": "features=[data]",
+    "answers": {
+      "stacks": [
+        "python"
+      ],
+      "kind": "app",
+      "interfaces": [
+        "rest",
+        "mcp"
+      ],
+      "features": [
+        "data"
+      ],
+      "has_docs": false,
+      "python_example": true
+    },
+    "tiers": [
+      "single"
+    ]
+  },
+  {
+    "id": "has_docs=true",
+    "answers": {
+      "stacks": [
+        "python"
+      ],
+      "kind": "app",
+      "interfaces": [
+        "rest",
+        "mcp"
+      ],
+      "features": [],
+      "has_docs": true,
+      "python_example": true
+    },
+    "tiers": [
+      "single"
+    ]
+  },
+  {
+    "id": "python_example=false",
+    "answers": {
+      "stacks": [
+        "python"
+      ],
+      "kind": "app",
+      "interfaces": [
+        "rest",
+        "mcp"
+      ],
+      "features": [],
+      "has_docs": false,
+      "python_example": false
+    },
+    "tiers": [
+      "single"
+    ]
+  },
+  {
+    "id": "stacks=[python,db,web] interfaces=[rest,mcp,cli,worker] features=[data] has_docs=true web_example=true",
+    "answers": {
+      "stacks": [
+        "python",
+        "db",
+        "web"
+      ],
+      "kind": "app",
+      "interfaces": [
+        "rest",
+        "mcp",
+        "cli",
+        "worker"
+      ],
+      "features": [
+        "data"
+      ],
+      "has_docs": true,
+      "python_example": true,
+      "web_example": true
+    },
+    "tiers": [
+      "all",
+      "pairwise"
+    ]
+  },
+  {
+    "id": "stacks=[db,web] web_example=true",
+    "answers": {
+      "stacks": [
+        "db",
+        "web"
+      ],
+      "web_example": true
+    },
+    "tiers": [
+      "all-but-one",
+      "pairwise"
+    ]
+  },
+  {
+    "id": "stacks=[python,db] interfaces=[rest,mcp,cli,worker] features=[data] has_docs=true",
+    "answers": {
+      "stacks": [
+        "python",
+        "db"
+      ],
+      "kind": "app",
+      "interfaces": [
+        "rest",
+        "mcp",
+        "cli",
+        "worker"
+      ],
+      "features": [
+        "data"
+      ],
+      "has_docs": true,
+      "python_example": true
+    },
+    "tiers": [
+      "all-but-one"
+    ]
+  },
+  {
+    "id": "stacks=[python,db,web] kind=library features=[data] has_docs=true web_example=true",
+    "answers": {
+      "stacks": [
+        "python",
+        "db",
+        "web"
+      ],
+      "kind": "library",
+      "features": [
+        "data"
+      ],
+      "has_docs": true,
+      "web_example": true
+    },
+    "tiers": [
+      "all-but-one"
+    ]
+  },
+  {
+    "id": "stacks=[python,db,web] interfaces=[mcp,cli,worker] features=[data] has_docs=true web_example=true",
+    "answers": {
+      "stacks": [
+        "python",
+        "db",
+        "web"
+      ],
+      "kind": "app",
+      "interfaces": [
+        "mcp",
+        "cli",
+        "worker"
+      ],
+      "features": [
+        "data"
+      ],
+      "has_docs": true,
+      "python_example": true,
+      "web_example": true
+    },
+    "tiers": [
+      "all-but-one"
+    ]
+  },
+  {
+    "id": "stacks=[python,db,web] interfaces=[rest,cli,worker] features=[data] has_docs=true web_example=true",
+    "answers": {
+      "stacks": [
+        "python",
+        "db",
+        "web"
+      ],
+      "kind": "app",
+      "interfaces": [
+        "rest",
+        "cli",
+        "worker"
+      ],
+      "features": [
+        "data"
+      ],
+      "has_docs": true,
+      "python_example": true,
+      "web_example": true
+    },
+    "tiers": [
+      "all-but-one"
+    ]
+  },
+  {
+    "id": "stacks=[python,db,web] interfaces=[rest,mcp,worker] features=[data] has_docs=true web_example=true",
+    "answers": {
+      "stacks": [
+        "python",
+        "db",
+        "web"
+      ],
+      "kind": "app",
+      "interfaces": [
+        "rest",
+        "mcp",
+        "worker"
+      ],
+      "features": [
+        "data"
+      ],
+      "has_docs": true,
+      "python_example": true,
+      "web_example": true
+    },
+    "tiers": [
+      "all-but-one"
+    ]
+  },
+  {
+    "id": "stacks=[python,db,web] interfaces=[rest,mcp,cli] features=[data] has_docs=true web_example=true",
+    "answers": {
+      "stacks": [
+        "python",
+        "db",
+        "web"
+      ],
+      "kind": "app",
+      "interfaces": [
+        "rest",
+        "mcp",
+        "cli"
+      ],
+      "features": [
+        "data"
+      ],
+      "has_docs": true,
+      "python_example": true,
+      "web_example": true
+    },
+    "tiers": [
+      "all-but-one"
+    ]
+  },
+  {
+    "id": "stacks=[python,db,web] interfaces=[rest,mcp,cli,worker] has_docs=true web_example=true",
+    "answers": {
+      "stacks": [
+        "python",
+        "db",
+        "web"
+      ],
+      "kind": "app",
+      "interfaces": [
+        "rest",
+        "mcp",
+        "cli",
+        "worker"
+      ],
+      "features": [],
+      "has_docs": true,
+      "python_example": true,
+      "web_example": true
+    },
+    "tiers": [
+      "all-but-one"
+    ]
+  },
+  {
+    "id": "stacks=[python,db,web] interfaces=[rest,mcp,cli,worker] features=[data] web_example=true",
+    "answers": {
+      "stacks": [
+        "python",
+        "db",
+        "web"
+      ],
+      "kind": "app",
+      "interfaces": [
+        "rest",
+        "mcp",
+        "cli",
+        "worker"
+      ],
+      "features": [
+        "data"
+      ],
+      "has_docs": false,
+      "python_example": true,
+      "web_example": true
+    },
+    "tiers": [
+      "all-but-one"
+    ]
+  },
+  {
+    "id": "stacks=[python,db,web] interfaces=[rest,mcp,cli,worker] features=[data] has_docs=true python_example=false web_example=true",
+    "answers": {
+      "stacks": [
+        "python",
+        "db",
+        "web"
+      ],
+      "kind": "app",
+      "interfaces": [
+        "rest",
+        "mcp",
+        "cli",
+        "worker"
+      ],
+      "features": [
+        "data"
+      ],
+      "has_docs": true,
+      "python_example": false,
+      "web_example": true
+    },
+    "tiers": [
+      "all-but-one"
+    ]
+  },
+  {
+    "id": "stacks=[python,db,web] interfaces=[rest,mcp,cli,worker] features=[data] has_docs=true web_example=false",
+    "answers": {
+      "stacks": [
+        "python",
+        "db",
+        "web"
+      ],
+      "kind": "app",
+      "interfaces": [
+        "rest",
+        "mcp",
+        "cli",
+        "worker"
+      ],
+      "features": [
+        "data"
+      ],
+      "has_docs": true,
+      "python_example": true,
+      "web_example": false
+    },
+    "tiers": [
+      "all-but-one"
+    ]
+  },
+  {
+    "id": "stacks=[python,web] interfaces=[rest] python_example=false web_example=false",
+    "answers": {
+      "stacks": [
+        "python",
+        "web"
+      ],
+      "kind": "app",
+      "interfaces": [
+        "rest"
+      ],
+      "features": [],
+      "has_docs": false,
+      "python_example": false,
+      "web_example": false
+    },
+    "tiers": [
+      "pairwise"
+    ]
+  },
+  {
+    "id": "stacks=[python,db] interfaces=[mcp,cli,worker] python_example=false",
+    "answers": {
+      "stacks": [
+        "python",
+        "db"
+      ],
+      "kind": "app",
+      "interfaces": [
+        "mcp",
+        "cli",
+        "worker"
+      ],
+      "features": [],
+      "has_docs": false,
+      "python_example": false
+    },
+    "tiers": [
+      "pairwise"
+    ]
+  },
+  {
+    "id": "stacks=[python,web] interfaces=[mcp] features=[data] has_docs=true web_example=false",
+    "answers": {
+      "stacks": [
+        "python",
+        "web"
+      ],
+      "kind": "app",
+      "interfaces": [
+        "mcp"
+      ],
+      "features": [
+        "data"
+      ],
+      "has_docs": true,
+      "python_example": true,
+      "web_example": false
+    },
+    "tiers": [
+      "pairwise"
+    ]
+  },
+  {
+    "id": "stacks=[python,db] interfaces=[rest,cli] features=[data] has_docs=true",
+    "answers": {
+      "stacks": [
+        "python",
+        "db"
+      ],
+      "kind": "app",
+      "interfaces": [
+        "rest",
+        "cli"
+      ],
+      "features": [
+        "data"
+      ],
+      "has_docs": true,
+      "python_example": true
+    },
+    "tiers": [
+      "pairwise"
+    ]
+  },
+  {
+    "id": "stacks=[python,db,web] interfaces=[rest,worker] features=[data] python_example=false web_example=true",
+    "answers": {
+      "stacks": [
+        "python",
+        "db",
+        "web"
+      ],
+      "kind": "app",
+      "interfaces": [
+        "rest",
+        "worker"
+      ],
+      "features": [
+        "data"
+      ],
+      "has_docs": false,
+      "python_example": false,
+      "web_example": true
+    },
+    "tiers": [
+      "pairwise"
+    ]
+  },
+  {
+    "id": "stacks=[python,web] kind=library has_docs=true web_example=true",
+    "answers": {
+      "stacks": [
+        "python",
+        "web"
+      ],
+      "kind": "library",
+      "features": [],
+      "has_docs": true,
+      "web_example": true
+    },
+    "tiers": [
+      "pairwise"
+    ]
+  },
+  {
+    "id": "stacks=[python,db,web] interfaces=[rest,mcp,cli,worker] web_example=false",
+    "answers": {
+      "stacks": [
+        "python",
+        "db",
+        "web"
+      ],
+      "kind": "app",
+      "interfaces": [
+        "rest",
+        "mcp",
+        "cli",
+        "worker"
+      ],
+      "features": [],
+      "has_docs": false,
+      "python_example": true,
+      "web_example": false
+    },
+    "tiers": [
+      "pairwise"
+    ]
+  },
+  {
+    "id": "stacks=[python,db,web] kind=library features=[data] web_example=false",
+    "answers": {
+      "stacks": [
+        "python",
+        "db",
+        "web"
+      ],
+      "kind": "library",
+      "features": [
+        "data"
+      ],
+      "has_docs": false,
+      "web_example": false
+    },
+    "tiers": [
+      "pairwise"
+    ]
+  },
+  {
+    "id": "stacks=[python,web] interfaces=[mcp,cli] features=[data] has_docs=true python_example=false web_example=true",
+    "answers": {
+      "stacks": [
+        "python",
+        "web"
+      ],
+      "kind": "app",
+      "interfaces": [
+        "mcp",
+        "cli"
+      ],
+      "features": [
+        "data"
+      ],
+      "has_docs": true,
+      "python_example": false,
+      "web_example": true
+    },
+    "tiers": [
+      "pairwise"
+    ]
+  },
+  {
+    "id": "stacks=[python,db] interfaces=[rest,mcp,worker] features=[data] has_docs=true",
+    "answers": {
+      "stacks": [
+        "python",
+        "db"
+      ],
+      "kind": "app",
+      "interfaces": [
+        "rest",
+        "mcp",
+        "worker"
+      ],
+      "features": [
+        "data"
+      ],
+      "has_docs": true,
+      "python_example": true
+    },
+    "tiers": [
+      "pairwise"
+    ]
+  },
+  {
+    "id": "stacks=[python,db] kind=library features=[data] has_docs=true",
+    "answers": {
+      "stacks": [
+        "python",
+        "db"
+      ],
+      "kind": "library",
+      "features": [
+        "data"
+      ],
+      "has_docs": true
+    },
+    "tiers": [
+      "pairwise"
+    ]
+  },
+  {
+    "id": "stacks=[db,web] web_example=false",
+    "answers": {
+      "stacks": [
+        "db",
+        "web"
+      ],
+      "web_example": false
+    },
+    "tiers": [
+      "pairwise"
+    ]
+  }
+]

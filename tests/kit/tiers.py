@@ -8,18 +8,25 @@
 A combination is the answers a render gets. Questions a combination doesn't ask (copier's `when`)
 are dropped and combinations that come out equal are merged, so each is rendered once. Answers a
 question's validator refuses are never generated. A new layer joins by declaring its axes.
+
+Choosing them means checking every valid combination, so the result is kept in `combos.json`, which
+`make dogfood` writes: test processes read it (`combos()`), and only tests/test_tiers.py searches
+again (`generate()`), to fail when the file is out of date.
 """
 
 import functools
 import itertools
+import json
 import tomllib
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import yaml
 from jinja2 import Environment, StrictUndefined
 
 from tests.kit.render import DEFAULTS, TEMPLATE
 
+COMBOS_FILE = Path(__file__).with_name("combos.json")
 TIERS = ("default", "single", "all-but-one", "pairwise", "all")
 # copier renders with these filters (regex_search among them); they ship with copier, a dev
 # dependency, and are copier's own set, not a `_jinja_extensions` (D23).
@@ -88,6 +95,8 @@ class Model:
         self.layers = layers()
         self.env = Environment(undefined=StrictUndefined, autoescape=False)  # ruff: ignore[jinja2-autoescape-false] renders answers, not HTML
         self.env.add_extension(COPIER_FILTERS)
+        # The search renders the same few expressions thousands of times: compile each once.
+        self.template = functools.cache(self.env.from_string)
         stack_flags = tuple(self.layers)
         self.factors = [Factor("stacks", name) for name in stack_flags]
         for layer in self.layers.values():
@@ -104,7 +113,7 @@ class Model:
     def render(self, text: object, context: dict[str, object]) -> object:
         if not isinstance(text, str) or "{" not in text:
             return text
-        return self.env.from_string(text).render(**context)
+        return self.template(text).render(**context)
 
     def cast(self, spec: dict[str, object], value: object) -> object:
         if spec.get("type") == "bool" and isinstance(value, str):
@@ -211,6 +220,7 @@ def reachable() -> tuple[Model, list[tuple[Assignment, dict[str, Value | None]]]
 
 @functools.cache
 def generate() -> list[Combo]:
+    """Choose the combinations: the whole search. Tests that render them read `combos()`."""
     model, candidates = reachable()
     combos: dict[tuple[tuple[str, object], ...], Combo] = {}
     base = model.effective({})
@@ -249,3 +259,15 @@ def generate() -> list[Combo]:
         uncovered -= pairs(best, model.factors)
         add(assignment, "pairwise")
     return list(combos.values())
+
+
+def dumps() -> str:
+    """What `combos.json` should hold: the generated combinations, in order."""
+    rows = [{"id": c.id, "answers": c.answers, "tiers": sorted(c.tiers)} for c in generate()]
+    return json.dumps(rows, indent=2) + "\n"
+
+
+def combos() -> list[Combo]:
+    """The chosen combinations, read from `combos.json` without searching for them again."""
+    rows = json.loads(COMBOS_FILE.read_text())
+    return [Combo(row["id"], row["answers"], set(row["tiers"])) for row in rows]
