@@ -17,13 +17,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: before-8, ref: 1a5f4e2a, args: "-n 8 --maxprocesses 8" }
-          - { name: before-4, ref: 1a5f4e2a, args: "-n 4" }
-          - { name: full-8, ref: "", args: "-n 8 --maxprocesses 8", target: test-full }
+          - { name: before-full-4, ref: 1a5f4e2a, args: "-n 4" }
           - { name: full-4, ref: "", args: "-n 4", target: test-full }
-          - { name: local-8, ref: "", args: "-n 8 --maxprocesses 8" }
           - { name: local-4, ref: "", args: "-n 4" }
-          - { name: local-2, ref: "", args: "-n 2" }
+          - { name: local-4-no-update, ref: "", args: "-n 4 --ignore=tests/test_update.py" }
+          - { name: local-4-no-update-web, ref: "", args: "-n 4 --ignore=tests/test_update.py --ignore=tests/test_web_module.py" }
+          - { name: local-3, ref: "", args: "-n 3" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

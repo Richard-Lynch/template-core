@@ -133,7 +133,7 @@ plugin in [cc-marketplace](https://github.com/Richard-Lynch/cc-marketplace).
 | L3 | Add a stack | a generated repo | `make add-stack` `make repo-apply` | `make add-stack STACK=<stack>` on a clean tree, `make check` (the host rebuilds the devcontainer), commit with any lockfile it made; after merging, `make repo-apply` adds the stack's ruleset | the stack's directory and seeds arrive; every other path is unchanged but the shared ones; the gate passes; after merging, its `ci-<stack>` ruleset is live | `template-stack` |
 | L4 | Take a template release | a generated repo | `make update` `make drift` `make repo-apply` | merge Renovate's copier PR, or `make update [VERSION=vX.Y.Z]`; `make drift` (and the weekly drift workflow) says whether one is waiting; when it changes `.github/rulesets/`, `make repo-apply` from the PR's branch before merging, or the drift workflow's rulesets job fails | `_commit` is the new tag, no conflicts, the gate passes, GitHub's rulesets match .github/ | `template-update` |
 | L5 | Release a tool repo to every downstream repo | each tool repo (devkit-core, workflows-python, workflows-web, config-renovate) | `make release` | `make release VERSION=vX.Y.Z` in the tool repo; template-core's Renovate opens the pin PR | Renovate PRs bump its pin in template-core, then (after a template release) in every repo; each CI passes | `release` |
-| L6 | Add or change a layer | template-core | `make check` | `template/<layer>/` with layer.toml, copier.<layer>.yml, PURPOSE.md, layer.mk, lifecycles.toml; include it in copier.yml; `make check` | the tiers cover its axes; the layer contracts pass | `template-layer` |
+| L6 | Add or change a layer | template-core | `make check` | `template/<layer>/` with layer.toml, copier.<layer>.yml, PURPOSE.md, layer.mk, lifecycles.toml; include it in copier.yml; `make check`, then `make test-full ARGS="-k <layer>"` for its combinations | the tiers cover its axes; the layer contracts pass | `template-layer` |
 | L7 | Change the module template | template-core | `make dogfood` | edit `template/python/scaffold/feature/`, then `make dogfood` (also after changing a shared file or this table) | the hello example is the module template rendered | `template-dogfood` |
 | L8 | Release template-core | template-core | `make release-pr` `make release` | `make release-pr` on the host (it rebuilds release/next and opens the PR), merge it once green, then `make release VERSION=vX.Y.Z` on the host from that main (`ARGS=--dry-run` first for both) | feature PRs add only fragments; the release PR's version and section come from them; the tag is on a green main; a removed template file means a major; Renovate's copier PRs follow | `template-release` |
 | L9a | Remove a module | a generated repo | `make module-remove` | `make module-remove NAME=<name> [ARGS=--keep-code]` | its code, tests, registry lines and index entry are gone; the gate passes | `template-module` |
@@ -162,11 +162,15 @@ plugin in [cc-marketplace](https://github.com/Richard-Lynch/cc-marketplace).
 ## Change the template
 
 1. Branch, then `make up` (this repo's compose devcontainer). Edit `template/` or `copier.yml`.
-2. `make check`: prek hooks, the Jinja linter, ast-grep rule tests, Pyrefly and the fast tests. They
-   render every combination of the tiers generated from each layer's `layer.toml` (single,
-   all-but-one, pairwise, all; each rendered once) and run each project's own `make lint` (pairwise
-   rows skip it); plus the layer contracts (ownership, a layer touches only its directory and
-   `shared`, CODEOWNERS, docs, pins), the update regressions, and unit tests of the owned tools.
+2. `make check`: prek hooks, the Jinja linter, ast-grep rule tests, Pyrefly and the fast tests
+   (`make test`). They render one option combination, everything on, and run its own `make lint`;
+   plus the layer contracts (ownership, a layer touches only its directory and `shared`, CODEOWNERS,
+   docs, pins), the update regressions, and unit tests of the owned tools. In CI the same
+   `make check` runs `make test-full` instead (D153): every combination of the tiers generated from
+   each layer's `layer.toml` (single, all-but-one, pairwise, all), linted but for the pairwise rows.
+   `make test-full` runs them here too, on purpose: it is heavy, so narrow it to the combinations
+   your change touches, e.g. `make test-full ARGS="-k library"`. The last lines of a run say which
+   combinations it ran.
 3. `make e2e`: renders an app and a library, builds each compose devcontainer on the host daemon and
    runs its full gate as CI does (failing on any warning line); then the app's smoke test, MCP
    bridge, `make` bridge, the rebuild guard and a worktree, and the library's matrix, build,
@@ -228,7 +232,8 @@ template/             the generated repo as Jinja sources, core at the root
   python/             the python layer: layer.toml, copier.python.yml, and what lands in python/
 tests/kit/            the test kit (render, files, gate, answers, docs, docker, tiers)
 tests/                test_template (every combination), test_contracts, test_update, test_module,
-                      test_tools (dev.py), test_bridge, test_repo (dogfood), test_tiers, test_e2e
+                      test_tools (dev.py), test_bridge, test_repo (dogfood), test_tiers, test_gate
+                      (what `make check` runs here and in CI), test_e2e
 lifecycles.toml       every lifecycle L1-L12 (a layer adds rows in template/<layer>/lifecycles.toml)
 tools/                dev.py (shared with generated repos), render.py, lint_jinja.py, dogfood.py,
                       lifecycles.py (the lifecycle docs), triage.py (`make friction-triage`)

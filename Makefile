@@ -25,7 +25,7 @@ friction-triage: ## host: open `friction` issues grouped by layer and path, with
 	@python3 tools/triage.py $(ARGS)
 
 ifeq ($(IN_DEVCONTAINER),1)
-.PHONY: setup check fix lint types test e2e audit dogfood model render upgrade fragment fragments
+.PHONY: setup check fix lint types test test-full e2e audit dogfood model render upgrade fragment fragments
 
 setup: ## install dependencies and the git hooks (the devcontainer's postCreateCommand)
 	uv sync --all-groups

@@ -10,8 +10,6 @@ import sys
 from collections.abc import Iterable
 from pathlib import Path
 
-import yaml
-
 from tests.kit.render import git
 
 # Names the directory this test run's processes share (tests/conftest.py makes and removes it).
@@ -68,10 +66,12 @@ def assert_targets(out: Path, want: Iterable[str]) -> None:
     assert have == wanted, f"missing {sorted(wanted - have)}, unexpected {sorted(have - wanted)}"
 
 
-def assert_warning_free(output: str, skipped: Iterable[str] = ("uv-lock",)) -> None:
-    """No warning line but prek's about the kit's own SKIP, which every stack's run gets."""
-    own = {f"warning: selector `SKIP={hook}` did not match any hooks" for hook in skipped}
-    found = [m.group(0) for m in WARNING.finditer(output) if m.group(0).strip() not in own]
+# The kit's own SKIP (devcontainer_env): prek says so in every run without python's hooks (web/'s).
+OWN_SKIP = "warning: selector `SKIP=uv-lock` did not match any hooks"
+
+
+def assert_warning_free(output: str) -> None:
+    found = [m.group(0) for m in WARNING.finditer(output) if m.group(0).strip() != OWN_SKIP]
     assert not found, "warnings:\n" + "\n".join(found)
 
 
@@ -116,28 +116,23 @@ def claim_web_lint(out: Path) -> bool:
     return True
 
 
-def web_hooks(out: Path) -> list[str]:
-    config = yaml.safe_load((out / "web" / ".pre-commit-config.yaml").read_text())
-    return [hook["id"] for repo in config["repos"] for hook in repo["hooks"]]
-
-
 def assert_lint_clean(out: Path) -> str:
     """The project's own `make lint` passes with no warning; its output.
 
-    web/'s hooks run once per distinct web/ in a test run (`claim_web_lint`): if they fail, that
-    test fails the run. Everything else runs for every project.
+    `web-lint` runs once per distinct web/ in a test run (`claim_web_lint`): if it fails, that test
+    fails the run. Everything else runs for every project.
     """
     if not (out / ".git").exists():
         git(out, "init", "--quiet")
     git(out, "add", "-A")
-    skip = ["uv-lock"]
+    linted: list[str] = []
     if (out / "web").is_dir():
         if claim_web_lint(out):
             web_setup(out)  # the web hooks run the tools from web/node_modules
         else:
-            skip += web_hooks(out)
-    output = make(out, "lint", env=devcontainer_env(out) | {"SKIP": ",".join(skip)})
-    assert_warning_free(output, skip)
+            linted = ["--old-file=web-lint"]  # make counts the target as already made
+    output = make(out, *linted, "lint")
+    assert_warning_free(output)
     return output
 
 

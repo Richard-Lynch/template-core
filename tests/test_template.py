@@ -1,7 +1,8 @@
 """Fast checks on rendered projects, one per tier combination: no docker, no network.
 
-Every combination of tests/kit/tiers.py is rendered once (tests/conftest.py) and checked here; the
-single, all-but-one and all tiers also run the project's own `make lint` (pairwise rows skip it).
+The combinations of tests/kit/tiers.py are rendered (tests/conftest.py) and checked here: every
+one in `make test-full` and CI, only the one with everything on in `make test`. The single,
+all-but-one and all tiers also run the project's own `make lint` (pairwise rows skip it).
 """
 
 import json

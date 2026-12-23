@@ -30,7 +30,9 @@ A layer is a plain directory in `template/` that mirrors where it lands in a gen
    `layer.toml`'s `shared`; its skills live in `template/.claude/skills/template-*/` (owned) and
    are listed there too.
 5. `make dogfood` (it regenerates the lifecycle docs, the layer docs index and the tiers' combinations), then `make check`:
-   the tiers pick up its axes, and the contracts (ownership, shared paths, CODEOWNERS, docs, pins, lifecycles) run on it.
+   the contracts (ownership, shared paths, CODEOWNERS, docs, pins, lifecycles) run on it, with every option on. The other
+   combinations its axes add run in CI's `make check`; run the ones it touches here first:
+   `make test-full ARGS="-k <layer>"` (all of them is heavy).
 6. `make e2e` before calling it done. Record the decision in DECISIONS.md.
 
 `make render ARGS="stacks=[python,<layer>]"` renders a sample into `.render/` to look at.
