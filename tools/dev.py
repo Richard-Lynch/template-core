@@ -399,24 +399,29 @@ def answer(name: str) -> str:
     return found.group(1).strip().strip("'\"")
 
 
+# A filter pattern or event name bootstrap reads: plain, or quoted with no escapes. Anything else
+# (an anchor, an alias, a tag, a flow mapping, a comma or space inside quotes) is refused.
+YAML_ITEM = re.compile(r"""'([\w./*!?+\[\]-]*)'|"([\w./*!?+\[\]-]*)"|([\w./-][\w./*!?+-]*)""")
+
+
 def yaml_items(value: str) -> list[str]:
     """A plain YAML scalar or flow list (`[a, 'b']`) as strings; empty when the list follows.
 
-    A flow mapping, a flow list split over lines and a YAML anchor or alias (`&x`, `*x`) are
-    refused: misread, they would drop a workflow.
+    Strict: every item must be a plain or simply quoted pattern (YAML_ITEM). Any other shape is
+    refused rather than read, since a misread filter would drop a workflow.
     """
     value = re.sub(r"(^|\s+)#.*$", "", value).strip()  # `branches: # why` has no space before #
-    if re.match(r"[&*]", value) or re.search(r"[\[,]\s*[&*]", value):
-        msg = f"bootstrap can't read `{value}` in `on:` (a YAML anchor or alias)"
+    if value in {"", "{}"}:
+        return []  # the list follows, or `workflow_dispatch: {}` (an event with no filters)
+    body = value[1:-1] if value.startswith("[") and value.endswith("]") else value
+    items = [item.strip() for item in body.split(",")]
+    if body == value and len(items) > 1:
+        items = [value]  # a plain scalar's comma is part of it: refused below
+    found = [YAML_ITEM.fullmatch(item) for item in items if item]
+    if not all(found):
+        msg = f"bootstrap can't read `{value}` in `on:` (only plain or simply quoted patterns)"
         raise DevError(msg)
-    if value == "{}":
-        return []  # `workflow_dispatch: {}`: an event with no filters
-    if value.startswith("{") or (value.startswith("[") and not value.endswith("]")):
-        msg = f"bootstrap can't read `{value}` in `on:` (a flow mapping or a multi-line list)"
-        raise DevError(msg)
-    if value.startswith("[") and value.endswith("]"):
-        value = value[1:-1]
-    return [item.strip().strip("'\"") for item in value.split(",") if item.strip()]
+    return [next(g for g in m.groups() if g is not None) for m in found if m]
 
 
 def yaml_scalar(value: str) -> str:
@@ -512,19 +517,30 @@ def push_trigger(text: str) -> tuple[str, bool, dict[str, list[str]]]:
         indent = depth if indent < 0 else indent
         if depth == indent and (event := re.match(r"""\s*(["']?)([\w-]+)\1:(.*)$""", line)):
             trigger, key = event.group(2), ""
-            pushes |= trigger == "push"
-            yaml_items(event.group(3))  # `push: {branches: [x]}` is refused, not read as no filter
+            if trigger == "push":  # `push: {branches: [x]}` is refused, not read as no filter
+                pushes = True
+                yaml_items(event.group(3))
         elif depth == indent and (listed := re.match(r"\s*-\s*(.+)$", line)):
             pushes |= "push" in yaml_items(listed.group(1))  # `on:` then `- push`
-        elif trigger == "push" and (field := re.match(r"\s*([\w-]+):\s*(.*)$", line)):
-            key = field.group(1)
-            push[key] = yaml_items(field.group(2))
-        elif trigger == "push" and key and (item := re.match(r"\s*-\s*(.+)$", line)):
-            push[key] += yaml_items(item.group(1))
-        elif trigger == "push":  # `branches:` then `[main]` below it, say: refused, not dropped
-            msg = f"bootstrap can't read `{line.strip()}` in `on: push:`"
-            raise DevError(msg)
+        elif trigger == "push":
+            key = push_filter_line(line, key, push)
     return name, pushes, push
+
+
+def push_filter_line(line: str, key: str, push: dict[str, list[str]]) -> str:
+    """Read one line under `push:` into ``push``; the filter key it belongs to.
+
+    A key (`branches: [main]`) or an item of the key before it (`- main`); any other line, such as
+    `branches:` then `[main]` below it, is refused rather than dropped.
+    """
+    if field := re.match(r"\s*([\w-]+):\s*(.*)$", line):
+        push[field.group(1)] = yaml_items(field.group(2))
+        return field.group(1)
+    if key and (item := re.match(r"\s*-\s*(.+)$", line)):
+        push[key] += yaml_items(item.group(1))
+        return key
+    msg = f"bootstrap can't read `{line.strip()}` in `on: push:`"
+    raise DevError(msg)
 
 
 def push_workflows(files: Sequence[str]) -> collections.Counter[str]:
@@ -559,8 +575,17 @@ def gh_text(*argv: str) -> str:
 
 
 def gh_json(*argv: str) -> Any:  # ruff: ignore[any-type] gh's JSON, read by key
-    """`gh ... --json` parsed, riding out a few failures in a row."""
-    return json.loads(gh_text(*argv) or "null")
+    """`gh ... --json` parsed, riding out a few failures in a row (empty or cut-off output too)."""
+    for attempt in range(1, CI_GH_TRIES + 1):
+        text = gh_text(*argv)
+        try:
+            return json.loads(text)
+        except json.JSONDecodeError:
+            if attempt == CI_GH_TRIES:
+                msg = f"`{' '.join(argv)}` did not print JSON: {text[:200]!r}"
+                raise DevError(msg) from None
+            time.sleep(CI_POLL_S)
+    return None  # unreachable: the last attempt returns or raises
 
 
 def failed_log(run_id: str) -> str:
@@ -684,10 +709,22 @@ def wait_for_ci(sha: str) -> None:
     a named warning.
     """
     print("bootstrap: wait for every CI run on the first commit", file=sys.stderr)
+    if capture("git", "status", "--porcelain", "--", ".github/workflows"):
+        msg = "bootstrap can't judge CI: .github/workflows has changes the pushed commit does not"
+        raise DevError(msg)
     # The files the push changed: every file on the first commit (--root), and on a later commit
-    # (bootstrap resumed after one) only the files that commit changed.
+    # (bootstrap resumed after one) the files it changed against its first parent.
     changed = capture(
-        "git", "diff-tree", "--root", "--no-commit-id", "--name-only", "-r", "-z", sha
+        "git",
+        "diff-tree",
+        "--root",
+        "-m",
+        "--first-parent",
+        "--no-commit-id",
+        "--name-only",
+        "-r",
+        "-z",
+        sha,
     )
     files = [f for f in changed.split("\0") if f]
     states = finished(sha, ci_runs(sha, push_workflows(files)))

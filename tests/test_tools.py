@@ -494,6 +494,7 @@ class FakeCI:
         self.logs = logs or {}
         self.blips = blips
         self.log_blips = 0  # set by a test, like `blips` but for `--log-failed`
+        self.garbled = 0  # set by a test: that many `gh run list` calls print cut-off JSON
         self.refuse = refuse
         self.sha = ""
         self.lists = 0
@@ -555,6 +556,9 @@ class FakeHost:
         if argv[:3] == ["gh", "run", "list"]:
             limit = int(argv[argv.index("--limit") + 1]) if "--limit" in argv else 20
             stdout = self.ci.runs(argv[4], limit)
+            if self.ci.garbled:
+                self.ci.garbled -= 1
+                stdout = stdout[: len(stdout) // 2]
         elif argv[:3] == ["gh", "run", "view"]:
             code, stdout = self.ci.view(argv)
         elif argv[:3] == ["gh", "run", "rerun"]:
@@ -563,7 +567,7 @@ class FakeHost:
 
     def ran(self) -> list[list[str]]:
         """The calls that act (not git's own queries)."""
-        quiet = {"rev-parse", "remote", "diff-tree"}
+        quiet = {"rev-parse", "remote", "diff-tree", "status"}
         return [c for c in self.calls if not (c[0] == "git" and c[1] in quiet)]
 
 
@@ -707,6 +711,9 @@ def test_push_workflows_are_those_a_push_to_main_starts(
         quotedblock="name: quotedblock\n'on':\n  \"push\":\n    branches: [main]\n",
         listed="name: listed\non:\n  - pull_request\n  - push\n",
         dispatch="name: dispatch\non:\n  workflow_dispatch: {}\n  push:\n    branches: [main]\n",
+        prmap=on.format(
+            "prmap", "  pull_request: {branches: [main]}\n  push:\n    branches: [main]\n"
+        ),
         runname="name: runname\non:\n  push:\nrun-name: '[built'\n",
         src=on.format("src", "  push:\n    paths: ['src/**']\n"),
         rootmd=on.format("rootmd", "  push:\n    paths: ['*.md']\n"),
@@ -718,7 +725,7 @@ def test_push_workflows_are_those_a_push_to_main_starts(
     )
     want = {"core", "python", "short", ".github/workflows/nameless.yml", "glob", "later"}
     want |= {"regained", "quoted", "quotedblock"}
-    want |= {"lint, test", "issue#3 fix", "listed", "dispatch", "runname"}
+    want |= {"lint, test", "issue#3 fix", "listed", "dispatch", "prmap", "runname"}
     want |= {"src", "rootmd", "anydepth", "notdocs"}
     assert dev.push_workflows(["README.md", "src/app/main.py"]) == Counter(want)
 
@@ -779,6 +786,10 @@ def test_bootstrap_is_not_green_when_any_run_fails(
         "name: flow\non:\n  pull_request:\n    branches: &b [main]\n  push:\n    branches: *b\n",
         "name: flow\non:\n  push:\n    branches: [dev, *b]\n",
         "name: flow\non:\n  push:\n    branches:\n      - *b\n",
+        "name: flow\non:\n  push:\n    paths: ['src/a,b.py']\n",
+        "name: flow\non:\n  push:\n    branches: ['it''s']\n",
+        "name: flow\non:\n  push:\n    branches: [!main]\n",
+        "name: flow\non:\n  push:\n    branches: main, dev\n",
     ],
     ids=[
         "on-mapping",
@@ -796,6 +807,10 @@ def test_bootstrap_is_not_green_when_any_run_fails(
         "anchor",
         "alias-in-list",
         "alias-item",
+        "quoted-comma",
+        "quote-escape",
+        "tag",
+        "plain-comma",
     ],
 )
 def test_push_workflows_refuses_a_trigger_it_cannot_read(
@@ -997,6 +1012,29 @@ def test_bootstrap_rides_out_a_blip_reading_the_denied_log(
     host.ci.log_blips = dev.CI_GH_TRIES - 1
     assert dev.main(["bootstrap"]) == 0
     assert host.ci.reruns == ["1"]
+
+
+def test_bootstrap_rides_out_cut_off_json_from_gh(
+    dev: ModuleType, fresh_copy: tuple[Path, FakeHost]
+) -> None:
+    root, host = fresh_copy
+    workflows(root, core=CORE_YML)
+    host.ci = FakeCI({1: [ci_run(1, "core")]})
+    host.ci.garbled = dev.CI_GH_TRIES - 1
+    assert dev.main(["bootstrap"]) == 0
+
+
+def test_bootstrap_will_not_judge_ci_by_workflows_the_commit_does_not_have(
+    dev: ModuleType, fresh_copy: tuple[Path, FakeHost]
+) -> None:
+    """A resumed bootstrap reads the expected workflows from disk: they must be the pushed ones."""
+    root, host = fresh_copy
+    workflows(root, core=CORE_YML, python=PYTHON_YML)
+    host.ci = FakeCI({1: [ci_run(1, "core")], 2: [ci_run(2, "python")]})
+    assert dev.main(["bootstrap"]) == 0
+    (root / ".github" / "workflows" / "python.yml").write_text("name: python\non: [pull_request]\n")
+    with pytest.raises(dev.DevError, match=r"\.github/workflows has changes"):
+        dev.main(["bootstrap"])
 
 
 def test_bootstrap_says_when_it_cannot_read_a_failed_log(
