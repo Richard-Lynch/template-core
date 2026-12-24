@@ -216,6 +216,8 @@ def from_answers(model: TemplateModel, answers: Answers) -> tuple[Selection, lis
 V2_KEYS: dict[str, str] = {
     "project_name": "project_name",
     "description": "description",
+    "repo_owner": "(not in the v3 model yet: https://github.com/Richard-Lynch/IaaC/issues/934)",
+    "codeowners": "(not in the v3 model yet: https://github.com/Richard-Lynch/IaaC/issues/934)",
     "stacks": "stacks, without db: db is a service, bound (python_uses: sql) or unbound (services)",
     "package_name": "package_name",
     "kind": "python_kind",

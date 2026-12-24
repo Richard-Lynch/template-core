@@ -1096,3 +1096,25 @@ def test_agents_md_says_how_to_tell_and_report_template_friction(project: Projec
         assert fragment in agents, fragment
     skill = project.path / ".claude" / "skills" / "template-friction" / "SKILL.md"
     assert "Never hand-edit an owned file" in skill.read_text()
+
+
+def test_a_repo_in_another_account_names_its_own_owner(tmp_path: Path) -> None:
+    """https://github.com/Richard-Lynch/IaaC/issues/934: `repo_owner` and `codeowners` say where the
+    repo lives and who owns its code; the shared workflows stay with the fleet's owner."""
+    out = render(
+        tmp_path / "p",
+        stacks=["python"],
+        kind="library",
+        repo_owner="some-org",
+        codeowners="@some-org/maintainers",
+    )
+    assert (out / ".github" / "CODEOWNERS").read_text().splitlines()[1:] == [
+        "* @some-org/maintainers",
+        "/python/ @some-org/maintainers",
+    ]
+    assert 'owner: "@some-org/maintainers"' in (out / "REPO.md").read_text()
+    assert (
+        'repo_url = "https://github.com/some-org/' in (out / "python" / "zensical.toml").read_text()
+    )
+    core = (out / ".github" / "workflows" / "core.yml").read_text()
+    assert f"uses: {const('github_owner')}/{const('workflows_repo')}/" in core

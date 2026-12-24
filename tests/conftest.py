@@ -28,7 +28,7 @@ CHOSEN = "TEMPLATE_TESTS_COMBINATIONS"  # `pr` or `all`: the controller's choice
 DEFAULT_ANSWERS = {
     name: spec.get("default")
     for name, spec in questions().items()
-    if not str(spec.get("default", "")).startswith("{{")
+    if "{{" not in str(spec.get("default", ""))  # a Jinja default depends on other answers
 }
 
 
