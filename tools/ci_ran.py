@@ -118,7 +118,7 @@ def log(repo: str, job: object) -> str:
     url = f"https://api.github.com/repos/{repo}/actions/jobs/{job}/logs"
     request = urllib.request.Request(url)
     request.add_unredirected_header("Authorization", f"Bearer {os.environ['GH_TOKEN']}")
-    with urllib.request.urlopen(request, timeout=30) as answer:  # ruff: ignore[suspicious-url-open-usage] as above
+    with urllib.request.urlopen(request, timeout=30) as answer:  # ruff: ignore[suspicious-url-open-usage] a fixed https host
         return answer.read().decode(errors="replace")
 
 
