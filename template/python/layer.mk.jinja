@@ -60,8 +60,9 @@ python-types: ## python: pyrefly
 # With ARGS, coverage is measured but not held to the floor (FLOOR_OFF: make/layer.mk).
 PYTEST = pytest $(if $(FLOOR_OFF),--cov-fail-under=0) $(ARGS)
 # Each run's coverage data goes in a new directory, removed at the end: a run stopped early (`-x`)
-# leaves data files behind, and pytest-cov deletes those beside its own, a running run's too.
-OWN_COVERAGE = data=$$(mktemp -d); trap 'rm -rf "$$data"' EXIT; COVERAGE_FILE="$$data/.coverage"
+# leaves data files behind, and pytest-cov deletes those beside its own, a running run's too. Not with
+# `--cov-append`, which adds to the last run's data. `|| true`: the tests' exit status stands.
+OWN_COVERAGE = $(if $(findstring --cov-append,$(ARGS)),,data=$$(mktemp -d /tmp/coverage.XXXXXX); trap 'rm -rf "$$data" || true' EXIT; COVERAGE_FILE="$$data/.coverage")
 python-test: ## python: pytest + coverage; with pytest's arguments, no coverage floor: ARGS="-k <name> -x"; one test 50 times: ARGS="<test id> --count=50"
 	$(OWN_COVERAGE) $(UV) run $(PYTEST)
 	$(FLOOR_NOTE)

@@ -390,26 +390,36 @@ def test_a_run_s_coverage_data_is_its_own_and_goes_with_it(tmp_path: Path, targe
     out = render(tmp_path / "p", stacks=["python"], kind="library")
     stub = tmp_path / "bin"
     stub.mkdir()
-    (stub / "uv").write_text(UV_LEAVES_COVERAGE_DATA)
-    (stub / "uv").chmod(0o755)
-    env = devcontainer_env(out)
-    env |= {
-        "PATH": f"{stub}{os.pathsep}{env['PATH']}",
-        "COVERAGE_FILE": str(tmp_path / ".coverage"),
-    }
-    used = set()
-    for status in ("0", "0", "1"):
-        output = make(out, target, "PYTHON=3.13", check=False, env=env | {"UV_STATUS": status})
-        assert ("Error 1" in output) is (status == "1"), output
+    # rm works and still says it failed: the tests' exit status has to stand
+    rm = f'#!/bin/sh\n{shutil.which("rm")} "$@"\nexit 19\n'
+    for name, script in {"uv": UV_LEAVES_COVERAGE_DATA, "rm": rm}.items():
+        (stub / name).write_text(script)
+        (stub / name).chmod(0o755)
+    shared = tmp_path / ".coverage"  # the image names one for every run
+    env = devcontainer_env(out) | {"COVERAGE_FILE": str(shared), "TMPDIR": "."}
+    env["PATH"] = f"{stub}{os.pathsep}{env['PATH']}"
+
+    def run(status: int, args: str = "") -> tuple[Path, int]:
+        argv = (target, "PYTHON=3.13", f"ARGS={args}")
+        output = make(out, *argv, check=False, env=env | {"UV_STATUS": str(status)})
+        failed = re.findall(r"Error (\d+)", output)
+        assert failed == ([str(status)] if status else []), output
         wrote = re.search(r"^wrote (.+): +(\d+)$", output, re.MULTILINE)
         assert wrote, output
-        assert wrote[2] == "2", output  # it started empty
-        data = Path(wrote[1])
-        assert not data.parent.exists(), output
-        assert out not in data.parents
+        return Path(wrote[1]), int(wrote[2])
+
+    used = set()
+    for status in (0, 0, 1, 5):
+        data, files = run(status)
+        assert files == 2  # it started empty
+        assert data.is_absolute()  # whatever TMPDIR is
+        assert not data.parent.exists()
         used.add(data)
-    assert len(used) == 3
-    assert not list(tmp_path.glob(".coverage*"))
+    assert len(used) == 4
+    assert not shared.exists()
+
+    assert run(0, "-k a --cov-append")[0] == shared  # it adds to the last run's data, so that stays
+    assert shared.exists()
 
 
 # tools/dev.py's `run`, with a dry run in place of the devcontainer (no host variable reaches it).
