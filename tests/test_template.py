@@ -621,8 +621,51 @@ def test_compose_stack_services(project: Project) -> None:
         assert worker["command"][-1].startswith("until [ -f /opt/venv/.synced ]")
         stack = (project.path / "python" / "layer.mk").read_text()
         assert "SYNCED := $(UV_PROJECT_ENVIRONMENT)/.synced" in stack
-        assert "\trm -f $(SYNCED)\n\t$(UV) sync --all-groups\n\ttouch $(SYNCED)\n" in stack
+        assert (
+            "\trm -f $(SYNCED)\n\t$(UV) sync --all-groups --compile-bytecode\n\ttouch $(SYNCED)\n"
+            in stack
+        )
         assert worker["restart"] == "unless-stopped"
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
+def test_an_init_runs_every_service_but_postgres(project: Project) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/300: an init as process 1 passes the
+    stop signal on and reaps orphans. Postgres handles its own signal, and nothing may cut its
+    shutdown short. A service added to a stack has to pick a side here."""
+    services: dict[str, dict[str, object]] = {}
+    for path in (project.path / "compose.yaml", *project.path.glob("*/services.yaml")):
+        config = load(path)
+        assert isinstance(config, dict)
+        services |= config["services"]
+    assert {name for name, service in services.items() if service.get("init") is not True} == (
+        {"db"} if project.db else set()
+    )
+    for name, service in services.items():
+        assert not {"stop_signal", "stop_grace_period"} & service.keys(), name
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
+def test_only_the_install_compiles_bytecode(project: Project) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/313: `make setup` compiles what it
+    installs in the venv's volume; Python itself writes none, or it would land in the checkout. As
+    a variable, uv would also check every installed file on each `uv run`."""
+    if project.python:
+        setup = (project.path / "python" / "layer.mk").read_text()
+        assert setup.count("$(UV) sync --all-groups --compile-bytecode\n") == 1
+        assert setup.count("$(UV) sync") == 1
+    image = (project.path / ".devcontainer" / "Dockerfile").read_text()
+    assert re.search(r"^ +PYTHONDONTWRITEBYTECODE=1 ", image, re.MULTILINE)
+    for path in (".devcontainer/Dockerfile", "compose.yaml"):
+        assert "UV_COMPILE_BYTECODE" not in (project.path / path).read_text(), path
+
+
+def test_this_repos_own_devcontainer_runs_an_init() -> None:
+    compose = load(TEMPLATE / "compose.yaml")
+    assert isinstance(compose, dict)
+    assert {name: service.get("init") for name, service in compose["services"].items()} == {
+        "dev": True
+    }
 
 
 @pytest.mark.parametrize("project", ALL, indirect=True)
@@ -717,14 +760,17 @@ def test_typos_skips_revision_ids_but_not_the_words_around_them(tmp_path: Path) 
 
     out = render(tmp_path / "demo-proj", stacks=["python", "db"])
     versions = out / "python" / "src" / "demo_proj" / "migrations" / "versions"
+    own_word = "separate".replace("para", "pera")  # a misspelling only the project's pattern covers
+    (versions / "own_word.py").write_text(f'"""A {own_word} note."""\n')
+    assert f"`{own_word}` should be" in typos("--config=typos.base.toml")
     with (out / "_typos.toml").open("a") as own:  # a project's own patterns add to the template's
-        own.write('\n[default]\nextend-ignore-re = ["anything"]\n')
+        own.write(f'\n[default]\nextend-ignore-re = ["{own_word}"]\n')
     for revision, revises in itertools.pairwise((*UNLUCKY_REVISIONS, UNLUCKY_REVISIONS[0])):
         text = MIGRATION.format(message="add notes", revision=revision, revises=revises)
         (versions / f"{revision}_add_notes.py").write_text(text)
 
     bare = typos("--isolated")  # no config: the ids are ones typos rejects, in names and in text
-    assert bare.count("should be") == len(UNLUCKY_REVISIONS) * 5, bare
+    assert bare.count("should be") == len(UNLUCKY_REVISIONS) * 5 + 1, bare  # and own_word
     assert typos("--config=typos.base.toml") == ""
 
     wrong = "receive".replace("ei", "ie")
