@@ -19,6 +19,7 @@ How the ansible stack (`ansible/`: one Ansible collection) is checked, built and
   | `make ansible-sanity` | `ansible-test sanity` (your `tests/sanity/ignore-*.txt` apply) |
   | `make ansible-test` | `ansible-test units` over `tests/unit/`; nothing without it |
   | `make ansible-build` | `ansible-galaxy collection build` into `ansible/dist/`, with its sha256 |
+  | `make ansible-release-notes` | `CHANGELOG.md` has the section of `galaxy.yml`'s version |
 
 - ansible-test only works inside `ansible_collections/<namespace>/<name>/`, so each target runs on
   a copy of the files git knows (tracked, and new files it does not ignore) under
@@ -48,8 +49,12 @@ the tarball as the run's `collection` artifact. To turn it on:
    environment's secret `GALAXY_API_KEY`.
 3. Set the repo's Actions variable `GALAXY_PUBLISH` to `true`.
 
-The publishing job is the only one that reads the secret, and it runs no code from the repo. A
-failed run is safe to run again: a version Galaxy already has is not uploaded twice.
+The publishing job is the only one that reads the secret, and it runs no code from the repo.
+After a failure, use **Re-run failed jobs** on that run: a version Galaxy already has is not
+uploaded twice, and the run still holds the tarball it built. A new build of the same version has
+another sha256 (the build is not reproducible), so a fresh run stops at "Galaxy serves ..., this
+run built ..." rather than release a tarball Galaxy does not serve; if the first run's artifact is
+gone, release the next patch version.
 
 ## A collection with galaxy.yml at the repo's root
 

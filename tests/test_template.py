@@ -308,7 +308,7 @@ def test_make_is_the_one_entrypoint(project: Project) -> None:
     assert ("prek_lint.py python/" in dry_run) is project.python
     for command, wanted in (
         ("pyrefly check", project.python),
-        ("pytest", project.python),
+        ("run pytest", project.python),  # not "pytest": the ansible stack's commands name the path
         ("deptry src", project.python),
         ("zensical build", project.docs),
         ("dk python api-check", project.library),
@@ -682,7 +682,7 @@ def test_the_ansible_stack_is_a_collection_with_its_gate_and_release(project: Pr
     # the stack's own tooling is never in the tarball
     assert {"collection.py", "layer.mk", "pyproject.toml", "uv.lock"} <= set(galaxy["build_ignore"])
     gate = make(project.path, "--dry-run", "ansible-check")
-    for action in ("lint", "sanity", "units", "build"):
+    for action in ("lint", "sanity", "units", "build", "notes"):
         assert f"collection.py {project.path / 'ansible'} {action}" in gate, action
     assert "collection.py" in make(project.path, "--dry-run", "check")  # in the repo's gate
     # a collection that keeps galaxy.yml at the repo's root says so in project.mk

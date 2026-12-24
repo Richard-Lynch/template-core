@@ -33,7 +33,7 @@ WORKSPACE = Path(os.environ.get("ANSIBLE_WORKSPACE", "/tmp/ansible-workspace")) 
 STACK = Path(__file__).resolve().parent
 DIST = STACK / "dist"
 OWN_FILES = {"collection.py", "layer.mk", "pyproject.toml", "uv.lock", "PURPOSE.md"}
-TEMPLATE_DIRECTORIES = {STACK.name, "make", "tools"}  # beside a collection at the repo's root
+TEMPLATE_DIRECTORIES = {STACK.name, ".githooks", "make", "tools"}  # beside a collection at the repo's root
 FIELD = r"^{key}:\s*[\"']?([^\"'\s#]+)[\"']?\s*(?:#.*)?$"
 VERSION = re.compile(r"\d+\.\d+\.\d+")
 
@@ -50,15 +50,15 @@ def field(galaxy: str, key: str) -> str:
     return found.group(1)
 
 
-def identity(root: Path) -> tuple[str, str, str]:
-    """galaxy.yml's namespace, name and version."""
+def identity(root: Path, *, release: bool = False) -> tuple[str, str, str]:
+    """galaxy.yml's namespace, name and version; a release needs a plain MAJOR.MINOR.PATCH."""
     try:
         galaxy = (root / "galaxy.yml").read_text()
     except FileNotFoundError:
         msg = f"{root} has no galaxy.yml: it is not a collection's directory"
         raise CollectionError(msg) from None
     namespace, name, version = (field(galaxy, key) for key in ("namespace", "name", "version"))
-    if not VERSION.fullmatch(version):
+    if release and not VERSION.fullmatch(version):
         msg = f"galaxy.yml's version is {version!r}: a release needs MAJOR.MINOR.PATCH"
         raise CollectionError(msg)
     return namespace, name, version
@@ -99,7 +99,8 @@ def workspace(root: Path) -> tuple[Path, dict[str, str]]:
         top = Path(file).parts[0]
         if top in (OWN_FILES if root == STACK else TEMPLATE_DIRECTORIES):
             continue
-        if source.is_file():  # a deleted file is still listed until it is staged
+        # a deleted file is still listed until it is staged; a link is copied as a link
+        if source.is_symlink() or source.is_file():
             target = copy / file
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, target, follow_symlinks=False)
@@ -132,7 +133,7 @@ def units(root: Path) -> None:
 
 
 def build(root: Path) -> None:
-    namespace, name, version = identity(root)
+    namespace, name, version = identity(root, release=True)
     copy, env = workspace(root)
     shutil.rmtree(DIST, ignore_errors=True)
     run("ansible-galaxy", "collection", "build", "--output-path", str(DIST), cwd=copy, env=env)
@@ -169,7 +170,7 @@ def released(tag: str) -> bool:
 
 
 def status(root: Path, prefix: str) -> None:
-    namespace, name, version = identity(root)
+    namespace, name, version = identity(root, release=True)
     tag = f"{prefix}{version}"
     facts = {"namespace": namespace, "name": name, "version": version, "tag": tag}
     facts["released"] = "true" if released(tag) else "false"
@@ -181,7 +182,7 @@ def notes(root: Path) -> None:
     changelog = root / "CHANGELOG.md"
     text = changelog.read_text() if changelog.is_file() else ""
     section = re.search(
-        rf"^## \[?v?{re.escape(version)}\]?[^\n]*\n(.*?)(?=^## |\Z)", text, re.MULTILINE | re.DOTALL
+        rf"^## \[?v?{re.escape(version)}(?![\d.])\]?[^\n]*\n(.*?)(?=^## |\Z)", text, re.MULTILINE | re.DOTALL
     )
     if not section or not section.group(1).strip():
         msg = f"CHANGELOG.md has no section for {version}: add `## [{version}]` with its notes"

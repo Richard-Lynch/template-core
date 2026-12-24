@@ -20,7 +20,7 @@ LAYER_UPGRADE += ansible-upgrade
 ansible-setup: ## ansible: install its tools (creates/refreshes ansible/uv.lock; CI's UV_LOCKED=1 fails a stale one)
 	$(ANSIBLE_UV) sync --all-groups
 
-ansible-check: ansible-lint ansible-sanity ansible-test ansible-build ## ansible: the stack's gate (CI's ansible job)
+ansible-check: ansible-lint ansible-sanity ansible-test ansible-build ansible-release-notes ## ansible: the stack's gate (CI's ansible job)
 
 ansible-lint: ## ansible: ansible-lint over the collection (.ansible-lint is yours)
 	$(ANSIBLE_RUN) lint
@@ -40,7 +40,7 @@ ANSIBLE_TAG_PREFIX ?= v
 ansible-release-status: ## ansible: galaxy.yml's identity and version, the release tag, and whether that release exists (needs GH_TOKEN, GITHUB_REPOSITORY)
 	@python3 ansible/collection.py $(abspath $(ANSIBLE_COLLECTION)) status --tag-prefix $(ANSIBLE_TAG_PREFIX)
 
-ansible-release-notes: ## ansible: the CHANGELOG.md section of galaxy.yml's version
+ansible-release-notes: ## ansible: the CHANGELOG.md section of galaxy.yml's version (in the gate: a version without one fails before it is merged)
 	@python3 ansible/collection.py $(abspath $(ANSIBLE_COLLECTION)) notes
 
 ansible-upgrade: ## ansible: upgrade its tools inside the cooldown
