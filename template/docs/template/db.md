@@ -41,6 +41,18 @@ The db stack runs Postgres 18 as the `db` service of this checkout's compose pro
 - **Tests that need Postgres** are marked `integration` and take `db_sessions`: each xdist worker
   has its own database, migrated once, and each test's writes are rolled back (a commit becomes a
   savepoint).
+- **Values in errors:** the engines are made with `hide_parameters=True`, so SQLAlchemy leaves a
+  statement's values out of its error text and its SQL log; give any engine you make the same.
+  Some places can still show a value:
+  - Postgres's own message, which SQLAlchemy's error includes: a unique violation's
+    `DETAIL: Key (email)=(...) already exists`, a failed check's or `NOT NULL`'s whole row, or
+    `invalid input syntax for type integer: "..."`.
+  - A value written into the SQL text instead of bound to it.
+  - The exception's `params` attribute, and the rows logged by `echo="debug"`.
+
+  So don't send a database error's text to a caller: catch it and raise your own. An MCP tool that
+  doesn't catch it sends the text to its client. The worker also logs a job's arguments when the
+  job fails, whatever the error was: pass an id, not the private value.
 - **The example** is hello's `EchoLog` and its own Alembic branch (`hello`). `make example-off`
   migrates its table away before removing it; remove it before your revisions depend on its table.
 - **Removing the stack:** `make remove-stack STACK=db` takes out everything the template wrote,
