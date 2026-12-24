@@ -5,16 +5,19 @@ test points its ROOT at a throwaway checkout. Every other behaviour is devkit-co
 there.
 """
 
+import contextlib
 import importlib.util
 import json
 import os
 import re
 import subprocess
 import sys
+import time
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Generator, Sequence
 from pathlib import Path
 from types import ModuleType
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -434,24 +437,344 @@ def test_a_hook_fails_when_its_bridged_status_is_lost(
         assert result.stdout == (refs or "")
 
 
+# --- the devkit-core pin (https://github.com/Richard-Lynch/template-core/issues/203) --------------
+
+DEVKIT_CORE = "https://github.com/Richard-Lynch/devkit-core"
+# The pin as the first template release with it wrote it: an unedited one must keep working.
+PIN = f"""\
+FROM x
+# renovate: datasource=git-tags depName=Richard-Lynch/devkit-core packageName={DEVKIT_CORE} version=v0.6.0
+ARG DEVKIT_CORE_REF=74dc9694a51b64d63eed97496ed8e14ece7a4d12
+RUN uv tool install "git+{DEVKIT_CORE}@${{DEVKIT_CORE_REF}}" \\
+    && dk --version
+"""  # ruff: ignore[line-too-long] Renovate's comment is one line
+COMMIT = "74dc9694a51b64d63eed97496ed8e14ece7a4d12"
+TAG_OBJECT = "098c5c5bdc4a51df313d17764e4a5b048cc714f3"
+FORK_COMMIT = "f" * 40
+ANNOTATED = f"{TAG_OBJECT}\trefs/tags/v0.6.0\n{COMMIT}\trefs/tags/v0.6.0^{{}}\n"
+LIGHTWEIGHT = f"{COMMIT}\trefs/tags/v0.6.0\n"
+
+
+class Pinned:
+    """A checkout with a pin, and devkit-core's `git ls-remote` answering ``stdout``. Any other
+    program dev.py starts is recorded in ``ran``, not run."""
+
+    def __init__(self, root: Path) -> None:
+        self.dockerfile = root / ".devcontainer" / "Dockerfile"
+        self.dockerfile.parent.mkdir(parents=True)
+        self.dockerfile.write_text(PIN)
+        self.stdout = ANNOTATED
+        self.fails: Exception | tuple[int, str] | None = None
+        self.asked: list[tuple[list[str], dict[str, str]]] = []
+        self.ran: list[list[str]] = []
+
+    def run(self, argv: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        self.ran.append(argv)
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    @contextlib.contextmanager
+    def popen(self, argv: list[str], *, env: dict[str, str], **_: object) -> Generator[MagicMock]:
+        assert "ls-remote" in argv
+        self.asked.append((argv, env))
+        if isinstance(self.fails, Exception):
+            raise self.fails
+        code, stderr = self.fails or (0, "")
+        process = MagicMock(returncode=code)
+        process.communicate.return_value = ("" if code else self.stdout, stderr)
+        yield process
+
+
+@pytest.fixture
+def pinned(dev: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Pinned:
+    fake = Pinned(tmp_path / "checkout")
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.delenv("IN_DEVCONTAINER", raising=False)
+    monkeypatch.setattr(dev, "ROOT", tmp_path / "checkout")
+    monkeypatch.setattr(dev.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(dev.subprocess, "run", fake.run)
+    monkeypatch.setattr(dev.subprocess, "Popen", fake.popen)
+    monkeypatch.setattr(dev.os, "execvp", lambda _file, argv: fake.ran.append(argv))
+    return fake
+
+
+@pytest.mark.parametrize("stdout", [ANNOTATED, LIGHTWEIGHT], ids=["annotated", "lightweight"])
 def test_dk_on_the_host_runs_the_dev_images_pin(
+    dev: ModuleType, pinned: Pinned, stdout: str
+) -> None:
+    """OD-9: `make repo-check` runs dk through uvx at the commit the dev image installs, once
+    devkit-core says it is the tag's. Git can't ask for a login."""
+    pinned.stdout = stdout
+    dev.main(["dk", "repo", "check"])
+    source = f"git+{DEVKIT_CORE}@{COMMIT}#subdirectory=python"
+    assert pinned.ran == [["uvx", "--from", source, "--python", "3.14", "dk", "repo", "check"]]
+    ((argv, env),) = pinned.asked
+    assert argv[-3:] == [DEVKIT_CORE, "refs/tags/v0.6.0", "refs/tags/v0.6.0^{}"]
+    assert env["GIT_TERMINAL_PROMPT"] == "0"
+    assert env["GIT_ASKPASS"] == ""
+    assert "credential.helper=" in argv
+
+
+# Every command of dev.py's that starts devkit-core, or the container it is installed in.
+STARTS_DEVKIT = [
+    ["dk", "repo", "apply"],
+    ["env"],
+    ["up"],
+    ["run", "make", "check"],
+    ["mcp"],
+    ["bootstrap", "--local"],
+]
+
+
+@pytest.mark.parametrize("command", STARTS_DEVKIT, ids=lambda c: c[0])
+def test_a_forks_commit_never_runs(
+    dev: ModuleType, pinned: Pinned, command: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A commit that is not the tag's, which GitHub serves through devkit-core's URL when a fork
+    has it, stops the command before uvx, docker or the devcontainer CLI, with one line."""
+    pinned.dockerfile.write_text(PIN.replace(COMMIT, FORK_COMMIT))
+    with pytest.raises(dev.DevError) as error:
+        dev.main(command)
+    for part in ("v0.6.0", FORK_COMMIT, COMMIT, DEVKIT_CORE):
+        assert part in str(error.value)
+    assert "\n" not in str(error.value)
+    assert [argv for argv in pinned.ran if argv[0] != "git"] == []  # bootstrap's own `git init`
+    assert capsys.readouterr().out == ""  # stdout is the command's (`mcp`: the protocol's)
+    with pytest.raises(dev.DevError):  # never remembered as proven
+        dev.main(command)
+
+
+@pytest.mark.parametrize("command", [["down"], ["clean"]], ids=lambda c: c[0])
+def test_a_bad_pin_can_still_be_cleaned_up(
+    dev: ModuleType, pinned: Pinned, monkeypatch: pytest.MonkeyPatch, command: list[str]
+) -> None:
+    monkeypatch.setattr(dev, "capture", lambda *_: "")
+    pinned.dockerfile.write_text(PIN.replace(COMMIT, FORK_COMMIT))
+    assert dev.main(command) == 0
+    assert pinned.asked == []
+
+
+def before_install(instruction: str) -> str:
+    """The pin, then ``instruction``, then the install."""
+    return PIN.replace("RUN uv", f"{instruction}\nRUN uv")
+
+
+# Dockerfiles in which the pinned commit is not (or can't be seen to be) the one installed.
+UNEXPECTED = {
+    "no-version": PIN.replace(" version=v0.6.0", ""),
+    "tag": PIN.replace(COMMIT, "v0.6.0"),  # a tag is not a pin
+    "apart": PIN.replace("ARG", "\nARG"),  # the comment belongs to something else
+    "none": "FROM x\n",
+    "twice": before_install(f"ARG DEVKIT_CORE_REF={FORK_COMMIT}"),  # docker uses the last one
+    "lowercase": before_install(f"arg  DEVKIT_CORE_REF={FORK_COMMIT}"),
+    "continued": before_install(f"ARG DEVKIT_CORE_REF\\\n={FORK_COMMIT}"),
+    "split-name": before_install(f"ARG DEVKIT_\\\n# why\nCORE_REF={FORK_COMMIT}"),
+    "env": PIN.replace("FROM x\n", f"FROM x\nENV DEVKIT_CORE_REF {FORK_COMMIT}\n"),
+    "env-quoted": before_install(f'ENV "DEVKIT_CORE"_REF={FORK_COMMIT}'),
+    "shell": PIN.replace("RUN uv", f"RUN DEVKIT_CORE_REF={FORK_COMMIT}; uv"),
+    "default": PIN.replace("{DEVKIT_CORE_REF}", f"{{DEVKIT_CORE_REF:+{FORK_COMMIT}}}"),
+    "other-repo": PIN.replace(f"git+{DEVKIT_CORE}", "git+https://github.com/someone/devkit-core"),
+    "right-in-a-comment": PIN.replace("{DEVKIT_CORE_REF}", f"{{DEVKIT_CORE_REF:+{FORK_COMMIT}}}")
+    + f"# git+{DEVKIT_CORE}@${{DEVKIT_CORE_REF}}\n",
+}
+
+
+@pytest.mark.parametrize("dockerfile", UNEXPECTED.values(), ids=UNEXPECTED)
+def test_a_pin_that_may_not_be_what_is_installed_is_refused(
+    dev: ModuleType, pinned: Pinned, dockerfile: str
+) -> None:
+    pinned.dockerfile.write_text(dockerfile)
+    with pytest.raises(dev.DevError, match="DEVKIT_CORE_REF") as error:
+        dev.devkit_ref()
+    assert "\n" not in str(error.value)
+    assert pinned.asked == []
+
+
+@pytest.mark.parametrize(
+    "dockerfile",
+    [
+        PIN,
+        (TEMPLATE / "template" / ".devcontainer" / "Dockerfile").read_text(),
+        PIN.replace(
+            "FROM x\n",
+            "# DEVKIT_CORE_REF is devkit-core's\nFROM x\nARG OTHER_REF=\\\n1\nENV DEVKIT_CORE=1\n",
+        )
+        + "# DEVKIT_CORE_REF=ours\nRUN dk help && echo \\\n  done\nUSER dev\n",
+    ],
+    ids=["first-shipped", "shipped-now", "a-projects-lines-around-it"],
+)
+def test_a_shipped_pin_is_accepted_whatever_is_around_it(
+    dev: ModuleType, pinned: Pinned, dockerfile: str
+) -> None:
+    pinned.dockerfile.write_text(dockerfile)
+    tag, sha = dev.DEVKIT_PIN.search(dockerfile).groups()
+    pinned.stdout = f"{sha}\trefs/tags/{tag}\n"
+    assert dev.devkit_ref() == sha
+
+
+@pytest.mark.parametrize(
+    "stdout",
+    [
+        f"\n{ANNOTATED}",
+        f"{COMMIT}\trefs/tags/v0.6.0\textra\n",
+        f"{COMMIT} refs/tags/v0.6.0\n",
+        f"{COMMIT[:12]}\trefs/tags/v0.6.0\n",
+        f"{FORK_COMMIT}\trefs/tags/v0.6.0\n{LIGHTWEIGHT}",
+        "<html>sign in to this network</html>\n",
+    ],
+    ids=["blank-line", "extra-field", "no-tab", "short", "twice", "a-web-page"],
+)
+def test_an_answer_that_is_not_a_list_of_refs_is_refused(
+    dev: ModuleType, pinned: Pinned, stdout: str
+) -> None:
+    pinned.stdout = stdout
+    with pytest.raises(dev.DevError, match=r"cannot verify .* not a list of refs") as error:
+        dev.devkit_ref()
+    assert "\n" not in str(error.value)
+
+
+def test_a_tag_devkit_core_does_not_have_is_refused(dev: ModuleType, pinned: Pinned) -> None:
+    """Git's patterns match the end of a ref: a branch may be called `refs/tags/v0.6.0` too."""
+    for stdout in ("", f"{COMMIT}\trefs/heads/refs/tags/v0.6.0\n"):
+        pinned.stdout = stdout
+        with pytest.raises(dev.DevError, match=r"v0\.6\.0.*no such tag"):
+            dev.devkit_ref()
+
+
+OFFLINE = (128, "fatal: unable to access 'https://x/':\nCould not resolve host: github.com\n")
+
+
+@pytest.mark.parametrize(
+    ("failure", "said"),
+    [
+        (OFFLINE, "Could not resolve host"),
+        ((1, ""), "git exited 1"),
+        (FileNotFoundError(2, "No such file or directory", "git"), "No such file"),
+    ],
+    ids=["offline", "silent", "no-git"],
+)
+def test_no_answer_is_never_a_yes(
+    dev: ModuleType, pinned: Pinned, failure: Exception | tuple[int, str], said: str
+) -> None:
+    """Without the network an unproven pin is refused, in one line; a proven one needs none."""
+    pinned.fails = failure
+    with pytest.raises(dev.DevError, match=r"cannot verify devkit-core v0\.6\.0") as error:
+        dev.devkit_ref()
+    assert said in str(error.value)
+    assert "\n" not in str(error.value)
+    pinned.fails = None
+    assert dev.devkit_ref() == COMMIT
+    pinned.fails = failure
+    assert dev.devkit_ref() == COMMIT
+    assert len(pinned.asked) == 2
+
+
+def test_a_server_that_never_answers_is_given_up_on(
     dev: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """OD-9: `make repo-check` runs dk through uvx at the commit the dev image installs."""
-    sha = "fe27dc249536073a11334f24af8bb768376c8b39"
-    dockerfile = tmp_path / ".devcontainer" / "Dockerfile"
-    dockerfile.parent.mkdir()
-    dockerfile.write_text(f"FROM x\n# renovate: ...\nARG DEVKIT_CORE_REF={sha}\n")
-    monkeypatch.setattr(dev, "ROOT", tmp_path)
-    monkeypatch.setattr(dev.shutil, "which", lambda name: f"/usr/bin/{name}")
-    ran: list[list[str]] = []
-    monkeypatch.setattr(dev.os, "execvp", lambda _file, argv: ran.append(argv))
-    dev.main(["dk", "repo", "check"])
-    source = f"git+https://github.com/Richard-Lynch/devkit-core@{sha}#subdirectory=python"
-    assert ran == [["uvx", "--from", source, "--python", "3.14", "dk", "repo", "check"]]
-    dockerfile.write_text("FROM x\nARG DEVKIT_CORE_REF=v0.1.0\n")  # a tag is not a pin
-    with pytest.raises(dev.DevError, match="DEVKIT_CORE_REF"):
+    """Within the limit, with a reason, and with git's helper stopped too, not left waiting."""
+    assert dev.DEVKIT_TIMEOUT_S <= 30
+    helper = tmp_path / "helper"
+    os.mkfifo(helper)
+    fake = tmp_path / "bin" / "git"
+    fake.parent.mkdir()
+    fake.write_text(f"#!/bin/sh\nsh -c 'exec 3>\"{helper}\"; sleep 60; :' &\nwait\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{fake.parent}:{os.environ['PATH']}")
+    monkeypatch.setattr(dev, "DEVKIT_TIMEOUT_S", 2)
+    alive = os.open(helper, os.O_RDONLY | os.O_NONBLOCK)
+    try:
+        with pytest.raises(dev.DevError, match="no answer in 2s"):
+            dev.devkit_tag("v0.6.0")
+        # End of file: nobody holds the write end any more. (A helper still there: BlockingIOError.)
+        os.set_blocking(alive, True)
+        started = time.monotonic()
+        assert os.read(alive, 1) == b""
+        assert time.monotonic() - started < 30
+    finally:
+        os.close(alive)
+
+
+def test_a_proven_pin_is_remembered_for_every_checkout_but_only_exactly(
+    dev: ModuleType, pinned: Pinned, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    assert dev.devkit_ref() == COMMIT
+    worktree = Pinned(tmp_path / "worktree")
+    monkeypatch.setattr(dev, "ROOT", tmp_path / "worktree")
+    assert dev.devkit_ref() == COMMIT
+    assert len(pinned.asked) == 1
+    worktree.dockerfile.write_text(PIN.replace(COMMIT, FORK_COMMIT))  # another commit
+    with pytest.raises(dev.DevError):
         dev.devkit_ref()
+    worktree.dockerfile.write_text(PIN.replace("v0.6.0", "v0.6"))  # another tag
+    with pytest.raises(dev.DevError):
+        dev.devkit_ref()
+    worktree.dockerfile.write_text(PIN)
+    monkeypatch.setattr(dev, "DEVKIT_CORE", "https://github.com/someone/devkit-core")
+    pinned.fails = OFFLINE
+    with pytest.raises(dev.DevError, match="someone"):  # another repo
+        dev.devkit_ref()
+
+
+@pytest.mark.parametrize("home", [".", "home", "link"])
+def test_a_checkout_cannot_bring_its_own_proof(
+    dev: ModuleType, pinned: Pinned, monkeypatch: pytest.MonkeyPatch, home: str
+) -> None:
+    """A file from the repo is never read as proof, not even with the home directory in it, or
+    with that a link to somewhere else."""
+    (dev.ROOT.parent / "elsewhere").mkdir()
+    (dev.ROOT / "link").symlink_to(dev.ROOT.parent / "elsewhere")
+    monkeypatch.setenv("HOME", str(dev.ROOT / home))
+    planted = dev.ROOT / home / dev.DEVKIT_VERIFIED
+    planted.parent.mkdir(parents=True)
+    planted.write_text(f"{DEVKIT_CORE} v0.6.0 {FORK_COMMIT}\n")
+    pinned.dockerfile.write_text(PIN.replace(COMMIT, FORK_COMMIT))
+    with pytest.raises(dev.DevError, match=COMMIT):
+        dev.devkit_ref()
+
+
+def test_a_proven_pin_runs_when_it_cannot_be_remembered(
+    dev: ModuleType, pinned: Pinned, tmp_path: Path
+) -> None:
+    (tmp_path / "home").write_text("not a directory\n")
+    assert [dev.devkit_ref(), dev.devkit_ref()] == [COMMIT, COMMIT]
+    assert len(pinned.asked) == 2
+
+
+def test_real_git_reads_the_tag_from_devkit_core_and_not_the_checkouts_config(
+    dev: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The same with real git and no network: this machine's config (a mirror, a proxy) is used, and
+    the checkout's own, which code in the devcontainer can write, is not. Nor from inside a hook."""
+    upstream = tmp_path / "mirror" / "Richard-Lynch" / "devkit-core"
+    fork, root = tmp_path / "fork", tmp_path / "checkout"
+    shas = {}
+    for repo in (upstream, fork, root):
+        repo.mkdir(parents=True)
+        git(repo, "init", "--quiet", "-b", "main")
+        git(repo, "commit", "--quiet", "--allow-empty", "-m", repo.name)
+        git(repo, "tag", "light")
+        git(repo, "tag", "--annotate", "annotated", "-m", "x")
+        shas[repo] = git(repo, "rev-parse", "HEAD").strip()
+    # Git takes the longest match: the checkout's, if it read it.
+    git(root, "config", f"url.{fork.as_uri()}.insteadOf", DEVKIT_CORE)
+    config = tmp_path / "gitconfig"
+    mirror = (tmp_path / "mirror").as_uri()
+    config.write_text(f'[url "{mirror}/"]\n\tinsteadOf = https://github.com/\n')
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+    monkeypatch.setenv("GIT_DIR", str(root / ".git"))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(dev, "ROOT", root)
+    for tag in ("light", "annotated"):
+        assert dev.devkit_tag(tag) == shas[upstream], tag
+    assert dev.devkit_tag("v9.9.9") is None
+
+    # With the home in the checkout, the global config is the repo's own content too: not read.
+    (root / ".gitconfig").write_text(f'[url "{fork.as_uri()}"]\n\tinsteadOf = {DEVKIT_CORE}\n')
+    monkeypatch.delenv("GIT_CONFIG_GLOBAL")
+    monkeypatch.setenv("HOME", str(root))
+    monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file")  # unredirected, git stops before the network
+    with pytest.raises(dev.DevError, match="'https' not allowed"):
+        dev.devkit_tag("light")
 
 
 # --- dev.py bootstrap (L1) ------------------------------------------------------------------------
