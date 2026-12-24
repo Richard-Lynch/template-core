@@ -29,6 +29,12 @@ check: $(LAYER_CHECK) ## the gate: everything CI checks (the core's and each lay
 check-core: lint-core $(LAYER_CHECK_CORE) ## the core's gate (CI's core job, full history): its lint, the layers' history checks, then gitleaks over every commit
 	gitleaks git --redact --no-banner
 
+# This project's own end-to-end checks (`SMOKE_CHECKS += e2e` in project.mk) run in a required CI job:
+# the app's smoke job (`make smoke`), after its own check, or the core's job in a repo without an app.
+# .PHONY only for a name that is a path as well, so that make still stops at a misspelt one.
+.PHONY: $(wildcard $(SMOKE_CHECKS))
+$(if $(SMOKE_JOB),smoke,check-core): $(SMOKE_CHECKS)
+
 lint: $(LAYER_LINT) ## every prek hook over every file git doesn't ignore (each layer's too), then each layer's lint
 	@:
 

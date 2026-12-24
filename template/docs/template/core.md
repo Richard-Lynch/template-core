@@ -135,6 +135,26 @@ for a name with anything but letters, digits, `-`, `_`, `.` and spaces, and make
   wrong reference, an empty field, no answer within a minute, `IS_HEADLESS_HOOK=1` (it can't wait for
   you), or a `make` typed inside the devcontainer, which has no `op`.
 
+### An end-to-end check of your own
+
+A check that a pull request has to pass, beside the template's own, is a target in `project.mk` that
+`SMOKE_CHECKS` names:
+
+```make
+SMOKE_CHECKS += e2e
+
+ifeq ($(IN_DEVCONTAINER),1)
+.PHONY: e2e
+e2e: ## the end-to-end tests
+	python3 tools/e2e.py
+endif
+```
+
+It then runs in a CI job that is already required, and in the same `make` target on the host. In a repo
+with a python app that is `make smoke`, after the app's own check. Any other repo has no smoke job, so
+it runs in `make check-core`, and so in `make check`. If it fails, the job fails. It can't replace the
+template's own check, and a name that isn't a target is an error. The template's jobs pass on no secrets.
+
 ### Stopping a command
 
 Ctrl-C, `kill`, `timeout` or a closed terminal ends a `make <target>` on the host and what it runs in

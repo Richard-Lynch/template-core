@@ -37,4 +37,5 @@ An app is modules under `python/src/<package>/modules/`, each hex-layered
 ## Turn the example off (L9c)
 
 `make example-off` on a clean tree removes hello for good (it never comes back on update) and runs
-the gate. Move anything you want out of `modules/hello/` first.
+the gate. With the web stack it removes web's hello too (`make web-example-off` removes only that
+one). Move anything you want out of `modules/hello/` first.

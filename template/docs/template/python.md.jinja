@@ -16,7 +16,7 @@ The package is `python/src/{{ package_name }}/`, its tests `python/tests/`. Its 
 make serve      # dev server (REST /api, OpenAPI /docs, MCP /mcp); `make urls` prints its address
 make module NAME=notes  # add a module: its interfaces, tests and MODULE.md, registered
 make deps       # each module's declared and actual dependencies (`make deps-sync` updates them)
-make smoke      # build the prod image and probe it
+make smoke      # build the prod image and probe it, then your own end-to-end checks (core.md)
 {%- else %}
 make test-on PYTHON=3.13 # tests on another interpreter of the support window
 make build               # sdist + wheel into python/dist/
@@ -82,6 +82,9 @@ creates the GitHub release.
 {%- if python_example %}
   Remove the `hello` example with `make example-off` (never by hand, never by `make update`): it
   turns `python_example` off and drops hello's registry lines and index entry.
+{%- if 'web' in stacks %} Web's half goes with
+  it (`web_example`); `make web-example-off` removes that half alone.
+{%- endif %}
 {%- endif %}
 - **Integrations:** talking to another system is an integration module (`make module
   KIND=integration NAME=<system>`): a port, its errors, an httpx2 adapter and a contract suite that
