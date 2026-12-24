@@ -1479,6 +1479,13 @@
           "purpose": "",
           "when": [],
           "excludes": []
+        },
+        {
+          "path": "python/tests/test_telemetry.py",
+          "ownership": "owned",
+          "purpose": "",
+          "when": [],
+          "excludes": []
         }
       ],
       "stack": "python",
