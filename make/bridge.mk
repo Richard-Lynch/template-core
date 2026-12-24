@@ -25,9 +25,9 @@ clean: ## host: remove all this checkout made in Docker (containers, volumes, im
 	@python3 tools/dev.py clean
 urls: ## host: where the dev servers' Docker-assigned ports are (starts nothing: `make up` first)
 	@python3 tools/dev.py urls
-repo-check: ## host: compare GitHub settings with .github/ (needs admin gh)
+repo-check: ## host: compare GitHub settings with .github/ (needs admin gh, or an admin token in GH_TOKEN)
 	@python3 tools/dev.py dk repo check
-repo-apply: ## host: apply .github/ rulesets, settings, environments, Pages (needs admin gh)
+repo-apply: ## host: apply .github/ rulesets, settings, environments, Pages (needs admin gh, or an admin token in GH_TOKEN)
 	@python3 tools/dev.py dk repo apply
 friction: ## host: report a template problem on template-core from a draft (deduped): FILE=logs/friction-x.md [ARGS=--dry-run]
 	$(if $(FILE),,$(error FILE is required: a draft, e.g. make friction FILE=logs/friction-x.md))

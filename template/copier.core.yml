@@ -47,8 +47,8 @@ repo_owner:
   validator: "{% if not (repo_owner | regex_search('^[A-Za-z0-9][A-Za-z0-9-]*$')) %}a GitHub user or organisation name{% endif %}"
 codeowners:
   type: str
-  help: The repo's code owner (CODEOWNERS, REPO.md) as @user or @org/team; an organisation alone can't own code
-  default: "@{{ github_owner }}"
+  help: The repo's code owner (CODEOWNERS, REPO.md) as @user or @org/team; an organisation alone can't own code, so a repo outside the fleet owner's account defaults to its team `maintainers`
+  default: "@{{ repo_owner }}{% if repo_owner != github_owner %}/maintainers{% endif %}"
   validator: "{% if not (codeowners | regex_search('^@[A-Za-z0-9][A-Za-z0-9-]*(/[A-Za-z0-9._-]+)?$')) %}@user or @org/team{% endif %}"
 stacks:
   type: str

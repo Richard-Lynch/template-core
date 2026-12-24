@@ -28,9 +28,9 @@ id = "L1"
 name = "Create a repo"
 runs = "generated"
 targets = ["bootstrap"]
-verifies = "one commit, pushed to a new GitHub repo, settings applied, every CI run on the first commit green (a library's first release only warned until PyPI is set up)"
+verifies = "one commit, pushed to a new GitHub repo, settings applied, every CI run on the first commit green (a library's first release only warned until PyPI is set up); in an organisation, GitHub's rulesets match .github/"
 skill = "cc-marketplace:new-repo"
-how = "`uvx copier copy gh:Richard-Lynch/template-core <dir>` (the one raw command, OD-8), then `make bootstrap` in it (private; `ARGS=--public` stops before it publishes a git email that isn't a GitHub noreply address, unless you add `--publish-email`)"
+how = "`uvx copier copy gh:Richard-Lynch/template-core <dir>` (the one raw command, OD-8), then `make bootstrap` in it (private; `ARGS=--public` stops before it publishes a git email that isn't a GitHub noreply address, unless you add `--publish-email`). In an organisation that creates the repo itself and takes changes to main by pull request only, bootstrap does not fit: copy on a branch, `make up`, commit, open the pull request, and once it is merged run `make repo-apply` on main with `GH_TOKEN` set to a token that administers the repo (an App's will do), or no status check is required there"
 tests = [
   "tests/test_tools.py::test_bootstrap_takes_a_fresh_copy_to_green_ci",
   "tests/test_tools.py::test_bootstrap_skips_the_steps_already_done",
