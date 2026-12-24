@@ -5,31 +5,45 @@
 # The collection is the directory with galaxy.yml: ansible/. A collection that still keeps
 # galaxy.yml at the repo's root says so in project.mk: `ANSIBLE_COLLECTION := .`
 ANSIBLE_COLLECTION ?= ansible
+# The ansible-core versions `ansible-sanity` and `ansible-test` run on: one. A move to another adds
+# it here for as long as the move takes (docs/template/ansible.md, "Moving to another ansible-core").
+ANSIBLE_CORE_VERSIONS ?= 2.21
 ifeq ($(IN_DEVCONTAINER),1)
 # Its own venv: /opt/venv is the python stack's.
 ANSIBLE_UV := UV_PROJECT_ENVIRONMENT=/tmp/ansible-venv uv --directory ansible
 ANSIBLE_RUN = $(ANSIBLE_UV) run python collection.py $(abspath $(ANSIBLE_COLLECTION))
+# The same on each ansible-core of the list, laid over the locked tools: $(call ANSIBLE_RUN_ON,<action>)
+ANSIBLE_RUN_ON = $(if $(strip $(ANSIBLE_CORE_VERSIONS)),,$(error ANSIBLE_CORE_VERSIONS is empty: nothing would be tested))set -e; for core in $(ANSIBLE_CORE_VERSIONS); do \
+	$(ANSIBLE_UV) run --with "ansible-core==$$core.*" python collection.py $(abspath $(ANSIBLE_COLLECTION)) $(1); done
 LAYER_SETUP += ansible-setup
 LAYER_CHECK += ansible-check
+LAYER_CHECK_CORE += ansible-disclose
 LAYER_TEST += ansible-test
 LAYER_UPGRADE += ansible-upgrade
 
 .PHONY: ansible-setup ansible-check ansible-lint ansible-sanity ansible-test ansible-build
+.PHONY: ansible-gates ansible-disclose
 .PHONY: ansible-upgrade ansible-add ansible-release-status ansible-release-notes
 
 ansible-setup: ## ansible: install its tools (creates/refreshes ansible/uv.lock; CI's UV_LOCKED=1 fails a stale one)
 	$(ANSIBLE_UV) sync --all-groups
 
-ansible-check: ansible-lint ansible-sanity ansible-test ansible-build ansible-release-notes ## ansible: the stack's gate (CI's ansible job)
+ansible-check: ansible-lint ansible-gates ansible-sanity ansible-test ansible-build ansible-release-notes ## ansible: the stack's gate (CI's ansible job)
 
 ansible-lint: ## ansible: ansible-lint over the collection (.ansible-lint is yours)
 	$(ANSIBLE_RUN) lint
 
-ansible-sanity: ## ansible: ansible-test sanity (tests/sanity/ignore-*.txt are yours)
-	$(ANSIBLE_RUN) sanity
+ansible-gates: ## ansible: ansible-devkit's static checks of roles, plugins and molecule scenarios (devkit.toml is yours)
+	$(ANSIBLE_RUN) gates
 
-ansible-test: ## ansible: ansible-test units over tests/unit (nothing to run without it)
-	$(ANSIBLE_RUN) units
+ansible-sanity: ## ansible: ansible-test sanity on each of ANSIBLE_CORE_VERSIONS (tests/sanity/ignore-*.txt are yours)
+	@$(call ANSIBLE_RUN_ON,sanity)
+
+ansible-test: ## ansible: ansible-test units over tests/unit on each of ANSIBLE_CORE_VERSIONS (nothing to run without it)
+	@$(call ANSIBLE_RUN_ON,units)
+
+ansible-disclose: ## ansible: the disclosure gate over what this branch adds to main (in the core's gate: it reads commits)
+	$(ANSIBLE_RUN) disclose
 
 ansible-build: ## ansible: the Galaxy tarball and its sha256 into ansible/dist/
 	$(ANSIBLE_RUN) build

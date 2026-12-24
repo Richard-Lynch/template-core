@@ -22,8 +22,9 @@ Rules for any agent working in template-core. Read [README.md](README.md) and
     own) or an unknown file runs everything.
     A merge to main runs nothing again when its PR's run tested the very same content (D158).
   - **Every night and before a release:** a full run, with everything. `make release` refuses a
-    commit without one that passed; `make full-run` starts it. When the nightly run is red, every
-    PR's checks and `make fleet-status` say so: fix it before anything else.
+    commit without one that passed; `make full-run` starts it, and GitHub refuses a `v*` tag there
+    too (D178). When the nightly run is red, an issue, every PR's checks and `make fleet-status`
+    say so: fix it before anything else.
   - **By hand, before you push:** `make test-full ARGS=tests/test_update.py` when you change
     `copier.yml`, a `copier.*.yml`, what is seeded or owned, `make update`, `add-stack`,
     `remove-stack` or `example-off`. `make test-full ARGS="-k <combination>"` for a combination your
@@ -66,6 +67,9 @@ Rules for any agent working in template-core. Read [README.md](README.md) and
 - **Suppressions** name the rule and give a reason: `# ruff: ignore[rule-name] why`.
 - **Design principles** (for proposals, plans and fixes):
   - Single source of truth: derive values; never keep two answers or files in sync by hand.
+  - A generated repo passes every gate as generated, with no exception (no allow-list entry,
+    baseline, skip or exclude for a template file). When a gate and the template disagree, one of
+    them is fixed, never excepted (D188).
   - CI enforces every mechanical step: drift, staleness, bad config, and template-update
     completeness (a Renovate update PR fails while a follow-up such as `make setup` or
     `repo-apply` is outstanding). Prefer lint rules plus contract tests; if a fix leaves a manual

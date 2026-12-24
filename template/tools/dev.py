@@ -37,8 +37,8 @@ pull, create and start nothing: a dev container that isn't up and current is an 
 isn't promised for `env` and `bootstrap`, which set a checkout up: they may write first.
 
 `run` takes options before its command (make/bridge.mk makes them from project.mk): --env=NAME
-passes the host's variable on, if it is set; --secret=NAME=op://vault/item/field gives the command
-a secret from 1Password, over a pipe (`hand_over`).
+passes the host's variable on, if it is set; --secret=NAME=op://<vault>/<item>/<field> gives the
+command a secret from 1Password, over a pipe (`hand_over`).
 """
 
 import collections
@@ -70,9 +70,11 @@ from typing import IO, Any
 # file has to parse there: no syntax newer than 3.8's, so no `match`.
 NEEDS_PYTHON = (3, 12)
 if sys.version_info < NEEDS_PYTHON:
+    where = "devcontainer" if os.environ.get("IN_DEVCONTAINER") == "1" else "host"
     sys.exit(
-        "dev.py: the host needs Python {}.{} or later, and python3 is".format(*NEEDS_PYTHON)
-        + " {}.{}.{}".format(*sys.version_info)
+        f"dev.py: the {where} needs Python "
+        + "{}.{} or later".format(*NEEDS_PYTHON)
+        + ", and python3 is {}.{}.{}".format(*sys.version_info)
         + f" ({sys.executable}): put a newer one first on PATH"
     )
 
@@ -281,8 +283,11 @@ def note(what: str) -> None:
 
 
 def ask(*argv: str) -> subprocess.CompletedProcess[str]:
-    """The outcome of a command that only answers. Docker's client has no limit: it gets one."""
-    docker = argv[0] == "docker"
+    """The outcome of a command that only answers. Docker's client has no limit: it gets one.
+
+    But not a `docker exec`, which takes as long as its command: the caller limits it (`stop`).
+    """
+    docker = argv[0] == "docker" and argv[1] != "exec"
     notice = threading.Timer(DOCKER_NOTICE_S, note, ["Docker hasn't answered yet: waiting"])
     if docker:
         notice.start()
@@ -302,28 +307,38 @@ def wait(
 ) -> int:
     """The exit code of a step that needs Docker, however long it takes: ``what`` is waited for.
 
-    Every DOCKER_LIMIT_S, Docker is asked a simple question, which has as long for its answer.
-    Without one the step is given up; but not once the command itself has ``begun``: it may work
-    all the same, so there is only a word of it.
+    Every DOCKER_LIMIT_S, Docker is asked a simple question; without an answer until then, a second
+    time beside it. If neither has one the next time, the step is given up; but not once the
+    command itself has ``begun``: it may work all the same, so there is only a word of it, after
+    1, 2, 4, 8... of these times.
     """
-    question, start = None, time.monotonic()
+    questions: list[subprocess.Popen[bytes]] = []
+    silent, start = 0, time.monotonic()
     try:
         while True:
             with contextlib.suppress(subprocess.TimeoutExpired):
                 return process.wait(DOCKER_LIMIT_S)
-            if question and question.poll() is None:
-                if not begun():
-                    raise SilentDockerError
-                note("Docker doesn't answer: the command may be lost, Ctrl-C ends the wait for it")
-                continue
+            answered = any(question.poll() is not None for question in questions)
+            silent = 0 if answered or not questions else silent + 1
             if not begun():
+                if silent > 1:
+                    raise SilentDockerError
                 note(f"still waiting for {what} ({time.monotonic() - start:.0f}s)")
-            nowhere = subprocess.DEVNULL
-            question = subprocess.Popen(["docker", "ps", "-q"], stdout=nowhere, stderr=nowhere)
+            elif silent.bit_count() == 1:
+                note("Docker doesn't answer: the command may be lost, Ctrl-C ends the wait for it")
+            if answered:
+                drop(questions)
+            if not questions[1:]:
+                out = subprocess.DEVNULL
+                questions.append(subprocess.Popen(["docker", "ps", "-q"], stdout=out, stderr=out))
     finally:
-        if question:
-            question.kill()
-            question.wait()
+        drop(questions)
+
+
+def drop(questions: list[subprocess.Popen[bytes]]) -> None:
+    while questions:
+        questions[-1].kill()
+        questions.pop().wait()
 
 
 def watched(argv: Sequence[str], what: str, stdout: IO[str] | int | None = None) -> int:
@@ -594,7 +609,7 @@ def from_host(args: Sequence[str]) -> tuple[FromHost, list[str]]:
         asked.references[name] = "".join(reference).strip()  # a comment in project.mk leaves some
         # Not shown, as it may be the value. Too short, too: make has cut it off at a `#`.
         if not re.fullmatch(r"op://[^/]+/[^/]+/.+", asked.references[name]):
-            msg = f"SECRET_{name} has to be where 1Password keeps it (op://vault/item/field)"
+            msg = f"SECRET_{name} has to be where 1Password keeps it (op://<vault>/<item>/<field>)"
             raise DevError(msg)
     return asked, command
 
@@ -792,13 +807,13 @@ def receive(command: list[str]) -> None:
 
 def stop(status: Path, signum: int) -> None:
     """End what the call ``status`` still runs in the devcontainer, or say that it may run on."""
-    ask = [*IN_CONTAINER, "stop", str(status), str(int(signum))]
+    stop_there = [*IN_CONTAINER, "stop", str(status), str(int(signum))]
     try:
         with within(STOP_LIMIT_S):
             container = container_id()
             if container is None:
                 return
-            capture("docker", "exec", container, *ask)
+            capture("docker", "exec", container, *stop_there)
     except (DevError, OSError) as error:
         why = " ".join(str(error).split())
         with contextlib.suppress(OSError):  # the terminal is gone
@@ -1928,7 +1943,9 @@ def main(argv: list[str]) -> int:
     with_args = {"run": run, "dk": host_dk, "bootstrap": bootstrap}
     if in_devcontainer():  # what `stop`, `hand_over` and `Mcp.attach` call there
         alone |= {"send": send, "relay": relay}
-        with_args |= {"stop": lambda told: stop_here(told[0], int(told[1])), "receive": receive}
+        with_args["receive"] = receive
+        if args[1:] and not args[2:]:
+            with_args["stop"] = lambda told: stop_here(told[0], int(told[1]))
     if name in with_args:
         return with_args[name](args) or 0
     if name not in alone or args:

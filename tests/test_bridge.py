@@ -436,6 +436,23 @@ def test_a_slow_start_that_works_is_not_cut_off(fake_host: Host) -> None:
     )
 
 
+def test_one_question_without_an_answer_does_not_cut_a_slow_start_off(fake_host: Host) -> None:
+    """The first that is asked during the start never gets one; those after it do."""
+    fake_host.limit("DOCKER_LIMIT_S", 5)
+    first = """\
+[ "$*" = "ps -q" ] && [ ! -e waiting ] && { echo $$ >> waiting; exec sleep 100; }
+case "$*" in
+"""
+    fake_host.program("docker", FAKE_DOCKER.replace('case "$*" in\n', first))
+    fake_host.program("cli", FAKE_CLI)
+    fake_host.program("devcontainer", SLOW_UP.replace("-ge 2", "-ge 3"))
+    fake_host.container("absent")
+    code, stderr, _ = fake_host.run("make", "fix", headless=False)
+    assert code == 0, stderr
+    assert (fake_host.bin / "waiting").is_file()
+    until(lambda: not fake_host.waiting(), "nothing waits")
+
+
 # From the step that the file `hangs` names, Docker answers nobody. As with the real CLI, it is a
 # child's child that waits for it. With `begins`, the command has begun by then, and it ends once
 # the file `done` is there.
@@ -469,7 +486,7 @@ def test_a_docker_that_falls_silent_in_a_step_ends_it(hanging_host: Host) -> Non
     assert code != 0
     said = [ln for ln in stderr.splitlines() if ln.startswith("dev.py: ")]
     assert said[-1].startswith(f"{SILENT}5s: ")
-    assert ["still waiting for " in ln for ln in said] == [True, False]
+    assert ["still waiting for " in ln for ln in said] == [True, True, False]
     assert "Traceback" not in stderr
     assert asked[-1] == "docker ps -q"  # nothing after it: it would wait too
     until(lambda: not hanging_host.waiting(), "nothing waits")
@@ -553,10 +570,19 @@ def test_an_old_python_is_named(fake_host: Host, tmp_path: Path, command: str) -
     code, stderr, asked = fake_host.run(*others.get(command, command.split()), headless=False)
     assert code != 0
     (line,) = (ln for ln in stderr.splitlines() if ln.startswith("dev.py: "))
-    assert "needs Python 3.12 or later, and python3 is 3.9.6 (" in line
+    assert "the host needs Python 3.12 or later, and python3 is 3.9.6 (" in line
     assert f"({fake_host.bin / 'python3'})" in line
     assert "Traceback" not in stderr
     assert asked == []
+
+
+def test_an_old_python_in_the_devcontainer_is_not_called_the_hosts(fake_host: Host) -> None:
+    """An app may answer an older `python_version`."""
+    fake_host.program("python3", OLD_PYTHON)
+    fake_host.env["IN_DEVCONTAINER"] = "1"
+    code, stderr, _ = fake_host.run("python3", "tools/dev.py", "run", "true", headless=False)
+    assert code != 0
+    assert "the devcontainer needs Python 3.12 or later" in stderr
 
 
 def test_a_host_without_python_says_which_it_needs(fake_host: Host, tmp_path: Path) -> None:

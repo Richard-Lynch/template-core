@@ -110,7 +110,7 @@ exactly as you set it, also when it is empty, has several lines or is JSON; in t
 target needs it.
 
 ```make
-SECRET_EXAMPLE_API_KEY := op://Private/example/api-key
+SECRET_EXAMPLE_API_KEY := op://<vault>/<item>/<field>
 SECRETS_FOR_sync := EXAMPLE_API_KEY
 ```
 
@@ -176,9 +176,10 @@ error. Check whether `docker ps` hangs too. If it does, Docker has to be restart
 project's containers. If you are an agent, ask the user to do that instead of trying again.
 
 A slow step, such as the first image build, has no limit. While the devcontainer starts, `make` asks
-Docker the same question once a minute and prints a line. If that gets no answer within a minute, it
-stops the step. Once your command has begun in the devcontainer it is never stopped for this, as it
-may work all the same: a line says that Docker doesn't answer, and Ctrl-C ends the wait.
+Docker the same question once a minute and prints a line. If there is no answer after a minute it asks
+a second time, and if neither question has one a minute later, it stops the step. Once your command
+has begun in the devcontainer it is never stopped for this, as it may work all the same: a line now
+and then says that Docker doesn't answer, and Ctrl-C ends the wait.
 
 ### `IS_HEADLESS_HOOK=1`: fail instead of waiting
 

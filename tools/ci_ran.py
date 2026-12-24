@@ -290,6 +290,7 @@ def verify() -> int:
             return 1
         url = f"https://github.com/{repo}/actions/runs/{earlier}"
         print(f"::notice title=Already tested::Nothing ran again: {url} tested this very content")
+        tell(lambda: slow(repo, run), nightly)
         return 0
     plan, head = ci_plan(), tree()
     print(plan.text())

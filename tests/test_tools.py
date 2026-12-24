@@ -336,6 +336,64 @@ def test_a_bridged_command_reports_its_own_exit_status(dev: ModuleType) -> None:
     assert dev.run(["no-such-command-here"]) == 127
 
 
+def test_the_docs_have_dockers_limits(dev: ModuleType) -> None:
+    doc = (TEMPLATE / "template" / "docs" / "template" / "core.md").read_text()
+    section = doc.partition("### When Docker doesn't answer")[2].partition("\n### ")[0]
+    assert f"takes over {dev.DOCKER_NOTICE_S} seconds" in section
+    assert f"after {dev.DOCKER_LIMIT_S} seconds" in section
+    assert dev.DOCKER_LIMIT_S == 60, "it says `once a minute` too"
+
+
+def test_a_stop_that_takes_its_time_is_not_blamed_on_docker(
+    dev: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`docker exec` lasts as long as its command, up to 12 seconds here; a question doesn't."""
+
+    def run(argv: tuple[str, ...], **_: object) -> subprocess.CompletedProcess[str]:
+        time.sleep(1)  # so that the notice, due at once, is there
+        return subprocess.CompletedProcess(argv, 0, "c1", "")
+
+    monkeypatch.setattr(dev, "DOCKER_NOTICE_S", 0)
+    monkeypatch.setattr(dev, "subprocess", SimpleNamespace(**(vars(subprocess) | {"run": run})))
+    with monkeypatch.context() as patched:
+        patched.setattr(dev, "container_id", lambda: "c1")
+        dev.stop(Path("/x/status"), 2)
+        assert capsys.readouterr().err == ""
+    dev.container_id()
+    assert "Docker hasn't answered yet" in capsys.readouterr().err
+
+
+def test_a_silence_during_a_command_is_said_less_and_less(
+    dev: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Twenty limits pass. Docker answers nothing, at first; from the twelfth on, everything."""
+    passed, asked = [0], [0]
+
+    def wait(_limit: int) -> int:
+        passed[0] += 1
+        if passed[0] > 20:
+            return 7
+        raise subprocess.TimeoutExpired([], 1)
+
+    def popen(*_: object, **__: object) -> MagicMock:
+        asked[0] += 1
+        return MagicMock(poll=lambda: 0 if passed[0] >= 12 else None)
+
+    monkeypatch.setattr(dev, "subprocess", SimpleNamespace(**(vars(subprocess) | {"Popen": popen})))
+    assert dev.wait(MagicMock(wait=wait), "x", lambda: True) == 7
+    assert capsys.readouterr().err.count("may be lost") == 4  # after 1, 2, 4 and 8
+    assert asked[0] == 2 + 9  # two at a time, no more, until there is an answer
+
+
+@pytest.mark.parametrize("args", [[], ["/x/status"], ["/x/status", "2", "x"]])
+def test_a_stop_with_other_arguments_prints_the_usage(
+    dev: ModuleType, monkeypatch: pytest.MonkeyPatch, args: list[str]
+) -> None:
+    monkeypatch.setenv("IN_DEVCONTAINER", "1")
+    monkeypatch.setattr(dev, "stop_here", lambda *_: pytest.fail("stopped something"))
+    assert dev.main(["stop", *args]) == 2
+
+
 def test_a_call_stopped_before_its_command_began_never_starts_it(
     dev: ModuleType, tmp_path: Path
 ) -> None:
