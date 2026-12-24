@@ -11,12 +11,18 @@ managed by template-core.
 {% if 'cli' in interfaces %}import typer
 {% endif %}{% if 'rest' in interfaces %}from fastapi import APIRouter
 {% endif %}{% if 'mcp' in interfaces %}from fastmcp import FastMCP
+from fastmcp import settings as mcp_settings
 {% endif %}
 # First of the package's imports: it makes structlog's defaults safe before project code can log.
 from {{ package_name }} import observability  # ruff: ignore[unused-import] imported for that
 {% if 'cli' in interfaces and 'worker' in interfaces %}from {{ package_name }}.worker import app as jobs
 {% endif %}
-NAME = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*")
+{% if 'mcp' in interfaces %}# An unexpected error's text can hold a query, a path or a record: MCP clients never get it. It is
+# the default of every server made from here on; a server's own argument or the variable wins.
+if "mask_error_details" not in mcp_settings.model_fields_set:  # FASTMCP_MASK_ERROR_DETAILS
+    mcp_settings.mask_error_details = True
+
+{% endif %}NAME = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*")
 
 
 @dataclass(frozen=True)
