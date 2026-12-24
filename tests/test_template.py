@@ -958,6 +958,10 @@ def test_the_fragments_gate_finds_ci_s_pull_request_through_gh(tmp_path: Path) -
     git(out, "remote", "add", "origin", "https://github.com/o/demo-proj.git")
     git(out, "update-ref", "refs/remotes/origin/main", "HEAD")
     base = git(out, "rev-parse", "HEAD").strip()
+    git(out, "switch", "--quiet", "--detach")
+    local = devcontainer_env(out)  # an untouched checkout of main: GitHub isn't asked
+    local.pop("CI", None)
+    assert "nothing here that isn't on origin/main" in make(out, "python-fragments", env=local)
     git(out, "switch", "--quiet", "-c", "feat/faster")
     module = out / "python" / "src" / "demo_proj" / "__init__.py"
     module.write_text(module.read_text() + "\n# faster\n")

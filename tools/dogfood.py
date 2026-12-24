@@ -20,6 +20,9 @@
 - The combinations the tests render (tests/kit/combos.json), chosen from each layer's axes and
   questions (tests/kit/tiers.py), so that no test process has to search for them.
 
+- The shared workflows the template calls (tests/kit/workflows/), as they are at the pinned tags
+  (tools/kept_workflows.py). Only a file at a new pin is downloaded.
+
 Usage: `make dogfood` after changing any of these sources.
 """
 
@@ -32,7 +35,7 @@ from pathlib import Path
 from copier import run_copy
 
 from tests.kit import tiers
-from tools import docs_index, lifecycles
+from tools import docs_index, kept_workflows, lifecycles
 
 ROOT = Path(__file__).resolve().parents[1]
 # Rendered as a python library named like this repo: byte-identical in both places.
@@ -197,7 +200,7 @@ def main() -> None:
         (ROOT / path).parent.mkdir(parents=True, exist_ok=True)
         (ROOT / path).write_text(text)
         print(f"dogfood: {path}")
-    for written in [*lifecycles.write(), *docs_index.write()]:
+    for written in [*lifecycles.write(), *docs_index.write(), *kept_workflows.write()]:
         print(f"dogfood: {written.relative_to(ROOT)}")
     tiers.COMBOS_FILE.write_text(tiers.dumps())
     print(f"dogfood: {tiers.COMBOS_FILE.relative_to(ROOT)}")

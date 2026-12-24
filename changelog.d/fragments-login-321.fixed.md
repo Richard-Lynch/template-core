@@ -1,0 +1,1 @@
+A library's `make check-core` no longer needs a GitHub login on an untouched checkout of main (https://github.com/Richard-Lynch/template-core/issues/321): with a detached HEAD, `make python-fragments` asked GitHub for a pull request before it looked for a change. In CI, and when there is anything to check, it still does. Nothing to do.
