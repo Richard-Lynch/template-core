@@ -116,12 +116,12 @@ class Host:
         (self.bin / name).write_text(script)
         (self.bin / name).chmod(0o755)
 
-    def limit(self, name: str, seconds: int) -> None:
-        """Shorten one of dev.py's limits."""
+    def limit(self, name: str, value: int | str) -> None:
+        """Shorten one of dev.py's limits, or change another constant of one line."""
         path = self.out / "tools" / "dev.py"
         lines = path.read_text().splitlines()
         (old,) = (line for line in lines if line.startswith(f"{name} = "))
-        path.write_text(path.read_text().replace(old, f"{name} = {seconds}"))
+        path.write_text(path.read_text().replace(old, f"{name} = {value!r}"))
 
     def container(self, state: str) -> None:
         """The dev container is `running`, `paused`, `stopped`, `absent`, `stale` or `foreign`; or

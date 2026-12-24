@@ -41,7 +41,7 @@ but Pyrefly only at the push. Before you hand on a commit without pushing it, ru
 in the devcontainer. No URL or port to configure, in any worktree. If the app is up when a session
 opens, its tools are there at once. If not, opening the session starts nothing: the server has one
 tool, `connect_app`, which starts the devcontainer and `make serve`, and then the app's own tools
-appear in the same session.
+appear in the same session (its prompts and resources, if it has any, after Reconnect in `/mcp`).
 
 - **It never waits in silence.** If connecting takes over 25 seconds, the answer names the step it is at
   (Docker, 1Password, an image build, the server); that goes on, and a call a minute later finds it

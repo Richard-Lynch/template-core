@@ -41,15 +41,20 @@ wait_for docker-waits
 case "$*" in exec*relay) wait_for exec-waits; shift 3; exec ./enter "$@" ;; esac
 """
 # `docker exec` of the bridge's end: as in the container, no signal here reaches it, and its stdin
-# ends when the client is gone, killed too.
+# ends when the client is gone, killed too. With a file `cut` it ends in the middle of an answer.
 ENTER = f"""#!{sys.executable}
 import os, subprocess, sys, threading
+from pathlib import Path
 
 env = os.environ | {{"IN_DEVCONTAINER": "1"}}
 entered = subprocess.Popen(sys.argv[1:], stdin=subprocess.PIPE, env=env, start_new_session=True)
 
 def pass_on():
     while said := os.read(0, 65536):
+        if Path(__file__).with_name("cut").exists():
+            os.write(1, b'{{"jsonrpc": "2.0", "id"')
+            entered.kill()
+            return
         os.write(entered.stdin.fileno(), said)
     entered.stdin.close()
 
@@ -104,6 +109,7 @@ class App(BaseHTTPRequestHandler):
 
     def do_GET(self):
         note("health", self.path)
+        wait_for("health-waits")
         self.reply(503 if (here / "app-sick").exists() else 200)
 
     def do_POST(self):
@@ -143,6 +149,7 @@ class App(BaseHTTPRequestHandler):
 
 port = int((here / "port").read_text())
 note("servers", os.getpid())
+wait_for("app-waits")
 ThreadingHTTPServer(("127.0.0.1", port), App).serve_forever()
 """
 
@@ -278,6 +285,7 @@ class Bridge(Host):
         self.write("port", str(self.port))
         self.write("log")
         self.limit("APP_PORT", self.port)
+        self.limit("MCP_LOG", str(tmp / "serve.log"))  # each container has a /tmp of its own
         for name in ("CI", "APP_TOKEN"):
             self.env.pop(name, None)
         self.container("absent")
@@ -422,8 +430,8 @@ def test_an_app_that_streams_its_answers(bridge: Bridge) -> None:
     [
         ("docker-waits", "Docker to list the containers"),
         ("up-waits", "the devcontainer to start (the first time it builds an image"),
-        ("exec-waits", "the app to answer (see /tmp/serve.log in the devcontainer)"),
-        ("app-sick", "the app's server to start (see /tmp/serve.log in the devcontainer)"),
+        ("exec-waits", "the app to answer (see "),
+        ("app-sick", "the app's server to start (see "),
     ],
 )
 def test_a_slow_step_is_named_in_time_and_a_later_call_finds_it_done(
@@ -463,10 +471,86 @@ def test_a_server_that_cannot_start_leaves_nothing_running(bridge: Bridge) -> No
     client = bridge.client()
     client.hello()
     bridge.write("app-dies")
-    client.told("Not connected: `make serve` ended: see /tmp/serve.log")
+    client.told("Not connected: `make serve` ended: see ", "/serve.log in the devcontainer")
     until(lambda: not bridge.relays(), "the connection has ended")
     bridge.drop("app-dies")
     client.told("Connected: ")
+
+
+def test_a_slow_app_is_waited_for_and_not_started_again(bridge: Bridge) -> None:
+    bridge.limit("MCP_ANSWER_S", 1)
+    bridge.serve()
+    log = bridge.bin.parent / "serve.log"
+    log.write_text("what it said\n")
+    bridge.write("health-waits")
+    client = bridge.client()
+    client.hello()
+    client.told("Not yet: waiting for the app to answer")
+    until(lambda: len(bridge.notes("health")) >= 4, "it was asked again and again")
+    bridge.drop("health-waits")
+    client.told("Connected: ")
+    assert len(bridge.notes("servers")) == 1
+    assert log.read_text() == "what it said\n"
+
+
+def test_two_sessions_start_one_app(bridge: Bridge) -> None:
+    """The second finds a server that doesn't listen yet, which is one all the same."""
+    bridge.limit("MCP_ANSWER_S", 1)
+    bridge.write("app-waits")
+    first, second = bridge.client(), bridge.client()
+    first.hello()
+    second.hello()
+    first.told("the app's server to start")
+    until(lambda: bridge.notes("servers"), "the app's server runs")
+    second.told("the app's server to start")
+    until(lambda: len(bridge.relays()) >= 2, "both wait for it")
+    bridge.drop("app-waits")
+    first.told("Connected: ")
+    second.told("Connected: ")
+    assert len(bridge.notes("servers")) == 1
+
+
+def test_a_step_that_never_ends(bridge: Bridge) -> None:
+    """An app that doesn't get healthy is given up; a Docker that hangs is said to."""
+    bridge.limit("MCP_ANSWER_S", 1)
+    bridge.limit("MCP_LIMIT_S", 3)
+    bridge.write("docker-waits")
+    client = bridge.client()
+    client.hello()
+    client.told("waiting for Docker to list the containers", "It takes long: tell the user")
+    bridge.write("app-sick")
+    bridge.drop("docker-waits")
+    client.told("Not connected: the app isn't healthy in 3s: see ", "/serve.log in the devc")
+    until(lambda: not any(map(runs, bridge.notes("servers"))), "the server was stopped")
+    bridge.drop("app-sick")
+    client.told("Connected: ")
+
+
+def test_a_connection_that_ends_in_the_middle_of_an_answer(bridge: Bridge) -> None:
+    client = bridge.client()
+    client.hello()
+    client.told("Connected: ")
+    bridge.write("cut")
+    error = client.ask("tools/call", name="hello_echo")["error"]["message"]
+    assert "the app's connection ended: the next tool call connects again" in error
+    bridge.drop("cut")
+    client.told("Connected: ")
+    assert client.tools() == ["hello_echo"]
+    assert len(bridge.notes("servers")) == 1
+
+
+def test_every_call_that_waits_for_a_failed_start_hears_why(bridge: Bridge) -> None:
+    bridge.write("up-waits")
+    client = bridge.client()
+    client.hello()
+    calls = [client.begin("tools/call", name=name) for name in ("connect_app", "hello_echo")]
+    until((bridge.bin / "up.pid").is_file, "it starts")
+    client.ask("ping")  # the bridge has read both calls by now
+    bridge.write("up-fails")
+    bridge.drop("up-waits")
+    for call in calls:
+        said = client.reply(call)["result"]["content"][0]["text"]
+        assert "devcontainer up failed (1)" in said
 
 
 def test_a_docker_that_is_down_says_so(bridge: Bridge) -> None:
@@ -500,7 +584,7 @@ def test_an_app_that_hangs_or_stops_leaves_no_request_unanswered(bridge: Bridge)
     client.told("Connected: ")
     bridge.write("list-waits")
     error = client.ask("tools/list")["error"]["message"]
-    assert "the app gave no answer in 3s: see /tmp/serve.log" in error
+    assert "the app gave no answer in 3s: see " in error
     bridge.drop("list-waits")
     assert client.tools() == ["hello_echo"]
     assert "error" in client.ask("tools/call", name="hello_exit")  # the server is gone with it
