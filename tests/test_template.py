@@ -11,6 +11,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import textwrap
 import tomllib
@@ -666,6 +667,49 @@ def test_this_repos_own_devcontainer_runs_an_init() -> None:
     assert {name: service.get("init") for name, service in compose["services"].items()} == {
         "dev": True
     }
+
+
+# pytest where two stats of one file never agree on its inode number. `--cov` is only accepted:
+# pytest-cov is the generated project's dependency, not this repo's.
+UNSTABLE_INODES = """
+import os, sys
+import pytest
+
+class Cov:
+    def pytest_addoption(self, parser):
+        parser.addoption("--cov", nargs="?")
+        parser.addoption("--cov-report")
+
+os.path.samefile = lambda *paths: False
+sys.exit(pytest.main(["-n", "0", "--collect-only", "-q"], plugins=[Cov()]))
+"""
+
+
+def assert_collects_on_unstable_inodes(config: Path, repo: Path) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/295: no ImportPathMismatchError with
+    this pytest config, and the tests still import from the root and from `tests`."""
+    (repo / "tests").mkdir(parents=True)
+    shutil.copy(config, repo)
+    (repo / "at_root.py").touch()
+    (repo / "tests" / "__init__.py").touch()
+    (repo / "tests" / "conftest.py").write_text("NOW = 1\n")
+    (repo / "tests" / "test_one.py").write_text(
+        "import at_root\nfrom tests.conftest import NOW\n\ndef test_one(): pass\n"
+    )
+    argv = [sys.executable, "-c", UNSTABLE_INODES]
+    done = subprocess.run(argv, cwd=repo, capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "tests/test_one.py::test_one" in done.stdout
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
+def test_a_rendered_project_collects_on_unstable_inodes(project: Project, tmp_path: Path) -> None:
+    if project.python:
+        assert_collects_on_unstable_inodes(project.path / "python" / "pytest.toml", tmp_path / "p")
+
+
+def test_this_repo_collects_on_unstable_inodes(tmp_path: Path) -> None:
+    assert_collects_on_unstable_inodes(TEMPLATE / "pyproject.toml", tmp_path / "p")
 
 
 @pytest.mark.parametrize("project", ALL, indirect=True)
