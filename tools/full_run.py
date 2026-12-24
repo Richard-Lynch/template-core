@@ -3,9 +3,9 @@
 .github/workflows/ci.yml is one when it was started by its nightly schedule or by hand. Usage, on
 the host, through make (it reads and starts runs with `gh`, as you):
 
-- `make full-run`: start one on main's newest commit, unless that commit has one. A failed one is
-  run again in place: `make release` wants every run on the commit green, so a second run beside a
-  failed one would not help.
+- `make full-run`: start one on main's newest commit, unless that commit has one. Every failed run
+  on the commit is run again in place, older ones too: `dk release tag` wants them all green, so a
+  newer run that passed would not help.
 - `make release` first asks `require`: it refuses unless the newest full run on HEAD passed.
 
 CI's last job reads `latest` too, to say on every PR when the last full run on main failed.
@@ -19,6 +19,7 @@ from tools.select_tests import FULL_RUNS, ROOT
 
 REPO = "Richard-Lynch/template-core"
 WORKFLOW = "ci.yml"
+DK_READS = "databaseId,conclusion,url"  # of the runs `dk release tag` lists for a commit
 
 type Run = dict[str, object]
 
@@ -80,18 +81,20 @@ def require() -> str | None:
 
 def start() -> None:
     commit = gh("api", f"repos/{REPO}/commits/main", "--jq", ".sha").strip()
+    listed = gh("run", "list", "-R", REPO, "--commit", commit, "--json", DK_READS)
+    red = [r for r in json.loads(listed) if r["conclusion"] not in {"", "success"}]
+    for one in red:
+        gh("run", "rerun", str(one["databaseId"]), "-R", REPO, "--failed")
+        print(f"running what failed on main ({commit[:12]}) again: {one['url']}")
     run = latest(f"head_sha={commit}")
     if run is None:
         gh("workflow", "run", WORKFLOW, "-R", REPO, "--ref", "main")
         print(f"started a full run on main ({commit[:12]}):")
         print(f"https://github.com/{REPO}/actions/workflows/{WORKFLOW}")
-    elif run["status"] != "completed":
+    elif not red and run["status"] != "completed":
         print(f"main ({commit[:12]}) has one running: {run['html_url']}")
-    elif run["conclusion"] == "success":
+    elif not red:
         print(f"main ({commit[:12]}) has one that passed: {run['html_url']}")
-    else:
-        gh("run", "rerun", str(run["id"]), "-R", REPO, "--failed")
-        print(f"running what failed on main ({commit[:12]}) again: {run['html_url']}")
 
 
 def main(argv: list[str]) -> int:

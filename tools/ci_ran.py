@@ -25,10 +25,11 @@ from datetime import UTC, datetime, timedelta
 from tests.kit.github_job import in_github_job
 from tools import full_run
 from tools.full_run import GhError, gh
-from tools.select_tests import ALWAYS, E2E, PR_SET, ROOT, Plan, ci_plan
+from tools.select_tests import E2E, PR_SET, ROOT, Plan, ci_plan
 
 RECORD = "template-core ran: "
-FOUND = re.compile(re.escape(RECORD) + r"(\{.*\})\s*$", re.MULTILINE)
+# A line of its own, after the time GitHub puts before each: not one quoted in other output.
+FOUND = re.compile(r"^(?:\S+Z )?" + re.escape(RECORD) + r"(\{.*\})\s*$", re.MULTILINE)
 COMBOS_FILE = ROOT / "tests" / "kit" / "combos.json"
 LOCAL_TARGET = 120  # seconds, `make check` on a person's machine (D152)
 PR_TARGET = 300  # seconds, a PR's whole run (D152)
@@ -49,7 +50,29 @@ def record(**ran: object) -> str:
 
 
 def records(text: str) -> list[Json]:
-    return [json.loads(line) for line in FOUND.findall(text)]
+    """The records in a log. Anything else that looks like one, such as an example, is no record."""
+    found: list[Json] = []
+    for line in FOUND.findall(text):
+        try:
+            one = json.loads(line)
+        except ValueError:
+            continue
+        values = [value if isinstance(value, list) else [value] for value in one.values()]
+        if "commit" in one and all(isinstance(name, str) for value in values for name in value):
+            found.append(one)
+    return found
+
+
+def produced(job: str, one: Json) -> Json:
+    """The part of a record that this job, by its name in ci.yml, is there to produce."""
+    kinds: tuple[str, ...] = ()
+    if job.startswith("gate / make check"):  # or check-full
+        kinds = ("combinations", "linted", "modules")
+    elif job.startswith("e2e "):
+        kinds = ("tests",)
+    if job.startswith(f"gate / {one.get('finished')}"):
+        kinds += ("finished",)
+    return {kind: one[kind] for kind in kinds if kind in one}
 
 
 def names(ran: list[Json], key: str) -> set[str]:
@@ -83,7 +106,7 @@ def missing(plan: Plan, ran: list[Json]) -> list[str]:
         "combinations": chosen,
         "linted": linted,
         "modules": modules,
-        "tests": {*plan.e2e, *ALWAYS},
+        "tests": set(plan.e2e),
     }
     found = [
         f"{kind}: {name}"
@@ -123,7 +146,7 @@ def log(repo: str, job: object) -> str:
 
 
 def collect(repo: str, run: str, head: str) -> list[Json]:
-    """The records of the run's green jobs, for this commit."""
+    """What the run's green jobs recorded for this commit, each only what it is there to produce."""
     ran: list[Json] = []
     for job in jobs(repo, run):
         if job["conclusion"] != "success":
@@ -133,7 +156,7 @@ def collect(repo: str, run: str, head: str) -> list[Json]:
         except OSError as error:  # urllib's errors are these
             print(f"no log of {job['name']} yet: {error}")
             continue
-        ran += [one for one in records(text) if one["commit"] == head]
+        ran += [produced(str(job["name"]), one) for one in records(text) if one["commit"] == head]
     return ran
 
 

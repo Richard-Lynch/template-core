@@ -9,8 +9,9 @@ run (`--ci --among "<tests>"`), `make check` which combinations (tests/conftest.
 job checks that they ran (tools/ci_ran.py).
 
 Lint, types, the fast tests and every combination of the fixed PR set run on every PR. This selects
-the end-to-end tests by what the change can affect. When that is unclear, the answer is everything:
-all the combinations of tests/kit/tiers.py and all the end-to-end tests.
+the end-to-end tests by what the change can affect. When that is unclear, or the changed file is
+rendered in every repo, the answer is everything: all the combinations of tests/kit/tiers.py and all
+the end-to-end tests.
 
 What a file under template/ affects is derived, not listed: copier.yml's `_exclude` says which
 stacks a path needs, and tests/test_e2e.py says which stacks each end-to-end test renders. RULES
@@ -36,9 +37,6 @@ from typing import Literal
 
 ROOT = Path(__file__).resolve().parents[1]
 E2E = "tests/test_e2e.py"
-# How CI's gate is wired: in an end-to-end job on every run, since a gate that never starts can't
-# fail itself (D153).
-ALWAYS = ("tests/test_gate.py::test_cis_gate_is_wired_to_run_make_check",)
 FULL_RUNS = ("schedule", "workflow_dispatch")  # the GitHub events that run everything
 
 # The fixed PR set (D152), the same on every PR: each combination's answers on top of the defaults.
@@ -257,8 +255,10 @@ def classify(path: str) -> Rule | None:
 def everything(reasons: list[tuple[str, str]]) -> Plan:
     try:
         tests = list(e2e_stacks())
-    except Exception:  # ruff: ignore[blind-except] whatever is wrong with it, the whole file runs
-        tests = [E2E]
+    except Exception:  # ruff: ignore[blind-except] this Python can't read it, say: its tests by name
+        text = (ROOT / E2E).read_text() if (ROOT / E2E).is_file() else ""
+        found = re.findall(r"^def (test_\w+)", text, re.MULTILINE)
+        tests = [f"{E2E}::{name}" for name in found] or [E2E]  # none at all: CI's last job fails
     return Plan(everything=True, e2e=tests, reasons=reasons)
 
 
@@ -281,10 +281,11 @@ def select(paths: Iterable[str]) -> Plan:
             needed = needs(path, gated)
             hit = {name for name, made in tests.items() if any(needed <= s for s in made)}
             label = " + ".join(sorted(needed))
-            why = f"rendered only in repos with {label}" if needed else "rendered in every repo"
-            if hit:
+            if not needed:
+                wide.append((path, "rendered in every repo, so in every combination"))
+            elif hit:
                 chosen |= hit
-                reasons.append((path, why))
+                reasons.append((path, f"rendered only in repos with {label}"))
             else:
                 wide.append((path, f"no end-to-end test covers {label}"))
         else:
@@ -328,8 +329,9 @@ def changed_by_head() -> list[str]:
     """Every path the commit under test changes, compared with its first parent.
 
     In CI that is all of a PR (GitHub's merge commit, whose first parent is the branch it merges
-    into) and all of a merge to main (one squashed commit). Files not committed don't count, so
-    every job gets the same answer.
+    into) and all of a merge to main: that is one squashed commit, the only kind main's ruleset lets
+    in (.github/rulesets/main.json), so a push never holds an earlier commit this would miss. Files
+    not committed don't count, so every job gets the same answer.
     """
     listed = git("diff", "--name-only", "--no-renames", "-z", "HEAD^", "HEAD")
     return [path for path in listed.split("\0") if path]

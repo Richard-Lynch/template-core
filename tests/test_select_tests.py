@@ -15,7 +15,7 @@ from tests import test_e2e
 from tests.kit.render import TEMPLATE, commit, git, render
 from tests.kit.tiers import Model, combos
 from tools import select_tests
-from tools.select_tests import ALL_ON, ALWAYS, E2E, PR_SET, RULES, classify, select
+from tools.select_tests import ALL_ON, E2E, PR_SET, RULES, classify, select
 
 LAYERS = sorted(path.parent.name for path in (TEMPLATE / "template").glob("*/layer.toml"))
 SIX = ["default", "all", "library", "db", "web", "core"]
@@ -114,7 +114,7 @@ def test_every_pr_runs_the_same_six_combinations(
     """The PR set is fixed (D152): what changed never narrows it, a docs-only PR included."""
     answer, explained = run(capsys, path)
     assert answer["combinations"] == SIX
-    assert answer["everything"] is (path == "copier.yml")
+    assert answer["everything"] is (path in {"copier.yml", "template/Makefile"})
     assert answer["everything"] or f"Run combinations: {', '.join(SIX)}" in explained
 
 
@@ -159,10 +159,33 @@ def test_a_file_that_needs_two_stacks_runs_only_what_has_both() -> None:
     assert f"{E2E}::test_library" in plan.skipped_e2e
 
 
-def test_a_core_file_runs_every_e2e_test() -> None:
-    plan = select(["template/Makefile"])
-    assert not plan.everything
+@pytest.mark.parametrize(
+    "path",
+    [
+        "template/compose.yaml.jinja",
+        "template/.devcontainer/devcontainer.json.jinja",
+        "template/.devcontainer/Dockerfile",
+        "template/Makefile",
+        "template/tools/dev.py",
+        "template/a-new-file",
+    ],
+)
+def test_a_file_rendered_in_every_repo_runs_everything(path: str) -> None:
+    plan = select([path, "template/web/package.json"])
+    assert plan.everything
     assert plan.e2e == e2e()
+
+
+def test_an_e2e_file_this_python_cannot_read_still_names_its_tests(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """By name, since CI's last job looks for each test's own record (tools/ci_ran.py)."""
+    (tmp_path / "tests").mkdir()
+    (tmp_path / E2E).write_text((TEMPLATE / E2E).read_text() + "\nnewer syntax\n")
+    monkeypatch.setattr(select_tests, "ROOT", tmp_path)
+    plan = select_tests.worked_out(lambda: ["README.md"])
+    assert plan.everything
+    assert sorted(plan.e2e) == sorted(e2e())
 
 
 def test_changes_add_up() -> None:
@@ -287,6 +310,9 @@ def test_ci_reads_a_merge_to_main_from_its_one_commit(
     (ci / "docs" / "edited.md").write_text("squashed\n")
     commit(ci)
     assert select_tests.changed_by_head() == ["docs/edited.md"]
+    rules = json.loads((TEMPLATE / ".github" / "rulesets" / "main.json").read_text())["rules"]
+    (merges,) = [rule["parameters"] for rule in rules if rule["type"] == "pull_request"]
+    assert merges["allowed_merge_methods"] == ["squash"], "else a push can hold several commits"
 
 
 @pytest.mark.parametrize("event", select_tests.FULL_RUNS)
@@ -322,10 +348,9 @@ def test_a_job_is_told_which_of_its_tests_to_run(
         assert "Skipped end-to-end tests: " in printed.err or "Run everything" in printed.err
         return printed.out
 
-    group = [f"{E2E}::test_library", *ALWAYS]
+    group = [f"{E2E}::test_library", f"{E2E}::test_unheard_of"]
     assert told(f"{E2E}::test_app") == "none\n"
-    assert told(*group) == f"{ALWAYS[0]}\n"
-    assert told(f"{E2E}::test_unheard_of") == f"{E2E}::test_unheard_of\n"
+    assert told(*group) == f"{E2E}::test_unheard_of\n"
     monkeypatch.setenv("GITHUB_EVENT_NAME", "schedule")
     assert told(*group) == f"{' '.join(group)}\n"
 
@@ -449,7 +474,7 @@ def test_an_e2e_file_it_cant_read_runs_everything(
     monkeypatch.setattr(select_tests, "E2E", str(file))
     answer, _ = run(capsys, "README.md")
     assert answer["everything"] is True
-    assert answer["e2e"] == [str(file)]
+    assert answer["e2e"] == [f"{file}::test_new" if "test_new" in source else str(file)]
 
 
 @pytest.mark.parametrize("layer", LAYERS)

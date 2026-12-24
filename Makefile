@@ -10,7 +10,7 @@ include make/bridge.mk
 release-pr: ## host: open or update the one release PR (release/next, rebuilt from origin/main) from changelog.d/ (L8): [ARGS=--dry-run]
 	@python3 tools/dev.py dk release pr --layout flat --lock "uv lock" $(ARGS)
 
-full-run: ## host: start CI's full run on main's newest commit, or run a failed one again; `make release` needs it green (D156)
+full-run: ## host: start CI's full run on main's newest commit, and run every failed run on it again; `make release` needs them green (D156)
 	@python3 -m tools.full_run start
 
 release: ## host: tag a main whose full run is green and push the tag; comments the friction it fixes (L8, `dk release tag`): VERSION=vX.Y.Z [ARGS=--dry-run]
@@ -76,7 +76,7 @@ test-full: ## the fast tests on every tier's combinations, and the update tests 
 # One test at a time: each runs up to four containers. CI runs the same tests as parallel jobs, each
 # on its own runner (.github/workflows/ci.yml, D154); without ARGS this is the serial way to run all.
 e2e: ## render an app and a library and run their gates in their own devcontainers, as CI does: [ARGS=tests/test_e2e.py::test_web]
-	uv run pytest --not-the-gate=e2e -m 'e2e or ci_contract' -n 0 --basetemp=.e2e --durations=0 --durations-min=1 $(ARGS)
+	uv run pytest --not-the-gate=e2e -m e2e -n 0 --basetemp=.e2e --durations=0 --durations-min=1 $(ARGS)
 
 audit: ## known vulnerabilities in the locked dependencies (the reusable workflow's audit job)
 	uv audit

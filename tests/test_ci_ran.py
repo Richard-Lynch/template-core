@@ -8,13 +8,16 @@ from urllib.error import URLError
 import pytest
 
 from tools import ci_ran, full_run
-from tools.select_tests import ALWAYS, E2E, Plan, select
+from tools.select_tests import E2E, Plan, select
 
 HEAD = "b" * 40
+CHECK, AUDIT = "gate / make check (devcontainer)", "gate / make audit (devcontainer)"
 WEB = f"{E2E}::test_web"
 PR_PLAN = select(["template/web/package.json"])  # the PR set and test_web
 DOCS_PLAN = select(["README.md"])
 FULL_PLAN = select(["copier.yml"])
+# Not records, in any job's log: they neither count nor stop the check.
+EXAMPLES = ("{}", "{example}", '{"commit": 1}', '{"commit": "x", "tests": [["a"]]}')
 
 
 def ran(plan: Plan) -> dict[str, dict[str, object]]:
@@ -23,15 +26,14 @@ def ran(plan: Plan) -> dict[str, dict[str, object]]:
     folder = ci_ran.ROOT / "tests"
     modules = [f"tests/{p.name}" for p in folder.glob("test_*.py") if p.name != "test_e2e.py"]
     return {
-        "check": {
+        CHECK: {
             "finished": "make check",
             "combinations": sorted(chosen),
             "linted": sorted(linted),
             "modules": modules,
         },
-        "audit": {"finished": "make audit"},
+        AUDIT: {"finished": "make audit"},
         "e2e web": {"tests": plan.e2e},
-        "e2e library": {"tests": [*ALWAYS]},
     }
 
 
@@ -58,7 +60,8 @@ def github(monkeypatch: pytest.MonkeyPatch) -> Github:
 
         def log(_repo: str, job: object) -> str:
             record = {"commit": fact["commit"], **jobs[names[int(str(job))]]}
-            lines = ["some \x1b[1moutput", f"{ci_ran.RECORD}{json.dumps(record)}", "more"]
+            examples = [f"{ci_ran.RECORD}{text}" for text in EXAMPLES]
+            lines = [*examples, f"{ci_ran.RECORD}{json.dumps(record)}", "more \x1b[1moutput"]
             return "".join(f"2026-12-24T00:00:00.0000000Z {line}\r\n" for line in lines)
 
         def gh(*args: str) -> str:
@@ -106,7 +109,7 @@ def test_a_run_that_did_what_was_chosen_passes(
         assert "Run end-to-end tests: none" in said
 
 
-@pytest.mark.parametrize("job", ["check", "audit", "e2e web", "e2e library"])
+@pytest.mark.parametrize("job", [CHECK, AUDIT, "e2e web"])
 def test_a_green_job_that_ran_nothing_is_noticed(
     github: Github, capsys: pytest.CaptureFixture[str], job: str
 ) -> None:
@@ -127,7 +130,7 @@ def test_one_thing_left_out_is_noticed(
     github: Github, capsys: pytest.CaptureFixture[str], key: str
 ) -> None:
     jobs = ran(PR_PLAN)
-    listed = jobs["check"][key]
+    listed = jobs[CHECK][key]
     assert isinstance(listed, list)
     gone = listed.pop()
     github(PR_PLAN, jobs)
@@ -145,6 +148,25 @@ def test_only_green_jobs_of_this_commit_count(github: Github) -> None:
     assert ci_ran.verify() == 1
     github(PR_PLAN, ran(PR_PLAN), conclusion="failure")
     assert ci_ran.verify() == 1
+
+
+def test_only_the_job_that_should_produce_a_record_may(github: Github) -> None:
+    """Not another green job whose log shows it, for all it is well formed and of this commit."""
+    for job in (CHECK, AUDIT, "e2e web"):
+        jobs = ran(PR_PLAN)
+        jobs["gate / devcontainer image (cache)"] = jobs.pop(job)
+        github(PR_PLAN, jobs)
+        assert ci_ran.verify() == 1, job
+    jobs = ran(PR_PLAN)
+    jobs[CHECK], jobs[AUDIT] = jobs[AUDIT], jobs[CHECK]
+    github(PR_PLAN, jobs)
+    assert ci_ran.verify() == 1
+
+
+def test_a_record_quoted_in_other_output_is_none() -> None:
+    line = ci_ran.record(finished="make audit")
+    assert ci_ran.records(f"2026-12-24T00:00:00.0000000Z {line}\r\n")
+    assert not ci_ran.records(f"2026-12-24T00:00:00.0000000Z E   assert {line}\r\n")
 
 
 def test_a_job_whose_log_cannot_be_read_does_not_count(

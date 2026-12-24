@@ -23,7 +23,7 @@ from tools.dogfood import (
     render_scaffold,
     web_hello_sources,
 )
-from tools.select_tests import ALWAYS, FULL_RUNS, e2e_stacks
+from tools.select_tests import FULL_RUNS, e2e_stacks
 
 E2E_CHECK = "make e2e (devcontainer)"  # the required check
 
@@ -58,7 +58,6 @@ def test_makefile_has_the_targets_ci_runs() -> None:
 
 
 type Job = dict[str, Any]
-CI_CONTRACT = re.compile(r"^@pytest\.mark\.ci_contract\n(?:@.*\n)*def (test_\w+)\(", re.MULTILINE)
 SOME_CHOSEN = "steps.choose.outputs.tests != 'none'"
 RESULT = re.compile(r"\$\{\{ needs\.([\w-]+)\.result \}\}")
 
@@ -80,18 +79,6 @@ def bash(script: str, **env: str) -> subprocess.CompletedProcess[str]:
 def e2e_jobs(jobs: dict[str, Job]) -> dict[str, Job]:
     """The jobs that run end-to-end tests: every one with `make e2e` in a step."""
     return {name: job for name, job in jobs.items() if "make e2e" in json.dumps(job.get("steps"))}
-
-
-def make_e2e_tests() -> list[str]:
-    """What `make e2e` runs without ARGS: the end-to-end tests, and the checks of the gate's wiring
-    (D153, `ci_contract`), which a list of tests would drop without a word."""
-    contracts = [
-        f"tests/{path.name}::{name}"
-        for path in (TEMPLATE / "tests").glob("test_*.py")
-        for name in CI_CONTRACT.findall(path.read_text())
-    ]
-    assert contracts, "no test is marked ci_contract"
-    return [*e2e_stacks(), *contracts]
 
 
 def assert_e2e_tests_run_once(jobs: dict[str, Job]) -> None:
@@ -119,7 +106,7 @@ def assert_e2e_tests_run_once(jobs: dict[str, Job]) -> None:
         assert runs == 'make e2e ARGS="${{ steps.choose.outputs.tests }}"', f"{name} runs {runs}"
         assert set(job["env"]) == {"TESTS"}, name
         listed += job["env"]["TESTS"].split()
-    assert sorted(listed) == sorted(make_e2e_tests()), "each test in exactly one job"
+    assert sorted(listed) == sorted(e2e_stacks()), "each test in exactly one job"
     same = [{k: v for k, v in job.items() if k not in {"name", "env"}} for job in found.values()]
     assert all(job == same[0] for job in same), "the jobs differ in more than name and tests"
 
@@ -171,15 +158,6 @@ def test_the_e2e_guard_sees_a_test_in_no_job_or_two(ci_jobs: dict[str, Job]) -> 
     with pytest.raises(AssertionError, match="exactly one job"):
         assert_e2e_tests_run_once(ci_jobs)
     web["env"]["TESTS"] = others.split()[0]
-    with pytest.raises(AssertionError, match="exactly one job"):
-        assert_e2e_tests_run_once(ci_jobs)
-
-
-def test_the_e2e_guard_sees_the_wiring_check_dropped(ci_jobs: dict[str, Job]) -> None:
-    wiring = "tests/test_gate.py::test_cis_gate_is_wired_to_run_make_check"
-    env = ci_jobs["e2e-library"]["env"]
-    assert wiring in env["TESTS"].split()
-    env["TESTS"] = env["TESTS"].replace(wiring, "")
     with pytest.raises(AssertionError, match="exactly one job"):
         assert_e2e_tests_run_once(ci_jobs)
 
@@ -264,10 +242,6 @@ def test_a_full_run_is_one_the_schedule_or_a_person_starts() -> None:
     target = workflow["jobs"]["gate"]["with"]["target"]
     assert target == f"${{{{ ({full}) && 'check-full' || 'check' }}}}"
     assert f"({full}) && github.run_id" in workflow["concurrency"]["group"]
-
-
-def test_the_wiring_check_is_never_left_out() -> None:
-    assert make_e2e_tests() == [*e2e_stacks(), *ALWAYS]
 
 
 def test_a_slow_e2e_job_warns(ci_jobs: dict[str, Job]) -> None:

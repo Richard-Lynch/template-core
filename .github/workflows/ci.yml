@@ -38,8 +38,8 @@ jobs:
   # nothing. Three named jobs, not a matrix: GitHub gives a matrix one result, which has been
   # `success` with a part cancelled before it got a runner. TESTS says which job has a test; which of
   # them run is the selection's answer, and without one, all of them do. A job with none says so and
-  # skips its container. tests/test_repo.py checks that every test, and the check that the gate is
-  # wired up (D153), is in exactly one job and that the required check below reads every job's result.
+  # skips its container. tests/test_repo.py checks that every test is in exactly one job and that the
+  # required check below reads every job's result. tools/ci_ran.py knows these jobs by `e2e `.
   e2e-app:
     name: e2e app
     runs-on: ubuntu-latest
@@ -91,7 +91,6 @@ jobs:
         tests/test_e2e.py::test_library
         tests/test_e2e.py::test_host_commits_and_worktrees_run_their_own_checkouts_hooks
         tests/test_e2e.py::test_db_alone
-        tests/test_gate.py::test_cis_gate_is_wired_to_run_make_check
     steps: *e2e-steps
 
   e2e:

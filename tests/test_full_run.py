@@ -27,7 +27,9 @@ def run(conclusion: str | None, created: str = NEW) -> dict[str, object]:
 def github(monkeypatch: pytest.MonkeyPatch) -> Callable[..., list[tuple[str, ...]]]:
     """GitHub with these runs by event; what else `gh` was asked is in the list returned."""
 
-    def having(**events: dict[str, object]) -> list[tuple[str, ...]]:
+    def having(
+        older: tuple[dict[str, object], ...] = (), **events: dict[str, object]
+    ) -> list[tuple[str, ...]]:
         asked: list[tuple[str, ...]] = []
 
         def gh(*args: str) -> str:
@@ -38,6 +40,14 @@ def github(monkeypatch: pytest.MonkeyPatch) -> Callable[..., list[tuple[str, ...
                 return json.dumps({"workflow_runs": found})
             if args[0] == "api":
                 return f"{HEAD}\n"
+            if args[:2] == ("run", "list"):
+                assert args[args.index("--commit") + 1] == HEAD
+                every = [*older, *events.values()]
+                listed = [
+                    {"databaseId": r["id"], "conclusion": r["conclusion"] or "", "url": "x"}
+                    for r in every
+                ]
+                return json.dumps(listed)
             asked.append(args)
             return ""
 
@@ -91,6 +101,20 @@ def test_a_release_is_refused_when_github_does_not_answer(
     monkeypatch.setattr(full_run, "gh", gh)
     assert full_run.main(["require"]) == 1
     assert "HTTP 502" in capsys.readouterr().err
+
+
+def test_make_full_run_repairs_an_older_failure_that_dk_rejects(
+    github: Callable[..., list[tuple[str, ...]]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The newest run passed, which is enough for `require` but not for `dk release tag`."""
+    failed = run("failure", OLD) | {"id": 3}
+    commands = github((failed,), schedule=run("success"))
+    assert full_run.refusal(HEAD) is None
+    assert full_run.main(["start"]) == 0
+    assert [" ".join(args) for args in commands] == [
+        "run rerun 3 -R Richard-Lynch/template-core --failed"
+    ]
+    assert "passed" not in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(

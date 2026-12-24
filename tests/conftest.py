@@ -8,13 +8,14 @@ tools/select_tests.py chooses for the commit, the six of the PR set or all of th
 import os
 import shutil
 import tempfile
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 from _pytest.mark import ParameterSet
 
-from tests.kit.combinations import COMBINATION, RENDERED, Combinations
+from tests.kit.combinations import COMBINATION, DESELECTED, RENDERED, Combinations
 from tests.kit.gate import SHARED_DIR
 from tests.kit.github_job import in_github_job
 from tests.kit.render import TEMPLATE, TemplateRepo, git, render
@@ -148,16 +149,35 @@ def pytest_configure(config: pytest.Config) -> None:
         wanted = "pr"
     os.environ[CHOSEN] = wanted if choice else "all"  # without a choice, nothing is left out here
     chosen = [combo for combo in COMBOS if wanted == "all" or "pr" in combo.tiers]
-    config.pluginmanager.register(Combinations(COMBOS, chosen, gate=gate, record=in_job))
+    plugin = Combinations(COMBOS, chosen, gate=gate, record=in_job)
+    config.pluginmanager.register(plugin, DESELECTED)
+
+
+def outside_the_choice(item: pytest.Item) -> bool:
+    left_out = {combo.id for combo in COMBOS if "pr" not in combo.tiers}
+    combination = dict(item.user_properties).get(COMBINATION)
+    return os.environ[CHOSEN] != "all" and combination in left_out
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    if os.environ[CHOSEN] == "all":
-        return
-    left_out = {combo.id for combo in COMBOS if "pr" not in combo.tiers}
-    dropped = [i for i in items if dict(i.user_properties).get(COMBINATION) in left_out]
+    dropped = [item for item in items if outside_the_choice(item)]
     config.hook.pytest_deselected(items=dropped)
     items[:] = [item for item in items if item not in dropped]
+
+
+def pytest_deselected(items: Sequence[pytest.Item]) -> None:
+    """Name the tests of this run that something but the policy left out, which fails a run in CI.
+    Not of this run: an end-to-end test in the gate, or any other test in `make e2e`."""
+    for item in items:
+        config = item.config
+        gate = not config.getoption("--not-the-gate")
+        if (item.get_closest_marker("e2e") is None) is not gate or outside_the_choice(item):
+            continue
+        plugin = config.pluginmanager.get_plugin(DESELECTED)
+        if isinstance(plugin, Combinations):
+            plugin.deselected.add(item.nodeid)
+        else:  # an xdist worker: sent to the controller when it ends
+            getattr(config, "workeroutput", {}).setdefault(DESELECTED, []).append(item.nodeid)
 
 
 @pytest.fixture(scope="session")

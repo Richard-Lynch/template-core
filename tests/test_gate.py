@@ -2,29 +2,23 @@
 for the commit there.
 
 CI's gate job runs the same `make check` as a person does (its name is a required check), so being
-in a GitHub job is what picks its tests. Three guards notice combinations lost by accident:
+in a GitHub job is what picks its tests. Two guards notice tests lost by accident:
 
-- the run itself: in a GitHub job, one that did not execute every chosen combination fails
-  (tests/kit/combinations.py);
-- the wiring at the pinned refs, which `make e2e`'s job checks too, since a gate that never starts
-  pytest can't fail itself;
-- CI's last job, outside the container, which reads what ran from the logs (tests/test_ci_ran.py).
+- the run itself: in a GitHub job, one that did not execute every chosen combination, or that left
+  out any other test of its own, fails (tests/kit/combinations.py);
+- CI's last job, outside the container, which reads what ran from the logs (tests/test_ci_ran.py):
+  a gate that never starts pytest can't fail itself.
 """
 
-import copy
-import json
 import os
 import re
 import subprocess
 import sys
-import urllib.request
-from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
-import yaml
 
 from tests.conftest import COMBOS, params, pytest_itemcollected
 from tests.kit.combinations import COMBINATION, RENDERED, Combinations
@@ -32,15 +26,8 @@ from tests.kit.github_job import in_github_job
 from tests.kit.render import TEMPLATE
 from tools import ci_ran
 
-CI_YML = TEMPLATE / ".github" / "workflows" / "ci.yml"
-RULESET = TEMPLATE / ".github" / "rulesets" / "main.json"
-ACTION = "Richard-Lynch/workflows-python/.github/actions/devcontainer-run"
 LOCAL = "not e2e and not matrix and not update"
 IN_JOB, NOT_IN_JOB = "IN_GITHUB_JOB=yes", "IN_GITHUB_JOB="  # as the Makefile finds out itself
-TARGET = (
-    "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') "
-    "&& 'check-full' || 'check' }}"
-)
 (EVERYTHING_ON,) = [combo.id for combo in COMBOS if "all" in combo.tiers]
 PR = [combo for combo in COMBOS if "pr" in combo.tiers]
 
@@ -173,7 +160,7 @@ def test_a_gate_that_ran_the_local_tests_fails() -> None:
 
 @pytest.mark.parametrize(
     "args",
-    [f'-m "{LOCAL}"', '-m "e2e or ci_contract"', "-k test_renders_cleanly", "--collect-only"],
+    [f'-m "{LOCAL}"', "-m e2e", "-k test_renders_cleanly", "--collect-only"],
 )
 def test_a_gate_given_narrower_arguments_fails(args: str) -> None:
     """Through ARGS, as a workflow could: `make e2e`'s own marker expression is no way out."""
@@ -189,8 +176,58 @@ def test_a_gate_that_skips_a_combination_fails() -> None:
     assert "  not run: stacks=[]\n" in done.stdout
 
 
-def test_the_e2e_run_says_it_is_not_the_gate_and_checks_the_wiring() -> None:
-    assert command("e2e").startswith("pytest --not-the-gate=e2e -m 'e2e or ci_contract' ")
+@pytest.mark.parametrize("workers", ["-n 0", "-n 2"])
+@pytest.mark.parametrize(
+    "args",
+    [
+        "-k 'not test_pyproject'",
+        "--deselect tests/test_template.py::test_pyproject",
+        "-k 'not (test_pyproject and default)'",
+    ],
+)
+def test_a_gate_that_drops_one_test_fails(args: str, workers: str) -> None:
+    """Every combination ran, and every file: only the test itself is missing."""
+    done = in_github(command("check", IN_JOB), f"{args} {workers}", PRETEND_PLAN="pr")
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "ERROR: this is CI's gate" not in done.stdout
+    assert "\n  deselected: tests/test_template.py::test_pyproject[default" in done.stdout
+
+
+def test_an_e2e_run_that_drops_one_of_its_tests_fails() -> None:
+    line = command("e2e").replace("--basetemp=.e2e ", "")
+    line = line.replace("--durations=0 --durations-min=1", "").strip()
+    argv = f"{sys.executable} -m {line} -p tests.kit.pretend tests/test_e2e.py"
+    for extra, code in (("", 0), ("-k 'not test_web'", 1)):
+        done = subprocess.run(
+            ["bash", "-c", f"{argv} {extra}"],
+            cwd=TEMPLATE,
+            env=environment(),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert done.returncode == code, done.stdout + done.stderr
+        assert ("\n  deselected: tests/test_e2e.py::test_web" in done.stdout) is bool(code)
+
+
+def test_only_a_known_reason_may_skip_a_test_in_ci() -> None:
+    ci, here = (Combinations(COMBOS, gate=False, record=record) for record in (True, False))
+    for why in ("no python stack", "flaky"):
+        skipped = report("x", {}, "skipped", "setup")
+        skipped.longrepr = ("x.py", 1, f"Skipped: {why}")
+        for plugin in (ci, here):
+            plugin.pytest_runtest_logreport(skipped)
+    assert ci.left_out() == ["skipped: x (Skipped: flaky)"]
+    assert here.left_out() == []
+
+
+def test_ci_never_rewrites_the_lock() -> None:
+    """The shared action sets it: without it `uv sync` would update a stale lock, unseen."""
+    assert not in_github_job() or os.environ.get("UV_LOCKED") == "1"
+
+
+def test_the_e2e_run_says_it_is_not_the_gate() -> None:
+    assert command("e2e").startswith("pytest --not-the-gate=e2e -m e2e ")
 
 
 # --- tests of one group run on one worker (D155) ---
@@ -296,98 +333,3 @@ def test_a_test_skipped_before_it_starts_still_names_its_combination() -> None:
     )
     pytest_itemcollected(item)
     assert item.user_properties == [(COMBINATION, COMBOS[0].id)]
-
-
-# --- the wiring at the pinned refs ---
-
-
-def fetch(path: str) -> Any:
-    url = f"https://raw.githubusercontent.com/{path}"
-    with urllib.request.urlopen(url, timeout=30) as response:
-        return yaml.safe_load(response.read())
-
-
-@pytest.fixture(scope="module")
-def wiring() -> dict[str, Any]:
-    """ci.yml's gate, the reusable workflow it calls and the action that one calls, as pinned."""
-    caller = yaml.safe_load(CI_YML.read_text())["jobs"]["gate"]
-    path, ref = caller["uses"].split("@")
-    owner, repo, file = path.split("/", 2)
-    called = fetch(f"{owner}/{repo}/{ref}/{file}")
-    uses = [step["uses"] for step in called["jobs"]["gate"]["steps"]]
-    (pinned,) = [use.split("@")[1] for use in uses if use.startswith(ACTION)]
-    action = fetch(f"{owner}/{repo}/{pinned}/.github/actions/devcontainer-run/action.yml")
-    return {"caller": caller, "called": called, "action": action}
-
-
-def wired(caller: dict[str, Any], called: dict[Any, Any], action: dict[str, Any]) -> None:
-    """The gate job runs `make check` through devcontainers/ci, with nothing that could change it.
-
-    Exact on purpose: whatever a bump adds here gets looked at.
-    """
-    assert caller.keys() == {"uses", "permissions", "with"}, "an `if` could skip it"
-    assert caller["with"] == {"fetch-depth": 0, "target": TARGET}  # `check` on a PR and on main
-    job = called["jobs"]["gate"]
-    default = called[True]["workflow_call"]["inputs"]["target"]["default"]  # YAML 1.1: `on` is True
-    rules = json.loads(RULESET.read_text())["rules"]
-    (checks,) = [rule for rule in rules if rule["type"] == "required_status_checks"]
-    required = {c["context"] for c in checks["parameters"]["required_status_checks"]}
-    assert f"gate / {job['name']}".replace("${{ inputs.target }}", default) in required
-    assert default == "check"
-
-    (step,) = [s for s in job["steps"] if s["uses"].startswith(ACTION)]
-    assert step["with"]["run"] == 'make "$TARGET"'
-    assert step["with"]["env"].splitlines() == [
-        "GH_TOKEN=${{ github.token }}",
-        "TARGET=${{ inputs.target }}",
-    ]
-    (container,) = [s for s in action["runs"]["steps"] if "runCmd" in s.get("with", {})]
-    assert container["uses"].startswith("devcontainers/ci@")  # its mount says it is a GitHub job
-    assert container["with"]["runCmd"] == "${{ inputs.run }}"
-    assert container["with"]["env"].splitlines() == ["CI=true", "UV_LOCKED=1", "${{ inputs.env }}"]
-    for part in (job, step, container):
-        assert not {"if", "continue-on-error"} & part.keys(), "it could be skipped, or fail unseen"
-
-
-@pytest.mark.ci_contract
-def test_cis_gate_is_wired_to_run_make_check(wiring: dict[str, Any]) -> None:
-    """Read at the tag ci.yml pins, so the PR that bumps it to a changed one fails."""
-    wired(**wiring)
-
-
-def gate_step(parts: dict[str, Any]) -> dict[str, Any]:
-    return next(s for s in parts["called"]["jobs"]["gate"]["steps"] if s["uses"].startswith(ACTION))
-
-
-def container_step(parts: dict[str, Any]) -> dict[str, Any]:
-    return next(s for s in parts["action"]["runs"]["steps"] if "runCmd" in s.get("with", {}))
-
-
-def with_args(parts: dict[str, Any]) -> None:
-    gate_step(parts)["with"]["env"] += f'ARGS=-m "{LOCAL}"\n'
-
-
-def with_target(parts: dict[str, Any]) -> None:
-    gate_step(parts)["with"]["env"] = "GH_TOKEN=${{ github.token }}\nTARGET=test\n"
-
-
-def without_ci(parts: dict[str, Any]) -> None:
-    container_step(parts)["with"]["runCmd"] = "unset CI; ${{ inputs.run }}"
-
-
-def skipped(parts: dict[str, Any]) -> None:
-    parts["caller"]["if"] = False
-
-
-def red_is_green(parts: dict[str, Any]) -> None:
-    parts["caller"]["continue-on-error"] = True
-
-
-@pytest.mark.parametrize("change", [with_args, with_target, without_ci, skipped, red_is_green])
-def test_a_changed_wiring_is_noticed(
-    wiring: dict[str, Any], change: Callable[[dict[str, Any]], None]
-) -> None:
-    parts = copy.deepcopy(wiring)
-    change(parts)
-    with pytest.raises(AssertionError):
-        wired(**parts)

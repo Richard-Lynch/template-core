@@ -10,6 +10,10 @@ In a GitHub job (tests/kit/github_job.py) a run that leaves out a combination ch
 (`--not-the-gate`). That catches coverage lost by accident: a bumped workflow, another target, a
 filter left in. It is no defence against someone removing it on purpose.
 
+Nor may any run in a GitHub job, `make e2e` included, leave out a single one of its tests: a test
+deselected by anything but the choice (tests/conftest.py), or skipped for a reason that isn't in
+MAY_SKIP, fails it.
+
 Every run in a GitHub job also ends with a record of what passed, for ci.yml's last job to check
 from outside the container (tools/ci_ran.py).
 """
@@ -25,6 +29,10 @@ from tools import ci_ran
 COMBINATION = "combination"
 LINTED = "linted"
 RENDERED = "rendered"
+DESELECTED = "deselected"
+# Why a test may skip itself in CI: it has nothing to check there. Any other skip is a lost test.
+MAY_SKIP = ("no python stack", "the job's own mount decides, whatever is set")
+SHOWN = 20
 
 
 class Combinations:
@@ -49,10 +57,20 @@ class Combinations:
         self.linted: set[str] = set()
         self.skipped: set[str] = set()
         self.renders: Counter[str] = Counter()
+        self.deselected: set[str] = set()
+        self.lost: set[str] = set()  # skipped, with the reason
+
+    def pytest_testnodedown(self, node: object) -> None:
+        """An xdist worker ended."""
+        self.deselected.update(getattr(node, "workeroutput", {}).get(DESELECTED, ()))
 
     def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
         if report.passed and report.when == "call":
             self.passed.add(report.nodeid.split("[")[0].split("@")[0])
+        if report.skipped:
+            why = report.longrepr[2] if isinstance(report.longrepr, (tuple, list)) else "no reason"
+            if why.removeprefix("Skipped: ") not in MAY_SKIP:
+                self.lost.add(f"{report.nodeid} ({why})")
         data = dict(report.user_properties)
         combination = str(data.get(COMBINATION, ""))
         if not combination:
@@ -70,6 +88,13 @@ class Combinations:
         """What this run had to execute and did not."""
         found = [f"not run: {i}" for i in self.chosen if i not in self.ran]
         return found + [f"not linted: {i}" for i in self.full_lint if i not in self.linted]
+
+    def left_out(self) -> list[str]:
+        """The tests a run in CI lost, whatever the choice was."""
+        if not self.record:
+            return []
+        found = [f"deselected: {test}" for test in sorted(self.deselected)]
+        return found + [f"skipped: {test}" for test in sorted(self.lost)]
 
     def lines(self) -> list[str]:
         """The end of a run: which combinations it executed, by name."""
@@ -99,7 +124,7 @@ class Combinations:
 
     @pytest.hookimpl(trylast=True)
     def pytest_sessionfinish(self, session: pytest.Session) -> None:
-        if self.gate and self.missing():
+        if (self.gate and self.missing()) or self.left_out():
             session.exitstatus = pytest.ExitCode.TESTS_FAILED
 
     def pytest_terminal_summary(self, terminalreporter: pytest.TerminalReporter) -> None:
@@ -115,4 +140,12 @@ class Combinations:
                 red=True,
             )
             for line in missing:
+                terminalreporter.write_line(f"  {line}", red=True)
+        if left_out := self.left_out():
+            terminalreporter.write_line(
+                f"ERROR: {len(left_out)} tests of this CI run were left out, not by the policy: "
+                "a filter or a skip left in? (tests/kit/combinations.py)",
+                red=True,
+            )
+            for line in left_out[:SHOWN]:
                 terminalreporter.write_line(f"  {line}", red=True)
