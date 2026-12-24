@@ -101,6 +101,7 @@ def gate(dc: Devcontainer) -> None:
         found = [m.group(0) for m in WARNING.finditer(output)]
         assert not found, f"make {target}:\n" + "\n".join(found)
     assert_no_diff(dc.workspace)
+    assert not list(dc.workspace.rglob("*.pyc"))  # ignored by git, so no diff would show it
 
 
 IDENTITY = ("-c", "user.name=t", "-c", "user.email=t@example.com")
@@ -313,6 +314,54 @@ def test_web(workspace: Path) -> None:
     assert not (workspace / "web" / "src" / "modules" / "hello").exists()
     commit(workspace, "web example off")
     gate(dc)
+    check_stop(workspace, "dev", "web")
+
+
+# Runs in the dev container: orphan a process, wait for it to exit, and see that it was reaped.
+ORPHAN = """
+import subprocess, time
+from pathlib import Path
+
+print("process 1:", Path("/proc/1/comm").read_text().strip())
+start = ["sh", "-c", "sleep 3 > /dev/null & echo $!"]
+orphan = Path("/proc", subprocess.check_output(start, text=True).strip())
+print("parent:", (orphan / "stat").read_text().rpartition(")")[2].split()[1])
+deadline = time.monotonic() + 60
+while orphan.exists() and time.monotonic() < deadline:
+    time.sleep(0.2)
+print("orphan:", (orphan / "stat").read_text() if orphan.exists() else "reaped")
+"""
+# Docker kills a container that ignores its stop signal after 10 seconds. Stopping takes 1 to 3; the
+# limit is wide, for a slow runner, and still under that.
+STOP_LIMIT_S = 9
+KILLED = "137"
+
+
+def check_init(dc: Devcontainer) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/300: process 1 is an init."""
+    output = dc.exec("python3", "-c", ORPHAN)
+    assert "process 1: docker-init" in output, output
+    assert "parent: 1\n" in output.replace("\r", ""), output  # orphaned, so process 1's to reap
+    assert "orphan: reaped" in output, output
+
+
+def check_stop(workspace: Path, *services: str) -> None:
+    """Every service ends on its stop signal, none by Docker's kill, and Postgres shuts down."""
+    project = f"label=com.docker.compose.project={project_name(workspace)}"
+    name_and_exit = '{{index .Config.Labels "com.docker.compose.service"}} {{.State.ExitCode}}'
+    ids = docker("ps", "--quiet", "--filter", project)  # the running ones
+    begin = time.monotonic()
+    host(workspace, "docker", "compose", "stop")
+    took = time.monotonic() - begin
+    found = docker("inspect", "--format", name_and_exit, *ids)
+    codes = dict(zip(found[::2], found[1::2], strict=True))
+    assert codes.keys() == set(services)
+    assert KILLED not in codes.values(), codes
+    assert took < STOP_LIMIT_S, f"stopping took {took:.1f}s: {codes}"
+    if "db" in codes:
+        assert codes["db"] == "0"
+        last = service_logs(workspace, "db", tail=1)
+        assert "database system is shut down" in last, last
 
 
 @pytest.mark.parametrize("workspace", ["app"], indirect=True)
@@ -320,6 +369,9 @@ def test_a_changed_config_rebuilds_the_dev_container(workspace: Path) -> None:
     """The staleness guard (S1b): after an update changes compose.yaml, the next host `make`
     recreates the dev container from the new config, with no `make up` in between."""
     dc = Devcontainer(workspace)
+    check_init(dc)
+    # `make setup` compiled the dependencies, in the venv's volume.
+    assert ".pyc" in dc.exec("find", "/opt/venv/lib", "-name", "*.pyc", "-print", "-quit")
     before = dc.label("config_hash")
     compose = workspace / "compose.yaml"
     compose.write_text(compose.read_text() + "# a template update\n")
@@ -331,6 +383,7 @@ def test_a_changed_config_rebuilds_the_dev_container(workspace: Path) -> None:
     after = dc.label("config_hash")
     assert after != before
     assert after in (workspace / ".env").read_text()
+    check_stop(workspace, "dev", "worker", "db")
 
 
 @pytest.mark.parametrize("workspace", ["app"], indirect=True)

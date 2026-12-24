@@ -10,6 +10,9 @@ services:
       args:
         PYTHON_VERSION: "3.14"
     command: ["sleep", "infinity"]
+    # Process 1 is Docker's init: it passes the stop signal on, so a stop takes no 10-second wait to
+    # be killed, and it reaps orphans (https://github.com/Richard-Lynch/template-core/issues/300).
+    init: true
     # The only service, so no project network: Docker's default bridge (as a rendered repo without
     # db or web; https://github.com/Richard-Lynch/template-core/issues/193).
     network_mode: bridge
