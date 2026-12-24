@@ -35,8 +35,8 @@ endpoint has no authentication: do not expose it beyond development.
 the server's log. To tell the client something, raise `ToolError`, `ResourceError` or `PromptError`
 (`fastmcp.exceptions`) with a message written for it; it also gets what is wrong with a call's
 arguments, your validators' messages included. `FastMCP(..., mask_error_details=False)` shows one
-server's errors. Two limits are FastMCP's. An `McpError` from a resource or prompt, and an error in
-a tool's return type's own serializer, still reach the client with their text. And a raw
+server's errors. Two limits are FastMCP's. A protocol error (`McpError`) you raise yourself can reach
+the client with its text, and so can an error in a tool's return type's own serializer. And a raw
 `httpx2.HTTPStatusError` from a tool is logged without its text: turn it into an error of your own
 first, as `outbound.http`'s `translate` does.
 {%- endif %}
