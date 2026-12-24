@@ -13,6 +13,8 @@ them.
 
 import re
 import subprocess
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -98,6 +100,46 @@ def test_a_full_run_fails_when_github_does_not_answer(
     monkeypatch.setenv("PATH", str(tmp_path))
     with pytest.raises(subprocess.CalledProcessError):
         kept_workflows.main()
+
+
+@pytest.mark.parametrize("first", ["breaks off", "429", "redirect"])
+def test_a_download_is_the_whole_file_or_an_error(
+    monkeypatch: pytest.MonkeyPatch, first: str
+) -> None:
+    """The first answer isn't the file; the second is. A redirect isn't followed or tried again."""
+    asked: list[str] = []
+    done = threading.Event()
+
+    class GitHub(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            asked.append(self.path)
+            again = len(asked) > 1
+            short = first == "breaks off" and not again
+            self.send_response(200 if again else {"429": 429, "redirect": 302}.get(first, 200))
+            self.send_header("Content-Length", "9")
+            self.send_header("Location", "/elsewhere")
+            self.end_headers()
+            self.wfile.write(b"the " if short else b"the file\n")
+            if short:
+                done.wait(20)  # the rest never comes
+
+        def log_message(self, *args: object) -> None:
+            pass
+
+    monkeypatch.setattr(kept_workflows, "TIMEOUT", 3)
+    with ThreadingHTTPServer(("127.0.0.1", 0), GitHub) as server:
+        threading.Thread(target=server.serve_forever).start()
+        monkeypatch.setattr(kept_workflows, "RAW", f"http://127.0.0.1:{server.server_port}")
+        try:
+            if first == "redirect":
+                with pytest.raises(RuntimeError, match="answered 302"):
+                    kept_workflows.fetch("o/r/.github/workflows/x.yml@v1")
+            else:
+                assert kept_workflows.fetch("o/r/.github/workflows/x.yml@v1") == "the file\n"
+        finally:
+            done.set()
+            server.shutdown()
+    assert asked == ["/o/r/v1/.github/workflows/x.yml"] * (1 if first == "redirect" else 2)
 
 
 def test_release_downloads_only_what_build_uploads(release: Path) -> None:

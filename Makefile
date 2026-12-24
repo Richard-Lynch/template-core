@@ -106,7 +106,7 @@ fragment: export FRAGMENT_TEXT := $(value TEXT)
 fragments: ## a shipped change needs a fragment (or the `no-changelog` label); version and CHANGELOG move only in release/*
 	@if ! git rev-parse --quiet --verify origin/main > /dev/null; then \
 		echo "fragments: no origin/main to compare with yet: not checked"; \
-	elif [ -z "$${CI:-}" ] && git merge-base --is-ancestor HEAD origin/main && s=$$(git status --porcelain) && [ -z "$$s" ]; then \
+	elif [ -z "$${CI:-}" ] && git merge-base --is-ancestor HEAD origin/main && s=$$(git status --porcelain --untracked-files=all) && [ -z "$$s" ]; then \
 		echo "fragments: ok, nothing here that isn't on origin/main"; \
 	else dk release check-fragments --layout flat; fi
 

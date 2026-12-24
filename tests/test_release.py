@@ -173,7 +173,9 @@ def test_make_fragments_needs_a_login_only_when_there_is_something_to_check(
     assert code != 0
     assert "gh auth login" in output
     monkeypatch.delenv("CI")
-    # A shipped change is not let through: not in the tree of that checkout, not on a branch.
+    # A shipped change is not let through: not in the tree of that checkout, not on a branch. Nor is
+    # a new file where git is set not to show them.
+    git(fragments, "config", "status.showUntrackedFiles", "no")
     (fragments / "template" / "new.txt").write_text("v2\n")
     assert make_fragments()[0] != 0
     git(fragments, "switch", "--quiet", "feat/worker")
