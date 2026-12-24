@@ -958,6 +958,16 @@ def test_the_fragments_gate_finds_ci_s_pull_request_through_gh(tmp_path: Path) -
     git(out, "remote", "add", "origin", "https://github.com/o/demo-proj.git")
     git(out, "update-ref", "refs/remotes/origin/main", "HEAD")
     base = git(out, "rev-parse", "HEAD").strip()
+    git(out, "switch", "--quiet", "--detach")
+    local = devcontainer_env(out)  # an untouched checkout of main: GitHub isn't asked
+    local.pop("CI", None)
+    on_main = "nothing here that isn't on origin/main"
+    assert on_main in make(out, "python-fragments", env=local)
+    git(out, "config", "status.showUntrackedFiles", "no")  # a new file counts all the same
+    new = out / "python" / "src" / "demo_proj" / "new.py"
+    new.touch()
+    assert on_main not in make(out, "python-fragments", check=False, env=local)
+    new.unlink()
     git(out, "switch", "--quiet", "-c", "feat/faster")
     module = out / "python" / "src" / "demo_proj" / "__init__.py"
     module.write_text(module.read_text() + "\n# faster\n")

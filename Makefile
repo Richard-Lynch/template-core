@@ -49,6 +49,7 @@ check: lint fragments types $(if $(IN_GITHUB_JOB),test-selected,test) ## the gat
 	@python3 -m tools.ci_ran done check $(STARTED)
 
 check-full: lint fragments types test-full ## the gate with `make test-full`: CI's nightly and pre-release run (heavy)
+	uv run python -m tools.kept_workflows
 	@python3 -m tools.ci_ran done check $(STARTED)
 
 fix: ## format + autofix this repo's Python
@@ -82,7 +83,7 @@ audit: ## known vulnerabilities in the locked dependencies (the reusable workflo
 	uv audit
 	@python3 -m tools.ci_ran done audit $(STARTED)
 
-dogfood: ## copy the files shared with generated repos from a fresh render; regenerate hello and the lifecycle docs
+dogfood: ## copy the files shared with generated repos from a fresh render; regenerate hello and the lifecycle docs; fetch the shared workflows at a new pin
 	uv run python -m tools.dogfood
 
 model: ## export the entity model (tools/model) to docs/design/template-core/model/: JSON, schema, types, manifests
@@ -100,9 +101,14 @@ fragment: export FRAGMENT_TYPE := $(value TYPE)
 fragment: export FRAGMENT_TEXT := $(value TEXT)
 
 # CI's gate job has the full history (fetch-depth: 0), gh and GH_TOKEN, which dk needs to find the PR.
+# On a detached HEAD dk asks GitHub before it compares anything. Outside CI, a commit of origin/main
+# with a clean tree has nothing to compare, so dk isn't run and no login is needed.
 fragments: ## a shipped change needs a fragment (or the `no-changelog` label); version and CHANGELOG move only in release/*
-	@if git rev-parse --quiet --verify origin/main > /dev/null; then dk release check-fragments --layout flat; \
-	else echo "fragments: no origin/main to compare with yet: not checked"; fi
+	@if ! git rev-parse --quiet --verify origin/main > /dev/null; then \
+		echo "fragments: no origin/main to compare with yet: not checked"; \
+	elif [ -z "$${CI:-}" ] && git merge-base --is-ancestor HEAD origin/main && s=$$(git status --porcelain --untracked-files=all) && [ -z "$$s" ]; then \
+		echo "fragments: ok, nothing here that isn't on origin/main"; \
+	else dk release check-fragments --layout flat; fi
 
 upgrade: ## upgrade this repo's dependencies inside the cooldown, then run the gate
 	uv lock --upgrade

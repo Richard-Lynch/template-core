@@ -176,9 +176,14 @@ fragment: export FRAGMENT_TEXT := $(value TEXT)
 # The PR gate for changelog fragments (in `make check-core`, which CI runs with the full history):
 # a shipped change needs a fragment (or the `no-changelog` label); the version and the CHANGELOG
 # move only in the release PR. A repo never pushed has no origin/main to compare with.
+# On a detached HEAD dk asks GitHub before it compares anything. Outside CI, a commit of origin/main
+# with a clean tree has nothing to compare, so dk isn't run and no login is needed.
 python-fragments: ## python: changelog fragments against origin/main (CI's core job; `make fragment` adds one)
-	@if git rev-parse --quiet --verify origin/main > /dev/null; then dk release check-fragments; \
-	else echo "python-fragments: no origin/main to compare with yet: not checked"; fi
+	@if ! git rev-parse --quiet --verify origin/main > /dev/null; then \
+		echo "python-fragments: no origin/main to compare with yet: not checked"; \
+	elif [ -z "$${CI:-}" ] && git merge-base --is-ancestor HEAD origin/main && s=$$(git status --porcelain --untracked-files=all) && [ -z "$$s" ]; then \
+		echo "python-fragments: ok, nothing here that isn't on origin/main"; \
+	else dk release check-fragments; fi
 {%- endif %}
 {%- if has_docs %}
 
