@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 
 from tests.kit import docker
-from tests.kit.host import FAKE_DOCKER, RUNNING_CLI, Host
+from tests.kit.host import FAKE_OP, RUNNING_CLI, RUNNING_DOCKER, Host
 from tests.kit.render import TEMPLATE, commit, git
 
 pytestmark = pytest.mark.skipif(
@@ -27,9 +27,6 @@ pytestmark = pytest.mark.skipif(
 )
 DEADLINE_S = 60
 
-DOCKER = FAKE_DOCKER.replace(
-    'case "$*" in\n', 'case "$*" in\n  exec*) shift 2; IN_DEVCONTAINER=1 exec "$@" ;;\n'
-)
 # A server: it runs until it is told to end, and so does its child, in a session of its own, and
 # that one's child, which has no environment. Each notes its start and every signal it gets. With
 # a file `stubborn` beside it, signals don't end it. As `uv run fastmcp` it is the MCP bridge.
@@ -72,6 +69,7 @@ for _ in $(seq 1200); do
 done
 exit 1
 """
+NEEDS_A_KEY = "SECRET_API_KEY := op://vault/item/field\nSECRETS_FOR_long := API_KEY\n"
 PROJECT_MK = "ifeq ($(IN_DEVCONTAINER),1)\n.PHONY: long\nlong: ## run a server\n\t@server\nendif\n"
 
 
@@ -99,20 +97,12 @@ class Bridge(Host):
 
     def __init__(self, tmp: Path) -> None:
         super().__init__(tmp)
-        scripts = {"docker": DOCKER, "devcontainer": RUNNING_CLI, "curl": CURL}
+        scripts = {"docker": RUNNING_DOCKER, "devcontainer": RUNNING_CLI, "curl": CURL}
         for name, script in (scripts | dict.fromkeys(("server", "uv", "prek"), SERVER)).items():
-            (self.bin / name).write_text(script)
-            (self.bin / name).chmod(0o755)
+            self.program(name, script)
         (self.out / "project.mk").write_text(PROJECT_MK)
         self.stderr = tmp / "stderr.txt"
         self.processes: list[subprocess.Popen[bytes]] = []
-
-    def limit(self, name: str, seconds: int) -> None:
-        """Shorten one of dev.py's limits."""
-        path = self.out / "tools" / "dev.py"
-        old = [line for line in path.read_text().splitlines() if line.startswith(f"{name} = ")]
-        assert len(old) == 1
-        path.write_text(path.read_text().replace(old[0], f"{name} = {seconds}"))
 
     def notes(self) -> list[list[str]]:
         log = self.bin / "log.txt"
@@ -208,6 +198,36 @@ def test_a_stopped_make_run_stops_its_command(bridge: Bridge) -> None:
     os.kill(process.pid, signal.SIGTERM)
     assert process.wait(DEADLINE_S) == -signal.SIGTERM
     assert alive(servers) == set()
+
+
+def test_a_stopped_target_with_a_secret_stops_all_it_started(bridge: Bridge) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/221: what hands the secret over is in
+    nobody's way, during the run or after it."""
+    (bridge.out / "project.mk").write_text(NEEDS_A_KEY + PROJECT_MK)
+    bridge.program("op", FAKE_OP)
+    bridge.env.pop("CI", None)
+    process, servers = bridge.serve("make", "long")
+    os.kill(process.pid, signal.SIGTERM)
+    assert process.wait(DEADLINE_S) == -signal.SIGTERM
+    assert alive(servers) == set()
+    bridge.assert_told(servers, signal.SIGTERM)
+    assert "Traceback" not in bridge.stderr.read_text()
+
+
+def test_a_target_stopped_while_1password_asks_starts_nothing(bridge: Bridge) -> None:
+    (bridge.out / "project.mk").write_text(NEEDS_A_KEY + PROJECT_MK)
+    bridge.program("op", FAKE_OP)
+    bridge.env.pop("CI", None)
+    (bridge.bin / "op-says-nothing").touch()
+    process = bridge.begin("make", "long")
+    until((bridge.bin / "op.pid").is_file, "op is asked")
+    until(lambda: (bridge.bin / "op.pid").read_text().endswith("\n"), "op has its id written")
+    asking = int((bridge.bin / "op.pid").read_text())
+    os.killpg(process.pid, signal.SIGTERM)
+    assert process.wait(DEADLINE_S) == -signal.SIGTERM
+    assert alive({asking}) == set()
+    assert bridge.servers() == set()
+    assert "Traceback" not in bridge.stderr.read_text()
 
 
 def test_what_ignores_the_signal_is_killed_after_a_bounded_wait(bridge: Bridge) -> None:

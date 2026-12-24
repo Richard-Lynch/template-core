@@ -248,9 +248,9 @@ template/             the generated repo as Jinja sources, core at the root
   python/             the python layer: layer.toml, copier.python.yml, and what lands in python/
 tests/kit/            the test kit (render, files, gate, answers, docs, docker, tiers)
 tests/                test_template (every combination), test_contracts, test_update, test_module,
-                      test_tools (dev.py), test_bridge, test_stop (a stopped command), test_repo
-                      (dogfood), test_tiers, test_gate (what `make check` runs here and in CI),
-                      test_e2e
+                      test_tools (dev.py), test_bridge, test_stop (a stopped command),
+                      test_forwarding (settings and secrets), test_repo (dogfood), test_tiers,
+                      test_gate (what `make check` runs here and in CI), test_e2e
 lifecycles.toml       every lifecycle L1-L12 (a layer adds rows in template/<layer>/lifecycles.toml)
 tools/                dev.py (shared with generated repos), render.py, lint_jinja.py, dogfood.py,
                       lifecycles.py (the lifecycle docs), triage.py (`make friction-triage`),

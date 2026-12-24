@@ -33,6 +33,10 @@ stops what it leaves behind.
 With IS_HEADLESS_HOOK=1 (a caller that can't wait, such as a Claude Code hook) `run` and `up` build,
 pull, create and start nothing: a dev container that isn't up and current is an error, at once. That
 isn't promised for `env` and `bootstrap`, which set a checkout up: they may write first.
+
+`run` takes options before its command (make/bridge.mk makes them from project.mk): --env=NAME
+passes the host's variable on, if it is set; --secret=NAME=op://vault/item/field gives the command
+a secret from 1Password, over a pipe (`hand_over`).
 """
 
 import collections
@@ -45,6 +49,7 @@ import os
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -153,6 +158,19 @@ GIT_ENV = (
     "GIT_QUARANTINE_PATH",
     "GIT_PREFIX",
 )
+# What a project can't pass on or fill from 1Password: the devcontainer has its own (the shell's,
+# the image's and compose.yaml's, git's above, make's and this file's), and the host's break it.
+RESERVED = re.compile(
+    r"PATH|HOME|USER|LOGNAME|SHELL|SHLVL|PWD|OLDPWD|HOSTNAME|TMPDIR|ENV|BASH_ENV|LD_\w+|DYLD_\w+"
+    r"|GIT_(INDEX_FILE|DIR|WORK_TREE|COMMON_DIR|\w*OBJECT_DIRECTOR\w+|QUARANTINE_PATH|PREFIX)"
+    r"|GIT_CONFIG_\w+|(GNU)?MAKEFLAGS|MFLAGS|MAKELEVEL|MAKEFILES|MAKEOVERRIDES"
+    r"|IN_DEVCONTAINER|IS_HEADLESS_HOOK|DEV_RUN_STATUS|CHECKOUT_ID|DOCKER_HOST"
+    r"|UV_(PYTHON_\w+|TOOL_\w+|PROJECT_ENVIRONMENT|CACHE_DIR|LINK_MODE)|PYTHONHOME|PYTHONPATH"
+    r"|PYTHONDONTWRITEBYTECODE|RUFF_CACHE_DIR|COVERAGE_FILE|PREK_HOME|pnpm_config_store_dir"
+    r"|NPM_CONFIG_UPDATE_NOTIFIER"
+)
+OP_LIMIT_S = 60  # for 1Password to give all of a call's secrets, with you approving its prompt
+HANDOVER_S = 60  # for a command's secrets to reach it, once it is being started
 # A bridged command runs under this wrapper, which writes its exit status to a file in the git dir
 # (mounted at its host path; never tracked). Under docker-outside-of-docker's socat proxy the CLI's
 # stream can be cut early and `devcontainer exec` still exits 0, with the command unfinished; a
@@ -169,6 +187,8 @@ WRAPPER = (
     '"$@"; { echo "$?" > "$DEV_RUN_STATUS"; } 2>/dev/null'
 )
 EXIT_STATUS = ["sh", "-c", WRAPPER, "sh"]
+# This file's own part in the devcontainer (`stop`, `send`, `receive`).
+IN_CONTAINER = ["python3", str(ROOT / "tools" / "dev.py")]
 # The signals that end a host command (Ctrl-C, `kill` or `timeout`, a closed terminal, Ctrl-\). No
 # client passes them on: Docker ends an exec's client alone, and its command runs on.
 STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
@@ -429,22 +449,201 @@ def call() -> Generator[Call]:
         signal.signal(number, handler)
 
 
-def execute(command: Sequence[str], this: Call, *, quiet: bool = False) -> int:
+@dataclasses.dataclass
+class FromHost:
+    """What a command gets from the host's environment, and from 1Password, besides GIT_ENV."""
+
+    names: list[str] = dataclasses.field(default_factory=list)
+    references: dict[str, str] = dataclasses.field(default_factory=dict)  # by the secret's name
+
+
+def from_host(args: Sequence[str]) -> tuple[FromHost, list[str]]:
+    """`run`'s options, and the command after them."""
+    asked, command = FromHost(), list(args)
+    while command and command[0].startswith(("--env=", "--secret=")):
+        option, name, *reference = command.pop(0).split("=", 2)
+        if not re.fullmatch(r"[A-Za-z_]\w*", name, re.ASCII) or RESERVED.fullmatch(name):
+            msg = (
+                f"`{name}` can't be passed into the devcontainer: it is no variable's name, or one"
+                " that the devcontainer sets itself (project.mk: FORWARD_ENV, SECRETS_FOR_...)"
+            )
+            raise DevError(msg)
+        if option == "--env":
+            asked.names.append(name)
+        else:
+            asked.references[name] = "".join(reference)
+    return asked, command
+
+
+def require_op(asked: FromHost, command: Sequence[str]) -> None:
+    """Fail at once if 1Password is needed and can't be asked here. A variable that is set wins."""
+    names = ", ".join(name for name in asked.references if not os.environ.get(name))
+    if not names:
+        return
+    if headless():
+        msg = f"1Password may ask you before it gives {names}"
+        raise not_ready(msg, " ".join(command[:2]))
+    if os.environ.get("CI") in {"1", "true"}:
+        msg = f"{names} isn't set: CI doesn't ask 1Password, set it from a secret of the job"
+        raise DevError(msg)
+    if not shutil.which("op"):
+        msg = (
+            f"{names} comes from 1Password, and its CLI (`op`) isn't installed on this host:"
+            " https://developer.1password.com/docs/cli/get-started"
+        )
+        raise DevError(msg)
+
+
+def op_read(name: str, reference: str) -> str:
+    """The secret at ``reference``. An error never has its value, whatever `op` printed."""
+    print(f"dev.py: asking 1Password for {name}", file=sys.stderr)
+    # Its debug log would be in the error below; its JSON format isn't the value.
+    env = {k: v for k, v in os.environ.items() if k not in {"OP_DEBUG", "OP_FORMAT"}}
+    argv = ["op", "read", "--no-newline", reference]
+    # In this session: 1Password remembers your approval by terminal.
+    done = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, check=False, env=env)
+    value = done.stdout.decode(errors="surrogateescape")
+    if done.returncode != 0:
+        why = done.stderr.decode(errors="replace")
+        why = " ".join((why.replace(value, "***") if value else why).split())
+        msg = f"1Password didn't give {name} ({reference}): {why or f'op exited {done.returncode}'}"
+        raise DevError(msg)
+    if not value or "\0" in value:
+        msg = f"{name} ({reference}) is empty in 1Password, or isn't text"
+        raise DevError(msg)
+    return value
+
+
+def resolve(asked: FromHost) -> dict[str, str]:
+    """The secrets by name: from the host's environment if set there, else from 1Password."""
+    try:
+        with within(OP_LIMIT_S):
+            return {n: os.environ.get(n) or op_read(n, r) for n, r in asked.references.items()}
+    except TimeoutError as error:
+        msg = (
+            f"1Password gave no answer in {OP_LIMIT_S}s: is its app unlocked, its prompt approved?"
+        )
+        raise DevError(msg) from error
+
+
+def execute(
+    command: Sequence[str],
+    this: Call,
+    *,
+    quiet: bool = False,
+    names: Sequence[str] = (),
+    secrets: dict[str, str] | None = None,
+) -> int:
     """Run ``command`` in the devcontainer as part of ``this`` call: the CLI's exit code.
 
-    ``quiet``: no stdin, all output on stderr.
+    ``quiet``: no stdin, all output on stderr. ``names``: variables to pass on besides GIT_ENV.
+    ``secrets``: given to the command alone, never in an argument.
     """
-    env = [f"--remote-env={name}={os.environ[name]}" for name in GIT_ENV if name in os.environ]
+    given = [name for name in (*GIT_ENV, *names) if name in os.environ]
+    env = [f"--remote-env={name}={os.environ[name]}" for name in given]
     env.append(f"--remote-env={STATUS_VAR}={this.status}")
+    if secrets:
+        command = [*IN_CONTAINER, "receive", *command]
     argv = [*cli(), "exec", "--workspace-folder", str(ROOT), *env, *EXIT_STATUS, *command]
     stdin, stdout = (subprocess.DEVNULL, sys.stderr) if quiet else (None, None)
     this.client = subprocess.Popen(argv, stdin=stdin, stdout=stdout)
+    if secrets:
+        hand_over(secrets, this)
     return this.client.wait()
+
+
+def hand_over(secrets: dict[str, str], this: Call) -> None:
+    """Give the command that ``this`` call is starting its ``secrets``.
+
+    A second `docker exec` takes them on its stdin, a pipe, to `receive` in the container, which
+    puts them in its environment and becomes the command. So the value is in no argument (the CLI,
+    docker and `ps` show those) and in no variable that Docker is asked to set: for `docker exec
+    --env`, containerd writes the process's description, its environment included, to a file on the
+    Docker host. The command's own stdin and terminal are left alone.
+    """
+    container = container_id()
+    if container is None or this.client is None:
+        return  # the CLI can't have started anything: it says why
+    mark = f"--env={STATUS_VAR}={this.status}"  # `stop` finds it by this, `receive` too
+    argv = ["docker", "exec", "--interactive", mark, container, *IN_CONTAINER, "send"]
+    pipe = subprocess.PIPE
+    data: bytes | None = json.dumps(secrets).encode()
+    deadline = time.monotonic() + HANDOVER_S + STOP_KILL_S  # `send` gives up by itself first
+    with subprocess.Popen(argv, stdin=pipe, stdout=subprocess.DEVNULL, stderr=pipe) as sender:
+        try:
+            while True:
+                try:
+                    _, said = sender.communicate(data, timeout=1)
+                    break
+                except subprocess.TimeoutExpired:
+                    data = None  # it is being written already
+                    if this.client.poll() is not None:
+                        return  # the command never began: `run` says so
+                    if time.monotonic() > deadline:
+                        msg = f"the secrets didn't reach the devcontainer in {HANDOVER_S}s"
+                        raise DevError(msg) from None
+        finally:
+            if sender.poll() is None:
+                sender.kill()
+    if sender.returncode != 0 and this.client.poll() is None:
+        why = " ".join(said.decode(errors="replace").split())
+        msg = f"the secrets didn't reach the devcontainer: {why}"
+        raise DevError(msg)
+
+
+def meeting_point() -> str:
+    """In the devcontainer: where this call's `send` and `receive` meet.
+
+    An abstract socket (unix(7)): no file, and it is gone with the process that opened it.
+    """
+    return "\0" + hashlib.sha256(os.environ[STATUS_VAR].encode()).hexdigest()
+
+
+def send() -> None:
+    """In the devcontainer: pass stdin on to this call's `receive`, once that listens."""
+    data = sys.stdin.buffer.read()
+    deadline = time.monotonic() + HANDOVER_S
+    while True:
+        with socket.socket(socket.AF_UNIX) as receiver:
+            try:
+                receiver.connect(meeting_point())
+            except ConnectionRefusedError:
+                if time.monotonic() > deadline:
+                    msg = f"the command didn't start in {HANDOVER_S}s"
+                    raise DevError(msg) from None
+                time.sleep(0.02)
+                continue
+            receiver.sendall(data)
+            return
+
+
+def receive(command: list[str]) -> None:
+    """In the devcontainer: become ``command``, with the secrets from `send` in its environment."""
+    # Python's own handling of these would outlive it in the command, or print a traceback.
+    for number in (signal.SIGINT, signal.SIGPIPE, signal.SIGXFSZ):
+        signal.signal(number, signal.SIG_DFL)
+    try:
+        with socket.socket(socket.AF_UNIX) as server:
+            server.bind(meeting_point())
+            server.listen(1)
+            server.settimeout(HANDOVER_S)
+            sender, _ = server.accept()
+            with sender, sender.makefile("rb") as stream:
+                sender.settimeout(HANDOVER_S)
+                secrets = json.loads(stream.read())
+    except (OSError, ValueError) as error:  # ValueError: cut short
+        msg = f"{command[0]} wasn't started: its secrets didn't arrive ({type(error).__name__})"
+        raise DevError(msg) from None
+    try:
+        os.execvpe(command[0], command, os.environ | secrets)
+    except OSError as error:
+        msg = f"can't start {command[0]}: {error.strerror}"
+        raise DevError(msg) from None
 
 
 def stop(status: Path, signum: int) -> None:
     """End what the call ``status`` still runs in the devcontainer, or say that it may run on."""
-    ask = ["python3", str(ROOT / "tools" / "dev.py"), "stop", str(status), str(int(signum))]
+    ask = [*IN_CONTAINER, "stop", str(status), str(int(signum))]
     try:
         with within(STOP_LIMIT_S):
             container = container_id()
@@ -527,16 +726,18 @@ def stop_here(status: str, signum: int) -> int:
     return 0
 
 
-def run(command: list[str]) -> int:
-    """Run ``command`` in the devcontainer and return its exit code."""
+def run(args: list[str]) -> int:
+    """Run a command, after its options (`from_host`), in the devcontainer: its exit code."""
+    asked, command = from_host(args)
     if not command:
         msg = "nothing to run"
         raise DevError(msg)
     if in_devcontainer():
         return subprocess.run(command, check=False).returncode
+    require_op(asked, command)
     up()
     with call() as this:
-        returncode = execute(command, this)
+        returncode = execute(command, this, names=asked.names, secrets=resolve(asked))
         if this.status.is_file():
             return int(this.status.read_text())
         stop(this.status, signal.SIGTERM)  # the CLI was killed or cut off; its command may run on
@@ -1264,6 +1465,10 @@ def main(argv: list[str]) -> int:
             return run(command)
         case ["stop", status, signum] if in_devcontainer():  # `stop` calls it there
             return stop_here(status, int(signum))
+        case ["send"] if in_devcontainer():  # and `hand_over` these two
+            send()
+        case ["receive", *command] if in_devcontainer():
+            receive(command)
         case ["up" | "down" | "clean" | "urls" | "mcp" as name]:
             {"up": up, "down": down, "clean": clean, "urls": urls, "mcp": mcp}[name]()
         case ["dk", *args]:

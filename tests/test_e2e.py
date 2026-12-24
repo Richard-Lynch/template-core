@@ -33,6 +33,7 @@ from tests.kit.docker import (
     service_logs,
 )
 from tests.kit.gate import WARNING, assert_no_diff, assert_warning_free
+from tests.kit.host import FAKE_OP
 from tests.kit.render import TemplateRepo, add_module, commit, git, render, update
 from tests.kit.timing import STEPS
 
@@ -218,6 +219,102 @@ def check_interrupt(dc: Devcontainer) -> None:
     assert "/proc/" not in dc.exec("sh", "-c", uvicorn, limit_s=60)
     closed = f"curl --silent --max-time 10 {url} || echo closed"
     assert "closed" in dc.exec("sh", "-c", closed, limit_s=60)
+
+
+FORWARDING_MK = """
+FORWARD_ENV += EXAMPLE NOT_SET
+SECRET_API_KEY := op://vault/item/field
+SECRETS_FOR_probe := API_KEY
+ifeq ($(IN_DEVCONTAINER),1)
+.PHONY: probe
+probe:
+	@python3 logs/probe.py
+endif
+"""
+# In the devcontainer: note what arrived and every process whose arguments have the secret, then
+# wait to be looked at from outside.
+FORWARDING_PROBE = """
+import json, os, time
+from pathlib import Path
+def arguments(process):
+    try:
+        return (process / "cmdline").read_bytes()
+    except OSError:
+        return b""
+secret = os.environ["API_KEY"].encode()
+shown = [str(p) for p in Path("/proc").glob("[0-9]*") if secret in arguments(p)]
+names = ("EXAMPLE", "NOT_SET")
+found = {"env": {n: os.environ.get(n) for n in names}, "size": len(secret), "shown": shown}
+Path("logs/probe.part").write_text(json.dumps(found))
+Path("logs/probe.part").rename("logs/probe.json")
+deadline = time.monotonic() + 120
+while not Path("logs/probe.go").exists() and time.monotonic() < deadline:
+    time.sleep(0.1)
+"""
+
+
+def check_forwarding(dc: Devcontainer, tmp: Path) -> None:
+    """D182: a target gets the project's setting as it was set, and its secret without a trace of it
+    in any process's arguments, `docker inspect`, the checkout or the output, while it runs."""
+    value = "made-up $(id) 'q' \"d\"\nlast line of it"
+    setting = '[{"a": "it\'s $HOME"}]\n\n'
+    project_mk, logs = dc.workspace / "project.mk", dc.workspace / "logs"
+    before = project_mk.read_text()
+    (tmp / "op").write_text(FAKE_OP)
+    (tmp / "op").chmod(0o755)
+    (tmp / "op-value").write_text(value)
+    env = host_env() | {"EXAMPLE": setting, "PATH": f"{tmp}{os.pathsep}{os.environ['PATH']}"}
+    env.pop("CI", None)  # there `op` is never asked
+    project_mk.write_text(before + FORWARDING_MK)
+    (logs / "probe.py").write_text(FORWARDING_PROBE)
+    try:
+        with (
+            STEPS.step(f"{dc.workspace.name}, host: a target with a setting and a secret"),
+            tempfile.TemporaryFile("w+") as log,
+            subprocess.Popen(
+                ["make", "probe"],
+                cwd=dc.workspace,
+                env=env,
+                stdin=subprocess.PIPE,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+            ) as probe,
+        ):
+            deadline = time.monotonic() + 120
+            while not (logs / "probe.json").exists() and probe.poll() is None:
+                assert time.monotonic() < deadline, "the probe never ran"
+                time.sleep(0.1)
+            ours = [arguments(p) for p in Path("/proc").glob("[0-9]*")]
+            assert any(b"--remote-env=EXAMPLE=" in line for line in ours)  # it is looking
+            part = value.splitlines()[-1]
+            assert [line for line in ours if part.encode() in line] == []
+            containers = docker("ps", "--quiet", "--filter", f"name={project_name(dc.workspace)}")
+            inspected = subprocess.check_output(["docker", "inspect", *containers], text=True)
+            assert "Config" in inspected
+            assert part not in inspected
+            (logs / "probe.go").touch()
+            code = probe.wait(60)
+            log.seek(0)
+            said = log.read()
+        assert (code, said) == (0, "dev.py: asking 1Password for API_KEY\n")
+        found = json.loads((logs / "probe.json").read_text())
+        assert found["env"] == {"EXAMPLE": setting, "NOT_SET": None}
+        assert (found["size"], found["shown"]) == (len(value), [])
+        for path in (dc.workspace / ".env", *(dc.workspace / ".git").glob("dev-run-*/*")):
+            assert part not in path.read_text()
+        assert dc.stdout("sh", "-c", f"grep -rlF '{part}' /tmp /home /run || echo none") == "none\n"
+        assert "env: none" in dc.stdout("sh", "-c", 'echo "env: ${API_KEY:-none}"')  # that run only
+    finally:
+        project_mk.write_text(before)
+        for name in ("probe.py", "probe.json", "probe.go"):
+            (logs / name).unlink(missing_ok=True)
+
+
+def arguments(process: Path) -> bytes:
+    try:
+        return (process / "cmdline").read_bytes()
+    except OSError:  # it has ended
+        return b""
 
 
 def check_args(dc: Devcontainer) -> None:
@@ -646,11 +743,12 @@ POSTGRES_UP = (
 
 
 @pytest.mark.parametrize("workspace", ["db"], indirect=True)
-def test_db_alone(workspace: Path) -> None:
+def test_db_alone(workspace: Path, tmp_path: Path) -> None:
     """The db stack without python: its Postgres comes up healthy with the devcontainer, which
     reaches it by DATABASE_URL; the core's gate passes; `make clean` takes its volume too."""
     dc = Devcontainer(workspace)
     gate(dc)
+    check_forwarding(dc, tmp_path)  # the core's: here because this project is the smallest
     url = dc.exec("printenv", "DATABASE_URL").strip().splitlines()[-1]
     assert url == "postgresql://app:app@db:5432/app"
     assert "db: open" in dc.exec("python3", "-c", POSTGRES_UP)
