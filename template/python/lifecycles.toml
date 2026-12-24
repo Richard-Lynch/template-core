@@ -41,7 +41,8 @@ tests = [
   "tests/test_update.py::test_an_example_turned_off_never_returns",
   "tests/test_update.py::test_example_off_turns_webs_half_off_too",
   "tests/test_update.py::test_example_off_refuses_a_dirty_tree",
-  "tests/test_e2e.py::test_app",  # with the db stack: hello's table migrated away first
+  "tests/test_update.py::test_example_off_keeps_a_revision_the_project_builds_on",
+  "tests/test_e2e.py::test_app",  # with the db stack; its gate has migrations/env.py take hello's table away
 ]
 
 [[lifecycle]]

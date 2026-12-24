@@ -213,6 +213,32 @@ def test_an_example_turned_off_never_returns(template_repo: TemplateRepo, tmp_pa
     assert_answers(out, python_example=False, _commit="v1.1.0")
 
 
+@pytest.mark.parametrize("alembic", ["true", "false"])
+def test_example_off_keeps_a_revision_the_project_builds_on(
+    template_repo: TemplateRepo, tmp_path: Path, alembic: str
+) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/238: the example's revision goes, and
+    comes back only if Alembic can't load the project's own without it (`UV` stands in for
+    `uv run alembic heads`: no Alembic here). The next update leaves a kept one alone."""
+    out = released_project(template_repo, tmp_path / "p", stacks=["python", "db"])
+    revision = "python/src/demo_proj/migrations/versions/hello_0001_echoes.py"
+    before = (out / revision).read_text()
+
+    output = make(out, "example-off", "MAKE=true", f"UV={alembic}")
+
+    kept = alembic == "false"
+    assert (out / revision).exists() == kept
+    assert (f"kept {revision}" in output) == kept
+    assert "true db-migrate" in output  # this checkout's database, which env.py takes hello out of
+    assert_absent(out, *HELLO)
+    commit(out, "example off")
+    template_repo.release("v1.1.0", {"make/bridge.mk": template_repo.read("make/bridge.mk") + "\n"})
+    update(out)
+    assert_answers(out, python_example=False, _commit="v1.1.0")
+    assert (out / revision).exists() == kept
+    assert not kept or (out / revision).read_text() == before
+
+
 def test_example_off_turns_webs_half_off_too(template_repo: TemplateRepo, tmp_path: Path) -> None:
     """https://github.com/Richard-Lynch/template-core/issues/278: hello's web half was deleted but
     its answer stayed true. With both off, `make web-example-off` has nothing left to do."""
