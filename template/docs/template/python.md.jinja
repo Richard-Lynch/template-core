@@ -58,7 +58,7 @@ beyond development. If yours checks a token, name it in `project.mk`, with where
 ([how](core.md#passing-a-setting-or-a-secret)):
 
 ```make
-SECRET_DEV_MCP_TOKEN := op://Private/example/mcp-token
+SECRET_DEV_MCP_TOKEN := op://<vault>/<item>/<field>
 SECRETS_FOR_mcp := DEV_MCP_TOKEN
 ```
 

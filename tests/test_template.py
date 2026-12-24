@@ -15,6 +15,7 @@ import subprocess
 import tempfile
 import textwrap
 import tomllib
+import types
 from collections.abc import Callable
 from pathlib import Path
 
@@ -270,7 +271,13 @@ def expected_targets(project: Project) -> set[str]:
     want |= {"add-stack", "remove-stack", "check-core", "template-why", "friction", "regenerate"}
     if project.ansible:
         want |= {"ansible-setup", "ansible-check", "ansible-lint", "ansible-sanity", "ansible-test"}
-        want |= {"ansible-build", "ansible-upgrade", "ansible-add"}
+        want |= {
+            "ansible-build",
+            "ansible-upgrade",
+            "ansible-add",
+            "ansible-gates",
+            "ansible-disclose",
+        }
         want |= {"ansible-release-status", "ansible-release-notes"}
     if project.python:
         want |= {"python-check", "python-setup", "python-lint", "python-types", "python-test"}
@@ -682,7 +689,7 @@ def test_the_ansible_stack_is_a_collection_with_its_gate_and_release(project: Pr
     # the stack's own tooling is never in the tarball
     assert {"collection.py", "layer.mk", "pyproject.toml", "uv.lock"} <= set(galaxy["build_ignore"])
     gate = make(project.path, "--dry-run", "ansible-check")
-    for action in ("lint", "sanity", "units", "build", "notes"):
+    for action in ("lint", "gates", "sanity", "units", "build", "notes"):
         assert f"collection.py {project.path / 'ansible'} {action}" in gate, action
     assert "collection.py" in make(project.path, "--dry-run", "check")  # in the repo's gate
     # a collection that keeps galaxy.yml at the repo's root says so in project.mk
@@ -704,6 +711,136 @@ def test_the_ansible_stack_is_a_collection_with_its_gate_and_release(project: Pr
     assert jobs["github-release"]["needs"] == ["build", "publish"]  # no tag before Galaxy has it
     prefix = "ansible-v" if project.library else "v"
     assert f"ANSIBLE_TAG_PREFIX={prefix} " in json.dumps(jobs["build"])
+
+
+def stack_module(project: Project) -> types.ModuleType:
+    """ansible/collection.py as a module, without leaving bytecode in the rendered repo."""
+    source = project.path / "ansible" / "collection.py"
+    module = types.ModuleType("collection")
+    module.__file__ = str(source)
+    exec(compile(source.read_text(), str(source), "exec"), module.__dict__)  # ruff: ignore[exec-builtin] the template's own script
+    return module
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
+def test_the_ansible_stack_tests_a_declared_list_of_ansible_core_versions(project: Project) -> None:
+    """D189: sanity and the unit tests run on each ansible-core of `ANSIBLE_CORE_VERSIONS`, which
+    holds one. A move to another adds it in one line and removes it afterwards (expand and
+    contract): both then run in the same required job, never a standing matrix."""
+    if not project.ansible:
+        return
+    run = f"python collection.py {project.path / 'ansible'}"
+    for target, action in (("ansible-sanity", "sanity"), ("ansible-test", "units")):
+        one = make(project.path, "--dry-run", target)
+        assert one.count(f"{run} {action}") == 1
+        assert re.search(r"for core in \d+\.\d+; do", one), one
+        assert '--with "ansible-core==$core.*"' in one
+        both = make(project.path, "--dry-run", target, "ANSIBLE_CORE_VERSIONS=2.21 2.22")
+        assert "for core in 2.21 2.22; do" in both
+    empty = make(project.path, "--dry-run", "ansible-sanity", "ANSIBLE_CORE_VERSIONS=", check=False)
+    assert "ANSIBLE_CORE_VERSIONS is empty" in empty  # never a gate that tested nothing
+    # the one line a repo adds is its project.mk's, read after the stack's default
+    project_mk = project.path / "project.mk"
+    seeded = project_mk.read_text()
+    try:
+        project_mk.write_text(seeded + "ANSIBLE_CORE_VERSIONS := 2.20 2.21\n")
+        assert "for core in 2.20 2.21; do" in make(project.path, "--dry-run", "ansible-check")
+    finally:
+        project_mk.write_text(seeded)  # the render is shared with the other tests
+    assert_text(
+        project.path / "docs" / "template" / "ansible.md", "## Moving to another ansible-core"
+    )
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
+def test_the_ansible_stack_runs_ansible_devkit_s_gates_itself(project: Project) -> None:
+    """D189: the static gates are in the ansible job and the disclosure gate in the core's (it reads
+    commits), from ansible-devkit as a locked tool at the fleet's pinned release; no workflow of
+    ansible-devkit is called. Beside a collection at the repo's root, nothing the template renders
+    is the collection's (D188: the gates never need an exception for a template file)."""
+    if not project.ansible:
+        return
+    stack = project.path / "ansible"
+    assert f"collection.py {stack} disclose" in make(project.path, "--dry-run", "check-core")
+    assert "disclose" not in make(project.path, "--dry-run", "ansible-check")
+    tools = tomllib.loads((stack / "pyproject.toml").read_text())
+    assert "ansible-devkit" in tools["dependency-groups"]["dev"]
+    assert tools["tool"]["uv"]["sources"]["ansible-devkit"] == {
+        "git": f"https://github.com/{const('github_owner')}/ansible-devkit",
+        "tag": const("ansible_devkit_ref"),
+    }
+    for workflow in (project.path / ".github" / "workflows").glob("*.yml"):
+        assert "ansible-devkit/.github/workflows" not in workflow.read_text(), workflow
+    collection = stack_module(project)
+    assert {"silent-guards", "diff-leak", "molecule-verify", "dependencies"} <= set(
+        collection.GATES
+    )
+    assert not {"workflow-fork-guard", "lab-triggers"} & set(collection.GATES)  # the core's (D148)
+    assert "<namespace>.<name>" in tomllib.loads(collection.DEVKIT_TOML)["silent_guards"].values()
+    other_layers = set(layers()) - {"ansible"}
+    for path in project.path.iterdir():
+        if path.name in {".git", ".gitignore", "README.md", "docs", *other_layers}:
+            continue  # the collection's own beside a root galaxy.yml, and stacks it does not have
+        assert collection.template_owned(path.name, project.path), path.name
+    for path in (project.path / "docs").iterdir():
+        assert collection.template_owned(f"docs/{path.name}", project.path) or project.python, path
+    assert not collection.template_owned("roles/hello/tasks/main.yml", project.path)
+    assert not collection.template_owned("docs/usage.md", project.path)
+    assert collection.template_owned("collection.py", stack)
+    assert not collection.template_owned("docs/template/x.md", stack)
+    # while ansible-devkit's own workflow still checks the whole repo, its baseline of dependency
+    # findings names template files: the copy's keeps the collection's own entries only
+    with tempfile.TemporaryDirectory() as scratch:
+        copy = Path(scratch)
+        (copy / "devkit.toml").write_text('[dependencies]\nbaseline = "known.json"\n')
+        ours, theirs = "DEP-02|roles/a/tasks/main.yml|x", "DEP-04|.github/workflows/core.yml|y"
+        recorded = {"entries": {ours: 1, theirs: 2}, "reasons": {ours: "a b c", theirs: "d e f"}}
+        (copy / "known.json").write_text(json.dumps(recorded))
+        collection.own_baseline(copy, project.path)
+        assert json.loads((copy / "known.json").read_text()) == {
+            "entries": {ours: 1},
+            "reasons": {ours: "a b c"},
+        }
+    renovate = read_json5(project.path / "renovate.json5")
+    managers = renovate["customManagers"]
+    assert isinstance(managers, list)
+    (manager,) = managers
+    assert manager["datasourceTemplate"] == "galaxy-collection"
+    galaxy = (
+        'dependencies:\n  community.general: ">=8.0.0,<13.0.0"\n  "ansible.posix": \'>=1.5.0\'\n'
+    )
+    pattern = str(manager["matchStrings"][0]).replace("(?<", "(?P<")
+    assert [found.group("depName", "currentValue") for found in re.finditer(pattern, galaxy)] == [
+        ("community.general", ">=8.0.0,<13.0.0"),
+        ("ansible.posix", ">=1.5.0"),
+    ]
+    assert re.search(str(manager["managerFilePatterns"][0]).strip("/"), "ansible/galaxy.yml")
+    assert renovate["packageRules"] == [
+        {
+            "matchDatasources": ["galaxy-collection"],
+            "groupName": "Galaxy collections",
+            "rangeStrategy": "widen",
+            "automerge": False,
+        }
+    ]
+
+
+# What ansible-devkit's disclosure gate reads as a reference to a 1Password item (its `op-ref`).
+SECRET_REFERENCE = re.compile(r"op://[A-Za-z0-9][^\s'\"`<>]*")
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
+def test_no_rendered_file_looks_like_a_secret_reference(project: Project) -> None:
+    """D188: a generated repo passes every gate with no exception. The placeholder for where
+    1Password keeps a secret is `op://<vault>/<item>/<field>`, which a scanner for secret
+    references does not read as one."""
+    for path in project.path.rglob("*"):
+        if path.is_file() and ".git" not in path.relative_to(project.path).parts:
+            try:
+                text = path.read_text()
+            except UnicodeDecodeError:
+                continue
+            assert not SECRET_REFERENCE.search(text), path
 
 
 @pytest.mark.parametrize("project", ALL, indirect=True)
@@ -1108,7 +1245,7 @@ def test_the_worker_interface_needs_the_db_stack(tmp_path: Path) -> None:
 
 
 def test_env_py_can_retire_every_example_revision() -> None:
-    """D188: env.py takes the example out of a database by its revision and its table's columns. A
+    """D190: env.py takes the example out of a database by its revision and its table's columns. A
     second example revision, or another column, has to be added there."""
     (migrations,) = (TEMPLATE / "template" / "python").glob("src/*/migrations")
     (example,) = (migrations / "versions").glob("hello_*.py")
