@@ -1,0 +1,50 @@
+# Keeps one issue open while the nightly full run (ci.yml) is red (D178). A workflow of its own, some
+# hours later, and not a job of ci.yml: it also sees a run that could not start its jobs, or no run
+# at all, and no pull request can start it.
+name: nightly report
+on:
+  schedule:
+    - cron: "23 6 * * *" # ci.yml's full run starts at 02:23 and takes minutes
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: nightly-report # one at a time, so two can't both open an issue
+  cancel-in-progress: false
+jobs:
+  look:
+    name: read the nightly run
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      issues: read
+    outputs:
+      needed: ${{ steps.look.outputs.needed }}
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: look
+        run: |
+          needed=$(python3 -m tools.nightly needed)
+          echo "write to the issue: ${needed:-no}"
+          echo "needed=$needed" >> "$GITHUB_OUTPUT"
+        env: &token
+          GH_TOKEN: ${{ github.token }}
+
+  report:
+    name: open, update or close the issue
+    needs: look
+    if: needs.look.outputs.needed == 'yes'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - *checkout
+      - run: python3 -m tools.nightly report
+        env: *token

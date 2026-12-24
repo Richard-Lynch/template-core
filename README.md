@@ -222,6 +222,17 @@ generated libraries use, D143), Python at the root:
    refuses a commit without a full run that passed. A removed template file still needs a major, which it enforces. Renovate opens the copier
    PR everywhere.
 
+GitHub refuses a `v*` tag, pushed by anyone in any way, on a commit without the `full run` status
+that a passed full run gives it (`.github/rulesets/release-tags.json`, D178). **If the full
+run can't pass and the release can't wait**, the owner:
+
+1. On GitHub, Settings > Rules > Rulesets > `release-tags`: set the enforcement to Disabled.
+2. On an up-to-date main: `git tag --annotate vX.Y.Z --message vX.Y.Z`, then
+   `git push origin refs/tags/vX.Y.Z` (`make release` would refuse). The tag can't be moved or
+   deleted afterwards: `version-tags` still holds.
+3. `make repo-apply`: puts the rule back as declared. `make repo-check` shows no difference.
+4. Say in the release's CHANGELOG section, or in an issue, that it went out without a full run.
+
 ## Releasing a library to PyPI
 
 Each PR that changes the package adds a changelog fragment to `python/changelog.d/` (`make
@@ -249,7 +260,8 @@ lifecycles.toml       every lifecycle L1-L12 (a layer adds rows in template/<lay
 tools/                dev.py (shared with generated repos), render.py, lint_jinja.py, dogfood.py,
                       lifecycles.py (the lifecycle docs), triage.py (`make friction-triage`),
                       select_tests.py (`make test-plan`: what a PR has to run, D152), ci_ran.py (did
-                      CI run it, D156), full_run.py (`make full-run`, and what `make release` needs)
+                      CI run it, D156), full_run.py (`make full-run`, and what `make release` needs),
+                      nightly.py (the issue about a red nightly run, D178)
 changelog.d/          changelog fragments waiting for the next release PR (D146)
 docs/design/          the design this implements
 ```

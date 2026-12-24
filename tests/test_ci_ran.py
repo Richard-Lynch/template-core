@@ -290,7 +290,11 @@ def test_more_than_was_chosen_is_flagged_but_passes(
     ids=["slow", "nightly-red", "no-nightly", "nightly-stopped"],
 )
 def test_a_warning_shows_on_the_pr_and_fails_nothing(
-    github: Github, capsys: pytest.CaptureFixture[str], facts: dict[str, int | str], title: str
+    github: Github,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    facts: dict[str, int | str],
+    title: str,
 ) -> None:
     github(PR_PLAN, ran(PR_PLAN), **facts)
     assert ci_ran.verify() == 0
@@ -298,6 +302,12 @@ def test_a_warning_shows_on_the_pr_and_fails_nothing(
     github(PR_PLAN, ran(PR_PLAN), event="schedule", **facts)
     assert ci_ran.verify() == 0
     assert "::warning" not in capsys.readouterr().out, "a full run has no time limit"
+    github(PR_PLAN, ran(PR_PLAN), event="push", **facts)
+    monkeypatch.setenv("RELIED_ON", "5")
+    assert ci_ran.verify() == 0
+    said = capsys.readouterr().out
+    assert "::notice title=Already tested::" in said
+    assert said.count(f"::warning title={title}::") == 1, "also when it relied on an earlier run"
 
 
 @pytest.mark.parametrize("event", ["pull_request", "push", *full_run.FULL_RUNS])
