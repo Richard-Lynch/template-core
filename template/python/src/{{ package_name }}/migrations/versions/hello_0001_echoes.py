@@ -12,7 +12,8 @@ from alembic import op
 
 revision: str = "hello0001"
 down_revision: str | Sequence[str] | None = None
-# Its own branch: the project's revisions (branch `<package>`) never build on the example's.
+# Its own branch: the project's revisions (branch `<package>`) never build on the example's. env.py
+# takes it out of a database once this file is gone: it knows this revision and this table only.
 branch_labels: str | Sequence[str] | None = ("hello",)
 depends_on: str | Sequence[str] | None = None
 

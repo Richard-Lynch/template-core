@@ -442,16 +442,50 @@ def test_app(workspace: Path) -> None:
     assert "live: set E2E_APP_PROBE_API_API_KEY to run this test" in live
     assert "1 skipped" in live
 
-    # `make example-off`'s steps (D84), then the whole gate: nothing may still import hello. copier
-    # runs here, not in the app's devcontainer, which doesn't mount the template repo.
-    hello_off = ["uv", "--directory", "python", "run", "alembic", "downgrade", "hello@base"]
-    dc.exec(*hello_off)  # example-off migrates hello's table away first (db stack)
-    update(workspace, {"python_example": False}, vcs_ref="v1.0.0")
-    dc.exec("dk", "module", "remove", "hello")
-    assert not list(versions.glob("hello_*"))
-    assert not (workspace / "python" / "src" / "e2e_app" / "modules" / "hello").exists()
-    commit(workspace, "example off")
-    gate(dc)
+    check_example_off(dc)
+
+
+def check_example_off(dc: Devcontainer) -> None:
+    """`make example-off` itself (D84, D190), whose last step is the gate: nothing may still import
+    hello. Its table goes from this checkout's database, and from another that ran its migration
+    (a deployed one, say) at that one's next `make db-migrate`, with no command before."""
+    workspace = dc.workspace
+    # copier runs in the app's devcontainer, which doesn't mount the template repo: a clone in the
+    # app's git directory is where it can read it.
+    answers_file = workspace / ".copier-answers.yml"
+    template = TemplateRepo(Path(str(answers(workspace)["_src_path"])))
+    clone = template.clone(workspace / ".git" / "template-core")
+    answers_file.write_text(answers_file.read_text().replace(str(template.path), str(clone.path)))
+    commit(workspace, "a template the devcontainer can read")
+
+    project = f"label=com.docker.compose.project={project_name(workspace)}"
+    service = "label=com.docker.compose.service=db"
+    (db,) = docker("ps", "--quiet", "--filter", project, "--filter", service)
+
+    def sql(database: str, query: str) -> list[str]:
+        psql = ("psql", "--username=app", "--quiet", "--tuples-only", "--no-align")
+        return docker("exec", db, *psql, f"--dbname={database}", f"--command={query}")
+
+    stamps = "SELECT version_num FROM alembic_version WHERE version_num LIKE 'hello%'"
+    table = "SELECT to_regclass('hello_echoes') IS NOT NULL"
+    elsewhere = ("env", "DATABASE_URL=postgresql://app:app@db:5432/elsewhere", "make", "db-migrate")
+    sql("app", "CREATE DATABASE elsewhere")
+    dc.exec(*elsewhere)
+    for database in ("app", "elsewhere"):
+        sql(database, "INSERT INTO hello_echoes (text, received_at) VALUES ('kept?', now())")
+        assert (sql(database, stamps), sql(database, table)) == (["hello0001"], ["t"])
+
+    output = dc.exec("make", "example-off")
+
+    assert_warning_free(output)
+    assert re.search(r"dropped its table hello_echoes \(rows: [1-9]", output), output[-8000:]
+    package = workspace / "python" / "src" / "e2e_app"
+    assert not list((package / "migrations" / "versions").glob("hello_*"))
+    assert not (package / "modules" / "hello").exists()
+    assert (sql("app", stamps), sql("app", table)) == ([], ["f"])
+    assert sql("elsewhere", stamps) == ["hello0001"]
+    assert "dropped its table hello_echoes (rows: 1)" in dc.exec(*elsewhere)
+    assert (sql("elsewhere", stamps), sql("elsewhere", table)) == ([], ["f"])
 
 
 def get(dc: Devcontainer, url: str, limit_s: float | None = None) -> str:

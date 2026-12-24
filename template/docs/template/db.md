@@ -31,7 +31,7 @@ The db stack runs Postgres 18 as the `db` service of this checkout's compose pro
     password out of `docker inspect`: see "From a secret file" below.
   - The server's check is a line in your `main.py`. If you added this stack to an existing app, add
     `sessions().bind_engine()` (from `common/adapters/db.py`) as the first line of `lifespan`;
-    `tests/test_migrations.py` fails until you do.
+    `tests/test_migrations.py` fails without it as soon as the app has a revision.
   - `sessions()` reads it when the first session opens, so `<app> --help` and `<app> version` work
     without it. A command that opens a session needs it; with the `worker` interface every module's
     command does, since `run_command` opens the job queue.
@@ -63,7 +63,11 @@ The db stack runs Postgres 18 as the `db` service of this checkout's compose pro
   changed without a revision fails it), down to base and up again.
 - **Tests that need Postgres** are marked `integration` and take `db_sessions`: each xdist worker
   has its own database, migrated once, and each test's writes are rolled back (a commit becomes a
-  savepoint).
+  savepoint). For an empty database of its own, a test uses `scratch_database("label")` from
+  `conftest`. Every database's name is new, so test runs in one checkout don't share any
+  (`test_<16 hex digits>_<label>`). The next run drops what a killed one left:
+  a database of the same role whose maker's session has ended and that nobody is in. So give the
+  tests a direct connection, without a pooler or an idle timeout.
 - **Values in errors:** the engines are made with `hide_parameters=True`, so SQLAlchemy leaves a
   statement's values out of its error text and its SQL log; give any engine you make the same.
   Some places can still show a value:
@@ -99,7 +103,15 @@ The db stack runs Postgres 18 as the `db` service of this checkout's compose pro
     none reads only the variable: template-core's changelog gives the edit.
 
 - **The example** is hello's `EchoLog` and its own Alembic branch (`hello`). `make example-off`
-  migrates its table away before removing it; remove it before your revisions depend on its table.
+  deletes the revision. A database that ran it, here or deployed, loses `hello_echoes` and its rows
+  at its next `alembic upgrade` (`make db-migrate`): `migrations/env.py` does it, so there is no
+  command to run before you pull and no file to keep. It says what it removed. The table stays if
+  you changed its columns or something depends on it (a foreign key, a view). `alembic downgrade`
+  and `alembic stamp` do the same; `alembic current` and `alembic check` change nothing, and fail
+  with `Can't locate revision` until the database is upgraded. SQL made with `alembic upgrade --sql`
+  leaves this out. Remove the example before your revisions build on it: if one does, `make example-off`
+  keeps the example's revision, as yours, and its table stays. The gate then asks for a row class
+  for the table, or for the revision that drops it (`make db-revision`).
 - **Removing the stack:** `make remove-stack STACK=db` takes out everything the template wrote,
   the seeds in `common` too while they are as rendered; an edited one stays, and the command names
   it. Delete your repositories and revisions before `make check`.

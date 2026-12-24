@@ -117,6 +117,11 @@ async def test_one_engine_until_the_cache_is_cleared(monkeypatch: pytest.MonkeyP
 
 
 SESSION = f"from {PACKAGE}.modules.common.adapters import db; make = db.sessions(); make()"
+# In an app that got the db stack later, main.py has no such line yet: the server needs no database
+# until the app has a revision, and tests/test_migrations.py then fails without the line.
+MAIN = Path(db.__file__).parents[3] / "main.py"
+UVICORN = ("uvicorn", f"{PACKAGE}.main:app", "--port", "0")
+SERVER = [UVICORN] if "bind_engine()" in MAIN.read_text() else []
 
 
 @required
@@ -141,7 +146,7 @@ def test_an_unusable_database_url_is_named_and_not_shown(
     assert len(url) < 50  # pydantic cuts a longer one in the middle: that would hide it too
     monkeypatch.setenv("DATABASE_URL", url)
     for started in (
-        run("uvicorn", f"{PACKAGE}.main:app", "--port", "0"),
+        *(run(*server) for server in SERVER),
         run("alembic", "current"),
         run("python", "-c", SESSION),
 {%- if 'worker' in interfaces %}
