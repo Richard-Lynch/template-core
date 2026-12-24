@@ -8,7 +8,8 @@ import subprocess
 import sys
 import time
 import tomllib
-from pathlib import Path
+from collections import Counter
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import pytest
@@ -81,14 +82,47 @@ def test_collection_does_not_need_stable_inode_numbers(tmp_path: Path) -> None:
     assert "tests/test_one.py::test_one" in done.stdout
 
 
-def test_every_test_directory_is_a_package() -> None:
-    """D161: with `--import-mode=importlib`, of two test files with one module name the second is
-    skipped without a word. Packages all the way up to `tests` give every file its own name."""
-    tests = TEMPLATE / "tests"
-    folders = {folder for path in tests.rglob("*.py") for folder in path.parents}
-    folders = {folder for folder in folders if folder.is_relative_to(tests)}
-    assert tests in folders
-    assert not [str(folder) for folder in folders if not (folder / "__init__.py").is_file()]
+def shared_or_unusable_names(files: set[PurePosixPath]) -> list[str]:
+    """The files pytest can't give a module name of their own: part of the path is no identifier, a
+    directory is no package, or a package has the module's name (`a.py`, `a/__init__.py`)."""
+    names = Counter(f.parent if f.name == "__init__.py" else f.with_suffix("") for f in files)
+    return sorted(
+        str(f)
+        for f in files
+        if not all(part.isidentifier() for part in f.with_suffix("").parts)
+        or any(folder / "__init__.py" not in files for folder in f.parents if folder.name)
+        or names[f.with_suffix("")] > 1
+    )
+
+
+def test_every_test_file_has_its_own_module_name() -> None:
+    """D161: with `--import-mode=importlib`, of two test files with one module name the second's
+    tests are lost without a word."""
+    config = tomllib.loads((TEMPLATE / "pyproject.toml").read_text())
+    assert config["tool"]["pytest"]["testpaths"] == ["tests"]
+    files = {PurePosixPath(p.relative_to(TEMPLATE)) for p in (TEMPLATE / "tests").rglob("*.py")}
+    assert PurePosixPath("tests/conftest.py") in files
+    assert not shared_or_unusable_names(files)
+
+
+HYPHENS = "a-b/__init__.py a-b/pkg/__init__.py a-b/pkg/test_x.py "
+HYPHENS += "c-d/__init__.py c-d/pkg/__init__.py c-d/pkg/test_x.py"
+
+
+@pytest.mark.parametrize(
+    ("files", "refused"),
+    [
+        ("a/__init__.py a/test_x.py b/__init__.py b/test_x.py", ""),
+        (HYPHENS, HYPHENS),
+        ("test_a.test_b.py test_a/__init__.py test_a/test_b.py", "test_a.test_b.py"),
+        ("a/test_x.py", "a/test_x.py"),
+        ("test_a.py test_a/__init__.py test_a/test_b.py", "test_a.py"),
+    ],
+    ids=["packages", "directory-name", "dotted-file", "no-package", "module-and-package"],
+)
+def test_a_layout_that_shares_module_names_is_refused(files: str, refused: str) -> None:
+    layout = {PurePosixPath("tests", name) for name in ["__init__.py", *files.split()]}
+    assert shared_or_unusable_names(layout) == [f"tests/{name}" for name in refused.split()]
 
 
 def test_uv_floor_is_the_generated_repos(library: Path) -> None:
