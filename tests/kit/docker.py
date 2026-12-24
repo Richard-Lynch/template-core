@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-import os
 import re
 import subprocess
 import tempfile
@@ -10,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.kit.gate import assert_warning_free
+from tests.kit.gate import assert_warning_free, clean_env
 from tests.kit.timing import STEPS
 
 DEVCONTAINER_CLI = ["npx", "--yes", "@devcontainers/cli@0.91.0"]
@@ -79,7 +78,7 @@ def assert_cleaned(folder: Path) -> None:
 
 def host_env() -> dict[str, str]:
     """A host shell's environment: outside any devcontainer, so tools/dev.py bridges into one."""
-    return {k: v for k, v in os.environ.items() if k != "IN_DEVCONTAINER"}
+    return {k: v for k, v in clean_env().items() if k != "IN_DEVCONTAINER"}
 
 
 def host(workspace: Path, *argv: str, ok: bool = True, env: dict[str, str] | None = None) -> str:

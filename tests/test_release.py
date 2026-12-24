@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.kit.gate import clean_env
 from tests.kit.render import TEMPLATE, git
 
 RULES = TEMPLATE / ".github" / "release-rules.json"
@@ -113,7 +114,9 @@ def dk(work: Path, *argv: str) -> subprocess.CompletedProcess[str]:
 def test_make_release_asks_for_the_full_run_first() -> None:
     """Before dk, which tags and pushes; tests/test_full_run.py has the refusals."""
     argv = ["make", "--dry-run", "release", "VERSION=v9.9.9"]
-    printed = subprocess.run(argv, cwd=TEMPLATE, capture_output=True, text=True, check=True).stdout
+    printed = subprocess.run(
+        argv, cwd=TEMPLATE, env=clean_env(), capture_output=True, text=True, check=True
+    ).stdout
     assert printed.splitlines() == [
         "python3 -m tools.full_run require",
         "python3 tools/dev.py dk release tag v9.9.9 ",

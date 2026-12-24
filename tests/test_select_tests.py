@@ -12,6 +12,7 @@ import pytest
 import yaml
 
 from tests import test_e2e
+from tests.kit.gate import clean_env
 from tests.kit.render import TEMPLATE, commit, git, render
 from tests.kit.tiers import Model, combos
 from tools import select_tests
@@ -557,5 +558,7 @@ def test_no_template_file_reads_another() -> None:
 
 def test_the_make_target_prints_the_plan() -> None:
     argv = ["make", "test-plan", "BASE=HEAD", "ARGS=--json"]
-    out = subprocess.run(argv, cwd=TEMPLATE, check=True, capture_output=True, text=True).stdout
+    out = subprocess.run(
+        argv, cwd=TEMPLATE, env=clean_env(), check=True, capture_output=True, text=True
+    ).stdout
     assert json.loads(out).keys() >= {"everything", "combinations", "e2e", "skipped"}
