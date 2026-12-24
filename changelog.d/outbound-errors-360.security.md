@@ -6,4 +6,6 @@ fields. The update brings this. The original error is in `__context__`, no longe
 **In an existing integration module, change the ids by hand:** in `adapters/http.py`, import
 `path_segment` from `outbound.http` and write `{path_segment(item_id, ERRORS)}` for
 `{quote(item_id, safe='')}`. An empty id, `.` and `..` are then the port's not-found error, and no
-request is made.
+request is made. **So that its tests check this,** give `contract.py`'s id test the ids `""`, `"."`
+and `".."`, and have `test_contract.py`'s `vendor` answer 200 for `/`, `/items` and `/items/`; the
+update brings both as examples, in `python/scaffold/integration/tests/`.

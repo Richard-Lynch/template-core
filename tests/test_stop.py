@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 
 from tests.kit import docker
-from tests.kit.host import FAKE_DOCKER, Host
+from tests.kit.host import FAKE_DOCKER, RUNNING_CLI, Host
 from tests.kit.render import TEMPLATE, commit, git
 
 pytestmark = pytest.mark.skipif(
@@ -30,18 +30,6 @@ DEADLINE_S = 60
 DOCKER = FAKE_DOCKER.replace(
     'case "$*" in\n', 'case "$*" in\n  exec*) shift 2; IN_DEVCONTAINER=1 exec "$@" ;;\n'
 )
-CLI = f"""#!{sys.executable}
-import os, signal, subprocess, sys
-from pathlib import Path
-signal.signal(signal.SIGINT, signal.SIG_DFL)
-Path(__file__).with_name("cli.pid").write_text(str(os.getpid()))
-args = sys.argv[sys.argv.index("--workspace-folder") + 2 :]
-env = os.environ | {{"IN_DEVCONTAINER": "1"}}
-while args[0].startswith("--remote-env="):
-    name, _, value = args.pop(0).removeprefix("--remote-env=").partition("=")
-    env[name] = value
-sys.exit(subprocess.Popen(args, env=env, start_new_session=True).wait())
-"""
 # A server: it runs until it is told to end, and so does its child, in a session of its own, and
 # that one's child, which has no environment. Each notes its start and every signal it gets. With
 # a file `stubborn` beside it, signals don't end it. As `uv run fastmcp` it is the MCP bridge.
@@ -111,7 +99,7 @@ class Bridge(Host):
 
     def __init__(self, tmp: Path) -> None:
         super().__init__(tmp)
-        scripts = {"docker": DOCKER, "devcontainer": CLI, "curl": CURL}
+        scripts = {"docker": DOCKER, "devcontainer": RUNNING_CLI, "curl": CURL}
         for name, script in (scripts | dict.fromkeys(("server", "uv", "prek"), SERVER)).items():
             (self.bin / name).write_text(script)
             (self.bin / name).chmod(0o755)
@@ -213,6 +201,13 @@ def test_a_stopped_target_stops_all_it_started_and_nothing_else(
     bridge.assert_told(others)
     assert other.poll() is None
     assert len(list(bridge.out.glob("dev-run-*"))) == 1  # the other's
+
+
+def test_a_stopped_make_run_stops_its_command(bridge: Bridge) -> None:
+    process, servers = bridge.serve("make", "run", "ARGS=server | cat")
+    os.kill(process.pid, signal.SIGTERM)
+    assert process.wait(DEADLINE_S) == -signal.SIGTERM
+    assert alive(servers) == set()
 
 
 def test_what_ignores_the_signal_is_killed_after_a_bounded_wait(bridge: Bridge) -> None:

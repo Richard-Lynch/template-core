@@ -1,0 +1,1 @@
+When a hook of `make check` or `make lint` fixes a tracked file, the failed run now names the file and says to look and run it again; `make help` and the docs say to run `make fix` first, and that `make urls` needs `make up` first.

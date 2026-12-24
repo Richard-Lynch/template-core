@@ -5,6 +5,7 @@ import json
 import os
 import signal
 import subprocess
+import sys
 from pathlib import Path
 
 from tests.kit.docker import host_env
@@ -32,6 +33,20 @@ echo "devcontainer $*" >> "$(dirname "$0")/log"
 for arg; do
   case "$arg" in --remote-env=DEV_RUN_STATUS=*) echo 0 > "${arg#*STATUS=}" ;; esac
 done
+"""
+# Or it really runs, here, in a session of its own as in the container; signals to the CLI don't
+# reach it.
+RUNNING_CLI = f"""#!{sys.executable}
+import os, signal, subprocess, sys
+from pathlib import Path
+signal.signal(signal.SIGINT, signal.SIG_DFL)
+Path(__file__).with_name("cli.pid").write_text(str(os.getpid()))
+args = sys.argv[sys.argv.index("--workspace-folder") + 2 :]
+env = os.environ | {{"IN_DEVCONTAINER": "1"}}
+while args[0].startswith("--remote-env="):
+    name, _, value = args.pop(0).removeprefix("--remote-env=").partition("=")
+    env[name] = value
+sys.exit(subprocess.Popen(args, env=env, start_new_session=True).wait())
 """
 
 

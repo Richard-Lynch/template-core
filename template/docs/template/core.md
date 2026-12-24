@@ -29,12 +29,19 @@ them, so the same command works in every repo.
 | `make check` | the gate: everything CI checks |
 | `make lint`, `make test`, `make fix` | each part of the gate, or the autofixes, over every layer |
 | `make audit`, `make upgrade` | known vulnerabilities; dependency upgrades inside the cooldown |
-| `make up`, `make down`, `make clean`, `make urls` | this checkout's containers, and the dev servers' addresses |
+| `make run` | any other command, in the devcontainer ([below](#running-a-command-of-your-own)) |
+| `make up`, `make down`, `make clean`, `make urls` | this checkout's containers, and the dev servers' addresses (`make up` first: `urls` starts nothing) |
 | `make update`, `make drift`, `make regenerate` | take a template release; are we behind; re-apply the answers |
 | `make add-stack`, `make remove-stack` | add or remove a layer (`STACK=python`) |
 | `make template-why`, `make friction` | whose is this file; report a template problem |
 | `make docs-index` | refresh REPO.md's index and required-checks table |
 | `make repo-check`, `make repo-apply` | compare or apply `.github/`'s repository settings |
+
+Run `make fix` before `make check`. The gate's hooks are the commit's, and some of them fix what they
+find (Ruff, trailing whitespace; Prettier only reports). A hook that fixes a file fails the run,
+which stops there and names the file: look at the change, then run it again. A commit does the same
+(prek says `files were modified by this hook`): `git add` the fixed files and commit again. A push
+or CI fails too, and there the fix goes in a new commit.
 
 In every layer the template owns, `make lint`, and so `make check`, takes every file git doesn't
 ignore, the ones you have not added yet too: no `git add` first. It never writes to git's index. A
@@ -54,6 +61,29 @@ The first `make` with a new dev image pin needs the network: `tools/dev.py` chec
 devkit-core commit is its release tag's, and stops if it isn't. It remembers a proven pin in
 `~/.cache/template-core/devkit-verified`, for every checkout on the machine. `make down` and
 `make clean` always work.
+
+### Running a command of your own
+
+`make run ARGS="python -c 'print(1)'"` runs a command line in the devcontainer, from the repo's root,
+on the host and in the devcontainer alike. Its stdin, stdout and stderr are the command's, and so is
+your terminal if there is one.
+
+- **Scratch scripts go in `logs/`**: git ignores it, so the hooks and the layers' linters, type
+  checkers and coverage leave it alone. `make run ARGS="python logs/bench.py"`.
+- **Python:** `python` and every tool of the stack are its venv's, and the package is importable.
+- **Web:** a tool is `make run ARGS="pnpm --dir web exec tsc --version"`. Node looks for packages from
+  the script's own directory, so hand a script in `logs/` to it on stdin, in `web/`:
+  `make run ARGS="cd web && node --input-type=module < ../logs/x.mjs"` (`module-typescript` for a
+  `.ts`).
+- **Quoting:** your shell reads the line first, and takes `ARGS="..."` as it would any argument. The
+  devcontainer's bash then reads what is in ARGS, once: pipes, `&&`, quotes and `$` work there, and
+  make changes nothing. So in `ARGS='echo "$HOME"'` it is the devcontainer's `$HOME`, in
+  `ARGS="echo $HOME"` the host's. It is one line; put more in a script. As in every recipe, an unset
+  variable or a failure anywhere in a pipe fails the command (`bash -euo pipefail`).
+- **Exit status:** 0 if the command succeeded. make itself exits with 2 for any failure, and prints the
+  command's own status first (`Error 3`).
+
+A `run` target of your own in `project.mk` replaces it.
 
 ### Stopping a command
 
