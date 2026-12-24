@@ -103,8 +103,8 @@ settings, tests).
 - **Works with no transitive installs:** 0.74s cold, about 0.2s warm.
 - **Build-backend range:** give devkit-core a wide `uv_build` range (`>=0.9,<1`). Otherwise a host uv
   outside the range downloads `uv_build` from PyPI.
-- **Host uv is behind:** the host has uv 0.12.3, but the template requires `>=0.13`, so ansible-mac
-  must bump it.
+- **Host uv was behind:** the host had uv 0.12.3, but the template requires `>=0.13`. Resolved: the
+  host now meets it (https://github.com/Richard-Lynch/template-core/issues/132).
 - **A tag pin re-resolves the remote on every run** (it sees force-moved tags; it fails offline unless
   `--offline`). **A SHA pin is fully cached.** So pin `dk` as `@<sha>  # vX.Y.Z` and let Renovate's
   git-refs digest management bump it.

@@ -92,7 +92,7 @@ All eleven spikes are done and every one is a GO. Details and reference code are
 That's about 30 combinations, each **rendered once** (a session fixture), for an estimated **~28s**
 fast suite. e2e: four parallel CI jobs (python app, python library, python+db, all-on).
 
-**Machine:** the host has uv 0.12.3 against the template's `>=0.13`, so ansible-mac must bump it.
+**Machine:** the template and this repo need uv `>=0.13`; the host has it, through ansible-mac.
 
 **Build deviations (step 2, the foundation; evidence first, DECISIONS D69–D81).** Where building
 it showed the plan wrong or silent:
