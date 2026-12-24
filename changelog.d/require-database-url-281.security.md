@@ -3,25 +3,26 @@
 development database with its password, so a deployment that forgot the variable started normally
 and failed at its first request, or reached whatever answered at that name. Now the server, the
 worker and the migrations stop when they start, with an error that names the variable; `--help` and
-`version` still work without it. **In an existing repo, change yours by hand:** `db.py` and
-`main.py` are yours, and the update changes nothing until you do. First check that every
-deployment sets `DATABASE_URL`. Then, in `modules/common/adapters/db.py`, import `Field` from
-pydantic, give the field no default, and let `sessions()` read it when the first session opens
-(this class replaces `make_session_factory`, if nothing of yours calls that):
+`version` still work without it. An invalid address is no longer printed with its password. **In an
+existing repo, change yours by hand:** `db.py` and `main.py` are yours, and the update changes
+nothing until you do. First check that every deployment sets `DATABASE_URL`. Then, in
+`modules/common/adapters/db.py`, import `Field` from pydantic, change these two lines of
+`DatabaseSettings` (the first keeps the password out of errors), rename your `sessions()` to
+`app_sessions()`, and add the rest below it:
 
 ```python
+    model_config = SettingsConfigDict(frozen=True, extra="ignore", hide_input_in_errors=True)
     database_url: PostgresDsn = Field(validation_alias="DATABASE_URL")
 
-class AppSessions(async_sessionmaker[AsyncSession]):
+class LazySessions(async_sessionmaker[AsyncSession]):
     def __call__(self, **options: object) -> AsyncSession:
-        if self.kw["bind"] is None:
-            self.configure(bind=make_engine(DatabaseSettings().sqlalchemy_url))
-        return super().__call__(**options)
+        return app_sessions()(**options)
 
-# in sessions():
-    return AppSessions(expire_on_commit=False)
+@functools.cache
+def sessions() -> async_sessionmaker[AsyncSession]:
+    return LazySessions()
 ```
 
-In `main.py`, import `DatabaseSettings` from that file and make `DatabaseSettings()` the first
-line of `lifespan`. `tests/test_migrations.py` then starts the server without the variable and
-fails if it runs; until you change `db.py` it is skipped.
+In `main.py`, import `app_sessions` from that file and make `app_sessions()` the first line of
+`lifespan`. `tests/test_migrations.py` then starts the server without the variable and fails if it
+runs; until you change `db.py` it is skipped.

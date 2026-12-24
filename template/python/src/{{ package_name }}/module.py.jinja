@@ -74,14 +74,18 @@ def run_command[T](use_case: Coroutine[object, object, T]) -> T:
         The use case's result.
     """
 {%- if 'worker' in interfaces %}
-    # ruff: ignore[import-outside-top-level] the worker reads DATABASE_URL on import
-    from {{ package_name }}.worker import app as jobs
 
     async def with_the_queue_open() -> T:
+        # ruff: ignore[import-outside-top-level] the worker reads DATABASE_URL on import
+        from {{ package_name }}.worker import app as jobs
+
         async with jobs.open_async():
             return await use_case
 
-    return asyncio.run(with_the_queue_open())
+    try:
+        return asyncio.run(with_the_queue_open())
+    finally:
+        use_case.close()  # never started when the queue can't open: no "never awaited" warning
 {%- else %}
     return asyncio.run(use_case)
 {%- endif %}

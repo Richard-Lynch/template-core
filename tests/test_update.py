@@ -6,6 +6,7 @@ S9) are pinned here: an example turned off never returns, a deleted seed stays d
 restores it, and a stack arrives with its seeds only through `make add-stack`.
 """
 
+import ast
 from pathlib import Path
 
 import pytest
@@ -20,7 +21,7 @@ from tests.kit.files import (
     assert_text,
 )
 from tests.kit.gate import assert_lint_clean, assert_warning_free, make
-from tests.kit.render import TemplateRepo, commit, git, render, update
+from tests.kit.render import TEMPLATE, TemplateRepo, commit, git, render, update
 
 # Not in the local `make check`: slow, and few changes reach them (D156). CI runs them on every PR.
 pytestmark = pytest.mark.update
@@ -393,18 +394,43 @@ def test_an_app_keeps_its_seeded_http_helper_beside_the_owned_one(tmp_path: Path
     assert_lint_clean(out)
 
 
-def test_removing_db_keeps_an_edited_seed(template_repo: TemplateRepo, tmp_path: Path) -> None:
-    """The near miss: a seed of db's the project changed is its code now, so it stays, named."""
+# main just before #281: the seeded db.py gave DATABASE_URL a default and had no `app_sessions`.
+DATABASE_URL_DEFAULT = "96d10285f7c8669c73ce6e7525f51cf5f244924c"
+
+
+def test_a_kept_db_seed_works_with_the_restored_one_and_outlives_the_stack(
+    template_repo: TemplateRepo, tmp_path: Path
+) -> None:
+    """A seed of db's the project kept is its code now. A reseed leaves it and restores the deleted
+    test, which must import only what the old file has; removing db leaves it too, named."""
     out = released_project(template_repo, tmp_path / "p", stacks=["python", "db"])
-    edited, untouched = DB_SEEDS
-    (out / edited).write_text((out / edited).read_text() + "\n# mine\n")
-    commit(out, "edit a db seed")
+    kept, deleted = DB_SEEDS
+    source = "template/" + kept.replace("demo_proj", "{{ package_name }}")
+    old = git(TEMPLATE, "show", f"{DATABASE_URL_DEFAULT}:{source}")
+    (out / kept).write_text(old)
+    (out / deleted).unlink()
+    commit(out, "an older db seed, and no test")
+
+    update(out, {"reseed": ["db"]}, vcs_ref="v1.0.0")
+
+    assert (out / kept).read_text() == old
+    imported = {
+        alias.name
+        for node in ast.walk(ast.parse((out / deleted).read_text()))
+        if isinstance(node, ast.ImportFrom)
+        and node.module == "demo_proj.modules.common.adapters.db"
+        for alias in node.names
+    }
+    defined = {getattr(node, "name", None) for node in ast.parse(old).body}
+    assert imported
+    assert imported <= defined
+    commit(out, "reseed db")
 
     output = make(out, "remove-stack", "STACK=db")
 
-    assert f"{edited}: edited, left" in output
-    assert_exists(out, edited)
-    assert_absent(out, "db", untouched)
+    assert f"{kept}: edited, left" in output
+    assert_exists(out, kept)
+    assert_absent(out, "db", deleted)
 
 
 # The last release before the required-checks block and changelog fragments (#116, #117).

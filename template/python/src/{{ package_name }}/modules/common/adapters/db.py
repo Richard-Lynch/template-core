@@ -52,7 +52,8 @@ class DatabaseSettings(BaseSettings):
     It has no default, so nothing connects to a database nobody named.
     """
 
-    model_config = SettingsConfigDict(frozen=True, extra="ignore")
+    # The input would be the address with its password, printed when it is invalid.
+    model_config = SettingsConfigDict(frozen=True, extra="ignore", hide_input_in_errors=True)
 
     database_url: PostgresDsn = Field(validation_alias="DATABASE_URL")  # the name errors show
 
@@ -83,28 +84,43 @@ def make_engine(url: str) -> AsyncEngine:
     return create_async_engine(url, pool_pre_ping=True, hide_parameters=True)
 
 
-class AppSessions(async_sessionmaker[AsyncSession]):
-    """Sessions on one engine, built from ``DATABASE_URL`` when the first session opens.
+def make_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
+    """Sessions on ``engine`` that keep their loaded attributes after a commit.
 
-    Wiring the modules therefore needs no database (a command's ``--help``). The server doesn't
-    wait for a session: ``main.py`` reads ``DatabaseSettings`` when it starts.
+    Returns:
+        The session factory.
     """
+    return async_sessionmaker(engine, expire_on_commit=False)
+
+
+@functools.cache
+def app_sessions() -> async_sessionmaker[AsyncSession]:
+    """Sessions on the process's one engine, built from ``DATABASE_URL`` now, not yet connected.
+
+    ``main.py`` calls it at startup, so an address that is missing or unusable stops the server.
+
+    Returns:
+        The session factory behind every one of ``sessions()``.
+    """
+    return make_session_factory(make_engine(DatabaseSettings().sqlalchemy_url))
+
+
+class LazySessions(async_sessionmaker[AsyncSession]):
+    """``app_sessions()``, called only when a session opens."""
 
     def __call__(self, **options: object) -> AsyncSession:
         """A new session."""
-        if self.kw["bind"] is None:
-            self.configure(bind=make_engine(DatabaseSettings().sqlalchemy_url))
-        return super().__call__(**options)
+        return app_sessions()(**options)
 
 
 @functools.cache
 def sessions() -> async_sessionmaker[AsyncSession]:
-    """The process-wide session factory; its sessions keep their attributes after a commit.
+    """The process-wide session factory; wiring modules with it (``--help``) needs no database.
 
     Returns:
         The session factory every repository of the running app shares.
     """
-    return AppSessions(expire_on_commit=False)
+    return LazySessions()
 
 
 @asynccontextmanager
