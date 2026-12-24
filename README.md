@@ -259,3 +259,5 @@ docs/design/          the design this implements
 | O9  | Host uv is 0.12.3: [ansible-mac#76](https://github.com/Richard-Lynch/ansible-mac/issues/76) (only host-side `uv` needs it) |
 | O17 | Hooks on a fresh clone before `make setup`: [ansible-mac#77](https://github.com/Richard-Lynch/ansible-mac/issues/77)       |
 | O18 | `make repo-apply` enables Pages only once the first docs deploy has created `gh-pages`                                     |
+
+<!-- throwaway -->
