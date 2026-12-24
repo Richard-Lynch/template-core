@@ -2,8 +2,14 @@
 
 managed by template-core (the db stack). `alembic check` fails here when a row changed with no
 revision for it: `make db-revision MSG="what changed"` writes one. Down means this app's branches:
-another tool's (procrastinate's queue) may not be reversible.
+another tool's (procrastinate's queue) may not be reversible. The last test is the server's: it
+does not start without ``DATABASE_URL``.
 """
+
+import re
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 from alembic import command
@@ -62,3 +68,20 @@ def test_the_reset_command_resets_database_url(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(db_reset, "reset", lambda url, _config: calls.append(url))
     db_reset.main()
     assert calls == [db_reset.DatabaseSettings().sqlalchemy_url]
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(
+    not db_reset.DatabaseSettings.model_fields["database_url"].is_required(),
+    reason="common/adapters/db.py has a default database_url: docs/template/db.md says why not to",
+)
+def test_the_server_does_not_start_without_database_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    """If it starts, ``main.py`` lacks the line docs/template/db.md gives ("DATABASE_URL")."""
+    monkeypatch.delenv("DATABASE_URL")
+    uvicorn = Path(sys.executable).with_name("uvicorn")
+    app = f"{db_reset.__name__.partition('.')[0]}.main:app"
+    server = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] this app's own
+        [uvicorn, app, "--port", "0"], capture_output=True, text=True, timeout=60, check=False
+    )
+    assert server.returncode != 0
+    assert re.search(r"(?i)database_url\n  field required", server.stderr)

@@ -32,7 +32,10 @@ from {{ package_name }}.modules.common.adapters.db import (
 # is still coming up; a job deferred before it is reachable fails then, loudly.
 app = procrastinate.App(
     connector=procrastinate.PsycopgConnector(
-        conninfo=str(DatabaseSettings().database_url), min_size=0, max_size=4
+        # libpq's form of sqlalchemy_url, which refuses an address the sessions could not use.
+        conninfo=DatabaseSettings().sqlalchemy_url.replace("+psycopg", "", 1),
+        min_size=0,
+        max_size=4,
     ),
 )
 
