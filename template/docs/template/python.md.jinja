@@ -309,6 +309,44 @@ can still show a value:
 - Code that starts another way, such as a script that imports a service, or a migration: import
   `observability` first there.
 
+## Traces, metrics and logs: what leaves the machine (apps)
+
+By default the server sends its traces (your log lines are in them), metrics and logs as soon as its
+environment names somewhere to send them. Any one of these is enough:
+
+- a Logfire token (`LOGFIRE_TOKEN`), an API key (`LOGFIRE_API_KEY`), or a credentials file saved in
+  `.logfire/` (`LOGFIRE_CREDENTIALS_DIR` names another directory);
+- `OTEL_EXPORTER_OTLP_ENDPOINT`, or the `_TRACES_`, `_METRICS_` or `_LOGS_` one for that signal
+  alone, unless `OTEL_TRACES_EXPORTER` (or `METRICS`, `LOGS`) is something other than `otlp`;
+- `LOGFIRE_FLEET`, if you installed Logfire's `fleet` extra: it reports to a Fleet server.
+
+To keep everything on the machine:
+
+- **For the project**, in `main.py`:
+  `observability.configure(service=SERVICE, level=settings.log_level, export_telemetry=False)`.
+- **For one environment** (a deployment, CI, your shell): `{{ package_name | upper }}_EXPORT_TELEMETRY=false`.
+  The variable wins over the code, so a project can keep everything local and let one deployment
+  send with `true`. `true`, `1`, `yes`, `y`, `on` and `t` mean yes, `false`, `0`, `no`, `n`, `off` and
+  `f` mean no, in upper or lower case. Any other value stops the app at startup.
+
+Only sending stops: the console and JSON logs, spans and error handling stay as they are.
+Commands and the worker send nothing unless your code calls `observability.configure()` in them:
+pass it `export_telemetry=False` there too.
+
+A test run sends under the same conditions as the app, and the variable stops that too. In CI with a
+`LOGFIRE_TOKEN`, Logfire's pytest plugin also sends a trace of the run, whatever the variable says:
+leave the token out of that job, or run `make test ARGS=--no-logfire`.
+
+The switch covers what is configured after it is read: the variable when `observability.py` is
+imported, which the server, `cli.py` and `worker.py` do before your modules, and
+`export_telemetry=False` when `observability.configure()` runs. Logfire set up before that (in the
+package's `__init__.py`, say) keeps sending. Changing the switch in a running process isn't
+supported: restart it.
+
+A `logfire.configure()` of your own, after that, obeys the switch too. What you pass to it wins,
+though: `send_to_logfire=True` sends to Logfire, and an exporter you add sends where it says. Logfire's
+managed variables, if you use them, are still fetched with the API key.
+
 ## Background jobs (the `worker` interface)
 
 `worker` needs the db stack: the queue is procrastinate's, in Postgres (its tables are an Alembic

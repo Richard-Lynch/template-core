@@ -123,6 +123,7 @@ PACKAGE_KINDS = (
             ),
             owned("python/tests/outbound.py"),
             owned("python/tests/test_outbound.py"),
+            owned("python/tests/test_telemetry.py"),
         ),
     ),
     PackageKind(

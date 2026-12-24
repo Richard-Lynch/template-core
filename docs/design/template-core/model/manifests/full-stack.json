@@ -808,6 +808,13 @@
       "excludes": []
     },
     {
+      "path": "python/tests/test_telemetry.py",
+      "ownership": "owned",
+      "owner": "python.app",
+      "purpose": "",
+      "excludes": []
+    },
+    {
       "path": "python/uv.lock",
       "ownership": "owned",
       "owner": "python",
