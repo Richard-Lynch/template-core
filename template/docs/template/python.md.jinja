@@ -262,8 +262,8 @@ deselects it), `make test-live` runs only those. Start each with `require_env("S
 from `tests/live.py`: without the variable the test is skipped, and the summary names what to set.
 Fakes are for tests only. In the app a credential is a `Settings` field with no default, so a
 missing one fails at startup, never by quietly using a fake.
-{%- if kind == 'app' and 'db' in stacks %} The database's address is one too: `DATABASE_URL`
-([db.md](db.md)).
+{%- if kind == 'app' %} With the db stack `DATABASE_URL` is one too
+(`docs/template/db.md`).
 {%- endif %}
 
 ## Background jobs (the `worker` interface)
