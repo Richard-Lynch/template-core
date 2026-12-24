@@ -65,8 +65,8 @@ The db stack runs Postgres 18 as the `db` service of this checkout's compose pro
   - The exception's `params` attribute, and the rows logged by `echo="debug"`.
 
   So don't send a database error's text to a caller: catch it and raise your own. An MCP tool that
-  doesn't catch it sends the text to its client. The worker also logs a job's arguments when the
-  job fails, whatever the error was: pass an id, not the private value.
+  doesn't catch it sends the text to its client. The worker's log leaves a job's arguments out, but
+  not the text of the error that failed it.
 - **The example** is hello's `EchoLog` and its own Alembic branch (`hello`). `make example-off`
   migrates its table away before removing it; remove it before your revisions depend on its table.
 - **Removing the stack:** `make remove-stack STACK=db` takes out everything the template wrote,
