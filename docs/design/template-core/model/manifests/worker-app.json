@@ -574,8 +574,8 @@
     {
       "path": "python/conftest.py",
       "ownership": "owned",
-      "owner": "python.prov.sql",
-      "purpose": "the database fixtures",
+      "owner": "python.app",
+      "purpose": "no telemetry from a test run; the database fixtures",
       "excludes": []
     },
     {

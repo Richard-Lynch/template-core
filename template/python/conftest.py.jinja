@@ -1,9 +1,14 @@
-"""The db stack's fixtures: a migrated database per test worker, rolled-back sessions per test.
+"""What holds for every test run: telemetry stays on this machine.
 
-managed by template-core (tests/conftest.py is yours). Tests using these need this checkout's
-Postgres: mark them ``integration``. Each xdist worker gets its own database, created from
-``DATABASE_URL``'s server and migrated by Alembic (so every run also proves the migrations), and
-dropped afterwards; each test's writes are rolled back.
+managed by template-core (tests/conftest.py is yours). pytest loads this file before Logfire's
+pytest plugin starts and before any test, in each xdist worker too.
+{%- if 'db' in stacks %}
+
+The db stack's fixtures: a migrated database per test worker, rolled-back sessions per test. Tests
+using these need this checkout's Postgres: mark them ``integration``. Each xdist worker gets its own
+database, created from ``DATABASE_URL``'s server and migrated by Alembic (so every run also proves
+the migrations), and dropped afterwards; each test's writes are rolled back.
+{%- endif %}
 {%- if 'worker' in interfaces %}
 
 Background jobs never reach Postgres in tests: the worker's procrastinate app runs on an in-memory
@@ -12,11 +17,14 @@ connector in every test, and ``jobs`` is it (its ``jobs`` dict holds what was de
 """
 
 import os
+{%- if 'db' in stacks %}
 from collections.abc import AsyncGenerator, Iterator
 from contextlib import contextmanager
 from pathlib import Path
+{%- endif %}
 
 import pytest
+{%- if 'db' in stacks %}
 from alembic import command
 from alembic.config import Config
 {%- if 'worker' in interfaces %}
@@ -24,6 +32,23 @@ from procrastinate.testing import InMemoryConnector
 {%- endif %}
 from sqlalchemy import create_engine, make_url, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+{%- endif %}
+
+from {{ package_name }} import observability
+
+# Export off (docs/template/python.md), whatever the environment and the code say: in it, so that it
+# holds for libraries that export by themselves and for the processes a test starts. The app reads
+# its variable in any case, so each spelling is set.
+# ruff: ignore[banned-api] written for them, not read
+os.environ.update(
+    observability.LOCAL_ONLY
+    | {
+        name: "false"
+        for name in (*os.environ, observability.VARIABLE)
+        if name.upper() == observability.VARIABLE
+    }
+)
+{%- if 'db' in stacks %}
 
 from {{ package_name }}.migrations import reset as db_reset
 from {{ package_name }}.modules.common.adapters import db
@@ -37,6 +62,20 @@ from {{ package_name }}.worker import app as worker_app
 
 PYPROJECT = Path(__file__).parent / "pyproject.toml"
 __all__ = ["alembic_config", "db_reset", "scratch_database"]  # what the db tests import from here
+{%- endif %}
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_configure(config: pytest.Config) -> None:
+    """Turn off Logfire's own pytest plugin, as ``--no-logfire`` does: it would send the run."""
+    config.option.no_logfire = True
+
+
+def pytest_report_header(config: pytest.Config) -> list[str]:
+    """Say why ``--logfire`` does nothing."""
+    asked = config.getoption("--logfire", default=False)
+    return ["--logfire: off, tests never send telemetry (docs/template/python.md)"] if asked else []
+{%- if 'db' in stacks %}
 
 
 @contextmanager
@@ -127,4 +166,5 @@ def jobs() -> Iterator[InMemoryConnector]:
     connector = InMemoryConnector()
     with worker_app.replace_connector(connector):
         yield connector
+{%- endif %}
 {%- endif %}
