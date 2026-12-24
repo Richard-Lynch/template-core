@@ -54,6 +54,9 @@ def test_the_url_names_psycopg() -> None:
         "me%40corp%2C%23:12#p@[::1]:5432/d%40x",
         "u:p@localhost/d?host=/var/run/postgresql",
         "u:p@h/d?sslmode=require&connect_timeout=5&application_name=a@b&options=-csearch_path%3Dx",
+        "u:p@h?application_name=a@b",
+        "u:p@h/d@x",
+        "u,p:p@h/d",
         "u:p@h1,h2/d",
         "u:p@localhost/d?host=h1,h2&port=1,2",
         "u:p@localhost/d?host=h1:1&host=h2:2",
@@ -137,19 +140,6 @@ def test_an_unusable_database_url_is_named_and_not_shown(
         assert "DATABASE_URL" in started.stderr
         assert error in started.stderr
         assert PRIVATE not in started.stdout + started.stderr
-
-
-@required
-@pytest.mark.parametrize("start", ["/", "?", "#", ",", "1/", "1#@"])
-def test_a_password_read_as_another_field_is_refused(
-    monkeypatch: pytest.MonkeyPatch, start: str
-) -> None:
-    """Not percent-encoded, it would be a host, user or database name, which errors do show."""
-    monkeypatch.setenv("DATABASE_URL", f"postgresql://u:{start}{PRIVATE}@a/d")
-    with pytest.raises(ValueError, match=UNUSABLE) as refused:
-        _ = DatabaseSettings().sqlalchemy_url
-    assert PRIVATE not in str(refused.value)
-    assert refused.value.__context__ is None
 
 
 @pytest.mark.slow

@@ -21,9 +21,8 @@ The db stack runs Postgres 18 as the `db` service of this checkout's compose pro
   migrations stop when they start, with an error that names it, and connect to nothing. They also
   stop at an address that SQLAlchemy or libpq can't read (`postgres://`, which must be
   `postgresql://`, or `h1:1,h2:2`, which must be `?host=h1,h2&port=1,2`). These errors don't show
-  the address, since it holds the password. Percent-encode the password's special characters: part
-  of it could read as the user, host or database, which a failed connection's error does name. Most
-  such addresses are refused too. The
+  the address, since it holds the password. A mistyped address that both can read may still show
+  part of the password in a connection error, so percent-encode its special characters. The
   devcontainer, the tests, CI and `make smoke` get it from `compose.yaml`; a deployment sets its own.
   - The server's check is a line in your `main.py`. If you added this stack to an existing app, add
     `sessions().bind_engine()` (from `common/adapters/db.py`) as the first line of `lifespan`;

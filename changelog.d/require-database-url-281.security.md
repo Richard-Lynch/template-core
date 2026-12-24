@@ -3,14 +3,15 @@
 development database with its password, so a deployment that forgot the variable started normally
 and failed at its first request, or reached whatever answered at that name. Now the server, the
 worker and the migrations stop when they start, with an error that names the variable; `--help` and
-`version` still work without it. An address that SQLAlchemy or libpq can't read stops them too, as
-do most whose password has an unencoded character that changes how they read, and these errors don't
-show the address. **In an existing repo, change yours by hand:** `db.py` and `main.py` are yours,
-and the update changes nothing until you do. First check that every deployment sets `DATABASE_URL`,
-with `%`, `/` and `@` in the password written as `%25`, `%2F` and `%40`. Then, in
-`modules/common/adapters/db.py`, import `re`, `Field` from pydantic, `suppress` from contextlib and
-`conninfo_to_dict` from psycopg.conninfo, change these two lines of `DatabaseSettings`, and replace
-`database_url()` and `sessions()`:
+`version` still work without it. An address that SQLAlchemy or libpq can't read stops them too, and
+these errors don't show it. A mistyped address that both can read may still show part of the
+password in a connection error. **In an existing repo, change yours by hand:** `db.py` and `main.py`
+are yours, and the update changes nothing until you do. First check that every deployment sets
+`DATABASE_URL`, and that it has none of what is now refused: a bare `%` in the password (write
+`%25`), another driver (`postgresql+asyncpg://`), or a query option only psycopg knows
+(`?autocommit=true`). Then, in `modules/common/adapters/db.py`, import `Field` from pydantic,
+`suppress` from contextlib and `conninfo_to_dict` from psycopg.conninfo, change these two lines of
+`DatabaseSettings`, and replace `database_url()` and `sessions()`:
 
 ```python
     model_config = SettingsConfigDict(frozen=True, extra="ignore", hide_input_in_errors=True)
@@ -22,9 +23,7 @@ def database_url(libpq_url: str) -> str:
     with suppress(Exception):  # its text may hold the password
         make_engine(url)
         conninfo_to_dict(url.replace("+psycopg", "", 1))
-        # An unencoded password can read as the user, host or database.
-        if re.fullmatch(r"[^/]+//([^:/?#,@]*(:[^/@]*)?@)?[^/?@]*(/[^?@]*(\?.*)?|\?[^@]*)?", url):
-            return url
+        return url
     msg = "DATABASE_URL is not an address this app can use"
     raise ValueError(msg)
 
