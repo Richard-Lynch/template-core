@@ -103,9 +103,10 @@ NOREPLY = re.compile(
     r"(?:(?:\d+\+)?[a-z\d_-]+(?:\[bot\])?@users\.noreply\.|noreply@)github\.com",
     re.IGNORECASE | re.ASCII,  # ASCII: no look-alike letters
 )
-# `git -c` options that push over https with gh's login, as `gh repo create --push` does: for this
-# command, git asks gh and nothing else (the empty value drops the owner's helpers, which would also
-# be told to store gh's token). git runs the helper itself, so the token is never in our hands.
+# `git -c` options that push over https with gh's login, for the push right after `gh repo create`,
+# as its --push does. For this command git asks gh and nothing else (the empty value drops the
+# owner's helpers, which would also be told to store gh's token). git runs the helper itself, so the
+# token is never in our hands.
 # https://github.com/cli/cli/blob/v2.107.0/git/client.go#L136
 GH_LOGIN = (
     *("-c", "credential.https://github.com.helper="),
@@ -871,9 +872,9 @@ def bootstrap(args: list[str]) -> None:
     git init, `make up` (postCreate `make setup` installs the hooks and writes python/uv.lock), the
     first commit (the hooks run in the devcontainer), then unless --local: `gh repo create` (private
     unless --public), push, `make repo-apply`, and wait for every CI run on that commit. A step
-    already done is skipped, so after a failure `make bootstrap` again resumes. Before the first
-    commit of a --public one, and before any push to a public repo, it stops if that would publish
-    an email address that isn't a GitHub noreply one (--publish-email allows it).
+    already done is skipped, so after a failure `make bootstrap` again resumes. It stops before
+    it publishes an email address that isn't a GitHub noreply one, and with --public before the
+    first commit if the address is known by then (--publish-email allows it).
     """
     if unknown := set(args) - {"--local", "--public", "--publish-email"}:
         msg = f"unknown option(s) {sorted(unknown)}: --local (no GitHub), --public, --publish-email"
@@ -894,13 +895,15 @@ def bootstrap(args: list[str]) -> None:
     created = succeeds("git", "remote", "get-url", "origin")
     if created or "--public" in args:
         check_public_emails(args)  # again: setup and the hooks have run, and origin may be public
+    login: tuple[str, ...] = ()  # origin was there: the owner's own
     if not created:
+        login = GH_LOGIN
         visibility = "--public" if "--public" in args else "--private"
         create = ("gh", "repo", "create", answer("project_name"), visibility, "--source", ".")
         step(args, "create the GitHub repo", *create)
     # Not the owner's push.followTags: a tag carries its tagger's address, which nothing checked.
     push = ("push", "--quiet", "--no-follow-tags", "--set-upstream", "origin", "HEAD")
-    step(args, "push", "git", *GH_LOGIN, *push)
+    step(args, "push", "git", *login, *push)
     myself = str(Path(__file__).resolve())
     step(args, "apply the repo settings", sys.executable, myself, "dk", "repo", "apply")
     wait_for_ci(capture("git", "rev-parse", "HEAD"))

@@ -661,6 +661,8 @@ def test_bootstrap_skips_the_steps_already_done(
     host.calls.clear()
     assert dev.main(["bootstrap"]) == 0  # all done: push (a no-op), apply, CI
     assert not any(c[:3] == ["gh", "repo", "create"] for c in host.calls)
+    push = ["git", "push", "--quiet", "--no-follow-tags", "--set-upstream", "origin", "HEAD"]
+    assert [c for c in host.calls if "push" in c] == [push]  # with the owner's login, not gh's
     assert git(root, "log", "--oneline").count("\n") == 1
 
 
@@ -803,8 +805,9 @@ def test_a_bare_rerun_checks_what_it_pushes_to_a_public_repo(
 def test_bootstrap_pushes_with_ghs_login(
     dev: ModuleType, fresh_copy: tuple[Path, FakeHost], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An https remote needs no credential helper of the owner's, and one they have is neither asked
-    nor given gh's token. Real git, with the push's own options, and a stand-in for gh."""
+    """Pushing to the repo it just made needs no credential helper of the owner's over https, and
+    one they have is neither asked nor given gh's token. Real git, with the push's own options, and
+    a stand-in for gh."""
     root, host = fresh_copy
     assert dev.main(["bootstrap"]) == 0
     push = next(c for c in host.calls if "push" in c)
