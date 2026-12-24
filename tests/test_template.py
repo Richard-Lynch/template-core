@@ -5,10 +5,12 @@ one in `make test-full` and CI, only the one with everything on in `make test`. 
 all-but-one and all tiers also run the project's own `make lint` (pairwise rows skip it).
 """
 
+import itertools
 import json
 import os
 import re
 import shutil
+import subprocess
 import tempfile
 import textwrap
 import tomllib
@@ -688,6 +690,49 @@ def test_rendered_project_passes_its_own_lint(
     """
     assert_lint_clean(project.path)
     record_property(LINTED, True)
+
+
+# Alembic draws a revision id at random; typos reads one misspelling in each of these.
+UNLUCKY_REVISIONS = ("6dbe1969d9d8", "00db90d5f8ba", "00ded0b6996f")
+MIGRATION = '''"""{message}.
+
+Revision ID: {revision}
+Revises: {revises}
+"""
+
+revision: str = "{revision}"
+down_revision: str | None = "{revises}"
+'''
+
+
+def test_typos_skips_revision_ids_but_not_the_words_around_them(tmp_path: Path) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/234: a migration passes as generated,
+    whatever its id; a misspelled message is still caught in its text and in its file name."""
+
+    def typos(*options: str) -> str:
+        argv = ["typos", *options, "--format=brief", str(versions.relative_to(out))]
+        done = subprocess.run(argv, cwd=out, capture_output=True, text=True, check=False)
+        assert done.returncode in {0, 2}, done.stderr  # 2: misspellings found
+        return done.stdout + done.stderr
+
+    out = render(tmp_path / "demo-proj", stacks=["python", "db"])
+    versions = out / "python" / "src" / "demo_proj" / "migrations" / "versions"
+    with (out / "_typos.toml").open("a") as own:  # a project's own patterns add to the template's
+        own.write('\n[default]\nextend-ignore-re = ["anything"]\n')
+    for revision, revises in itertools.pairwise((*UNLUCKY_REVISIONS, UNLUCKY_REVISIONS[0])):
+        text = MIGRATION.format(message="add notes", revision=revision, revises=revises)
+        (versions / f"{revision}_add_notes.py").write_text(text)
+
+    bare = typos("--isolated")  # no config: the ids are ones typos rejects, in names and in text
+    assert bare.count("should be") == len(UNLUCKY_REVISIONS) * 5, bare
+    assert typos("--config=typos.base.toml") == ""
+
+    wrong = "receive".replace("ei", "ie")
+    revision = UNLUCKY_REVISIONS[0]
+    text = MIGRATION.format(message=f"{wrong} notes", revision=revision, revises=revision)
+    (versions / f"{revision}_{wrong}_notes.py").write_text(text)
+    found = typos("--config=typos.base.toml")
+    assert found.count("should be") == found.count(f"`{wrong}` should be") == 2, found
 
 
 GH_STUB = """#!/bin/sh
