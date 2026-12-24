@@ -64,6 +64,8 @@ def test_host_targets_run_on_the_host(host_checkout: Path) -> None:
         ("ARGS", "tests/test_bridge.py -n 0"),
         ("MAKEFLAGS", r" -- ARGS=tests/test_bridge.py\ -n\ 0"),
         ("GNUMAKEFLAGS", "--dry-run"),
+        ("PYTHON", "3.13"),
+        ("VERSION", "v0.0.0"),
     ],
 )
 def test_the_make_running_these_tests_is_not_seen(
@@ -73,6 +75,15 @@ def test_the_make_running_these_tests_is_not_seen(
     (https://github.com/Richard-Lynch/template-core/issues/296)."""
     monkeypatch.setenv(name, value)
     assert on_host(host_checkout, "module", "NAME=x") == ["run", "make", "module", "NAME=x"]
+
+
+def test_makefiles_the_caller_adds_are_not_read(
+    host_checkout: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    extra = tmp_path / "extra.mk"
+    extra.write_text("ARGS := extra\n")
+    monkeypatch.setenv("MAKEFILES", str(extra))
+    assert on_host(host_checkout, "test") == ["run", "make", "test"]
 
 
 PROJECT_MK = """\
