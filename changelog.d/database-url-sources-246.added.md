@@ -12,7 +12,7 @@ lines it gives for `DatabaseSettings` and keeps the rest. Then, in `modules/comm
 import `Path` from pathlib, `PydanticBaseSettingsSource` and `SecretsSettingsSource` from
 pydantic_settings, and `URL` and `make_url` from sqlalchemy. Put `SECRETS_DIR` above
 `DatabaseSettings`, replace the class's `model_config` and `database_url` with these and the method,
-and add the function at the end of the file:
+add the function at the end of the file, and let `make_engine` take one (`url: str | URL`):
 
 ```python
 SECRETS_DIR = Path("/run/secrets")
