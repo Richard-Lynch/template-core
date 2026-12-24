@@ -3,7 +3,9 @@
 The queue is in memory (python/conftest.py ``jobs``): a worker run here finishes what was deferred.
 """
 
+import asyncio
 import importlib.util
+import logging
 import pkgutil
 import subprocess
 import sys
@@ -131,6 +133,82 @@ async def test_the_queue_is_migrated_only_at_procrastinates_head(empty_database:
             assert not await queue_is_migrated()
             command.upgrade(empty_database, "heads")
             assert await queue_is_migrated()
+
+
+@pytest.mark.integration
+@pytest.mark.anyio
+async def test_no_log_line_has_a_jobs_arguments(
+    empty_database: Config, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Every record at every level, extra fields included: deferred, run, retried and stopped."""
+    command.upgrade(empty_database, "heads")
+    url = make_url(empty_database.attributes["url"]).set(drivername="postgresql")
+    conninfo = url.render_as_string(hide_password=False)
+    connector = procrastinate.PsycopgConnector(conninfo=conninfo, min_size=0, max_size=4)
+    probe = procrastinate.App(connector=connector)
+    hanging, ticked = asyncio.Event(), asyncio.Event()
+
+    @probe.task(name="succeeds")
+    async def succeeds(value: str) -> None:
+        assert value == "made-up-value"
+
+    @probe.task(name="fails", retry=1)
+    async def fails(value: str) -> None:
+        raise ValueError(len(value))
+
+    @probe.task(name="hangs", queue="hangs")
+    async def hangs(value: str) -> None:
+        hanging.set()
+        await asyncio.sleep(len(value) * 60)
+
+    with caplog.at_level(logging.DEBUG, logger="procrastinate"):
+        # pyrefly: ignore[bad-argument-type] procrastinate passes the timestamp by name
+        @probe.periodic(cron="* * * * * */1", task_kwargs={"value": "made-up-value"})
+        @probe.task(name="ticks", queue="hangs")
+        async def ticks(timestamp: int, value: str) -> None:
+            assert timestamp
+            assert value == "made-up-value"
+            ticked.set()
+
+        async with probe.open_async():
+            ids = {
+                task.name: await task.defer_async(value="made-up-value")
+                for task in (succeeds, fails, hangs)
+            }
+            await probe.run_worker_async(
+                queues=["default"], wait=False, install_signal_handlers=False
+            )
+            stopped = asyncio.create_task(
+                probe.run_worker_async(
+                    queues=["hangs"],
+                    concurrency=2,
+                    shutdown_graceful_timeout=0.1,
+                    install_signal_handlers=False,
+                )
+            )
+            async with asyncio.timeout(30):
+                await hanging.wait()
+                await ticked.wait()
+            stopped.cancel()
+            await asyncio.wait([stopped])
+
+    assert [r for r in caplog.records if "made-up-value" in f"{r.getMessage()} {vars(r)}"] == []
+    # What the lines are for is still there.
+    ended = {
+        (vars(r)["action"], vars(r)["job"]["task_name"], vars(r)["job"]["id"]): r
+        for r in caplog.records
+        if vars(r).get("action", "").startswith("job_")
+    }
+    for action, name in [
+        ("job_success", "succeeds"),
+        ("job_error_retry", "fails"),
+        ("job_error", "fails"),
+        ("job_aborted", "hangs"),
+    ]:
+        record = ended[action, name, ids[name]]
+        assert f"{name}[{ids[name]}]" in record.getMessage()
+        assert vars(record)["duration"] >= 0
+        assert bool(record.exc_info) == (action != "job_success")
 
 
 @pytest.mark.anyio
