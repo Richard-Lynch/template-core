@@ -40,22 +40,18 @@ SPELLINGS = dict.fromkeys(("true", "1", "yes", "y", "on", "t"), True) | dict.fro
 def may_export(*, in_code: bool = True) -> bool:
     """Whether telemetry may leave this machine; if not, turn off every way Logfire has to send it.
 
-    The variable wins over ``in_code``, and a test run over both: pytest sets ``PYTEST_VERSION``,
-    which the processes a test starts inherit. The switch is read when the process starts and
-    configures; changing it in a running process isn't supported.
+    The variable wins over ``in_code``. The switch is read when the process starts and configures;
+    changing it in a running process isn't supported.
 
     Raises:
         ValueError: the variable is neither true nor false. It doesn't show the value.
     """
     # ruff: ignore[banned-api] read here for the reason above; its name in any case, as in Settings
-    environment = {name.lower(): value for name, value in os.environ.items()}
-    value = environment.get(VARIABLE.lower())
+    value = {name.lower(): value for name, value in os.environ.items()}.get(VARIABLE.lower())
     export = in_code if value is None else SPELLINGS.get(value.lower())
     if export is None:
         msg = f"{VARIABLE} must be one of {', '.join(SPELLINGS)}, or unset"
         raise ValueError(msg)
-    if "pytest_version" in environment:
-        export = False
     if not export:
         os.environ.update(LOCAL_ONLY)  # ruff: ignore[banned-api] written for logfire, not read
     return export

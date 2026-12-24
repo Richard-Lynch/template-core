@@ -1,4 +1,4 @@
-"""What leaves the machine: nothing with export off or in a test run, by any way there is to send.
+"""What leaves the machine: nothing with export off, by any way Logfire has to send.
 
 managed by template-core. A server on this machine stands in for Logfire and an OTLP collector:
 no test here sends anywhere else, whatever the environment has.
@@ -18,7 +18,6 @@ from threading import enumerate as threads
 import logfire
 import pytest
 import structlog
-from logfire.testing import CaptureLogfire
 from opentelemetry._logs import get_logger
 from pydantic import TypeAdapter, ValidationError
 
@@ -142,6 +141,16 @@ def emit() -> None:
     assert logfire.force_flush()
 
 
+def test_a_test_run_never_sends(pytestconfig: pytest.Config) -> None:
+    """What python/conftest.py sets up. template-core's own tests prove it with a whole run."""
+    # What a library or a new process would read; these alone, since a failure prints them.
+    # ruff: ignore[banned-api] set for them, not read by the app
+    here = {name: os.environ.get(name) for name in observability.LOCAL_ONLY}
+    assert here == observability.LOCAL_ONLY
+    assert not observability.may_export()
+    assert pytestconfig.getoption("--no-logfire")
+
+
 @pytest.mark.parametrize("name", WAYS)
 def test_each_way_to_send_works(
     name: str, way: Callable[[str], set[str]], receiver: Receiver
@@ -256,60 +265,3 @@ def test_the_variable_holds_without_configure(
         # ruff: ignore[subprocess-without-shell-equals-true] this interpreter, on the script above
         subprocess.run(script, check=True, timeout=DEADLINE_S)
         assert bool(receiver.received) is sent
-
-
-# What a project may add: a test of its own, that also starts a process.
-NEW_TESTS = {
-    "only Logfire's pytest plugin": "def test_new(): pass",
-    "the app": """
-import pathlib, subprocess, sys, logfire
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
-from {{ package_name }} import observability
-
-def test_new():
-    observability.configure(service="test", export_telemetry=True)
-    with TestClient(FastAPI()), logfire.span("work"):
-        logfire.metric_counter("checks").add(1)
-    assert logfire.force_flush()
-    own_call = pathlib.Path(__file__).with_name("own_call.py")
-    subprocess.run([sys.executable, own_call], check=True)
-""",
-}
-
-
-@pytest.mark.parametrize("name", NEW_TESTS)
-def test_a_test_run_never_sends(
-    name: str,
-    way: Callable[[str], set[str]],
-    receiver: Receiver,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    pytestconfig: pytest.Config,
-) -> None:
-    """A run of this project's pytest, in CI, with a worker, and everything asking it to send."""
-    way("token")
-    way("exporter selection")
-    monkeypatch.setenv("LOGFIRE_SEND_TO_LOGFIRE", "true")
-    monkeypatch.setenv("FASTAPI_OTEL_AUTO_CONFIGURE", "true")  # FastAPI's own export
-    monkeypatch.setenv(VARIABLE, "true")
-    monkeypatch.setenv("CI", "true")
-    (tmp_path / "own_call.py").write_text(OWN_CALL)
-    new_test = tmp_path / "test_new.py"
-    new_test.write_text(NEW_TESTS[name])
-    pytest_run = [sys.executable, "-m", "pytest", "-c", str(pytestconfig.inipath), str(new_test)]
-    # ruff: ignore[subprocess-without-shell-equals-true] this interpreter, on the test above
-    run = subprocess.run(
-        [*pytest_run, "--no-cov", "-n", "1", "--logfire"],
-        capture_output=True,
-        text=True,
-        timeout=DEADLINE_S,
-        check=False,
-    )
-    assert "1 passed" in run.stdout, run.stdout + run.stderr
-    assert receiver.received == set()
-
-
-def test_logfires_test_helpers_still_work(capfire: CaptureLogfire) -> None:
-    logfire.info("checked")
-    assert [span["name"] for span in capfire.exporter.exported_spans_as_dict()] == ["checked"]

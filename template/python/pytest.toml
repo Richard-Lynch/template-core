@@ -22,11 +22,6 @@ addopts = [
   # Live tests call real services: never in the gate (`make test-live` runs them).
   "-m",
   "not live",
-{%- if kind == 'app' %}
-  # A test run never sends telemetry (docs/template/python.md). observability.py sees to the app; this
-  # turns off Logfire's pytest plugin, which sends a trace of the run. It wins over `--logfire`.
-  "--no-logfire",
-{%- endif %}
 ]
 filterwarnings = ["error"]
 # The standard markers (#23); add your own in tests/conftest.py. `make python-test

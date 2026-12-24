@@ -346,18 +346,20 @@ Only sending stops: the console and JSON logs, spans and error handling stay as 
 Commands and the worker send nothing unless your code calls `observability.configure()` in them:
 pass it `export_telemetry=False` there too.
 
-**A test run never sends**, live tests included, whatever the environment, the code or the variable
-says: `observability.py` keeps everything local in a process that pytest runs or that a test starts.
-`pytest --logfire` does nothing, because `pytest.toml` has `--no-logfire`, which wins: Logfire's
-pytest plugin would send a trace of the run. There is no switch to allow it. To check telemetry in a
-test, use an in-memory exporter or Logfire's `capfire` fixture; both work as before. What can still
-send from a test:
+**A test run never sends**, live tests included, whatever its environment has. `python/conftest.py`,
+which pytest loads before anything else of yours, turns export off for the run, its workers and the
+processes a test starts, and turns Logfire's pytest plugin off, so `pytest --logfire` does nothing.
+There is no switch to allow it. To check telemetry in a test, use an in-memory exporter or Logfire's
+`capfire` fixture. What still sends is what you tell to, in code or on the command line:
 
-- a `logfire.configure()` or an exporter that is told to in code (the last paragraph of this section);
-- telemetry set up before `observability.py` is imported, or without it, such as by running pytest
-  under `opentelemetry-instrument`;
-- a process a test starts with an environment that has a token or an endpoint but not pytest's
-  `PYTEST_VERSION`, and one in a container.
+- a `logfire.configure()` or an exporter of your own that says so (the last paragraph of this
+  section), or a test that sets the variables above again or starts a process without them;
+- pytest told to leave `python/conftest.py` out (`--noconftest`, `--confcutdir`), given tests outside
+  `python/`, or run under `opentelemetry-instrument`.
+
+One case isn't deliberate: pytest started in the repo's root without a path finds `python/conftest.py`
+only after Logfire's plugin has started, so with `--logfire`, or a `LOGFIRE_TOKEN` in CI, it sends a
+trace of the run. Use `make test`, or give it a path.
 
 The switch covers what is configured after it is read: the variable when `observability.py` is
 imported, which the server, `cli.py` and `worker.py` do before your modules, and

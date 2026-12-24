@@ -566,6 +566,13 @@
       "excludes": []
     },
     {
+      "path": "python/conftest.py",
+      "ownership": "owned",
+      "owner": "python.app",
+      "purpose": "no telemetry from a test run; the database fixtures",
+      "excludes": []
+    },
+    {
       "path": "python/contracts/openapi.json",
       "ownership": "owned",
       "owner": "python.cap.rest",

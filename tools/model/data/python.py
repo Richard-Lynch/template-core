@@ -124,6 +124,7 @@ PACKAGE_KINDS = (
             owned("python/tests/outbound.py"),
             owned("python/tests/test_outbound.py"),
             owned("python/tests/test_telemetry.py"),
+            owned("python/conftest.py", "no telemetry from a test run; the database fixtures"),
         ),
     ),
     PackageKind(
@@ -229,7 +230,6 @@ PROVIDERS = (
             owned(f"{PKG}/migrations/script.py.mako"),
             owned(f"{PKG}/migrations/versions/__init__.py"),
             owned("python/tests/test_migrations.py"),
-            owned("python/conftest.py", "the database fixtures"),
             seeded(f"{PKG}/modules/common/adapters/db.py", "the shared engine and session"),
             seeded("python/tests/modules/common/test_db.py"),
             owned("python/db.mk", "the binding's targets (v3)"),
