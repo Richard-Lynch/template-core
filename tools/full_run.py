@@ -8,7 +8,9 @@ the host, through make (it reads and starts runs with `gh`, as you):
   newer run that passed would not help.
 - `make release` first asks `require`: it refuses unless the newest full run on HEAD passed.
 
-CI's last job reads `latest` too, to say on every PR when the last full run on main failed.
+CI's last job reads `latest` too, to say on every PR when the last full run on main failed, and
+tools/nightly.py, to open an issue. GitHub itself refuses a `v*` tag on a commit without the
+`full run` status that ci.yml gives one here (D178).
 """
 
 import json
@@ -45,10 +47,10 @@ def gh(*args: str) -> str:
     return done.stdout
 
 
-def latest(query: str) -> Run | None:
+def latest(query: str, events: tuple[str, ...] = FULL_RUNS) -> Run | None:
     """The newest full run that matches ``query`` (GitHub's filters, `head_sha=` say)."""
     found: list[Run] = []
-    for event in FULL_RUNS:
+    for event in events:
         path = f"repos/{REPO}/actions/workflows/{WORKFLOW}/runs?per_page=1&event={event}&{query}"
         found += json.loads(gh("api", path))["workflow_runs"]
     return max(found, key=lambda run: str(run["created_at"]), default=None)

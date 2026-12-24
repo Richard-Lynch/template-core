@@ -110,7 +110,7 @@ exactly as you set it, also when it is empty, has several lines or is JSON; in t
 target needs it.
 
 ```make
-SECRET_EXAMPLE_API_KEY := op://Private/example/api-key
+SECRET_EXAMPLE_API_KEY := op://<vault>/<item>/<field>
 SECRETS_FOR_sync := EXAMPLE_API_KEY
 ```
 
