@@ -35,7 +35,10 @@ preview-features = ["audit-command"] # `make audit`: uv marks `uv audit` experim
 
 [tool.ruff]
 line-length = 100
-extend-exclude = ["template"] # Jinja sources; the fast tests lint every rendered combination
+extend-exclude = [
+  "docs/design/", # the archive, which the hooks and _typos.toml skip too (tests/test_repo.py)
+  "template",     # Jinja sources; the fast tests lint every rendered combination
+]
 
 [tool.ruff.lint]
 select = ["ALL"]
@@ -67,6 +70,7 @@ ban-relative-imports = "all"
 
 [tool.ruff.format]
 docstring-code-format = true
+exclude = ["*.md"] # `make fix` formats only what the hooks check
 
 [tool.pyrefly]
 search-path = ["."]

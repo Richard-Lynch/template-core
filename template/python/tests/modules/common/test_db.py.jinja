@@ -165,7 +165,7 @@ def test_a_missing_driver_is_not_a_bad_address() -> None:
 def test_no_spelling_of_the_variable_is_left(
     monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
 ) -> None:
-    monkeypatch.delenv("DATABASE_URL")
+    monkeypatch.delenv("DATABASE_URL", raising=False)
     monkeypatch.setenv("database_url", "postgresql://u:p@elsewhere/d")
     assert DatabaseSettings().sqlalchemy_url == "postgresql+psycopg://u:p@elsewhere/d"
     request.getfixturevalue("no_database_url")
