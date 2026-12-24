@@ -22,6 +22,9 @@ services:
       args:
         PYTHON_VERSION: "{{ (python_version if kind == 'app' else library_dev_python) if 'python' in stacks else '3.14' }}"
     command: ["sleep", "infinity"]
+    # Process 1 is Docker's init: it passes the stop signal on, so a stop takes no 10-second wait to
+    # be killed, and it reaps orphans (https://github.com/Richard-Lynch/template-core/issues/300).
+    init: true
 {%- if 'db' not in stacks and 'web' not in stacks %}
     # The only service, so no project network: Docker's default bridge. A network per checkout takes
     # one of the daemon's ~31 address pools, which parallel worktrees exhaust
@@ -87,6 +90,7 @@ services:
       - -c
       - until [ -f /opt/venv/.synced ]; do sleep 2; done;
         exec /opt/venv/bin/watchfiles --filter python /opt/venv/bin/{{ project_name }}-worker src
+    init: true # as dev's: it stops at once, also while it still waits
     working_dir: ${DEV_WORKSPACE:?run python3 tools/dev.py env}/python
     restart: unless-stopped
     environment:
