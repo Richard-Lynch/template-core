@@ -67,6 +67,8 @@ DEVKIT_CORE = "https://github.com/Richard-Lynch/devkit-core"
 DEVKIT_PIN = re.compile(
     r"^# +renovate: .*\bversion=(\S+)\nARG DEVKIT_CORE_REF=([0-9a-f]{40})$", re.MULTILINE
 )
+DEVKIT_INSTALL = "git+" + DEVKIT_CORE + "@${DEVKIT_CORE_REF}"
+DEVKIT_USES = 2  # of that variable's name, the pin and the install: another could change either
 # The pins proven so far, in the home directory: shared by every checkout and worktree, never part
 # of a repo's content, and not mounted in the devcontainer (the git dir is).
 DEVKIT_VERIFIED = Path(".cache", "template-core", "devkit-verified")
@@ -401,10 +403,14 @@ def devkit_ref() -> str:
     """
     text = (ROOT / ".devcontainer" / "Dockerfile").read_text()
     found = DEVKIT_PIN.search(text)
-    if found is None or text.count("DEVKIT_CORE_REF=") != 1:
+    code = re.sub(r"^\s*#.*", "", text, flags=re.MULTILINE)
+    # Counted in the letters alone, as Docker joins a name split by `\` or quotes.
+    uses = re.sub(r"\W", "", code).count("DEVKIT_CORE_REF")
+    if found is None or DEVKIT_INSTALL not in code or uses != DEVKIT_USES:
         msg = (
-            ".devcontainer/Dockerfile needs one `ARG DEVKIT_CORE_REF=<commit>`, right below its"
-            " renovate comment with `version=<tag>`: undo the change to it"
+            ".devcontainer/Dockerfile must have DEVKIT_CORE_REF in two places only:"
+            " `ARG DEVKIT_CORE_REF=<commit>`, right below its renovate comment with"
+            f" `version=<tag>`, and the install line's `{DEVKIT_INSTALL}`: undo the change to it"
         )
         raise DevError(msg)
     tag, sha = found.groups()
@@ -428,10 +434,11 @@ def devkit_ref() -> str:
 
 
 def devkit_cache() -> Path | None:
-    """Where proven pins are remembered; None when that would be in the checkout (or no home)."""
+    """Where proven pins are remembered; None if that, or the home, is in the checkout."""
     with contextlib.suppress(RuntimeError):
-        path = (Path.home() / DEVKIT_VERIFIED).resolve()
-        return None if path.is_relative_to(ROOT.resolve()) else path
+        path = Path.home().absolute() / DEVKIT_VERIFIED
+        inside = any(p.is_relative_to(ROOT.resolve()) for p in (path, path.resolve()))
+        return None if inside else path
     return None
 
 
@@ -443,6 +450,9 @@ def devkit_tag(tag: str) -> str | None:
     ref = f"refs/tags/{tag}"
     peeled = ref + "^{}"  # an annotated tag's commit; a lightweight tag is one itself
     print(f"dev.py: checking devkit-core {tag} at {DEVKIT_CORE} (once per pin)", file=sys.stderr)
+    env = {k: v for k, v in os.environ.items() if k not in GIT_ENV} | GIT_NO_PROMPT
+    if devkit_cache() is None:  # the home is the checkout's, and so is its .gitconfig
+        env["GIT_CONFIG_GLOBAL"] = os.devnull
     try:
         with subprocess.Popen(
             ["git", "-c", "credential.helper=", "ls-remote", DEVKIT_CORE, ref, peeled],
@@ -450,8 +460,9 @@ def devkit_tag(tag: str) -> str | None:
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
+            errors="replace",
             cwd=ROOT.anchor,
-            env={k: v for k, v in os.environ.items() if k not in GIT_ENV} | GIT_NO_PROMPT,
+            env=env,
             start_new_session=True,  # no terminal for ssh to ask on
         ) as process:
             try:
@@ -459,10 +470,13 @@ def devkit_tag(tag: str) -> str | None:
             except BaseException:  # a timeout or Ctrl-C: git's http helper would outlive git
                 os.killpg(process.pid, signal.SIGKILL)
                 raise
-        if process.returncode == 0:
-            commits = {name: sha for sha, name in map(str.split, stdout.splitlines())}
-            return commits.get(peeled) or commits.get(ref)
         why = f"git exited {process.returncode}: {' '.join(stderr.split())}"
+        if process.returncode == 0:
+            answer = [re.fullmatch(r"([0-9a-f]{40})\t(\S+)", s) for s in stdout.splitlines()]
+            commits = {found[2]: found[1] for found in answer if found}
+            if len(commits) == len(answer):  # every line is a ref, each named once
+                return commits.get(peeled) or commits.get(ref)
+            why = "its answer is not a list of refs"
     except subprocess.TimeoutExpired:
         why = f"no answer in {DEVKIT_TIMEOUT_S}s"
     except OSError as error:

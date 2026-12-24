@@ -445,6 +445,8 @@ PIN = f"""\
 FROM x
 # renovate: datasource=git-tags depName=Richard-Lynch/devkit-core packageName={DEVKIT_CORE} version=v0.6.0
 ARG DEVKIT_CORE_REF=74dc9694a51b64d63eed97496ed8e14ece7a4d12
+RUN uv tool install "git+{DEVKIT_CORE}@${{DEVKIT_CORE_REF}}" \\
+    && dk --version
 """  # ruff: ignore[line-too-long] Renovate's comment is one line
 COMMIT = "74dc9694a51b64d63eed97496ed8e14ece7a4d12"
 TAG_OBJECT = "098c5c5bdc4a51df313d17764e4a5b048cc714f3"
@@ -551,19 +553,33 @@ def test_a_bad_pin_can_still_be_cleaned_up(
     assert pinned.asked == []
 
 
-@pytest.mark.parametrize(
-    "dockerfile",
-    [
-        PIN.replace(" version=v0.6.0", ""),
-        PIN.replace(COMMIT, "v0.6.0"),  # a tag is not a pin
-        PIN.replace("ARG", "\nARG"),  # the comment belongs to something else
-        PIN + f"ARG DEVKIT_CORE_REF={FORK_COMMIT}\n",  # docker would use the last one
-        PIN + f"arg  DEVKIT_CORE_REF={FORK_COMMIT}\n",
-        "FROM x\n",
-    ],
-    ids=["no-version", "tag", "apart", "twice", "twice-lowercase", "none"],
-)
-def test_a_pin_without_its_release_tag_is_refused(
+def before_install(instruction: str) -> str:
+    """The pin, then ``instruction``, then the install."""
+    return PIN.replace("RUN uv", f"{instruction}\nRUN uv")
+
+
+# Dockerfiles in which the pinned commit is not (or can't be seen to be) the one installed.
+UNEXPECTED = {
+    "no-version": PIN.replace(" version=v0.6.0", ""),
+    "tag": PIN.replace(COMMIT, "v0.6.0"),  # a tag is not a pin
+    "apart": PIN.replace("ARG", "\nARG"),  # the comment belongs to something else
+    "none": "FROM x\n",
+    "twice": before_install(f"ARG DEVKIT_CORE_REF={FORK_COMMIT}"),  # docker uses the last one
+    "lowercase": before_install(f"arg  DEVKIT_CORE_REF={FORK_COMMIT}"),
+    "continued": before_install(f"ARG DEVKIT_CORE_REF\\\n={FORK_COMMIT}"),
+    "split-name": before_install(f"ARG DEVKIT_\\\n# why\nCORE_REF={FORK_COMMIT}"),
+    "env": PIN.replace("FROM x\n", f"FROM x\nENV DEVKIT_CORE_REF {FORK_COMMIT}\n"),
+    "env-quoted": before_install(f'ENV "DEVKIT_CORE"_REF={FORK_COMMIT}'),
+    "shell": PIN.replace("RUN uv", f"RUN DEVKIT_CORE_REF={FORK_COMMIT}; uv"),
+    "default": PIN.replace("{DEVKIT_CORE_REF}", f"{{DEVKIT_CORE_REF:+{FORK_COMMIT}}}"),
+    "other-repo": PIN.replace(f"git+{DEVKIT_CORE}", "git+https://github.com/someone/devkit-core"),
+    "right-in-a-comment": PIN.replace("{DEVKIT_CORE_REF}", f"{{DEVKIT_CORE_REF:+{FORK_COMMIT}}}")
+    + f"# git+{DEVKIT_CORE}@${{DEVKIT_CORE_REF}}\n",
+}
+
+
+@pytest.mark.parametrize("dockerfile", UNEXPECTED.values(), ids=UNEXPECTED)
+def test_a_pin_that_may_not_be_what_is_installed_is_refused(
     dev: ModuleType, pinned: Pinned, dockerfile: str
 ) -> None:
     pinned.dockerfile.write_text(dockerfile)
@@ -571,6 +587,49 @@ def test_a_pin_without_its_release_tag_is_refused(
         dev.devkit_ref()
     assert "\n" not in str(error.value)
     assert pinned.asked == []
+
+
+@pytest.mark.parametrize(
+    "dockerfile",
+    [
+        PIN,
+        (TEMPLATE / "template" / ".devcontainer" / "Dockerfile").read_text(),
+        PIN.replace(
+            "FROM x\n",
+            "# DEVKIT_CORE_REF is devkit-core's\nFROM x\nARG OTHER_REF=\\\n1\nENV DEVKIT_CORE=1\n",
+        )
+        + "# DEVKIT_CORE_REF=ours\nRUN dk help && echo \\\n  done\nUSER dev\n",
+    ],
+    ids=["first-shipped", "shipped-now", "a-projects-lines-around-it"],
+)
+def test_a_shipped_pin_is_accepted_whatever_is_around_it(
+    dev: ModuleType, pinned: Pinned, dockerfile: str
+) -> None:
+    pinned.dockerfile.write_text(dockerfile)
+    tag, sha = dev.DEVKIT_PIN.search(dockerfile).groups()
+    pinned.stdout = f"{sha}\trefs/tags/{tag}\n"
+    assert dev.devkit_ref() == sha
+
+
+@pytest.mark.parametrize(
+    "stdout",
+    [
+        f"\n{ANNOTATED}",
+        f"{COMMIT}\trefs/tags/v0.6.0\textra\n",
+        f"{COMMIT} refs/tags/v0.6.0\n",
+        f"{COMMIT[:12]}\trefs/tags/v0.6.0\n",
+        f"{FORK_COMMIT}\trefs/tags/v0.6.0\n{LIGHTWEIGHT}",
+        "<html>sign in to this network</html>\n",
+    ],
+    ids=["blank-line", "extra-field", "no-tab", "short", "twice", "a-web-page"],
+)
+def test_an_answer_that_is_not_a_list_of_refs_is_refused(
+    dev: ModuleType, pinned: Pinned, stdout: str
+) -> None:
+    pinned.stdout = stdout
+    with pytest.raises(dev.DevError, match=r"cannot verify .* not a list of refs") as error:
+        dev.devkit_ref()
+    assert "\n" not in str(error.value)
 
 
 def test_a_tag_devkit_core_does_not_have_is_refused(dev: ModuleType, pinned: Pinned) -> None:
@@ -656,11 +715,14 @@ def test_a_proven_pin_is_remembered_for_every_checkout_but_only_exactly(
         dev.devkit_ref()
 
 
-@pytest.mark.parametrize("home", [".", "home"])
+@pytest.mark.parametrize("home", [".", "home", "link"])
 def test_a_checkout_cannot_bring_its_own_proof(
     dev: ModuleType, pinned: Pinned, monkeypatch: pytest.MonkeyPatch, home: str
 ) -> None:
-    """A file from the repo is never read as proof, not even with the home directory in it."""
+    """A file from the repo is never read as proof, not even with the home directory in it, or
+    with that a link to somewhere else."""
+    (dev.ROOT.parent / "elsewhere").mkdir()
+    (dev.ROOT / "link").symlink_to(dev.ROOT.parent / "elsewhere")
     monkeypatch.setenv("HOME", str(dev.ROOT / home))
     planted = dev.ROOT / home / dev.DEVKIT_VERIFIED
     planted.parent.mkdir(parents=True)
@@ -705,6 +767,14 @@ def test_real_git_reads_the_tag_from_devkit_core_and_not_the_checkouts_config(
     for tag in ("light", "annotated"):
         assert dev.devkit_tag(tag) == shas[upstream], tag
     assert dev.devkit_tag("v9.9.9") is None
+
+    # With the home in the checkout, the global config is the repo's own content too: not read.
+    (root / ".gitconfig").write_text(f'[url "{fork.as_uri()}"]\n\tinsteadOf = {DEVKIT_CORE}\n')
+    monkeypatch.delenv("GIT_CONFIG_GLOBAL")
+    monkeypatch.setenv("HOME", str(root))
+    monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file")  # unredirected, git stops before the network
+    with pytest.raises(dev.DevError, match="'https' not allowed"):
+        dev.devkit_tag("light")
 
 
 # --- dev.py bootstrap (L1) ------------------------------------------------------------------------
