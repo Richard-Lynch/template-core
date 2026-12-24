@@ -23,7 +23,7 @@ down: ## host: stop this checkout's containers (volumes are kept)
 	@python3 tools/dev.py down
 clean: ## host: remove all this checkout made in Docker (containers, volumes, images)
 	@python3 tools/dev.py clean
-urls: ## host: where the dev servers' Docker-assigned ports are
+urls: ## host: where the dev servers' Docker-assigned ports are (starts nothing: `make up` first)
 	@python3 tools/dev.py urls
 repo-check: ## host: compare GitHub settings with .github/ (needs admin gh)
 	@python3 tools/dev.py dk repo check

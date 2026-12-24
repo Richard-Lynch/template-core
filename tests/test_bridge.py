@@ -4,13 +4,16 @@ Friction #17's regression test: quoted ARGS (and any variable) reach the devcont
 """
 
 import json
+import os
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from tests.kit.docker import host_env
-from tests.kit.host import Host
+from tests.kit.gate import make
+from tests.kit.host import RUNNING_CLI, Host
 from tests.kit.render import commit, git, render
 
 STUB = """import json, sys
@@ -118,6 +121,93 @@ def test_project_mk_on_the_host_is_warning_free(tmp_path: Path) -> None:
         ["make", "seed"], cwd=out, env=host_env(), capture_output=True, text=True, check=True
     )
     assert "warning" not in result.stderr.lower(), result.stderr
+
+
+# --- make run (https://github.com/Richard-Lynch/template-core/issues/289) -------------------------
+
+SHOW = "python3 -c 'import sys; print(*sys.argv[1:], sep=\"|\")' "
+TYPED = {  # what is in ARGS: what the command prints
+    "python3 -c 'print(1)'": "1",
+    SHOW + "'a  b' \"it's\" '\"c\"' d\\ e": 'a  b|it\'s|"c"|d e',
+    SHOW + "'$HOME $1 $$' '$(' '`id`' 'a\\b' '#'": "$HOME $1 $$|$(|`id`|a\\b|#",
+    SHOW + "'$(error make read this)'": "$(error make read this)",
+    'x=two; echo "$x $(echo three)"': "two three",
+    "printf 'b\\na\\n' | sort | tr '\\n' ' '": "a b ",
+    'basename "$PWD"': "demo-proj",
+    # A make that the command starts gets nothing of this one's.
+    "env | grep -cE '^(ARGS|MAKEFLAGS|MFLAGS)=' || true": "0",
+}
+
+
+@pytest.fixture(scope="module")
+def running_host(tmp_path_factory: pytest.TempPathFactory) -> Host:
+    """A host whose bridged commands really run."""
+    made = Host(tmp_path_factory.mktemp("running"))
+    (made.bin / "devcontainer").write_text(RUNNING_CLI)
+    return made
+
+
+@pytest.fixture(params=["on the host", "in the devcontainer"])
+def anywhere(request: pytest.FixtureRequest, running_host: Host) -> dict[str, Any]:
+    """Where `make run` is typed: subprocess's options."""
+    inside = {"IN_DEVCONTAINER": "1"} if request.param == "in the devcontainer" else {}
+    return {"cwd": running_host.out, "env": running_host.env | inside, "timeout": 60}
+
+
+@pytest.mark.parametrize("args", TYPED)
+def test_make_run_hands_the_shell_what_was_typed(anywhere: dict[str, Any], args: str) -> None:
+    done = subprocess.run(
+        ["make", "run", f"ARGS={args}"], capture_output=True, text=True, check=False, **anywhere
+    )
+    assert (done.returncode, done.stdout.removesuffix("\n")) == (0, TYPED[args]), done.stderr
+
+
+def test_make_run_passes_on_the_streams_and_the_failure(anywhere: dict[str, Any]) -> None:
+    argv = ["make", "run", "ARGS=cat; echo no >&2; exit 3"]
+    done = subprocess.run(
+        argv, input="in\n", capture_output=True, text=True, check=False, **anywhere
+    )
+    assert done.stdout == "in\n"
+    assert done.stderr.startswith("no\n")
+    assert done.returncode == 2  # make's own, for any failure
+    assert "Error 3" in done.stderr
+
+
+def test_make_run_passes_on_the_terminal(anywhere: dict[str, Any]) -> None:
+    ours, theirs = os.openpty()
+    try:
+        argv = ["make", "run", "ARGS=[ -t 0 ] && [ -t 1 ] && [ -t 2 ] && echo a terminal"]
+        streams = {"stdin": theirs, "stdout": theirs, "stderr": theirs}
+        done = subprocess.run(argv, check=False, **streams, **anywhere)
+        assert (done.returncode, os.read(ours, 1000)) == (0, b"a terminal\r\n")
+    finally:
+        os.close(ours)
+        os.close(theirs)
+
+
+def test_make_run_without_a_command_says_so(anywhere: dict[str, Any]) -> None:
+    done = subprocess.run(["make", "run"], capture_output=True, text=True, check=False, **anywhere)
+    assert done.returncode == 2
+    assert "ARGS is required" in done.stderr
+
+
+def test_a_projects_own_run_wins(tmp_path: Path) -> None:
+    out = render(tmp_path / "demo-proj")
+    (out / "project.mk").write_text(".PHONY: run\nrun: ## play\n\t@echo playing\n")
+    assert "playing" in make(out, "run")
+
+
+# --- make urls (https://github.com/Richard-Lynch/template-core/issues/276) ------------------------
+
+
+def test_urls_starts_nothing_and_both_it_and_help_name_make_up(fake_host: Host) -> None:
+    fake_host.container("absent")
+    code, stderr, asked = fake_host.run("make", "urls", headless=False)
+    assert code != 0
+    assert "`make up`" in stderr
+    assert [a for a in asked if not a.startswith("docker ps ")] == []
+    (line,) = (ln for ln in make(fake_host.out, "help").splitlines() if ln.split()[:1] == ["urls"])
+    assert "`make up` first" in line
 
 
 # --- IS_HEADLESS_HOOK (https://github.com/Richard-Lynch/template-core/issues/206) -----------------

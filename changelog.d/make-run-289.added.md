@@ -1,0 +1,1 @@
+`make run ARGS="python logs/x.py"` runs a one-off command or script in the devcontainer, from the repo's root, with the stack's own environment. A `run` target of your own in `project.mk` still wins. `docs/template/core.md` covers quoting and where scratch scripts go.
