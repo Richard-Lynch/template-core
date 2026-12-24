@@ -279,9 +279,13 @@ KIND=integration NAME=weather`): the port to one other system, and no interface 
   kind of failure (not found, unavailable, rejected) over the template's taxonomy in
   `src/<package>/outbound/errors.py`. Features import only this, so `depends_on` lists it.
 - `adapters/http.py`: the port over httpx2, through the template's `outbound/http.py`
-  (`make_client`: a timeout on every client; `translate`: httpx2's failures and unreadable
-  answers as the port's errors). `settings.py` reads its base URL and credential from
+  (`make_client`: a timeout on every client; `path_segment`: an id as one segment of a path, or the
+  port's not-found error for an empty id, `.` and `..`; `translate`: httpx2's failures and
+  unreadable answers as the port's errors). `settings.py` reads its base URL and credential from
   `<PACKAGE>_<NAME>_*`.
+- `translate`'s messages have the method, the host, the status or kind of failure and the invalid
+  fields, never the rest of the URL or a value of the answer. httpx2's or pydantic's own error,
+  which can quote both, is in the error's `__context__`; tracebacks, logs and traces leave it out.
 - `registry.py` builds the adapter at startup and passes it to the features that use it: a missing
   credential fails startup. There is no fallback to a fake, in any environment.
 - Tests: `fakes.py` (tests only), `contract.py` (what every implementation must do, a subclass of
