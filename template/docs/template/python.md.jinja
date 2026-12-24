@@ -30,6 +30,15 @@ make python-docs  # docs with live reload; `make urls` prints the address
 **MCP.** Claude Code picks up this checkout's MCP server from `.mcp.json`: a stdio bridge that
 starts the devcontainer and dev server if needed. No URL or port to configure, in any worktree. The
 endpoint has no authentication: do not expose it beyond development.
+
+**MCP errors.** A client sees only that a tool, resource or prompt failed: the error's text is in
+the server's log. To tell the client something, raise `ToolError`, `ResourceError` or `PromptError`
+(`fastmcp.exceptions`) with a message written for it; it also gets what is wrong with a call's
+arguments, your validators' messages included. `FastMCP(..., mask_error_details=False)` shows one
+server's errors. Two limits are FastMCP's. A protocol error (`McpError`) you raise yourself can reach
+the client with its text, and so can an error in a tool's return type's own serializer. And a raw
+`httpx2.HTTPStatusError` from a tool is logged without its text: turn it into an error of your own
+first, as `outbound.http`'s `translate` does.
 {%- endif %}
 {%- if kind == 'library' %}
 

@@ -3,9 +3,13 @@
 Seeded by template-core: yours.
 """
 
-import json
+{% if 'mcp' in interfaces %}import dataclasses
+{% endif %}import json
 import subprocess
 import sys
+{%- if 'mcp' in interfaces %}
+from collections.abc import Awaitable
+{%- endif %}
 
 import pytest
 import structlog
@@ -23,11 +27,22 @@ from fastapi import FastAPI
 {%- endif %}
 from fastapi.testclient import TestClient
 {%- if 'mcp' in interfaces %}
-from fastmcp import FastMCP
+from fastmcp import Client, FastMCP
+from fastmcp.exceptions import McpError, ToolError
 {%- endif %}
 
 from {{ package_name }} import __version__, observability
-from {{ package_name }}.main import {% if 'rest' in interfaces %}API_PREFIX, {% endif %}SERVICE, app, create_app
+from {{ package_name }}.main import (
+{%- if 'rest' in interfaces %}
+    API_PREFIX,
+{%- endif %}
+    SERVICE,
+    app,
+{%- if 'mcp' in interfaces %}
+    build_mcp_server,
+{%- endif %}
+    create_app,
+)
 from {{ package_name }}.module import Module
 from {{ package_name }}.registry import build_modules
 from {{ package_name }}.settings import Settings
@@ -215,6 +230,62 @@ def test_mcp_endpoint_answers_initialize(client: TestClient) -> None:
 
 def test_mcp_endpoint_does_not_shadow_other_routes(client: TestClient) -> None:
     assert client.get("/mcp/nope").json() == {"detail": "Not Found"}
+
+
+def fails() -> str:
+    raise RuntimeError("made-up-value".upper())  # upper: a traceback quotes this line
+
+
+def refuses() -> str:
+    msg = "ask for less"
+    raise ToolError(msg)
+
+
+async def error_of(call: Awaitable[object]) -> str:
+    """The text a client gets from a call that fails."""
+    with pytest.raises((ToolError, McpError)) as error:
+        await call
+    return str(error.value)
+
+
+@pytest.mark.anyio
+async def test_only_the_log_has_an_unexpected_errors_text(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """From the root's server and every module's; a message raised for the client arrives."""
+    for module in (a_module("checks"), *build_modules()):
+{%- if 'cli' in interfaces %}
+        if module.mcp is None:  # a command-only module
+            continue
+{%- endif %}
+        root = build_mcp_server([module])
+        root.tool(fails)
+        module.mcp.tool(fails)
+        module.mcp.tool(refuses)
+        module.mcp.resource("data://fails")(fails)
+        module.mcp.prompt(fails)
+        async with Client(root) as client:
+            seen = [
+                await error_of(client.call_tool("fails")),
+                await error_of(client.call_tool(f"{module.name}_fails")),
+                await error_of(client.read_resource(f"data://{module.name}/fails")),
+                await error_of(client.get_prompt(f"{module.name}_fails")),
+            ]
+            refused = await error_of(client.call_tool(f"{module.name}_refuses"))
+        assert not [text for text in seen if "MADE-UP-VALUE" in text]
+        assert refused == "ask for less"
+        log = capsys.readouterr().err
+        assert log.count("RuntimeError: MADE-UP-VALUE") >= len(seen)
+        assert "mask_error_details" not in log  # FastMCP's warning about a server that shows them
+
+
+@pytest.mark.anyio
+async def test_a_module_can_choose_to_show_its_errors() -> None:
+    server = FastMCP(name="open", mask_error_details=False)
+    server.tool(fails)
+    root = build_mcp_server([dataclasses.replace(a_module("open"), mcp=server)])
+    async with Client(root) as client:
+        assert "MADE-UP-VALUE" in await error_of(client.call_tool("open_fails"))
 {%- endif %}
 {%- if 'rest' in interfaces and 'mcp' in interfaces %}
 
