@@ -22,8 +22,9 @@ Rules for any agent working in template-core. Read [README.md](README.md) and
     own) or an unknown file runs everything.
     A merge to main runs nothing again when its PR's run tested the very same content (D158).
   - **Every night and before a release:** a full run, with everything. `make release` refuses a
-    commit without one that passed; `make full-run` starts it. When the nightly run is red, every
-    PR's checks and `make fleet-status` say so: fix it before anything else.
+    commit without one that passed; `make full-run` starts it, and GitHub refuses a `v*` tag there
+    too (D178). When the nightly run is red, an issue, every PR's checks and `make fleet-status`
+    say so: fix it before anything else.
   - **By hand, before you push:** `make test-full ARGS=tests/test_update.py` when you change
     `copier.yml`, a `copier.*.yml`, what is seeded or owned, `make update`, `add-stack`,
     `remove-stack` or `example-off`. `make test-full ARGS="-k <combination>"` for a combination your

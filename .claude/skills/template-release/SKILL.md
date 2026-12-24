@@ -23,7 +23,7 @@ pre-approved: the user approves each run.
 3. `make full-run`: every combination and every end-to-end test on main's newest commit (D156). Wait
    for it to pass. If the nightly run already passed on that commit, it says so and starts nothing.
    It also runs every failed run on that commit again: `dk release tag` wants them all green, an
-   older nightly run too.
+   older nightly run and the nightly report too.
 4. `make release VERSION=vX.Y.Z ARGS=--dry-run` on that main: it refuses unless it is on `main`,
    the tree is clean and up to date with origin, that commit's full run and every other CI run on
    it passed, VERSION is
