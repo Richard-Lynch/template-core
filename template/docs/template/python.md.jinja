@@ -280,9 +280,10 @@ KIND=integration NAME=weather`): the port to one other system, and no interface 
   `src/<package>/outbound/errors.py`. Features import only this, so `depends_on` lists it.
 - `adapters/http.py`: the port over httpx2, through the template's `outbound/http.py`
   (`make_client`: a timeout on every client; `path_segment`: an id as one segment of a path, or the
-  port's not-found error for an empty id, `.` and `..`; `translate`: httpx2's failures and
-  unreadable answers as the port's errors). `settings.py` reads its base URL and credential from
-  `<PACKAGE>_<NAME>_*`.
+  port's not-found error for one that can't be, such as an empty id or `..`; `translate`: httpx2's
+  failures and unreadable answers as the port's errors, also from a task group inside it).
+  `settings.py` reads its base URL and credential from `<PACKAGE>_<NAME>_*`; a base URL that can't
+  be used stops the app with an error that names the field, not the value (`BaseUrl`).
 - `translate`'s messages have the method, the host, the status or kind of failure and the invalid
   fields, never the rest of the URL or a value of the answer. httpx2's or pydantic's own error,
   which can quote both, is in the error's `__context__`; tracebacks, logs and traces leave it out.
@@ -374,6 +375,10 @@ supported: restart it.
 A `logfire.configure()` of your own, after that, obeys the switch too. What you pass to it wins,
 though: `send_to_logfire=True` sends to Logfire, and an exporter you add sends where it says. Logfire's
 managed variables, if you use them, are still fetched with the API key.
+
+Two things that you can turn on record the URL of every request to another system, so also a token
+or personal data in it: standard logging at `INFO` (`httpx2` logs it whole, with a password), and
+`logfire.instrument_httpx()` (without the user name and password, but with the path and query).
 
 ## Background jobs (the `worker` interface)
 
