@@ -1,0 +1,212 @@
+"""Whether a CI run did what tools/select_tests.py chose for it, judged from outside the container.
+
+Everything CI tests runs in the devcontainer, through one shared action. A version of that action
+that ran nothing would leave every job green. So what runs in the container leaves a record in its
+job's log, one line of JSON after RECORD, and the last job of ci.yml, which uses no container, reads
+those logs and compares (D156). It fails when a part that was chosen left no record.
+
+    python3 -m tools.ci_ran done <target> <start>   at the end of `make check` and `make audit`:
+                                                    a record in CI; elsewhere the time it took
+    python3 -m tools.ci_ran verify                  ci.yml's last job
+
+pytest's own record is written by tests/kit/combinations.py. Standard library only, and `gh`.
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+
+from tests.kit.github_job import in_github_job
+from tools import full_run
+from tools.full_run import GhError, gh
+from tools.select_tests import ALWAYS, E2E, PR_SET, ROOT, Plan, ci_plan
+
+RECORD = "template-core ran: "
+FOUND = re.compile(re.escape(RECORD) + r"(\{.*\})\s*$", re.MULTILINE)
+COMBOS_FILE = ROOT / "tests" / "kit" / "combos.json"
+LOCAL_TARGET = 120  # seconds, `make check` on a person's machine (D152)
+PR_TARGET = 300  # seconds, a PR's whole run (D152)
+NIGHTLY = timedelta(days=2)  # one night may be missed or late
+TRIES, WAIT = 8, 8  # a finished job's log can take a moment to appear
+
+type Json = dict[str, object]
+
+
+def commit() -> str:
+    argv = ["git", "rev-parse", "HEAD"]
+    return subprocess.run(argv, cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
+
+
+def record(**ran: object) -> str:
+    """The line that says what ran on this commit."""
+    return RECORD + json.dumps({"commit": commit(), **ran})
+
+
+def records(log: str) -> list[Json]:
+    return [json.loads(line) for line in FOUND.findall(log)]
+
+
+def names(ran: list[Json], key: str) -> set[str]:
+    """Everything the records list under ``key``."""
+    found: set[str] = set()
+    for one in ran:
+        value = one.get(key, [])
+        found |= set(value) if isinstance(value, list) else {str(value)}
+    return found
+
+
+def combinations(*, everything: bool) -> tuple[set[str], set[str]]:
+    """The ids of the combinations to run, and of those to lint in full."""
+    rows = json.loads(COMBOS_FILE.read_text())
+    chosen = [row for row in rows if everything or "pr" in row["tiers"]]
+    return {row["id"] for row in chosen}, {
+        row["id"] for row in chosen if set(row["tiers"]) - {"pairwise"}
+    }
+
+
+def missing(plan: Plan, ran: list[Json]) -> list[str]:
+    """What the plan chose that no record shows."""
+    chosen, linted = combinations(everything=plan.everything)
+    modules = {
+        f"tests/{path.name}"
+        for path in (ROOT / "tests").glob("test_*.py")
+        if f"tests/{path.name}" != E2E
+    }
+    wanted = {
+        "finished": {"make check", "make audit"},
+        "combinations": chosen,
+        "linted": linted,
+        "modules": modules,
+        "tests": {*plan.e2e, *ALWAYS},
+    }
+    found = [
+        f"{kind}: {name}"
+        for kind, want in wanted.items()
+        for name in sorted(want - names(ran, kind))
+    ]
+    if len(chosen) < len(PR_SET):
+        found.append(f"tests/kit/combos.json has {len(chosen)} of the PR set's {len(PR_SET)}")
+    return found
+
+
+def not_chosen(plan: Plan, ran: list[Json]) -> list[str]:
+    """What ran though the plan left it out: no fault, but it costs time."""
+    chosen, _ = combinations(everything=plan.everything)
+    e2e = {test for test in names(ran, "tests") if test.startswith(E2E)}
+    return sorted((names(ran, "combinations") - chosen) | (e2e - {*plan.e2e}))
+
+
+def jobs(repo: str, run: str) -> list[Json]:
+    """The run's jobs, those of earlier attempts too: a re-run repeats only what failed."""
+    path = f"repos/{repo}/actions/runs/{run}/jobs?filter=all&per_page=100"
+    pages = json.loads(gh("api", "--paginate", "--slurp", path))
+    return [job for page in pages for job in page["jobs"]]
+
+
+def collect(repo: str, run: str, head: str) -> list[Json]:
+    """The records of the run's green jobs, for this commit."""
+    ran: list[Json] = []
+    for job in jobs(repo, run):
+        if job["conclusion"] != "success":
+            continue
+        try:
+            log = gh("api", f"repos/{repo}/actions/jobs/{job['id']}/logs")
+        except GhError as error:
+            print(f"no log of {job['name']} yet: {error}")
+            continue
+        ran += [one for one in records(log) if one["commit"] == head]
+    return ran
+
+
+def warn(title: str, text: str) -> None:
+    """An annotation on the run: seen on the PR's checks, and nothing fails."""
+    print(f"::warning title={title}::{text}")
+
+
+def slow(repo: str, run: str) -> None:
+    """Say how long the run took, and flag it over the target."""
+    started = json.loads(gh("api", f"repos/{repo}/actions/runs/{run}"))["run_started_at"]
+    took = (datetime.now(UTC) - datetime.fromisoformat(started)).total_seconds()
+    print(f"this run has taken {took:.0f}s; the target for a PR is {PR_TARGET}s")
+    if took > PR_TARGET:
+        warn("Slow CI", f"This run took {took:.0f}s; the target is {PR_TARGET}s (D152).")
+
+
+def nightly() -> None:
+    """Flag a full run on main that failed, or that stopped happening."""
+    run = full_run.latest("branch=main&status=completed")
+    if run is None:
+        warn("No nightly run", "No full run has finished on main yet (D156).")
+        return
+    age = datetime.now(UTC) - datetime.fromisoformat(str(run["created_at"]))
+    print(f"the last full run on main: {run['conclusion']}, {run['html_url']}")
+    if run["conclusion"] != "success":
+        warn("The nightly run is red", f"{run['conclusion']} on main: {run['html_url']}")
+    elif age > NIGHTLY:
+        warn("No nightly run", f"The last full run on main is {age.days} days old (D156).")
+
+
+def tell(*about: Callable[[], None]) -> None:
+    """Advice only: if GitHub doesn't answer, say so and go on."""
+    for one in about:
+        try:
+            one()
+        except GhError as error:
+            print(f"not checked: {error}")
+
+
+def verify() -> int:
+    """Compare what ran with what was chosen; 1 if something chosen did not run."""
+    repo, run = os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_RUN_ID"]
+    plan, head = ci_plan(), commit()
+    print(plan.text())
+    ran: list[Json] = []
+    lost = ["nothing was read"]
+    for left in reversed(range(TRIES)):
+        ran = collect(repo, run, head)
+        lost = missing(plan, ran)
+        if not lost or not left:
+            break
+        time.sleep(WAIT)
+    if extra := not_chosen(plan, ran):
+        warn("More ran than was chosen", ", ".join(extra))
+    if os.environ.get("GITHUB_EVENT_NAME") in {"pull_request", "push"}:
+        tell(lambda: slow(repo, run), nightly)
+    if lost:
+        print(
+            "::error title=Not everything chosen ran::A green job left no record of it; see below"
+        )
+        print("Chosen, but no job's log shows it ran:")
+        print("\n".join(f"- {one}" for one in lost))
+        return 1
+    count = len(names(ran, "combinations"))
+    print(f"ran what was chosen: {count} combinations and {len(names(ran, 'tests'))} tests")
+    return 0
+
+
+def done(target: str, start: str) -> None:
+    """A make target finished: every part of it passed, or make would have stopped before."""
+    if in_github_job():
+        print(record(finished=f"make {target}"))
+        return
+    took = int(time.time()) - int(start)
+    print(f"make {target} took {took}s")
+    if target == "check" and took > LOCAL_TARGET:
+        print(f"NOTE: over the {LOCAL_TARGET}s target (D152); a busy machine is one cause")
+
+
+def main(argv: list[str]) -> int:
+    if argv == ["verify"]:
+        return verify()
+    _, target, start = argv
+    done(target, start)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

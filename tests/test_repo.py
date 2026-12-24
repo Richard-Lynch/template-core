@@ -23,7 +23,7 @@ from tools.dogfood import (
     render_scaffold,
     web_hello_sources,
 )
-from tools.select_tests import e2e_stacks
+from tools.select_tests import ALWAYS, FULL_RUNS, e2e_stacks
 
 E2E_CHECK = "make e2e (devcontainer)"  # the required check
 
@@ -52,13 +52,14 @@ def test_image_tool_pins_match_the_lock() -> None:
 
 
 def test_makefile_has_the_targets_ci_runs() -> None:
-    """The reusable workflow's default jobs (`make check`, `make audit`) and `make e2e` exist."""
+    """What the reusable workflow's jobs run (the gate, of either size, and audit), `make e2e`."""
     targets = set(re.findall(r"^([\w-]+):", (TEMPLATE / "Makefile").read_text(), re.MULTILINE))
-    assert {"check", "audit", "e2e"} <= targets
+    assert {"check", "check-full", "audit", "e2e"} <= targets
 
 
 type Job = dict[str, Any]
 CI_CONTRACT = re.compile(r"^@pytest\.mark\.ci_contract\n(?:@.*\n)*def (test_\w+)\(", re.MULTILINE)
+SOME_CHOSEN = "steps.choose.outputs.tests != 'none'"
 RESULT = re.compile(r"\$\{\{ needs\.([\w-]+)\.result \}\}")
 
 
@@ -103,13 +104,19 @@ def assert_e2e_tests_run_once(jobs: dict[str, Job]) -> None:
         extra = set(job) - {"name", "runs-on", "timeout-minutes", "permissions", "env", "steps"}
         assert not extra, f"{name} has {sorted(extra)}"
         *steps, warning = job["steps"]
+        (container,) = [step for step in steps if "run" in step.get("with", {})]
         for step in steps:
-            assert set(step) <= {"uses", "with", "run"}, f"{name} has a step with {sorted(step)}"
-        # The one condition: the last step, which only warns of a slow job, always runs.
+            allowed = {"uses", "with", "run", "id"} | ({"if"} if step is container else set())
+            assert set(step) <= allowed, f"{name} has a step with {sorted(step)}"
+        # The tests are left out only when the selection says that none of them is needed.
+        assert container.get("if") == SOME_CHOSEN, f"{name} has a step with {sorted(container)}"
+        (choose,) = [step for step in steps if step.get("id") == "choose"]
+        assert steps.index(choose) < steps.index(container)
+        # The last step, which only warns of a slow job, always runs.
         assert set(warning) == {"if", "run"}, f"{name} ends with {sorted(warning)}"
         assert warning["if"] == "always()", f"{name} ends with if: {warning['if']}"
-        runs = [s["with"]["run"] for s in steps if "run" in s.get("with", {})]
-        assert runs == ['make e2e ARGS="${{ env.TESTS }}"'], f"{name} runs {runs}"
+        runs = container["with"]["run"]
+        assert runs == 'make e2e ARGS="${{ steps.choose.outputs.tests }}"', f"{name} runs {runs}"
         assert set(job["env"]) == {"TESTS"}, name
         listed += job["env"]["TESTS"].split()
     assert sorted(listed) == sorted(make_e2e_tests()), "each test in exactly one job"
@@ -121,12 +128,14 @@ def assert_e2e_check_reads_every_job(jobs: dict[str, Job]) -> None:
     """GitHub counts a skipped required check as passed, so the job with its name always runs, and
     fails on any other result than success of any one job: failed, cancelled, never started."""
     (check,) = [job for job in jobs.values() if job.get("name") == E2E_CHECK]
-    names = set(e2e_jobs(jobs))
+    names = {"gate", *e2e_jobs(jobs)}
     assert set(check["needs"]) == names, "the required check needs every end-to-end job"
     assert check["if"] == "always()"
     assert "continue-on-error" not in check
-    (step,) = check["steps"]
+    step, _, verify = check["steps"]
+    assert all(not {"if", "continue-on-error"} & set(s) for s in check["steps"])
     assert set(step) == {"env", "run"}
+    assert verify["run"] == "python3 -m tools.ci_ran verify"  # on the runner: no container
     reads = {}
     for variable, value in step["env"].items():
         found = RESULT.fullmatch(value)
@@ -194,7 +203,7 @@ def test_the_e2e_guard_sees_a_job_that_may_not_count(ci_jobs: dict[str, Job], ex
     "extra", [{"if": "failure()"}, {"if": "always()"}, {"continue-on-error": True}], ids=str
 )
 def test_the_e2e_guard_sees_a_step_that_may_not_count(ci_jobs: dict[str, Job], extra: Job) -> None:
-    ci_jobs["e2e-web"]["steps"][2] |= extra
+    ci_jobs["e2e-web"]["steps"][3] |= extra
     with pytest.raises(AssertionError, match="e2e-web has a step with"):
         assert_e2e_tests_run_once(ci_jobs)
 
@@ -214,11 +223,51 @@ def test_the_e2e_guard_sees_a_job_the_required_check_misses(ci_jobs: dict[str, J
     with pytest.raises(AssertionError, match="needs every end-to-end job"):
         assert_e2e_check_reads_every_job(ci_jobs)
     check["needs"].append("e2e-web")  # needed again, but its result no longer decides
-    (step,) = check["steps"]
+    step = check["steps"][0]
     script, step["run"] = step["run"], step["run"].replace('[ "$WEB" = success ] && ', "")
     assert step["run"] != script
     with pytest.raises(AssertionError, match="passes with e2e-web failure"):
         assert_e2e_check_reads_every_job(ci_jobs)
+
+
+@pytest.mark.parametrize(
+    ("script", "tests"),
+    [
+        ("echo a", "a"),
+        ("echo none", "none"),
+        ("echo a; exit 1", "a b"),
+        ("exit 0", "a b"),
+        ("exit 127", "a b"),
+    ],
+)
+def test_without_an_answer_an_e2e_job_runs_all_its_tests(
+    ci_jobs: dict[str, Job], tmp_path: Path, script: str, tests: str
+) -> None:
+    (step,) = [s for s in ci_jobs["e2e-web"]["steps"] if s.get("id") == "choose"]
+    (tmp_path / "python3").write_text(f"#!/bin/sh\n{script}\n")
+    (tmp_path / "python3").chmod(0o755)
+    output = tmp_path / "output"
+    path = f"{tmp_path}{os.pathsep}{os.environ['PATH']}"
+    argv = ["bash", "-e", "-c", step["run"]]
+    env = {"PATH": path, "TESTS": "a b", "GITHUB_OUTPUT": str(output)}
+    subprocess.run(argv, env=env, check=True)
+    assert output.read_text() == f"tests={tests}\n"
+
+
+def test_a_full_run_is_one_the_schedule_or_a_person_starts() -> None:
+    """ci.yml's events and conditions, and the script's list of them."""
+    workflow = yaml.safe_load((TEMPLATE / ".github" / "workflows" / "ci.yml").read_text())
+    events = workflow[True]  # YAML 1.1: `on` is True
+    assert set(events) == {"pull_request", "push", *FULL_RUNS}
+    assert events["workflow_dispatch"] is None, "an input could narrow a full run"
+    full = " || ".join(f"github.event_name == '{event}'" for event in FULL_RUNS)
+    target = workflow["jobs"]["gate"]["with"]["target"]
+    assert target == f"${{{{ ({full}) && 'check-full' || 'check' }}}}"
+    assert f"({full}) && github.run_id" in workflow["concurrency"]["group"]
+
+
+def test_the_wiring_check_is_never_left_out() -> None:
+    assert make_e2e_tests() == [*e2e_stacks(), *ALWAYS]
 
 
 def test_a_slow_e2e_job_warns(ci_jobs: dict[str, Job]) -> None:

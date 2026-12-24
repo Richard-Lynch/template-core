@@ -1,0 +1,196 @@
+"""CI's last job (tools/ci_ran.py, D156) fails when something chosen left no record of running."""
+
+import json
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from tools import ci_ran, full_run
+from tools.select_tests import ALWAYS, E2E, Plan, select
+
+HEAD = "b" * 40
+WEB = f"{E2E}::test_web"
+PR_PLAN = select(["template/web/package.json"])  # the PR set and test_web
+DOCS_PLAN = select(["README.md"])
+FULL_PLAN = select(["copier.yml"])
+
+
+def ran(plan: Plan) -> dict[str, dict[str, object]]:
+    """The jobs of a run that did all of ``plan``, by name, with what each recorded."""
+    chosen, linted = ci_ran.combinations(everything=plan.everything)
+    folder = ci_ran.ROOT / "tests"
+    modules = [f"tests/{p.name}" for p in folder.glob("test_*.py") if p.name != "test_e2e.py"]
+    return {
+        "check": {
+            "finished": "make check",
+            "combinations": sorted(chosen),
+            "linted": sorted(linted),
+            "modules": modules,
+        },
+        "audit": {"finished": "make audit"},
+        "e2e web": {"tests": plan.e2e},
+        "e2e library": {"tests": [*ALWAYS]},
+    }
+
+
+type Github = Callable[..., None]
+
+
+@pytest.fixture
+def github(monkeypatch: pytest.MonkeyPatch) -> Github:
+    """GitHub with a run whose jobs' logs hold these records."""
+
+    def having(plan: Plan, jobs: dict[str, dict[str, object]], **facts: str | int) -> None:
+        fact: dict[str, str | int] = {
+            "commit": HEAD,
+            "conclusion": "success",
+            "minutes": 3,
+            "nightly": "success",
+            "nightly_age": 0,
+            "event": "pull_request",
+        }
+        assert facts.keys() <= fact.keys()
+        fact |= facts
+        now = datetime.now(UTC)
+        names = list(jobs)
+
+        def gh(*args: str) -> str:
+            path = args[-1]
+            if path.endswith("/logs"):
+                record = {"commit": fact["commit"], **jobs[names[int(path.split("/")[-2])]]}
+                lines = ["some output", f"{ci_ran.RECORD}{json.dumps(record)}", "more"]
+                return "".join(f"2026-12-24T00:00:00.0000000Z {line}\r\n" for line in lines)
+            if "/jobs?" in path:
+                rows = [
+                    {"id": i, "name": name, "conclusion": fact["conclusion"]}
+                    for i, name in enumerate(names)
+                ]
+                return json.dumps([{"jobs": rows}])
+            if "/workflows/" in path:
+                row = {
+                    "conclusion": fact["nightly"],
+                    "created_at": (now - timedelta(days=int(fact["nightly_age"]))).isoformat(),
+                    "html_url": "https://example.com/nightly",
+                }
+                return json.dumps({"workflow_runs": [row] if fact["nightly"] else []})
+            return json.dumps(
+                {"run_started_at": (now - timedelta(minutes=int(fact["minutes"]))).isoformat()}
+            )
+
+        monkeypatch.setattr(ci_ran, "gh", gh)
+        monkeypatch.setattr(full_run, "gh", gh)
+        monkeypatch.setattr(ci_ran, "ci_plan", lambda: plan)
+        monkeypatch.setattr(ci_ran, "commit", lambda: HEAD)
+        monkeypatch.setattr(ci_ran.time, "sleep", lambda _: None)
+        monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
+        monkeypatch.setenv("GITHUB_RUN_ID", "1")
+        monkeypatch.setenv("GITHUB_EVENT_NAME", str(fact["event"]))
+
+    return having
+
+
+@pytest.mark.parametrize("plan", [PR_PLAN, DOCS_PLAN, FULL_PLAN], ids=["web", "docs", "full"])
+def test_a_run_that_did_what_was_chosen_passes(
+    github: Github, capsys: pytest.CaptureFixture[str], plan: Plan
+) -> None:
+    github(plan, ran(plan))
+    assert ci_ran.verify() == 0
+    said = capsys.readouterr().out
+    assert "ran what was chosen" in said
+    assert "::" not in said.replace(f"{E2E}::", ""), "nothing to warn of"
+    if plan is DOCS_PLAN:
+        assert "Run end-to-end tests: none" in said
+
+
+@pytest.mark.parametrize("job", ["check", "audit", "e2e web", "e2e library"])
+def test_a_green_job_that_ran_nothing_is_noticed(
+    github: Github, capsys: pytest.CaptureFixture[str], job: str
+) -> None:
+    """The shared action skipped its command, and the job passed."""
+    jobs = ran(PR_PLAN)
+    lost = jobs[job]
+    jobs[job] = {}
+    github(PR_PLAN, jobs)
+    assert ci_ran.verify() == 1
+    said = capsys.readouterr().out
+    for value in lost.values():
+        for name in value if isinstance(value, list) else [value]:
+            assert f": {name}\n" in said
+
+
+@pytest.mark.parametrize("key", ["combinations", "linted", "modules"])
+def test_one_thing_left_out_is_noticed(
+    github: Github, capsys: pytest.CaptureFixture[str], key: str
+) -> None:
+    jobs = ran(PR_PLAN)
+    listed = jobs["check"][key]
+    assert isinstance(listed, list)
+    gone = listed.pop()
+    github(PR_PLAN, jobs)
+    assert ci_ran.verify() == 1
+    assert f"- {key}: {gone}\n" in capsys.readouterr().out
+
+
+def test_a_full_run_that_ran_only_the_pr_set_fails(github: Github) -> None:
+    github(FULL_PLAN, ran(PR_PLAN), event="schedule")
+    assert ci_ran.verify() == 1
+
+
+def test_only_green_jobs_of_this_commit_count(github: Github) -> None:
+    github(PR_PLAN, ran(PR_PLAN), commit="c" * 40)
+    assert ci_ran.verify() == 1
+    github(PR_PLAN, ran(PR_PLAN), conclusion="failure")
+    assert ci_ran.verify() == 1
+
+
+def test_more_than_was_chosen_is_flagged_but_passes(
+    github: Github, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Such as a job whose selection failed, so it ran all its tests."""
+    github(DOCS_PLAN, ran(PR_PLAN))
+    assert ci_ran.verify() == 0
+    assert f"::warning title=More ran than was chosen::{WEB}\n" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("facts", "title"),
+    [
+        ({"minutes": 6}, "Slow CI"),
+        ({"nightly": "failure"}, "The nightly run is red"),
+        ({"nightly": ""}, "No nightly run"),
+        ({"nightly_age": 4}, "No nightly run"),
+    ],
+    ids=["slow", "nightly-red", "no-nightly", "nightly-stopped"],
+)
+def test_a_warning_shows_on_the_pr_and_fails_nothing(
+    github: Github, capsys: pytest.CaptureFixture[str], facts: dict[str, int | str], title: str
+) -> None:
+    github(PR_PLAN, ran(PR_PLAN), **facts)
+    assert ci_ran.verify() == 0
+    assert capsys.readouterr().out.count(f"::warning title={title}::") == 1
+    github(PR_PLAN, ran(PR_PLAN), event="schedule", **facts)
+    assert ci_ran.verify() == 0
+    assert "::warning" not in capsys.readouterr().out, "a full run has no time limit"
+
+
+def test_a_local_check_over_its_target_says_so(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(ci_ran, "in_github_job", lambda: False)
+    now = int(ci_ran.time.time())
+    ci_ran.done("check", str(now - 60))
+    assert "target" not in capsys.readouterr().out
+    ci_ran.done("check", str(now - 180))
+    said = capsys.readouterr().out
+    assert "over the 120s target" in said
+    assert ci_ran.RECORD not in said
+
+
+def test_in_ci_a_finished_target_leaves_its_record(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(ci_ran, "in_github_job", lambda: True)
+    ci_ran.done("audit", "0")
+    (record,) = ci_ran.records(capsys.readouterr().out)
+    assert record == {"commit": ci_ran.commit(), "finished": "make audit"}

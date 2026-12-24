@@ -1,4 +1,7 @@
 # The template's own CI. The gate dogfoods the same reusable workflow every generated repo calls.
+# What runs is what tools/select_tests.py chooses for the commit (D152, D156): on a PR and on main
+# the PR set of combinations and the end-to-end tests the change can affect; everything in a full
+# run, which is one started by the schedule or by hand (`make full-run`, needed before a release).
 name: ci
 on:
   pull_request:
@@ -6,14 +9,19 @@ on:
     types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
     branches: [main]
+  schedule:
+    - cron: "23 2 * * *" # every night, on main
+  workflow_dispatch: # a full run by hand; no inputs, so it can't be a narrower one
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # A newer push replaces a run; nothing replaces a full run.
+  group: ${{ github.workflow }}-${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
   cancel-in-progress: true
 jobs:
   gate:
-    # `make check` in this repo's devcontainer: lint, types, fast tests over every answer combination
+    # `make check` in this repo's devcontainer: lint, types, fast tests over the chosen combinations.
+    # A full run's is `make check-full`: no event reaches the container, so the target says it.
     uses: Richard-Lynch/workflows-python/.github/workflows/python.yml@v4.0.0
     # The ceiling for the called jobs; only the image-cache job (pushes to main) writes packages.
     permissions:
@@ -22,13 +30,16 @@ jobs:
       pull-requests: read # workflows-python's gate job asks for it from v4 (the fragments check)
     with:
       fetch-depth: 0 # copier renders this repo from its own git history
+      target: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'check-full' || 'check' }}
 
   # The end-to-end tests, as three jobs side by side (D154). Each runs `make e2e` for its own tests in
   # this repo's devcontainer, which reaches the runner's docker daemon (docker-outside-of-docker) to
   # build and gate the rendered projects' own devcontainers. Each has its own runner, so they share
   # nothing. Three named jobs, not a matrix: GitHub gives a matrix one result, which has been
-  # `success` with a part cancelled before it got a runner. tests/test_repo.py checks that every test,
-  # and the check that the gate is wired up (D153), is in exactly one job and that the required check below reads every job's own result.
+  # `success` with a part cancelled before it got a runner. TESTS says which job has a test; which of
+  # them run is the selection's answer, and without one, all of them do. A job with none says so and
+  # skips its container. tests/test_repo.py checks that every test, and the check that the gate is
+  # wired up (D153), is in exactly one job and that the required check below reads every job's result.
   e2e-app:
     name: e2e app
     runs-on: ubuntu-latest
@@ -44,9 +55,14 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0 # copier renders this repo from its own git history
-      - uses: Richard-Lynch/workflows-python/.github/actions/devcontainer-run@v4.0.0
+      - id: choose
+        run: |
+          chosen=$(python3 tools/select_tests.py --ci --among "$TESTS") || chosen=
+          echo "tests=${chosen:-$TESTS}" >> "$GITHUB_OUTPUT"
+      - if: steps.choose.outputs.tests != 'none'
+        uses: Richard-Lynch/workflows-python/.github/actions/devcontainer-run@v4.0.0
         with:
-          run: make e2e ARGS="${{ env.TESTS }}"
+          run: make e2e ARGS="${{ steps.choose.outputs.tests }}"
           env: GH_TOKEN=${{ github.token }}
       - if: always() # a slow job that failed says so too
         run: |
@@ -79,20 +95,32 @@ jobs:
     steps: *e2e-steps
 
   e2e:
-    # The required check: green only when every job above passed. It must always run: GitHub counts a
-    # skipped required check as passed, so a failed, cancelled or skipped job has to fail here. It
-    # runs no repo code, so in the runner's own shell, not the devcontainer (D154, an exception to D41).
+    # The required check: green only when every job above passed and their logs show that everything
+    # chosen ran (tools/ci_ran.py). It must always run: GitHub counts a skipped required check as
+    # passed, so a failed, cancelled or skipped job has to fail here. It runs in the runner's own
+    # shell, not the devcontainer (an exception to D41): it is what notices a devcontainer action
+    # that ran nothing.
     name: make e2e (devcontainer)
-    needs: [e2e-app, e2e-web, e2e-library]
+    needs: [gate, e2e-app, e2e-web, e2e-library]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions: {}
+    permissions:
+      contents: read
+      actions: read # this run's jobs and logs, and how the last full run on main ended
     steps:
       - env:
+          GATE: ${{ needs.gate.result }}
           APP: ${{ needs.e2e-app.result }}
           WEB: ${{ needs.e2e-web.result }}
           LIBRARY: ${{ needs.e2e-library.result }}
         run: |
-          echo "app: $APP; web and rebuild: $WEB; library, hooks and db: $LIBRARY"
-          [ "$APP" = success ] && [ "$WEB" = success ] && [ "$LIBRARY" = success ]
+          echo "gate: $GATE; app: $APP; web and rebuild: $WEB; library, hooks and db: $LIBRARY"
+          [ "$GATE" = success ] && [ "$APP" = success ] && [ "$WEB" = success ] && [ "$LIBRARY" = success ]
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2 # the commit and its parent: what it changes
+      - run: python3 -m tools.ci_ran verify
+        env:
+          GH_TOKEN: ${{ github.token }}

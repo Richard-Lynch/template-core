@@ -1,12 +1,14 @@
-"""What `make check` renders, locally and in CI (D153): one combination here, every tier there.
+"""What `make check` renders, locally and in CI (D153, D156): one combination here, those chosen
+for the commit there.
 
 CI's gate job runs the same `make check` as a person does (its name is a required check), so being
-in a GitHub job is what picks the full run. Two guards notice combinations lost by accident:
+in a GitHub job is what picks its tests. Three guards notice combinations lost by accident:
 
-- the run itself: in a GitHub job, one that did not execute every combination fails
+- the run itself: in a GitHub job, one that did not execute every chosen combination fails
   (tests/kit/combinations.py);
 - the wiring at the pinned refs, which `make e2e`'s job checks too, since a gate that never starts
-  pytest can't fail itself.
+  pytest can't fail itself;
+- CI's last job, outside the container, which reads what ran from the logs (tests/test_ci_ran.py).
 """
 
 import copy
@@ -29,13 +31,19 @@ from tests.conftest import COMBOS, params, pytest_itemcollected
 from tests.kit.combinations import COMBINATION, LINTED, Combinations
 from tests.kit.github_job import in_github_job
 from tests.kit.render import TEMPLATE
+from tools import ci_ran
 
 CI_YML = TEMPLATE / ".github" / "workflows" / "ci.yml"
 RULESET = TEMPLATE / ".github" / "rulesets" / "main.json"
 ACTION = "Richard-Lynch/workflows-python/.github/actions/devcontainer-run"
-LOCAL = "not e2e and not matrix"
+LOCAL = "not e2e and not matrix and not update"
 IN_JOB, NOT_IN_JOB = "IN_GITHUB_JOB=yes", "IN_GITHUB_JOB="  # as the Makefile finds out itself
+TARGET = (
+    "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') "
+    "&& 'check-full' || 'check' }}"
+)
 (EVERYTHING_ON,) = [combo.id for combo in COMBOS if "all" in combo.tiers]
+PR = [combo for combo in COMBOS if "pr" in combo.tiers]
 
 
 def environment(**env: str) -> dict[str, str]:
@@ -73,9 +81,31 @@ def in_github(line: str, **env: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def test_a_github_job_picks_the_full_run_and_anything_else_one_combination() -> None:
-    assert command("check", IN_JOB) == command("test-full") == "pytest -m 'not e2e'"
+def test_a_github_job_picks_the_chosen_combinations_and_anything_else_one() -> None:
+    selected = "pytest -m 'not e2e' --combinations=selected"
+    assert command("check", IN_JOB) == command("test-selected") == selected
     assert command("check", NOT_IN_JOB) == command("test") == f"pytest -m '{LOCAL}'"
+    everything = "pytest -m 'not e2e' --combinations=all"
+    for where in (IN_JOB, NOT_IN_JOB):
+        assert command("check-full", where) == command("test-full") == everything
+
+
+def test_the_template_update_tests_run_in_ci_but_not_in_a_local_check() -> None:
+    def collected(line: str) -> str:
+        argv = f"{sys.executable} -m {line} --collect-only -q -n 0 tests/test_update.py"
+        argv += " --not-the-gate=nested"
+        return subprocess.run(
+            ["bash", "-c", argv],
+            cwd=TEMPLATE,
+            env=environment(),
+            capture_output=True,
+            text=True,
+            check=False,
+        ).stdout
+
+    assert "tests/test_update.py::" not in collected(command("test"))
+    for target in ("test-selected", "test-full"):
+        assert "test_a_deleted_seed_stays_deleted" in collected(command(target)), target
 
 
 def test_only_a_mounted_command_file_is_a_github_job(tmp_path: Path) -> None:
@@ -106,11 +136,30 @@ def test_variables_do_not_make_a_run_a_github_job(
     assert not in_github_job()
 
 
-def test_a_gate_that_runs_every_combination_passes() -> None:
-    done = in_github(command("check", IN_JOB))
+@pytest.mark.parametrize("target", ["check", "check-full"])
+def test_a_gate_that_runs_every_combination_passes(target: str) -> None:
+    """A change that needs everything, and a full run whatever the commit changed."""
+    plan = "everything" if target == "check" else "pr"
+    done = in_github(command(target, IN_JOB), PRETEND_PLAN=plan)
     assert done.returncode == 0, done.stdout + done.stderr
     assert f"option combinations: ran all {len(COMBOS)}\n" in done.stdout
     assert all(f"\n  {combo.id}\n" in done.stdout for combo in COMBOS)
+
+
+def test_a_prs_gate_runs_exactly_the_pr_set() -> None:
+    done = in_github(command("check", IN_JOB), PRETEND_PLAN="pr")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert f"option combinations: ran {len(PR)} of {len(COMBOS)};" in done.stdout
+    (ran,) = ci_ran.records(done.stdout)
+    assert ran["combinations"] == ran["linted"] == [combo.id for combo in PR]
+    assert ran["modules"] == ["tests/test_template.py"]
+
+
+def test_a_prs_gate_that_leaves_one_of_the_pr_set_out_fails() -> None:
+    done = in_github(command("check", IN_JOB), PRETEND_PLAN="pr", PRETEND_SKIP="stacks=[db]")
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert f"must run the {len(PR)} combinations chosen for this commit" in done.stdout
+    assert done.stdout.count("\n  not run: ") == 1
 
 
 def test_a_gate_that_ran_the_local_tests_fails() -> None:
@@ -233,7 +282,7 @@ def wired(caller: dict[str, Any], called: dict[Any, Any], action: dict[str, Any]
     Exact on purpose: whatever a bump adds here gets looked at.
     """
     assert caller.keys() == {"uses", "permissions", "with"}, "an `if` could skip it"
-    assert caller["with"] == {"fetch-depth": 0}
+    assert caller["with"] == {"fetch-depth": 0, "target": TARGET}  # `check` on a PR and on main
     job = called["jobs"]["gate"]
     default = called[True]["workflow_call"]["inputs"]["target"]["default"]  # YAML 1.1: `on` is True
     rules = json.loads(RULESET.read_text())["rules"]

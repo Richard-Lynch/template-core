@@ -8,8 +8,9 @@ disable-model-invocation: true
 # Release template-core (L8)
 
 Feature PRs never bump the version: each adds a fragment to `changelog.d/` (`make fragment`, D146).
-A release is a release PR, then the tag. `make release-pr` and `make release` run on the host (they
-push as you), so neither is pre-approved: the user approves each run.
+A release is a release PR, a full run of CI on its merge, then the tag. `make release-pr`,
+`make full-run` and `make release` run on the host (they act on GitHub as you), so none is
+pre-approved: the user approves each run.
 
 1. `make release-pr ARGS=--dry-run`: the version the fragments call for and the section it would
    write. Confirm the version with the user (patch: fixes; minor: new options or pins; major: a
@@ -19,9 +20,12 @@ push as you), so neither is pre-approved: the user approves each run.
    `[project].version`, writes the CHANGELOG section, deletes the fragments, runs `uv lock` and
    opens or updates the PR. Add the "Take it with `make update VERSION=vX.Y.Z`" line and any
    upgrade steps as a commit on that branch (a rerun drops them); merge the PR once green.
-3. `make release VERSION=vX.Y.Z ARGS=--dry-run` on that main: it refuses unless it is on `main`,
-   the tree is clean and up to date with origin, the last CI run on that commit passed, VERSION is
+3. `make full-run`: every combination and every end-to-end test on main's newest commit (D156). Wait
+   for it to pass. If the nightly run already passed on that commit, it says so and starts nothing.
+4. `make release VERSION=vX.Y.Z ARGS=--dry-run` on that main: it refuses unless it is on `main`,
+   the tree is clean and up to date with origin, that commit's full run and every other CI run on
+   it passed, VERSION is
    newer than the last tag and matches `[project].version`, and the bump is big enough (a file
    removed from `template/` since the last tag needs a major).
-4. `make release VERSION=vX.Y.Z`: the annotated tag is pushed; Renovate opens a copier PR in every
+5. `make release VERSION=vX.Y.Z`: the annotated tag is pushed; Renovate opens a copier PR in every
    generated repo, whose CI decides.
