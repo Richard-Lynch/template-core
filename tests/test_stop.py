@@ -6,6 +6,7 @@ CLI runs the command in a session of its own and leaves it running when it is si
 `docker exec` runs here. The real devcontainer is tests/test_e2e.py's.
 """
 
+import contextlib
 import importlib.util
 import os
 import signal
@@ -17,6 +18,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.kit import docker
 from tests.kit.host import FAKE_DOCKER, Host
 from tests.kit.render import TEMPLATE, commit, git
 
@@ -70,8 +72,18 @@ while True:
     time.sleep(1)
 """
 FAMILY = 3
-# The app is healthy once a server runs, unless it is `sick`.
-CURL = '#!/bin/sh\ncd "$(dirname "$0")" && [ -s log.txt ] && [ ! -e sick ]\n'
+# The app is healthy once a server runs. A `sick` one never is, and says so, but for the first time,
+# only when all three processes run: a start fails then, however long they took.
+CURL = f"""#!/bin/sh
+cd "$(dirname "$0")" || exit 1
+[ -e sick ] || {{ [ -s log.txt ]; exit; }}
+[ -e asked ] || {{ touch asked; exit 1; }}
+for _ in $(seq 1200); do
+    [ "$(grep -c start log.txt 2>/dev/null)" = {FAMILY} ] && break
+    sleep 0.05
+done
+exit 1
+"""
 PROJECT_MK = "ifeq ($(IN_DEVCONTAINER),1)\n.PHONY: long\nlong: ## run a server\n\t@server\nendif\n"
 
 
@@ -158,8 +170,11 @@ class Bridge(Host):
                 os.killpg(process.pid, signal.SIGKILL)
                 process.wait(DEADLINE_S)
         for pid in alive(self.servers()):
-            if str(self.bin).encode() in Path(f"/proc/{pid}/cmdline").read_bytes():  # not reused
-                os.kill(pid, signal.SIGKILL)
+            with contextlib.suppress(FileNotFoundError, ProcessLookupError):  # ended just now
+                if (
+                    str(self.bin).encode() in Path(f"/proc/{pid}/cmdline").read_bytes()
+                ):  # not reused
+                    os.kill(pid, signal.SIGKILL)
 
 
 @pytest.fixture
@@ -268,14 +283,17 @@ def test_a_signal_while_the_client_is_being_started_stops_the_command(bridge: Br
 def test_a_process_of_another_user_is_reported(bridge: Bridge) -> None:
     """Root's, which ignores the signal that sudo passes on: its environment can't be read and it
     can't be signalled. It was found as sudo's child, and sudo is killed: from then on only its id
-    and start time tell."""
+    and start time tell. It ends by itself, once told by a file or after 100 seconds."""
+    sudo = subprocess.run(["sh", "-c", "sudo -n true"], check=False, timeout=DEADLINE_S)
+    assert sudo.returncode == 0, "this test needs passwordless sudo, as the devcontainer has"
     bridge.limit("STOP_GRACE_S", 1)
-    pid_file = bridge.out.parent / "root.pid"
-    script = f"trap '' TERM; echo $$ > {pid_file}; exec sleep 100"
-    process = bridge.begin("python3", "tools/dev.py", "run", "sudo", "-n", "sh", "-c", script)
-    until(lambda: pid_file.is_file() and pid_file.read_text().endswith("\n"), "root's runs")
-    root = int(pid_file.read_text())
+    pid_file, end = bridge.out.parent / "root.pid", bridge.out.parent / "end"
+    wait = f"for _ in $(seq 1000); do [ -e {end} ] && exit; sleep 0.1; done"
+    script = f"trap '' TERM; echo $$ > {pid_file}; {wait}"
     try:
+        process = bridge.begin("python3", "tools/dev.py", "run", "sudo", "-n", "sh", "-c", script)
+        until(lambda: pid_file.is_file() and pid_file.read_text().endswith("\n"), "root's runs")
+        root = int(pid_file.read_text())
         os.kill(process.pid, signal.SIGTERM)
         assert process.wait(DEADLINE_S) == -signal.SIGTERM
         assert alive({root}) == {root}
@@ -283,8 +301,7 @@ def test_a_process_of_another_user_is_reported(bridge: Bridge) -> None:
         assert "may still run in the devcontainer (" in said
         assert "don't end" in said
     finally:
-        if alive({root}):
-            subprocess.run(["sudo", "-n", "sh", "-c", f"kill -KILL {root}"], check=True)
+        end.touch()
 
 
 def test_a_reused_id_is_not_signalled(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -346,11 +363,23 @@ MCP = ("python3", "tools/dev.py", "mcp")
 
 
 def test_a_failed_mcp_start_leaves_nothing_running(bridge: Bridge) -> None:
-    bridge.limit("MCP_START_TIMEOUT_S", 10)  # the server has to start within it, on a busy machine
+    bridge.limit("MCP_START_TIMEOUT_S", 0)
     (bridge.bin / "sick").touch()
     process, servers = bridge.serve(*MCP)
     assert process.wait(DEADLINE_S) == 1
-    assert "dev server not healthy after 10s" in bridge.stderr.read_text()
+    assert "dev server not healthy after 0s" in bridge.stderr.read_text()
+    assert alive(servers) == set()
+
+
+def test_a_signal_while_a_failed_mcp_start_is_being_stopped_still_stops_it(bridge: Bridge) -> None:
+    bridge.limit("MCP_START_TIMEOUT_S", 0)
+    bridge.limit("STOP_GRACE_S", 5)
+    (bridge.bin / "sick").touch()
+    (bridge.bin / "stubborn").touch()
+    process, servers = bridge.serve(*MCP)
+    until(lambda: any(what == "15" for _, what in bridge.notes()), "the stop has begun")
+    os.killpg(process.pid, signal.SIGINT)
+    assert process.wait(DEADLINE_S) == -signal.SIGINT
     assert alive(servers) == set()
 
 
@@ -369,3 +398,10 @@ def test_an_mcp_server_that_started_or_was_found_runs_on(bridge: Bridge) -> None
     assert bridge.servers() == servers
     assert alive(servers) == servers
     bridge.assert_told(servers)
+
+
+def test_an_e2e_probe_past_its_deadline_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Also when the CLI itself ended well and only a child of it holds the output open."""
+    monkeypatch.setattr(docker, "DEVCONTAINER_CLI", ["sh", "-c", "sleep 100 & exit 0"])
+    with pytest.raises(pytest.fail.Exception, match=r"took over 0\.5s"):
+        docker.Devcontainer.cli("exec", limit_s=0.5)

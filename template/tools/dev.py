@@ -26,8 +26,9 @@ CI alike, so it is also where the image's devkit-core pin is proven before a bui
 needs docker (with compose), git and the devcontainer CLI (or npx) on the host.
 
 A `run` that is stopped (Ctrl-C, `kill`, `timeout`, a closed terminal) stops its command in the
-devcontainer too, with all that command started, and returns when that has ended. SIGKILL can't be
-caught: `make down` stops what it leaves behind.
+devcontainer too, with all that command started (except a program that both detaches itself and
+clears its environment), and returns when that has ended. SIGKILL can't be caught: `make down`
+stops what it leaves behind.
 
 With IS_HEADLESS_HOOK=1 (a caller that can't wait, such as a Claude Code hook) `run` and `up` build,
 pull, create and start nothing: a dev container that isn't up and current is an error, at once. That
@@ -411,7 +412,11 @@ def call() -> Generator[Call]:
     with tempfile.TemporaryDirectory(prefix="dev-run-", dir=git_common_dir()) as scratch:
         this = Call(Path(scratch) / "status")
         try:
-            yield this
+            try:
+                yield this
+            except Exception:
+                stop(this.status, signal.SIGTERM)
+                raise
         except Interrupted as stopped:  # no second one comes: `interrupted` ignores the others
             stop(this.status, stopped.signum)
             if this.client:
@@ -419,9 +424,6 @@ def call() -> Generator[Call]:
                     this.client.wait(STOP_CLI_S)
                 except subprocess.TimeoutExpired:
                     this.client.kill()
-            raise
-        except Exception:
-            stop(this.status, signal.SIGTERM)
             raise
     for number, handler in before.items():
         signal.signal(number, handler)

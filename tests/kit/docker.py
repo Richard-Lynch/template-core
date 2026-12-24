@@ -166,7 +166,13 @@ class Devcontainer:
             ) as proc,
         ):
             assert proc.stdout is not None
-            killer = threading.Timer(limit_s or 0, os.killpg, (proc.pid, signal.SIGKILL))
+            expired = threading.Event()
+
+            def expire() -> None:
+                expired.set()
+                os.killpg(proc.pid, signal.SIGKILL)
+
+            killer = threading.Timer(limit_s or 0, expire)
             if limit_s is not None:
                 killer.start()
             try:
@@ -176,6 +182,8 @@ class Devcontainer:
                 killer.cancel()
             stderr.seek(0)
             logs = stderr.read()
+        if expired.is_set():  # whatever the CLI's own status: a child of it can outlive it
+            pytest.fail(f"devcontainer {args[0]} took over {limit_s}s:\n{(logs + output)[-12000:]}")
         if returncode != 0:
             pytest.fail(f"devcontainer {args[0]} failed:\n{(logs + output)[-12000:]}")
         return output
