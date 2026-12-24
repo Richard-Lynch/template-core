@@ -7,7 +7,11 @@ those logs and compares (D156). It fails when a part that was chosen left no rec
 
     python3 -m tools.ci_ran done <target> <start>   at the end of `make check` and `make audit`:
                                                     a record in CI; elsewhere the time it took
-    python3 -m tools.ci_ran verify                  ci.yml's last job
+    python3 -m tools.ci_ran relied                  ci.yml's first job, on a merge to main and at
+                                                    night: the id of an earlier run that already
+                                                    tested this very content, if there is one (D158)
+    python3 -m tools.ci_ran verify                  ci.yml's last job; reads the logs of the run in
+                                                    RELIED_ON, if that is set, instead of this one's
 
 pytest's own record is written by tests/kit/combinations.py. Standard library only, and `gh`.
 """
@@ -25,7 +29,7 @@ from datetime import UTC, datetime, timedelta
 from tests.kit.github_job import in_github_job
 from tools import full_run
 from tools.full_run import GhError, gh
-from tools.select_tests import E2E, PR_SET, ROOT, Plan, ci_plan
+from tools.select_tests import E2E, FULL_RUNS, PR_SET, ROOT, Plan, changed_by_head, ci_plan
 
 RECORD = "template-core ran: "
 # A line of its own, after the time GitHub puts before each: not one quoted in other output.
@@ -33,20 +37,26 @@ FOUND = re.compile(r"^(?:\S+Z )?" + re.escape(RECORD) + r"(\{.*\})\s*$", re.MULT
 COMBOS_FILE = ROOT / "tests" / "kit" / "combos.json"
 LOCAL_TARGET = 120  # seconds, `make check` on a person's machine (D152)
 PR_TARGET = 300  # seconds, a PR's whole run (D152)
+RULESET = ROOT / ".github" / "rulesets" / "main.json"
+# What a merge to main and the nightly run may rely on, by event. A run by hand always runs.
+EARLIER = {"push": ("pull_request",), "schedule": FULL_RUNS}
+RELY = timedelta(days=7)  # what isn't in the repo changes too: vulnerabilities, registries
+IMAGE = (".devcontainer/", "compose.yaml")  # a push that changes these has to cache a new image
 NIGHTLY = timedelta(days=2)  # one night may be missed or late
 TRIES, WAIT = 8, 8  # a finished job's log can take a moment to appear
 
 type Json = dict[str, object]
 
 
-def commit() -> str:
-    argv = ["git", "rev-parse", "HEAD"]
+def tree() -> str:
+    """The id of the content under test: the same after a squash merge as in the PR's own run."""
+    argv = ["git", "rev-parse", "HEAD^{tree}"]
     return subprocess.run(argv, cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
 
 
 def record(**ran: object) -> str:
-    """The line that says what ran on this commit."""
-    return RECORD + json.dumps({"commit": commit(), **ran})
+    """The line that says what ran on this content."""
+    return RECORD + json.dumps({"tree": tree(), **ran})
 
 
 def records(text: str) -> list[Json]:
@@ -58,7 +68,7 @@ def records(text: str) -> list[Json]:
         except ValueError:
             continue
         values = [value if isinstance(value, list) else [value] for value in one.values()]
-        if "commit" in one and all(isinstance(name, str) for value in values for name in value):
+        if "tree" in one and all(isinstance(name, str) for value in values for name in value):
             found.append(one)
     return found
 
@@ -93,6 +103,18 @@ def combinations(*, everything: bool) -> tuple[set[str], set[str]]:
     }
 
 
+def gate_checks() -> set[str]:
+    """The gate's checks that main's ruleset requires.
+
+    Under other names they would leave every PR waiting. A full run's gate has another name, and no
+    PR waits for it.
+    """
+    if os.environ.get("GITHUB_EVENT_NAME") in FULL_RUNS:
+        return set()
+    names = re.findall(r'"context": "(gate / [^"]+)"', RULESET.read_text())
+    return set(names) or {f"none in {RULESET.name}"}
+
+
 def missing(plan: Plan, ran: list[Json]) -> list[str]:
     """What the plan chose that no record shows."""
     chosen, linted = combinations(everything=plan.everything)
@@ -103,6 +125,7 @@ def missing(plan: Plan, ran: list[Json]) -> list[str]:
     }
     wanted = {
         "finished": {"make check", "make audit"},
+        "checks": gate_checks(),
         "combinations": chosen,
         "linted": linted,
         "modules": modules,
@@ -146,18 +169,39 @@ def log(repo: str, job: object) -> str:
 
 
 def collect(repo: str, run: str, head: str) -> list[Json]:
-    """What the run's green jobs recorded for this commit, each only what it is there to produce."""
+    """What the run's green jobs recorded for this content, each only what it should produce."""
     ran: list[Json] = []
     for job in jobs(repo, run):
         if job["conclusion"] != "success":
             continue
+        ran.append({"checks": str(job["name"])})
         try:
             text = log(repo, job["id"])
         except OSError as error:  # urllib's errors are these
-            print(f"no log of {job['name']} yet: {error}")
+            print(f"no log of {job['name']} yet: {error}", file=sys.stderr)
             continue
-        ran += [produced(str(job["name"]), one) for one in records(text) if one["commit"] == head]
+        ran += [produced(str(job["name"]), one) for one in records(text) if one["tree"] == head]
     return ran
+
+
+def relied_on(repo: str) -> str:
+    """The id of a passed run whose records show that all this commit needs ran on this content.
+
+    "" if none does: then everything chosen runs.
+    """
+    event, content, plan = os.environ["GITHUB_EVENT_NAME"], tree(), ci_plan()
+    if event == "push" and any(path.startswith(IMAGE) for path in changed_by_head()):
+        return ""
+    for earlier in EARLIER.get(event, ()):
+        query = f"event={earlier}&status=success&per_page=30"
+        found = json.loads(gh("api", f"repos/{repo}/actions/workflows/ci.yml/runs?{query}"))
+        for run in found["workflow_runs"]:
+            age = datetime.now(UTC) - datetime.fromisoformat(run["created_at"])
+            if run["head_commit"]["tree_id"] != content or age > RELY:
+                continue
+            if not missing(plan, collect(repo, str(run["id"]), content)):
+                return str(run["id"])
+    return ""
 
 
 def warn(title: str, text: str) -> None:
@@ -199,8 +243,10 @@ def tell(*about: Callable[[], None]) -> None:
 
 def verify() -> int:
     """Compare what ran with what was chosen; 1 if something chosen did not run."""
-    repo, run = os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_RUN_ID"]
-    plan, head = ci_plan(), commit()
+    repo, this = os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_RUN_ID"]
+    earlier = os.environ.get("RELIED_ON")
+    run = earlier or this
+    plan, head = ci_plan(), tree()
     print(plan.text())
     ran: list[Json] = []
     lost = ["nothing was read"]
@@ -213,7 +259,7 @@ def verify() -> int:
     if extra := not_chosen(plan, ran):
         warn("More ran than was chosen", ", ".join(extra))
     if os.environ.get("GITHUB_EVENT_NAME") in {"pull_request", "push"}:
-        tell(lambda: slow(repo, run), nightly)
+        tell(lambda: slow(repo, this), nightly)
     if lost:
         print(
             "::error title=Not everything chosen ran::A green job left no record of it; see below"
@@ -221,6 +267,9 @@ def verify() -> int:
         print("Chosen, but no job's log shows it ran:")
         print("\n".join(f"- {one}" for one in lost))
         return 1
+    if earlier:
+        url = f"https://github.com/{repo}/actions/runs/{earlier}"
+        print(f"::notice title=Already tested::Nothing ran again: {url} tested this very content")
     count = len(names(ran, "combinations"))
     print(f"ran what was chosen: {count} combinations and {len(names(ran, 'tests'))} tests")
     return 0
@@ -240,6 +289,9 @@ def done(target: str, start: str) -> None:
 def main(argv: list[str]) -> int:
     if argv == ["verify"]:
         return verify()
+    if argv == ["relied"]:
+        print(relied_on(os.environ["GITHUB_REPOSITORY"]))
+        return 0
     _, target, start = argv
     done(target, start)
     return 0

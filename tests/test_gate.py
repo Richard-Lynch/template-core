@@ -20,7 +20,7 @@ from typing import Any
 
 import pytest
 
-from tests.conftest import COMBOS, params, pytest_itemcollected
+from tests.conftest import COMBOS, JOB, params, pytest_itemcollected
 from tests.kit.combinations import COMBINATION, RENDERED, Combinations
 from tests.kit.github_job import in_github_job
 from tests.kit.render import TEMPLATE
@@ -60,7 +60,7 @@ def in_github(line: str, args: str = "-n 0", **env: str) -> subprocess.Completed
     return subprocess.run(
         ["bash", "-c", pretend],
         cwd=TEMPLATE,
-        env=environment(**env),
+        env=environment(**JOB | env),
         capture_output=True,
         text=True,
         check=False,
@@ -83,7 +83,7 @@ def test_the_template_update_tests_run_in_ci_but_not_in_a_local_check() -> None:
         return subprocess.run(
             ["bash", "-c", argv],
             cwd=TEMPLATE,
-            env=environment(),
+            env=environment(**JOB),
             capture_output=True,
             text=True,
             check=False,
@@ -201,7 +201,7 @@ def test_an_e2e_run_that_drops_one_of_its_tests_fails() -> None:
         done = subprocess.run(
             ["bash", "-c", f"{argv} {extra}"],
             cwd=TEMPLATE,
-            env=environment(),
+            env=environment(**JOB),
             capture_output=True,
             text=True,
             check=False,
@@ -221,9 +221,13 @@ def test_only_a_known_reason_may_skip_a_test_in_ci() -> None:
     assert here.left_out() == []
 
 
-def test_ci_never_rewrites_the_lock() -> None:
-    """The shared action sets it: without it `uv sync` would update a stale lock, unseen."""
-    assert not in_github_job() or os.environ.get("UV_LOCKED") == "1"
+@pytest.mark.parametrize("target", ["check", "e2e"])
+@pytest.mark.parametrize("lost", [{"CI": ""}, {"CI": "false"}, {"UV_LOCKED": ""}], ids=str)
+def test_a_job_without_the_actions_variables_fails(target: str, lost: dict[str, str]) -> None:
+    line = command(target, IN_JOB).split(" --basetemp")[0]
+    done = in_github(line, "-n 0 --collect-only", **lost)
+    assert done.returncode == pytest.ExitCode.USAGE_ERROR, done.stdout + done.stderr
+    assert "a GitHub job must set" in done.stderr
 
 
 def test_the_e2e_run_says_it_is_not_the_gate() -> None:
