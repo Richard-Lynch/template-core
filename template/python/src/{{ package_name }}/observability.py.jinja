@@ -17,7 +17,6 @@ import structlog
 from procrastinate.jobs import Job
 from procrastinate.types import JSONDict
 {%- endif %}
-from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from structlog import dev
 from structlog.typing import Processor
@@ -46,20 +45,18 @@ class TelemetrySettings(BaseSettings):
     )
 
     export_telemetry: bool | None = None  # unset: what configure() was told
-    pytest_version: str | None = Field(default=None, validation_alias="PYTEST_VERSION")
 
 
 def may_export(*, in_code: bool = True) -> bool:
     """Whether telemetry may leave this machine; if not, turn off every way Logfire has to send it.
 
-    The variable wins over ``in_code``. A test never exports: pytest sets ``PYTEST_VERSION``.
+    The variable wins over ``in_code``.
     """
-    settings = TelemetrySettings()
-    export = in_code if settings.export_telemetry is None else settings.export_telemetry
-    if export and settings.pytest_version is None:
-        return True
-    os.environ.update(LOCAL_ONLY)  # ruff: ignore[banned-api] written for logfire, not read
-    return False
+    variable = TelemetrySettings().export_telemetry
+    export = in_code if variable is None else variable
+    if not export:
+        os.environ.update(LOCAL_ONLY)  # ruff: ignore[banned-api] written for logfire, not read
+    return export
 
 
 may_export()  # on import, before project code: a command and the worker never call configure()

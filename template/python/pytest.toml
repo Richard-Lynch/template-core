@@ -22,10 +22,6 @@ addopts = [
   # Live tests call real services: never in the gate (`make test-live` runs them).
   "-m",
   "not live",
-{%- if kind == 'app' %}
-  # Logfire's plugin sends a trace of the run when CI has a token, before the app's code decides.
-  "--no-logfire",
-{%- endif %}
 ]
 filterwarnings = ["error"]
 # The standard markers (#23); add your own in tests/conftest.py. `make test ARGS="-m 'not slow'"`

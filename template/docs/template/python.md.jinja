@@ -310,9 +310,13 @@ To keep everything on the machine:
   The variable wins over the code, so a project can keep everything local and let one deployment
   send with `true`. Any value but a boolean stops the app at startup.
 
-Only sending stops: the console and JSON logs, spans and error handling stay as they are. Tests never
-send, whatever is set. Commands and the worker send nothing unless your code calls
-`observability.configure()` in them: pass it `export_telemetry=False` there too.
+Only sending stops: the console and JSON logs, spans and error handling stay as they are.
+Commands and the worker send nothing unless your code calls `observability.configure()` in them:
+pass it `export_telemetry=False` there too.
+
+A test run sends under the same conditions as the app, and the variable stops that too. In CI with a
+`LOGFIRE_TOKEN`, Logfire's pytest plugin also sends a trace of the run, whatever the variable says:
+leave the token out of that job, or run `make test ARGS=--no-logfire`.
 
 If your code calls `logfire.configure()` itself, the variable still holds, and so does
 `export_telemetry=False` once `observability.configure()` has run. What you pass to that call wins,

@@ -1,6 +1,7 @@
-"""What leaves the machine: nothing in a test or with export off, by any way Logfire has to send.
+"""What leaves the machine: nothing with export off, by any way Logfire has to send.
 
-managed by template-core. A server on this machine stands in for Logfire and an OTLP collector.
+managed by template-core. A server on this machine stands in for Logfire and an OTLP collector:
+no test here sends anywhere else, whatever the environment has.
 """
 
 import json
@@ -92,10 +93,10 @@ def way(
     credentials = PROJECT | {"token": "made-up", "logfire_api_url": receiver.url}
     (tmp_path / "logfire_credentials.json").write_text(json.dumps(credentials))
     # ruff: ignore[banned-api] whatever this machine has set must not decide the test
-    for name in [n for n in os.environ if n.upper().startswith(("LOGFIRE_", "OTEL_"))]:
+    set_here = [name for name in os.environ if name.upper().startswith(("LOGFIRE_", "OTEL_"))]
+    for name in {*set_here, *observability.LOCAL_ONLY, VARIABLE, "PYTEST_VERSION"}:
+        monkeypatch.setenv(name, "")  # so that undo() also removes what the app sets
         monkeypatch.delenv(name)
-    monkeypatch.delenv(VARIABLE, raising=False)
-    monkeypatch.delenv("PYTEST_VERSION")
     monkeypatch.setenv("LOGFIRE_BASE_URL", receiver.url)
     monkeypatch.setenv("LOGFIRE_CREDENTIALS_DIR", str(tmp_path / "none"))
 
@@ -106,8 +107,9 @@ def way(
         return arrives
 
     yield choose
+    monkeypatch.setenv(VARIABLE, "false")
+    observability.configure(service="test")  # before the environment is this machine's again
     monkeypatch.undo()
-    observability.configure(service="test")
     structlog.reset_defaults()
 
 
@@ -172,23 +174,6 @@ def test_the_code_decides_and_the_variable_wins(
     observability.configure(service="test", export_telemetry=in_code)
     emit()
     assert bool(receiver.received) is sent
-
-
-def test_a_test_never_sends(
-    way: Callable[[str], set[str]], receiver: Receiver, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    way("token")
-    way("OTLP")
-    monkeypatch.setenv(VARIABLE, "true")
-    monkeypatch.setenv("PYTEST_VERSION", pytest.__version__)
-    observability.configure(service="test", export_telemetry=True)
-    emit()
-    assert receiver.received == set()
-
-
-def test_logfires_own_pytest_plugin_is_off(pytestconfig: pytest.Config) -> None:
-    """In CI it would send a trace of the run whenever there is a token."""
-    assert pytestconfig.getoption("--no-logfire")
 
 
 @pytest.mark.parametrize("typo", ["nope", "local", ""])

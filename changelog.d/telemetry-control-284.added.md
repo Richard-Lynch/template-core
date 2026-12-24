@@ -8,8 +8,5 @@ brings it, with nothing to edit. **To stop it for the project, change the call i
         observability.configure(service=SERVICE, level=settings.log_level, export_telemetry=False)
 ```
 
-The variable wins over the code, and a value that isn't a boolean stops the app at startup. One
-thing does change: **tests no longer send anything.** Until now a test run with a Logfire token or an
-OTLP endpoint in its environment did, and in CI a token also made Logfire's pytest plugin send a
-trace of the run; `pytest --logfire` is off too. `docs/template/python.md` lists everything that
-makes an app send.
+The variable wins over the code, and a value that isn't a boolean stops the app at startup.
+`docs/template/python.md` lists everything that makes an app send.
