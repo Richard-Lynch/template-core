@@ -505,10 +505,13 @@ def test_web(workspace: Path) -> None:
     echo = json.loads(get(dc, "http://web:5173/api/probe_notes/echo?text=Ada"))
     assert echo["text"] == "Ada"
 
-    # `make web-example-off`'s steps, then the whole gate: the app has no modules left.
-    update(workspace, {"web_example": False}, vcs_ref="v1.0.0")
+    # `make example-off`'s steps with the web stack, which are `make web-example-off`'s for web's
+    # half, then the whole gate: probe_notes is the only module left.
+    update(workspace, {"python_example": False, "web_example": False}, vcs_ref="v1.0.0")
+    dc.exec("dk", "module", "remove", "hello")
     assert not (workspace / "web" / "src" / "modules" / "hello").exists()
-    commit(workspace, "web example off")
+    assert not (workspace / "python" / "src" / "e2e_web" / "modules" / "hello").exists()
+    commit(workspace, "example off")
     gate(dc)
     check_stop(workspace, "dev", "web")
 

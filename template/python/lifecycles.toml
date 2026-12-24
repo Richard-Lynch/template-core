@@ -34,11 +34,12 @@ name = "Turn the example off"
 runs = "generated"
 when = "kind == 'app'"
 targets = ["example-off"]
-verifies = "hello and its registry lines are gone for good; the gate passes"
+verifies = "hello, web's half too, and its registry lines are gone for good; the gate passes"
 skill = "template-module"
 how = "`make example-off` on a clean tree (move what you want out of hello first)"
 tests = [
   "tests/test_update.py::test_an_example_turned_off_never_returns",
+  "tests/test_update.py::test_example_off_turns_webs_half_off_too",
   "tests/test_update.py::test_example_off_refuses_a_dirty_tree",
   "tests/test_e2e.py::test_app",  # with the db stack: hello's table migrated away first
 ]

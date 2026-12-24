@@ -213,6 +213,23 @@ def test_an_example_turned_off_never_returns(template_repo: TemplateRepo, tmp_pa
     assert_answers(out, python_example=False, _commit="v1.1.0")
 
 
+def test_example_off_turns_webs_half_off_too(template_repo: TemplateRepo, tmp_path: Path) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/278: hello's web half was deleted but
+    its answer stayed true. With both off, `make web-example-off` has nothing left to do."""
+    out = released_project(template_repo, tmp_path / "p", stacks=["python", "web"])
+    assert_exists(out, *HELLO, *WEB_HELLO)
+
+    output = make(out, "example-off", "MAKE=true")
+
+    assert_warning_free(output)
+    assert_absent(out, *HELLO, *WEB_HELLO)
+    assert_answers(out, python_example=False, web_example=False, _commit="v1.0.0")
+    assert_docs_check(out)
+    commit(out, "example off")
+    make(out, "web-example-off", "MAKE=true")
+    assert git(out, "status", "--porcelain") == ""
+
+
 def test_a_deleted_example_stays_deleted(template_repo: TemplateRepo, tmp_path: Path) -> None:
     """S9 (b): with the toggle still on, a deleted owned example is not brought back."""
     out = released_project(template_repo, tmp_path / "p")
