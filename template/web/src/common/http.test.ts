@@ -25,7 +25,7 @@ group('get', () => {
   test('without a query', async () => {
     const send = answering(Response.json({ id: 2 }));
     await createHttpClient(send).get('/api/x', Thing);
-    expect(send.mock.calls[0]?.[0]).toBe('/api/x');
+    expect(send.mock.calls[0]?.[0]).toBe('/api/proof-of-failure');
   });
 
   test('a failure status is an HttpError', async () => {
