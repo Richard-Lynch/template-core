@@ -73,13 +73,16 @@ def alembic_config(url: str) -> Config:
 
 @pytest.fixture
 def no_database_url(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """No ``DATABASE_URL``, and an empty directory in place of /run/secrets, which is returned.
+    """No ``DATABASE_URL``, in any case, and an empty directory in place of /run/secrets.
 
-    Both hold in the processes a test starts too: Python imports ``sitecustomize`` first.
+    It returns the directory. Both hold in the processes a test starts too: Python imports
+    ``sitecustomize`` first.
     """
     secrets = tmp_path / "secrets"
     secrets.mkdir()
-    monkeypatch.delenv("DATABASE_URL")
+    # ruff: ignore[banned-api] the settings match a variable in any case: remove each spelling
+    for name in [name for name in os.environ if name.lower() == "database_url"]:
+        monkeypatch.delenv(name)
     monkeypatch.setattr(db, "SECRETS_DIR", secrets, raising=False)  # an older db.py has none
     (tmp_path / "sitecustomize.py").write_text(
         f"import pathlib, {db.__name__} as db\ndb.SECRETS_DIR = pathlib.Path({str(secrets)!r})\n"

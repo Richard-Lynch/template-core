@@ -23,8 +23,10 @@ The db stack runs Postgres 18 as the `db` service of this checkout's compose pro
   `postgresql://`, or `h1:1,h2:2`, which must be `?host=h1,h2&port=1,2`), or in which they
   read different passwords (a `/` that isn't percent-encoded). These errors don't show the address,
   since it holds the password. A mistyped address that both read alike may still show part of the
-  password in a connection error, so percent-encode its special characters. The
-  devcontainer, the tests, CI and `make smoke` get it from `compose.yaml`; a deployment sets its own.
+  password in a connection error, so percent-encode its special characters. And
+  `PYDANTIC_SETTINGS_DEBUG=1`, with the `pydantic_settings` logger at DEBUG, logs the whole address,
+  from the variable or the file: never set it in a deployment. The devcontainer, the tests, CI and
+  `make smoke` get `DATABASE_URL` from `compose.yaml`; a deployment sets its own.
   - A deployment can give it as a file instead, `/run/secrets/DATABASE_URL`, which keeps the
     password out of `docker inspect`: see "From a secret file" below.
   - The server's check is a line in your `main.py`. If you added this stack to an existing app, add
