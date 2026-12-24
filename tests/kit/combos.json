@@ -16,6 +16,7 @@
     },
     "tiers": [
       "default",
+      "pr",
       "single"
     ]
   },
@@ -46,6 +47,7 @@
     },
     "tiers": [
       "pairwise",
+      "pr",
       "single"
     ]
   },
@@ -81,6 +83,7 @@
       "has_docs": true
     },
     "tiers": [
+      "pr",
       "single"
     ]
   },
@@ -223,7 +226,8 @@
     },
     "tiers": [
       "all",
-      "pairwise"
+      "pairwise",
+      "pr"
     ]
   },
   {
@@ -727,6 +731,38 @@
     },
     "tiers": [
       "pairwise"
+    ]
+  },
+  {
+    "id": "stacks=[db]",
+    "answers": {
+      "stacks": [
+        "db"
+      ]
+    },
+    "tiers": [
+      "pr"
+    ]
+  },
+  {
+    "id": "stacks=[web] web_example=true",
+    "answers": {
+      "stacks": [
+        "web"
+      ],
+      "web_example": true
+    },
+    "tiers": [
+      "pr"
+    ]
+  },
+  {
+    "id": "long-package-name",
+    "answers": {
+      "package_name": "a_quite_long_package_name_for_wrapping"
+    },
+    "tiers": [
+      "single"
     ]
   }
 ]

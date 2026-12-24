@@ -13,7 +13,7 @@ import yaml
 
 from tests import test_e2e
 from tests.kit.render import TEMPLATE, commit, git, render
-from tests.kit.tiers import TIERS
+from tests.kit.tiers import Model, combos
 from tools import select_tests
 from tools.select_tests import ALL_ON, E2E, PR_SET, RULES, classify, select
 
@@ -114,7 +114,7 @@ def test_every_pr_runs_the_same_six_combinations(
     """The PR set is fixed (D152): what changed never narrows it, a docs-only PR included."""
     answer, explained = run(capsys, path)
     assert answer["combinations"] == SIX
-    assert answer["everything"] is (path == "copier.yml")
+    assert answer["everything"] is (path in {"copier.yml", "template/Makefile"})
     assert answer["everything"] or f"Run combinations: {', '.join(SIX)}" in explained
 
 
@@ -159,10 +159,33 @@ def test_a_file_that_needs_two_stacks_runs_only_what_has_both() -> None:
     assert f"{E2E}::test_library" in plan.skipped_e2e
 
 
-def test_a_core_file_runs_every_e2e_test() -> None:
-    plan = select(["template/Makefile"])
-    assert not plan.everything
+@pytest.mark.parametrize(
+    "path",
+    [
+        "template/compose.yaml.jinja",
+        "template/.devcontainer/devcontainer.json.jinja",
+        "template/.devcontainer/Dockerfile",
+        "template/Makefile",
+        "template/tools/dev.py",
+        "template/a-new-file",
+    ],
+)
+def test_a_file_rendered_in_every_repo_runs_everything(path: str) -> None:
+    plan = select([path, "template/web/package.json"])
+    assert plan.everything
     assert plan.e2e == e2e()
+
+
+def test_an_e2e_file_this_python_cannot_read_still_names_its_tests(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """By name, since CI's last job looks for each test's own record (tools/ci_ran.py)."""
+    (tmp_path / "tests").mkdir()
+    (tmp_path / E2E).write_text((TEMPLATE / E2E).read_text() + "\nnewer syntax\n")
+    monkeypatch.setattr(select_tests, "ROOT", tmp_path)
+    plan = select_tests.worked_out(lambda: ["README.md"])
+    assert plan.everything
+    assert sorted(plan.e2e) == sorted(e2e())
 
 
 def test_changes_add_up() -> None:
@@ -245,6 +268,91 @@ def test_a_shallow_clone_runs_everything(
     answer, explained = run(capsys, "--base=origin/main")
     assert answer["everything"] is True
     assert "could not be worked out" in explained
+
+
+# --- the commit CI tests ---
+
+
+@pytest.fixture
+def ci(repo: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The repo as CI checks a PR out: GitHub's merge commit, with main moved on since."""
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
+    for path in ("copier.yml", "template/copier.core.yml", E2E):
+        (repo / path).parent.mkdir(exist_ok=True)
+        (repo / path).write_text((TEMPLATE / path).read_text())
+    commit(repo)
+    git(repo, "switch", "--quiet", "-c", "feature")
+    for text in ("one\n", "two\n"):  # two commits: both count
+        (repo / "docs" / f"{text.strip()}.md").write_text(text)
+        commit(repo)
+    git(repo, "switch", "--quiet", "main")
+    (repo / "uv.lock").write_text("main's own change\n")
+    commit(repo)
+    git(repo, *IDENTITY, "merge", "--quiet", "--no-ff", "-m", "merge", "feature")
+    return repo
+
+
+IDENTITY = ("-c", "user.name=t", "-c", "user.email=t@example.com")
+
+
+def test_ci_reads_a_prs_changes_from_the_merge_commit(ci: Path) -> None:
+    (ci / "untracked.lock").write_text("not part of the PR\n")
+    assert select_tests.changed_by_head() == ["docs/one.md", "docs/two.md"]
+    plan = select_tests.ci_plan()
+    assert not plan.everything
+    assert plan.e2e == []
+
+
+def test_ci_reads_a_merge_to_main_from_its_one_commit(
+    ci: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "push")
+    (ci / "docs" / "edited.md").write_text("squashed\n")
+    commit(ci)
+    assert select_tests.changed_by_head() == ["docs/edited.md"]
+    rules = json.loads((TEMPLATE / ".github" / "rulesets" / "main.json").read_text())["rules"]
+    (merges,) = [rule["parameters"] for rule in rules if rule["type"] == "pull_request"]
+    assert merges["allowed_merge_methods"] == ["squash"], "else a push can hold several commits"
+
+
+@pytest.mark.parametrize("event", select_tests.FULL_RUNS)
+def test_a_full_run_runs_everything_whatever_changed(
+    ci: Path, monkeypatch: pytest.MonkeyPatch, event: str
+) -> None:
+    monkeypatch.setenv("GITHUB_EVENT_NAME", event)
+    assert select_tests.ci_plan().everything
+
+
+def test_ci_without_the_parent_commit_runs_everything(
+    ci: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    shallow = ci.parent / f"{ci.name}-shallow"
+    git(ci.parent, "clone", "--quiet", "--depth=1", ci.as_uri(), str(shallow))
+    for path in ("copier.yml", "template/copier.core.yml", E2E):
+        assert (shallow / path).is_file()
+    monkeypatch.setattr(select_tests, "ROOT", shallow)
+    answer, explained = run(capsys, "--ci")
+    assert answer["everything"] is True
+    assert answer["e2e"] == e2e()
+    assert "could not be worked out" in explained
+
+
+def test_a_job_is_told_which_of_its_tests_to_run(
+    ci: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """One the selection doesn't know is never left out."""
+
+    def told(*tests: str) -> str:
+        select_tests.main(["--ci", "--among", "\n".join(tests)])
+        printed = capsys.readouterr()
+        assert "Skipped end-to-end tests: " in printed.err or "Run everything" in printed.err
+        return printed.out
+
+    group = [f"{E2E}::test_library", f"{E2E}::test_unheard_of"]
+    assert told(f"{E2E}::test_app") == "none\n"
+    assert told(*group) == f"{E2E}::test_unheard_of\n"
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "schedule")
+    assert told(*group) == f"{' '.join(group)}\n"
 
 
 def test_no_paths_at_all_runs_everything(capsys: pytest.CaptureFixture[str]) -> None:
@@ -366,7 +474,7 @@ def test_an_e2e_file_it_cant_read_runs_everything(
     monkeypatch.setattr(select_tests, "E2E", str(file))
     answer, _ = run(capsys, "README.md")
     assert answer["everything"] is True
-    assert answer["e2e"] == [str(file)]
+    assert answer["e2e"] == [f"{file}::test_new" if "test_new" in source else str(file)]
 
 
 @pytest.mark.parametrize("layer", LAYERS)
@@ -404,9 +512,17 @@ def test_the_e2e_tests_use_only_code_whose_change_runs_everything() -> None:
         assert rule.runs == "everything", path
 
 
-def test_everything_on_is_a_tier() -> None:
-    assert ALL_ON in TIERS
-    assert ALL_ON in PR_SET
+def test_the_pr_set_is_a_tier_of_the_combinations() -> None:
+    """Each entry is one rendered, fully linted combination with exactly its answers."""
+    model = Model()
+    tier = [combo for combo in combos() if "pr" in combo.tiers]
+    assert all(combo.full_lint for combo in tier)
+    assert len(tier) == len(PR_SET)
+    for (name, answers), assignment in zip(PR_SET.items(), model.pr_set(), strict=True):
+        wanted = model.effective(assignment)
+        (found,) = [combo for combo in tier if model.effective_of(combo.answers) == wanted]
+        assert (name == ALL_ON) == ("all" in found.tiers)
+        assert answers.items() <= found.answers.items()
 
 
 @pytest.mark.parametrize("kind", test_e2e.ANSWERS)

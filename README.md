@@ -135,7 +135,7 @@ plugin in [cc-marketplace](https://github.com/Richard-Lynch/cc-marketplace).
 | L5 | Release a tool repo to every downstream repo | each tool repo (devkit-core, workflows-python, workflows-web, config-renovate) | `make release` | `make release VERSION=vX.Y.Z` in the tool repo; template-core's Renovate opens the pin PR | Renovate PRs bump its pin in template-core, then (after a template release) in every repo; each CI passes | `release` |
 | L6 | Add or change a layer | template-core | `make check` | `template/<layer>/` with layer.toml, copier.<layer>.yml, PURPOSE.md, layer.mk, lifecycles.toml; include it in copier.yml; `make check`, then `make test-full ARGS="-k <layer>"` for its combinations | the tiers cover its axes; the layer contracts pass | `template-layer` |
 | L7 | Change the module template | template-core | `make dogfood` | edit `template/python/scaffold/feature/`, then `make dogfood` (also after changing a shared file or this table) | the hello example is the module template rendered | `template-dogfood` |
-| L8 | Release template-core | template-core | `make release-pr` `make release` | `make release-pr` on the host (it rebuilds release/next and opens the PR), merge it once green, then `make release VERSION=vX.Y.Z` on the host from that main (`ARGS=--dry-run` first for both) | feature PRs add only fragments; the release PR's version and section come from them; the tag is on a green main; a removed template file means a major; Renovate's copier PRs follow | `template-release` |
+| L8 | Release template-core | template-core | `make release-pr` `make full-run` `make release` | `make release-pr` on the host (it rebuilds release/next and opens the PR), merge it once green, `make full-run` and wait for it to pass, then `make release VERSION=vX.Y.Z` on the host from that main (`ARGS=--dry-run` first for both) | feature PRs add only fragments; the release PR's version and section come from them; the tag is on a main whose full run passed; a removed template file means a major; Renovate's copier PRs follow | `template-release` |
 | L9a | Remove a module | a generated repo | `make module-remove` | `make module-remove NAME=<name> [ARGS=--keep-code]` | its code, tests, registry lines and index entry are gone; the gate passes | `template-module` |
 | L9b | Remove a stack | a generated repo | `make remove-stack` `make repo-apply` | `make remove-stack STACK=<stack>` on a clean tree, commit, open the PR, then `make repo-apply` from that branch: it deletes the stack's ruleset, whose checks the PR no longer runs | the stack's directory and wiring are gone; the gate passes; its ruleset is gone, so no PR waits on its checks | `template-stack` |
 | L9c | Turn the example off | a generated repo | `make example-off` | `make example-off` on a clean tree (move what you want out of hello first) | hello and its registry lines are gone for good; the gate passes | `template-module` |
@@ -165,25 +165,29 @@ plugin in [cc-marketplace](https://github.com/Richard-Lynch/cc-marketplace).
 2. `make check`: prek hooks, the Jinja linter, ast-grep rule tests, Pyrefly and the fast tests
    (`make test`). They render one option combination, everything on, and run its own `make lint`;
    plus the layer contracts (ownership, a layer touches only its directory and `shared`, CODEOWNERS,
-   docs, pins), the update regressions, and unit tests of the owned tools. In CI the same
-   `make check` runs `make test-full` instead (D153): every combination of the tiers generated from
-   each layer's `layer.toml` (single, all-but-one, pairwise, all), linted but for the pairwise rows.
-   `make test-full` runs them here too, on purpose: it is heavy, so narrow it to the combinations
-   your change touches, e.g. `make test-full ARGS="-k library"`. The last lines of a run say which
+   docs, pins) and unit tests of the owned tools. In CI the same `make check` runs
+   `make test-selected` instead (D153, D156): the PR set of six combinations and the update
+   regressions, or every combination of the tiers generated from each layer's `layer.toml` (single,
+   all-but-one, pairwise, all), linted but for the pairwise rows, when the change needs that.
+   `make test-plan` says which. `make test-full` runs them all here, on purpose: it is heavy, so
+   narrow it to what your change touches, e.g. `make test-full ARGS="-k library"`, or
+   `ARGS=tests/test_update.py` for the update regressions. The last lines of a run say which
    combinations it ran.
 3. `make e2e`: renders an app and a library, builds each compose devcontainer on the host daemon and
    runs its full gate as CI does (failing on any warning line); then the app's smoke test, MCP
    bridge, `make` bridge, the rebuild guard and a worktree, and the library's matrix, build,
    versioned docs and API-break check. Each is removed by `make clean`, which must leave nothing.
-   It runs one test at a time; CI runs the same tests as parallel jobs (D154). Every test ends with
-   a line per step and its seconds, and the run with each test's setup, call and teardown.
+   It runs one test at a time; CI runs those the change can affect, as parallel jobs (D154, D156).
+   Every test ends with a line per step and its seconds, and the run with each test's setup, call
+   and teardown.
 4. `make dogfood` after changing a file this repo shares (`tools/dogfood.py` names them) or the
    module template (the `hello` example is generated from it), or a layer's axes or questions (the
    tests read the chosen combinations from `tests/kit/combos.json`).
 5. If the PR changes `template/` or `copier.yml`: `make fragment TYPE=fixed TEXT="..."`
    (`changelog.d/README.md` lists the types), or label the PR `no-changelog` when generated repos
    see no change. Never bump the version or add a CHANGELOG section in a feature PR (D146).
-6. PR (CI runs gate + e2e), squash merge. Release when the coordinator chooses (L8, below).
+6. PR (CI runs what `make test-plan` says, and its last job checks that it did), squash merge. Every
+   night CI runs everything on main. Release when the coordinator chooses (L8, below).
 
 | ID  | Change                                  | Do                                                                                                                                                    |
 | --- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -209,8 +213,10 @@ generated libraries use, D143), Python at the root:
    the fragments, runs `uv lock`, and opens or updates the PR.
 2. On that branch, add the section's "Take it with `make update VERSION=vX.Y.Z`" line and any
    upgrade steps as a commit (a rerun of `make release-pr` drops them). Merge it once green.
-3. `make release VERSION=vX.Y.Z` on the host from that green main (`ARGS=--dry-run` first): the
-   tag. A removed template file still needs a major, which it enforces. Renovate opens the copier
+3. `make full-run` on the host: every combination and every end-to-end test on main's newest commit
+   (D156), unless it has a full run already. Wait for it to pass.
+4. `make release VERSION=vX.Y.Z` on the host from that main (`ARGS=--dry-run` first): the tag. It
+   refuses a commit without a full run that passed. A removed template file still needs a major, which it enforces. Renovate opens the copier
    PR everywhere.
 
 ## Releasing a library to PyPI
@@ -239,7 +245,8 @@ tests/                test_template (every combination), test_contracts, test_up
 lifecycles.toml       every lifecycle L1-L12 (a layer adds rows in template/<layer>/lifecycles.toml)
 tools/                dev.py (shared with generated repos), render.py, lint_jinja.py, dogfood.py,
                       lifecycles.py (the lifecycle docs), triage.py (`make friction-triage`),
-                      select_tests.py (`make test-plan`: what a PR has to run, D152)
+                      select_tests.py (`make test-plan`: what a PR has to run, D152), ci_ran.py (did
+                      CI run it, D156), full_run.py (`make full-run`, and what `make release` needs)
 changelog.d/          changelog fragments waiting for the next release PR (D146)
 docs/design/          the design this implements
 ```
