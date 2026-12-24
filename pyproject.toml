@@ -21,7 +21,7 @@ dev = [
   "pyrefly>=1.5",
   "pytest>=9.2",
   "pytest-randomly>=5.1",
-  "pytest-xdist>=3.8",
+  "pytest-xdist>=3.9", # 3.8 ignores every xdist_group under pytest 9.2 (D155)
   "pyyaml>=6.0",
   "ruff>=0.17",
   "types-pyyaml>=6.0",
@@ -78,7 +78,8 @@ deprecated = "error" # warnings do not fail a check, so promote the ones that ma
 minversion = "9.0"
 strict = true
 testpaths = ["tests"]
-# One worker renders each combination; no .pytest_cache in the bind-mounted checkout.
+# `loadgroup`: a combination's tests run on one worker, which renders it once (D155).
+# No .pytest_cache in the bind-mounted checkout.
 # At most 4 workers, whatever the machine has: several sessions share one Docker VM, and 8 took at
 # least half as much memory again as 4 (D153).
 addopts = [

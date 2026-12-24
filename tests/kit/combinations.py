@@ -1,13 +1,16 @@
 """Which option combinations a test run executed, and whether CI's gate executed them all (D153).
 
 tests/conftest.py puts each test's combination on it as data (`user_properties`), which its reports
-carry to the controller unchanged. The test id is no source for it: xdist rewrites ids.
+carry to the controller unchanged. The test id is no source for it: some xdist versions rewrite ids.
+A test whose fixture rendered its combination says so too, so the run ends with the number of
+renders: more than one per combination means its tests did not stay on one worker (D155).
 
 In a GitHub job (tests/kit/github_job.py) a run that leaves a combination out fails, unless its
 command says it is not the gate (`--not-the-gate`). That catches coverage lost by accident: a bumped
 workflow, another target, a filter left in. It is no defence against someone removing it on purpose.
 """
 
+from collections import Counter
 from collections.abc import Sequence
 
 import pytest
@@ -16,6 +19,7 @@ from tests.kit.tiers import Combo
 
 COMBINATION = "combination"
 LINTED = "linted"
+RENDERED = "rendered"
 
 
 class Combinations:
@@ -28,12 +32,15 @@ class Combinations:
         self.ran: set[str] = set()
         self.linted: set[str] = set()
         self.skipped: set[str] = set()
+        self.renders: Counter[str] = Counter()
 
     def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
         data = dict(report.user_properties)
         combination = str(data.get(COMBINATION, ""))
         if not combination:
             return
+        if report.when == "setup" and RENDERED in data:
+            self.renders[combination] += 1
         if report.skipped:
             self.skipped.add(combination)
         elif report.when == "call":
@@ -56,6 +63,10 @@ class Combinations:
         else:
             count = f"all {total}" if len(ran) == total else f"{len(ran)} of {total}"
             lines = [f"option combinations: ran {count}{more}", *(f"  {i}" for i in ran)]
+        if self.renders:
+            count = f"{self.renders.total()} renders of {len(self.renders)} combinations"
+            again = [f"  rendered {n} times: {i}" for i, n in self.renders.items() if n > 1]
+            lines += [f"  {count}", *again]
         only_skipped = [i for i in self.ids if i in self.skipped - self.ran]
         return lines + [f"  skipped, not run: {i}" for i in only_skipped]
 
