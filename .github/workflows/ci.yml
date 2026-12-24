@@ -8,7 +8,7 @@ on:
     # labeled/unlabeled too: the `no-changelog` label changes what `make fragments` (the gate) says
     types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
-    branches: [main]
+    branches: [main, proof-305/merged]
   schedule:
     - cron: "23 2 * * *" # every night, on main
   workflow_dispatch: # a full run by hand; no inputs, so it can't be a narrower one
