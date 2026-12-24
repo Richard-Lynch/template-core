@@ -10,3 +10,4 @@ extend-ignore-re = ['\b[0-9a-f]{12}(?:\b|_)']
 
 [default.extend-words]
 CPY = "CPY" # Ruff's flake8-copyright rule prefix (python/ruff.base.toml)
+unparented = "unparented" # an issue with no parent; typos wants `parentless`
