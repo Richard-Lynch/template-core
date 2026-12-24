@@ -57,7 +57,8 @@ def read(path):
 env = dict(os.environ)
 ignored = subprocess.run(["grep", "SigIgn", f"/proc/{{os.getppid()}}/status"], capture_output=True)
 seen = {{"env": env, "ignored": ignored.stdout.decode().split()[1]}}
-if secret := env.get("API_KEY", "").encode():
+secret = env.get("API_KEY", "").encode()
+if secret and "DEV_RUN_STATUS" in env:  # not a make typed in the devcontainer
     pids = [p for p in Path("/proc").glob("[0-9]*")]
     seen["arguments"] = [str(p) for p in pids if secret in read(p / "cmdline")]
     has = [p for p in pids if secret in read(p / "environ")]
