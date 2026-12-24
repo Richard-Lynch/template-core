@@ -20,9 +20,10 @@ The db stack runs Postgres 18 as the `db` service of this checkout's compose pro
 - **`DATABASE_URL`:** required. It has no default, so without it the server, the worker and the
   migrations stop when they start, with an error that names it, and connect to nothing. They also
   stop at an address that SQLAlchemy or libpq can't read (`postgres://`, which must be
-  `postgresql://`, or `h1:1,h2:2`, which must be `?host=h1,h2&port=1,2`). These errors don't show
-  the address, since it holds the password. A mistyped address that both can read may still show
-  part of the password in a connection error, so percent-encode its special characters. The
+  `postgresql://`, or `h1:1,h2:2`, which must be `?host=h1,h2&port=1,2`), or in which they
+  read different passwords (a `/` that isn't percent-encoded). These errors don't show the address,
+  since it holds the password. A mistyped address that both read alike may still show part of the
+  password in a connection error, so percent-encode its special characters. The
   devcontainer, the tests, CI and `make smoke` get it from `compose.yaml`; a deployment sets its own.
   - The server's check is a line in your `main.py`. If you added this stack to an existing app, add
     `sessions().bind_engine()` (from `common/adapters/db.py`) as the first line of `lifespan`;

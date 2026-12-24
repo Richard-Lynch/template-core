@@ -54,6 +54,10 @@ def test_the_url_names_psycopg() -> None:
         "me%40corp%2C%23:12#p@[::1]:5432/d%40x",
         "u:p@localhost/d?host=/var/run/postgresql",
         "u:p@h/d?sslmode=require&connect_timeout=5&application_name=a@b&options=-csearch_path%3Dx",
+        "h/d",
+        "u:a%2Bb+c@h/d",
+        "h/d?user=u&password=p%2Bq",
+        "u:p@h/d?password=q",
         "u:p@h?application_name=a@b",
         "u:p@h/d@x",
         "u,p:p@h/d",
@@ -119,9 +123,11 @@ SESSION = f"from {PACKAGE}.modules.common.adapters import db; make = db.sessions
         (f"postgresql://u:{PRIVATE}%xx@a/d", UNUSABLE),
         (f"postgresql://u:{PRIVATE}%00@a/d", UNUSABLE),
         (f"postgresql://u:{PRIVATE}@a/d?port=x", UNUSABLE),
+        (f"postgresql://u:1/{PRIVATE}@a/d", UNUSABLE),
+        (f"postgresql://u:p/{PRIVATE}@a/d", "Input should be a valid URL"),
         (f"postgresql://u:{PRIVATE}@a:port/d", "Input should be a valid URL"),
     ],
-    ids=["scheme", "two-hosts", "percent", "zero-byte", "query", "port"],
+    ids=["scheme", "two-hosts", "percent", "zero-byte", "query", "digit-slash", "slash", "port"],
 )
 def test_an_unusable_database_url_is_named_and_not_shown(
     monkeypatch: pytest.MonkeyPatch, url: str, error: str

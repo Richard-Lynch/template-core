@@ -71,14 +71,17 @@ def database_url(libpq_url: str) -> str:
         The SQLAlchemy URL.
 
     Raises:
-        ValueError: SQLAlchemy or libpq (the job queue's reader) can't read it. The address and the
-            reason stay out of the error, since the reason can quote the password.
+        ValueError: SQLAlchemy or libpq (the job queue's reader) can't read it, or they read
+            different passwords. The address and the reason stay out of the error, since the reason
+            can quote the password.
     """
     url = libpq_url.replace("postgresql://", "postgresql+psycopg://", 1)
     with suppress(Exception):  # reads it as each will, and connects to nothing
-        make_engine(url)
-        conninfo_to_dict(url.replace("+psycopg", "", 1))
-        return url
+        engine = make_engine(url)
+        _, ours = engine.dialect.create_connect_args(engine.url)
+        libpqs = conninfo_to_dict(url.replace("+psycopg", "", 1))
+        if ours.get("password") == libpqs.get("password"):
+            return url
     msg = (
         "DATABASE_URL is not an address this app can use: write "
         "postgresql://user:password@host/name, with the password percent-encoded"
