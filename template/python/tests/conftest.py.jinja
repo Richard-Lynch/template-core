@@ -21,7 +21,7 @@ from {{ package_name }}.main import create_app
 from {{ package_name }}.settings import Settings
 {%- endif %}
 
-# Profiles: `standard` by default. Pick another on the command line: `make test
+# Profiles: `standard` by default. Pick another on the command line: `make python-test
 # ARGS="--hypothesis-profile=thorough"` (more examples, before a release, say) or `quick` (a fast
 # local loop).
 # No deadline in any: CI runners are slow and noisy. Tests can't read os.environ (banned), so the

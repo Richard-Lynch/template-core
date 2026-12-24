@@ -78,6 +78,12 @@ another module, of a fake outside a test, or of React in domain, ports or adapte
   send(e)}`, and a handler that only calls a setter gets braces.
 - **Tests** live next to the code (`*.test.ts(x)`), query by role or label (Testing Library), and
   give the page the module's fake; the http adapter's test gives `createHttpClient` a stub `fetch`.
+- **Some tests, or one test many times.** `make web-test ARGS="src/App.test.tsx"`, and with `-t
+  'part of a name'` only the tests so named (it fails if that leaves none, or only skipped ones).
+  With `ARGS` the coverage floor isn't applied, and the last line of a green run says so; without
+  `ARGS` it is, and in `make check` always. `--repeats=50` runs each test 50 times more,
+  `beforeEach` included, in one process: Vitest reports them as one result, and they don't stop at a
+  failure.
 - **Time limits.** A test may take 30 s, and `findBy*`, `waitFor` and `expect.poll` wait up to 6 s
   (`vite.base.ts`, `src/test/setup.ts`): enough for a very busy machine, so a test that reaches one
   is stuck. Yours win: `test: { testTimeout: 60_000 }` in `vite.config.ts`, a third argument to one

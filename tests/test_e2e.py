@@ -183,10 +183,25 @@ def check_mcp_bridge(workspace: Path) -> None:
     assert result["structuredContent"]["text"] == "Ada"
 
 
+def check_args(dc: Devcontainer) -> None:
+    """D172: tests run with ARGS pass without the coverage floor, also many times over the
+    workers, each time in its own rolled-back transaction. ARGS not typed keeps the floor."""
+    tests = "tests/modules/hello/test_db.py"
+    repeated = dc.exec("make", "python-test", f"ARGS={tests} --count=10 -x")
+    assert "20 passed" in repeated
+    assert "the coverage floor was not applied" in repeated
+    with pytest.raises(pytest.fail.Exception, match=r"Required test coverage of \S+ not reached"):
+        dc.exec("env", f"ARGS={tests}", "make", "python-test")
+    with pytest.raises(pytest.fail.Exception, match="no tests ran"):
+        dc.exec("make", "python-test", "ARGS=-k nosuchtest")
+
+
 @pytest.mark.parametrize("workspace", ["app"], indirect=True)
 def test_app(workspace: Path) -> None:
     dc = Devcontainer(workspace)
     gate(dc)
+
+    check_args(dc)
 
     # The compose worker (from dev's venv, after `make setup`) runs a deferred job.
     try:
@@ -392,6 +407,28 @@ def test_a_changed_config_rebuilds_the_dev_container(workspace: Path) -> None:
     check_stop(workspace, "dev", "worker", "db")
 
 
+def check_pushes(workspace: Path, scratch: Path) -> None:
+    """A type error passes the commit; the push is refused and ends with the step that failed
+    (https://github.com/Richard-Lynch/template-core/issues/275)."""
+    remote = workspace.parent / "e2e-app.git"
+    git(workspace, "init", "--quiet", "--bare", str(remote))
+    scratch.write_text(CLEAN + 'Z: int = "three"\n')
+    host(workspace, "git", *IDENTITY, "commit", "--quiet", "-am", "type error")
+    push = ("git", "push", "--quiet", str(remote), "HEAD:refs/heads/main")
+    output = host(workspace, *push, ok=False)
+    assert re.findall(r"- hook id: (.+)", output) == ["pyrefly"]
+    assert "is not assignable to `int`" in output
+    assert "Passed" not in output
+    *_, closing, refused = output.splitlines()
+    assert closing.startswith("pre-push: refused.")
+    assert refused.startswith("error: failed to push some refs")
+    assert git(remote, "branch") == ""
+    scratch.write_text(CLEAN + "Z = 3\n")  # not as it was: a worktree commits CLEAN later
+    host(workspace, "git", *IDENTITY, "commit", "--quiet", "-am", "typed")
+    assert "refused" not in host(workspace, *push)
+    assert git(remote, "branch").split() == ["*", "main"]
+
+
 @pytest.mark.parametrize("workspace", ["app"], indirect=True)
 def test_host_commits_and_worktrees_run_their_own_checkouts_hooks(workspace: Path) -> None:
     # A commit on the host runs the hooks in the devcontainer against what is being committed: the
@@ -408,20 +445,7 @@ def test_host_commits_and_worktrees_run_their_own_checkouts_hooks(workspace: Pat
     host(workspace, "git", *IDENTITY, "commit", "--quiet", "-m", "commit <paths>", str(scratch))
     assert_no_diff(workspace)
 
-    # A type error passes the commit; the push ends by naming the step, with a command that works
-    # as printed (https://github.com/Richard-Lynch/template-core/issues/275).
-    remote = workspace.parent / "e2e-app.git"
-    git(workspace, "init", "--quiet", "--bare", str(remote))
-    scratch.write_text(CLEAN + 'Z: int = "three"\n')
-    host(workspace, "git", *IDENTITY, "commit", "--quiet", "-am", "type error")
-    push = ("git", "push", "--quiet", str(remote), "HEAD:refs/heads/main")
-    *_, command, refused = host(workspace, *push, ok=False).splitlines()
-    assert command == "  make hook NAME=python:pyrefly"
-    assert refused.startswith("error: failed to push some refs")
-    assert "is not assignable to `int`" in host(workspace, *command.split(), ok=False)
-    scratch.write_text(CLEAN + "Z = 3\n")
-    host(workspace, "git", *IDENTITY, "commit", "--quiet", "-am", "typed")
-    assert "make hook" not in host(workspace, *push)
+    check_pushes(workspace, scratch)
 
     # Each worktree gets its own devcontainer, with working git and its own hooks.
     worktree = workspace.parent / "e2e-app-worktree"

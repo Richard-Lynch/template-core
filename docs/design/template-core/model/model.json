@@ -2896,21 +2896,6 @@
       "v2_name": null
     },
     {
-      "id": "hook",
-      "title": "hook",
-      "summary": "One step of a commit or push alone, over every file: NAME=python:pyrefly.",
-      "status": "supported",
-      "since": null,
-      "issue": null,
-      "parts": [],
-      "when": [],
-      "owner": "core",
-      "cls": "shared",
-      "role": null,
-      "host": false,
-      "v2_name": null
-    },
-    {
       "id": "fix",
       "title": "fix",
       "summary": "Format and autofix every layer.",

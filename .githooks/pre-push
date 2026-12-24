@@ -2,14 +2,11 @@
 """git pre-push hook (managed by template-core): prek, run in this checkout's devcontainer.
 
 Installed by `make setup` (core.hooksPath=.githooks), so a commit or push from the host or from the
-devcontainer runs the same hooks in the same environment (tools/dev.py). After a failure it ends
-with each failed step, the end of that step's output and the command that repeats it, on stderr.
+devcontainer runs the same hooks in the same environment (tools/dev.py).
 """
 
 import contextlib
 import os
-import re
-import shlex
 import subprocess
 import sys
 import tempfile
@@ -24,31 +21,14 @@ dev = checkout / "tools" / "dev.py"
 if not dev.is_file():
     sys.exit(f"{Path(__file__).name}: {checkout} has no tools/dev.py to run the hooks with")
 hooks = checkout / ".githooks"
-prek = ["prek", "hook-impl", f"--hook-dir={hooks}", "--script-version=4"]
+# --quiet: only the steps that failed, so a refused push ends with them.
+prek = ["prek", "--quiet", "hook-impl", f"--hook-dir={hooks}", "--script-version=4"]
 prek += ["--hook-type=pre-push", "--", *sys.argv[1:]]  # workspace mode: no --config
 
-TAIL = 15  # lines of each failed step's output to show again
-ESCAPES = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\r")
-# In prek's report, a project's heading (a mark, its path), or a failed hook: its line, its id, then
-# the rest of its details and its output, indented deeper. A repo with one project has no headings.
-REPORT = re.compile(
-    r"^[^\w\s] (?P<project>.+)\n"
-    r"|^(?P<indent> *)\S.*Failed\n(?P=indent)- hook id: (?P<hook>.+)\n"
-    r"(?P<output>(?:(?P=indent)(?:- |  ).*\n|\n)*)",
-    re.MULTILINE,
-)
 
-
-def failures(report: str) -> list[tuple[str, list[str]]]:
-    """Each failed step as prek selects it (`python:pyrefly`), and the end of its output."""
-    project, failed = ".", []
-    for found in REPORT.finditer(ESCAPES.sub("", report)):
-        if found["project"]:
-            project = "." if found["project"] == "<workspace>" else found["project"]
-        else:
-            lines = [line for line in found["output"].splitlines() if line.strip()]
-            failed.append((f"{project}:{found['hook']}", lines[-TAIL:]))
-    return failed
+def say(line: str) -> None:
+    with contextlib.suppress(OSError):  # stderr closed or full: the verdict doesn't depend on it
+        os.write(2, f"pre-push: {line}\n".encode())
 
 
 # git hands the hook one `<local ref> <local sha> <remote ref> <remote sha>` line per pushed ref. A
@@ -61,25 +41,12 @@ with tempfile.TemporaryFile() as stdin:
     stdin.write(refs)
     stdin.seek(0)
     os.dup2(stdin.fileno(), sys.stdin.fileno())
-# prek writes to a pipe here, so it can't see that a terminal shows its report.
-if sys.stdout.isatty() and "NO_COLOR" not in os.environ:
-    os.environ.setdefault("PREK_COLOR", "always")
-report = b""
-try:
-    # ruff: ignore[subprocess-without-shell-equals-true] this checkout's own dev.py
-    with subprocess.Popen([sys.executable, dev, "run", *prek], stdout=subprocess.PIPE) as bridged:
-        while chunk := bridged.stdout.read1():
-            report += chunk
-            with contextlib.suppress(OSError):  # nobody reads it: the verdict still counts
-                os.write(sys.stdout.fileno(), chunk)
-except KeyboardInterrupt:  # Ctrl-C, which reaches the hooks too
-    sys.exit(130)
-code = bridged.returncode
-# On stderr, where git's own `failed to push some refs` goes: prek's report is on stdout, which a
-# client may not show. The names come last, for one that shows only the end.
-if code and (failed := failures(report.decode(errors="replace"))):
-    lines = [ln for step, end in failed for ln in ("", f"{step} failed; its output ends:", *end)]
-    lines += ["", f"pre-push: nothing was pushed, {len(failed)} failed; to repeat a step alone:"]
-    lines += [f"  make hook NAME={shlex.quote(step)}" for step, _ in failed]
-    sys.stderr.write("\n".join(lines) + "\n")
+# prek reports on stdout; git says on stderr that the push failed. A client may show only stderr.
+with contextlib.suppress(OSError):  # stderr is closed: leave stdout as it is
+    os.dup2(2, 1)
+say("checking what you push; only failures are shown")
+# ruff: ignore[subprocess-without-shell-equals-true] this checkout's own dev.py
+code = subprocess.run([sys.executable, dev, "run", *prek], check=False).returncode
+if code:
+    say("refused. Fix the failure above and push again; `make check` runs the same checks")
 sys.exit(128 - code if code < 0 else code)

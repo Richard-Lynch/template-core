@@ -121,7 +121,6 @@ VERBS = (
     _v("check", "The gate: everything CI checks, for the core and each layer."),
     _v("check-core", "The core's gate: its lint, then gitleaks over every commit."),
     _v("lint", "Every prek hook over every file git doesn't ignore, then each layer's lint."),
-    _v("hook", "One step of a commit or push alone, over every file: NAME=python:pyrefly."),
     _v("fix", "Format and autofix every layer."),
     _v("test", "Every layer's tests."),
     _v("audit", "Known vulnerabilities in every layer's locked dependencies."),

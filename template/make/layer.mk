@@ -6,7 +6,14 @@ LAYER_SETUP += setup-core
 LAYER_LINT += lint-core
 LAYER_CHECK += check-core
 
-.PHONY: setup-core lint-core hook docs-index drift update regenerate template-why add-stack remove-stack
+.PHONY: setup-core lint-core docs-index drift update regenerate template-why add-stack remove-stack
+
+# With ARGS typed after a test target, and only test targets as goals, the coverage floor is not
+# applied. Everything else keeps it: no ARGS, `make check`, a make run by another make, and ARGS from
+# the environment or project.mk (but the host's bridge passes those on as if typed). TYPED_GOALS, the
+# bridge's, can only add goals, and MAKELEVEL a number that is no target: neither turns the floor off.
+FLOOR_OFF = $(and $(filter command,$(origin ARGS)),$(strip $(ARGS)),$(if $(filter-out test test-on $(LAYER_TEST),$(MAKECMDGOALS) $(TYPED_GOALS) $(filter-out 0,$(MAKELEVEL))),,yes))
+FLOOR_NOTE = $(if $(FLOOR_OFF),@echo "ARGS was given: the coverage floor was not applied; \`make check\` applies it")
 
 setup-core:
 	git config core.hooksPath .githooks
@@ -16,11 +23,6 @@ setup-core:
 lint-core:
 	python3 make/prek_lint.py $(addprefix --skip ,$(LAYER_PREK))
 	dk docs check
-
-hook: ## one step of a commit or push alone, over every file, as a failed push names it: NAME=python:pyrefly
-	$(if $(value NAME),,$(error NAME is required, e.g. make hook NAME=python:pyrefly))
-	python3 make/prek_lint.py --stage pre-push "$$HOOK_NAME"
-hook: export HOOK_NAME := $(value NAME)
 
 docs-index: ## rewrite REPO.md's index and required-checks table from every PURPOSE.md, MODULE.md and ruleset (`make lint` fails if stale)
 	dk docs index

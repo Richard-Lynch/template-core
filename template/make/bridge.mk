@@ -36,7 +36,11 @@ ifneq ($(IN_DEVCONTAINER),1)
 # On the host: anything else (and `make` alone) runs in the devcontainer, variables passed along
 # verbatim: unexpanded ($(value)), single-quoted for the shell, any ' inside it escaped.
 FORWARD := $(or $(filter-out $(HOST_TARGETS),$(MAKECMDGOALS)),help)
-FORWARD_VARS := ARGS PYTHON VERSION ALIAS NAME DESCRIPTION MODULE STACK MSG REV DB KIND WORKER FILE TYPE TEXT
+FORWARD_VARS := ARGS PYTHON VERSION ALIAS NAME DESCRIPTION MODULE STACK MSG REV DB KIND WORKER FILE TYPE TEXT TYPED_GOALS
+# Each goal runs in a make of its own, which has to know if it was not the only one typed, or was run
+# by another make (the level, a number): make/layer.mk's FLOOR_OFF.
+TYPED_GOALS := $(MAKECMDGOALS) $(filter-out 0,$(MAKELEVEL))
+TYPED_GOALS := $(if $(word 2,$(TYPED_GOALS)),$(TYPED_GOALS))
 Q := '
 shell-quote = $(Q)$(subst $(Q),$(Q)\$(Q)$(Q),$(value $(1)))$(Q)
 .PHONY: $(FORWARD)
