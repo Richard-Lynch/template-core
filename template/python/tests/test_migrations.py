@@ -92,7 +92,7 @@ def test_an_upgrade_removes_the_example_s_table_only(
     with scratch_database(f"example_{worker_id}") as url:
         config = without_revisions(alembic_config(url), tmp_path)
         command.upgrade(config, "heads")
-        engine = create_engine(url)
+        engine = create_engine(url, hide_parameters=True)
         with engine.begin() as connection:
             connection.execute(text(f"CREATE TABLE hello_echoes ({columns})"))
             if stamp:
@@ -110,13 +110,13 @@ def test_a_scratch_database_is_never_another_run_s() -> None:
     """Two of one label at once are two; a killed run's goes, one in use stays."""
     names = text("SELECT datname FROM pg_database")
     with scratch_database("é" * 63) as one, scratch_database("é" * 63) as two:
-        engine = create_engine(one, isolation_level="AUTOCOMMIT")
+        engine = create_engine(one, isolation_level="AUTOCOMMIT", hide_parameters=True)
         killed = f"test_{secrets.token_hex(8)}_app_gw0"
         with engine.connect() as connection:
             connection.execute(text(f'CREATE DATABASE "{killed}"'))
         engine.dispose()  # and nobody is connected to `one`, as between two tests
         with scratch_database("next") as url:
-            engine = create_engine(url)
+            engine = create_engine(url, hide_parameters=True)
             with engine.connect() as connection:
                 there = set(connection.scalars(names))
             engine.dispose()
