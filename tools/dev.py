@@ -162,11 +162,10 @@ GIT_ENV = (
 # the command has ended. Without the file's directory the call was stopped before its command
 # began: the wrapper starts nothing.
 STATUS_VAR = "DEV_RUN_STATUS"
-WRAPPER = """\
-trap : INT TERM HUP QUIT
-[ -d "${DEV_RUN_STATUS%/*}" ] || exit 1
-"$@"
-{ echo "$?" > "$DEV_RUN_STATUS"; } 2>/dev/null"""
+WRAPPER = (
+    'trap : INT TERM HUP QUIT; [ -d "${DEV_RUN_STATUS%/*}" ] || exit 1; '
+    '"$@"; { echo "$?" > "$DEV_RUN_STATUS"; } 2>/dev/null'
+)
 EXIT_STATUS = ["sh", "-c", WRAPPER, "sh"]
 # The signals that end a host command (Ctrl-C, `kill` or `timeout`, a closed terminal, Ctrl-\). No
 # client passes them on: Docker ends an exec's client alone, and its command runs on.
