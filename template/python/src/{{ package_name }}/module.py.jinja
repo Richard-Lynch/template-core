@@ -15,8 +15,7 @@ from fastmcp import settings as mcp_settings
 {% endif %}
 # First of the package's imports: it makes structlog's defaults safe before project code can log.
 from {{ package_name }} import observability  # ruff: ignore[unused-import] imported for that
-{% if 'cli' in interfaces and 'worker' in interfaces %}from {{ package_name }}.worker import app as jobs
-{% endif %}
+
 {% if 'mcp' in interfaces %}# An unexpected error's text can hold a query, a path or a record: MCP clients never get it. It is
 # the default of every server made from here on; a server's own argument or the variable wins.
 if "mask_error_details" not in mcp_settings.model_fields_set:  # FASTMCP_MASK_ERROR_DETAILS
@@ -73,7 +72,8 @@ def run_command[T](use_case: Coroutine[object, object, T]) -> T:
 
     A command (``adapters/cli.py``) is sync and its use case async: this runs it, in a new loop.
 {%- if 'worker' in interfaces %}
-    The job queue is open while it runs, as ``main.py``'s lifespan keeps it open while serving.
+    The job queue is open while it runs, as ``main.py``'s lifespan keeps it open while serving, so
+    a command needs ``DATABASE_URL``; ``--help`` does not.
 {%- endif %}
 
     Returns:
@@ -82,10 +82,16 @@ def run_command[T](use_case: Coroutine[object, object, T]) -> T:
 {%- if 'worker' in interfaces %}
 
     async def with_the_queue_open() -> T:
+        # ruff: ignore[import-outside-top-level] the worker reads DATABASE_URL on import
+        from {{ package_name }}.worker import app as jobs
+
         async with jobs.open_async():
             return await use_case
 
-    return asyncio.run(with_the_queue_open())
+    try:
+        return asyncio.run(with_the_queue_open())
+    finally:
+        use_case.close()  # never started when the queue can't open: no "never awaited" warning
 {%- else %}
     return asyncio.run(use_case)
 {%- endif %}

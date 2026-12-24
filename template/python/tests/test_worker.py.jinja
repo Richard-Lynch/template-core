@@ -6,7 +6,8 @@ The queue is in memory (python/conftest.py ``jobs``): a worker run here finishes
 import asyncio
 import contextlib
 import importlib.util
-import io
+{% if 'cli' in interfaces %}import inspect
+{% endif %}import io
 import logging
 import pkgutil
 import subprocess
@@ -22,6 +23,9 @@ from sqlalchemy import make_url
 
 import {{ package_name }}.modules
 from {{ package_name }} import worker
+{%- if 'cli' in interfaces %}
+from {{ package_name }}.module import run_command
+{%- endif %}
 from {{ package_name }}.worker import (
     app,
     main,
@@ -324,3 +328,19 @@ async def test_run_starts_a_worker_once_the_queue_is_there(monkeypatch: pytest.M
     monkeypatch.setattr(app, "run_worker_async", a_worker)
     assert await run() == 0
     assert started == [True]
+{%- if 'cli' in interfaces %}
+
+
+def test_a_command_whose_queue_does_not_open_closes_its_use_case(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def no_queue() -> None:
+        msg = "no queue"
+        raise OSError(msg)
+
+    monkeypatch.setattr(app, "open_async", no_queue)
+    use_case = asyncio.sleep(0)
+    with pytest.raises(OSError, match="no queue"):
+        run_command(use_case)
+    assert inspect.getcoroutinestate(use_case) == inspect.CORO_CLOSED
+{%- endif %}

@@ -1,20 +1,75 @@
 """The db plumbing: URLs, the shared session factory, and a transaction against Postgres."""
 
+import re
+import subprocess
+import sys
+from collections.abc import Iterator
+from pathlib import Path
+
 import pytest
+from alembic import command
+from alembic.config import Config
+from pydantic import ValidationError
 from sqlalchemy import text
 from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from {{ package_name }}.migrations import reset as db_reset
 from {{ package_name }}.modules.common.adapters.db import (
     DatabaseSettings,
     database_url,
+    make_engine,
     sessions,
     transaction,
 )
 
+PACKAGE = "{{ package_name }}"
+# What every entry point says without DATABASE_URL, before it knows of any database to reach.
+MISSING = r"for DatabaseSettings\nDATABASE_URL\n  Field required"
+UNUSABLE = "DATABASE_URL is not an address this app can use"
+PRIVATE = "made-up"
+# An adapters/db.py from before the setting was required is yours to change: these tests then wait.
+required = pytest.mark.skipif(
+    not DatabaseSettings.model_fields["database_url"].is_required(),
+    reason="adapters/db.py has a default database_url: docs/template/db.md says why not to",
+)
+
+
+def run(*command: str) -> subprocess.CompletedProcess[str]:
+    """One of the venv's commands in a new process, as a deployment starts it."""
+    script = str(Path(sys.executable).with_name(command[0]))
+    return subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] this app's own
+        [script, *command[1:]], capture_output=True, text=True, timeout=60, check=False
+    )
+
 
 def test_the_url_names_psycopg() -> None:
     assert database_url("postgresql://u:p@h:5432/d") == "postgresql+psycopg://u:p@h:5432/d"
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "u:p%40%2F%25%23@h/d",
+        "me%40corp%2C%23:12#p@[::1]:5432/d%40x",
+        "u:p@localhost/d?host=/var/run/postgresql",
+        "u:p@h/d?sslmode=require&connect_timeout=5&application_name=a@b&options=-csearch_path%3Dx",
+        "h/d",
+        "u:a%2Bb+c@h/d",
+        "h/d?user=u&password=p%2Bq",
+        "u:p@h/d?password=q",
+        "u:p@h?application_name=a@b",
+        "u:p@h/d@x",
+        "u,p:p@h/d",
+        "u:p@h1,h2/d",
+        "u:p@localhost/d?host=h1,h2&port=1,2",
+        "u:p@localhost/d?host=h1:1&host=h2:2",
+    ],
+)
+def test_a_usable_address_is_only_renamed(monkeypatch: pytest.MonkeyPatch, address: str) -> None:
+    for scheme in ("postgresql", "postgresql+psycopg"):
+        monkeypatch.setenv("DATABASE_URL", f"{scheme}://{address}")
+        assert DatabaseSettings().sqlalchemy_url == f"postgresql+psycopg://{address}"
 
 
 def test_settings_read_database_url(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -24,6 +79,137 @@ def test_settings_read_database_url(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_one_session_factory_per_process() -> None:
     assert sessions() is sessions()
+
+
+@pytest.fixture
+def fresh_sessions() -> Iterator[None]:
+    """``sessions()`` as in a new process, here and for the next test."""
+    sessions.cache_clear()
+    yield
+    sessions.cache_clear()
+
+
+@pytest.mark.anyio
+@pytest.mark.usefixtures("fresh_sessions")
+async def test_the_app_s_sessions_can_be_configured() -> None:
+    engine = make_engine("postgresql+psycopg://u:p@elsewhere/d")
+    sessions().configure(bind=engine, autoflush=False)
+    async with sessions()() as one, sessions().begin() as two:
+        assert one.bind is two.bind is engine
+        assert one.autoflush is two.autoflush is False
+
+
+@pytest.mark.anyio
+@pytest.mark.usefixtures("fresh_sessions")
+async def test_one_engine_until_the_cache_is_cleared(monkeypatch: pytest.MonkeyPatch) -> None:
+    async with sessions()() as one, sessions().begin() as two:
+        assert one.bind is two.bind
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@elsewhere/d")
+    sessions.cache_clear()
+    async with sessions()() as after:
+        assert after.get_bind().engine.url.host == "elsewhere"
+
+
+SESSION = f"from {PACKAGE}.modules.common.adapters import db; make = db.sessions(); make()"
+
+
+@required
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    ("url", "error"),
+    [
+        (f"postgres://u:{PRIVATE}@a/d", UNUSABLE),
+        (f"postgresql://u:{PRIVATE}@a:1,u:{PRIVATE}@b:2/d", UNUSABLE),
+        (f"postgresql://u:{PRIVATE}%xx@a/d", UNUSABLE),
+        (f"postgresql://u:{PRIVATE}%00@a/d", UNUSABLE),
+        (f"postgresql://u:{PRIVATE}@a/d?port=x", UNUSABLE),
+        (f"postgresql://u:1/{PRIVATE}@a/d", UNUSABLE),
+        (f"postgresql://u:p/{PRIVATE}@a/d", "Input should be a valid URL"),
+        (f"postgresql://u:{PRIVATE}@a:port/d", "Input should be a valid URL"),
+    ],
+    ids=["scheme", "two-hosts", "percent", "zero-byte", "query", "digit-slash", "slash", "port"],
+)
+def test_an_unusable_database_url_is_named_and_not_shown(
+    monkeypatch: pytest.MonkeyPatch, url: str, error: str
+) -> None:
+    assert len(url) < 50  # pydantic cuts a longer one in the middle: that would hide it too
+    monkeypatch.setenv("DATABASE_URL", url)
+    for started in (
+        run("uvicorn", f"{PACKAGE}.main:app", "--port", "0"),
+        run("alembic", "current"),
+        run("python", "-c", SESSION),
+{%- if 'worker' in interfaces %}
+        run("{{ project_name }}-worker"),
+{%- endif %}
+    ):
+        assert started.returncode != 0
+        assert "DATABASE_URL" in started.stderr
+        assert error in started.stderr
+        assert PRIVATE not in started.stdout + started.stderr
+
+
+@pytest.mark.slow
+def test_a_missing_driver_is_not_a_bad_address() -> None:
+    opened = run("python", "-c", f"import sys; sys.modules['psycopg'] = None; {SESSION}")
+    assert re.search("ModuleNotFoundError: .*psycopg", opened.stderr)
+    assert UNUSABLE not in opened.stderr
+
+
+@required
+def test_migrations_need_database_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("DATABASE_URL")
+    with pytest.raises(ValidationError, match=MISSING):
+        command.current(Config(toml_file="pyproject.toml"))
+    monkeypatch.setattr(db_reset, "reset", lambda *_args: pytest.fail("it had a database"))
+    with pytest.raises(ValidationError, match=MISSING):
+        db_reset.main()
+
+
+@required
+@pytest.mark.slow
+def test_a_session_needs_database_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("DATABASE_URL")
+    opened = run("python", "-c", SESSION)
+    assert opened.returncode == 1
+    assert "make()" in opened.stderr  # not where the modules are wired
+    assert "DATABASE_URL\n  Field required" in opened.stderr
+{%- if 'worker' in interfaces %}
+
+
+@required
+@pytest.mark.slow
+def test_the_worker_needs_database_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("DATABASE_URL")
+    worker = run("{{ project_name }}-worker")
+    assert worker.returncode == 1
+    assert re.search(MISSING, worker.stderr)
+{%- endif %}
+{%- if 'cli' in interfaces %}
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("argument", ["--help", "version"])
+def test_the_command_line_starts_without_database_url(
+    monkeypatch: pytest.MonkeyPatch, argument: str
+) -> None:
+    monkeypatch.delenv("DATABASE_URL")
+    started = run("{{ project_name }}", argument)
+    assert started.returncode == 0, started.stderr
+{%- if 'worker' in interfaces %}
+
+
+@required
+@pytest.mark.slow
+def test_a_command_needs_database_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``run_command`` opens the job queue, so it stops before the use case starts."""
+    monkeypatch.delenv("DATABASE_URL")
+    code = f"import asyncio, {PACKAGE}.module as m; m.run_command(asyncio.sleep(0))"
+    started = run("python", "-c", code)
+    assert started.returncode == 1
+    assert re.search(MISSING, started.stderr)
+    assert "never awaited" not in started.stderr
+{%- endif %}
+{%- endif %}
 
 
 @pytest.mark.anyio
@@ -54,7 +240,7 @@ async def test_a_failed_transaction_rolls_back(
 async def test_an_error_hides_the_statements_values(
     db_sessions: async_sessionmaker[AsyncSession],
 ) -> None:
-    value = "made-up-private-value"
+    value = "made-up"  # short: pydantic would cut a long address in the middle
     async with db_sessions() as session:
         with pytest.raises(ProgrammingError, match="no_such_table") as caught:
             await session.execute(text("select :value from no_such_table"), {"value": value})

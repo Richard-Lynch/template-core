@@ -19,6 +19,11 @@ from starlette.routing import Route
 
 from {{ package_name }} import __version__, observability
 from {{ package_name }}.module import Module
+{%- if 'db' in stacks %}
+from {{ package_name }}.modules.common.adapters.db import (
+    sessions,
+)
+{%- endif %}
 from {{ package_name }}.registry import build_modules
 from {{ package_name }}.settings import Settings
 {%- if 'worker' in interfaces %}
@@ -89,6 +94,9 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
+{%- if 'db' in stacks %}
+        sessions().bind_engine()  # a missing or unusable DATABASE_URL stops the server here
+{%- endif %}
         observability.configure(service=SERVICE, level=settings.log_level)
 {%- if 'mcp' in interfaces %}
         # FastMCP's session manager only runs inside its own app's lifespan, which a

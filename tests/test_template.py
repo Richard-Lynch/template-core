@@ -5,6 +5,7 @@ one in `make test-full` and CI, only the one with everything on in `make test`. 
 all-but-one and all tiers also run the project's own `make lint` (pairwise rows skip it).
 """
 
+import ast
 import itertools
 import json
 import os
@@ -626,6 +627,24 @@ def test_compose_stack_services(project: Project) -> None:
             in stack
         )
         assert worker["restart"] == "unless-stopped"
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
+def test_a_new_app_has_no_default_database(project: Project) -> None:
+    """The app's own tests of a missing DATABASE_URL skip while db.py has a default (an older repo
+    keeps one), so a new app's field is checked here."""
+    if not project.app_db:
+        return
+    src = project.path / "python" / "src" / project.package
+    tree = ast.parse((src / "modules/common/adapters/db.py").read_text())
+    (field,) = (
+        node.value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.AnnAssign) and ast.unparse(node.target) == "database_url"
+    )
+    assert field is not None
+    assert ast.unparse(field) == "Field(validation_alias='DATABASE_URL')"
+    assert not [path for path in src.rglob("*.py") if "app:app@" in path.read_text()]
 
 
 @pytest.mark.parametrize("project", ALL, indirect=True)

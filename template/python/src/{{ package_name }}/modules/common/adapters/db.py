@@ -6,11 +6,12 @@ factory; ``sessions()`` is the process-wide one. Alembic autogenerates from ``Ba
 
 import functools
 from collections.abc import AsyncGenerator, Mapping
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from datetime import datetime
 from typing import ClassVar
 
-from pydantic import PostgresDsn
+from psycopg.conninfo import conninfo_to_dict
+from pydantic import Field, PostgresDsn
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import DateTime, MetaData
 from sqlalchemy.ext.asyncio import (
@@ -47,11 +48,15 @@ class Base(MappedAsDataclass, DeclarativeBase):
 
 
 class DatabaseSettings(BaseSettings):
-    """Where Postgres is: ``DATABASE_URL`` (compose.yaml sets it; db/.env.example says how)."""
+    """Where Postgres is: ``DATABASE_URL`` (compose.yaml sets it; db/.env.example says how).
 
-    model_config = SettingsConfigDict(frozen=True, extra="ignore")
+    It has no default, so nothing connects to a database nobody named.
+    """
 
-    database_url: PostgresDsn = PostgresDsn("postgresql://app:app@db:5432/app")
+    # The input would be the address with its password, printed when it is invalid.
+    model_config = SettingsConfigDict(frozen=True, extra="ignore", hide_input_in_errors=True)
+
+    database_url: PostgresDsn = Field(validation_alias="DATABASE_URL")  # the name errors show
 
     @property
     def sqlalchemy_url(self) -> str:
@@ -64,8 +69,24 @@ def database_url(libpq_url: str) -> str:
 
     Returns:
         The SQLAlchemy URL.
+
+    Raises:
+        ValueError: SQLAlchemy or libpq (the job queue's reader) can't read it, or they read
+            different passwords. The address and the reason stay out of the error, since the reason
+            can quote the password.
     """
-    return libpq_url.replace("postgresql://", "postgresql+psycopg://", 1)
+    url = libpq_url.replace("postgresql://", "postgresql+psycopg://", 1)
+    with suppress(Exception):  # reads it as each will, and connects to nothing
+        engine = make_engine(url)
+        _, ours = engine.dialect.create_connect_args(engine.url)
+        libpqs = conninfo_to_dict(url.replace("+psycopg", "", 1))
+        if ours.get("password") == libpqs.get("password"):
+            return url
+    msg = (
+        "DATABASE_URL is not an address this app can use: write "
+        "postgresql://user:password@host/name, with the password percent-encoded"
+    )
+    raise ValueError(msg)
 
 
 def make_engine(url: str) -> AsyncEngine:
@@ -81,7 +102,7 @@ def make_engine(url: str) -> AsyncEngine:
 
 
 def make_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
-    """Sessions on ``engine`` that keep their loaded attributes after a commit.
+    """Sessions on an ``engine`` of your own, as ``sessions()`` makes them on the app's.
 
     Returns:
         The session factory.
@@ -89,14 +110,34 @@ def make_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession
     return async_sessionmaker(engine, expire_on_commit=False)
 
 
+class AppSessions(async_sessionmaker[AsyncSession]):
+    """Sessions on one engine, made from ``DATABASE_URL`` when first needed.
+
+    So wiring the modules (a command's ``--help``) needs no database.
+    """
+
+    def bind_engine(self) -> None:
+        """Make the engine, not yet connected, unless ``configure(bind=...)`` gave one.
+
+        ``main.py`` calls it at startup: a missing or unusable address stops the server.
+        """
+        if self.kw["bind"] is None:
+            self.configure(bind=make_engine(DatabaseSettings().sqlalchemy_url))
+
+    def __call__(self, **options: object) -> AsyncSession:
+        """A new session."""
+        self.bind_engine()
+        return super().__call__(**options)
+
+
 @functools.cache
-def sessions() -> async_sessionmaker[AsyncSession]:
-    """The process-wide session factory, on one engine built from ``DATABASE_URL`` on first use.
+def sessions() -> AppSessions:
+    """The process-wide session factory; its sessions keep their attributes after a commit.
 
     Returns:
         The session factory every repository of the running app shares.
     """
-    return make_session_factory(make_engine(DatabaseSettings().sqlalchemy_url))
+    return AppSessions(expire_on_commit=False)
 
 
 @asynccontextmanager
