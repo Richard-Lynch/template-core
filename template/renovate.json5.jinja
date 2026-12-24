@@ -49,4 +49,25 @@
     "[w]eb/pnpm-workspace.yaml",
 {%- endif %}
   ],
+{%- if 'ansible' in stacks %}
+  // galaxy.yml's `dependencies:` (collection: range). They are ranges in a library: a release
+  // outside one widens it, never pins it, and is always reviewed (Galaxy content is not hash-locked).
+  customManagers: [
+    {
+      customType: "regex",
+      managerFilePatterns: ["/(^|/)galaxy\\.ya?ml$/"],
+      matchStrings: ["\\n\\s+[\"']?(?<depName>[a-z_][a-z0-9_]*\\.[a-z_][a-z0-9_]*)[\"']?:\\s*[\"'](?<currentValue>[^\"'\\n]+)[\"']"],
+      datasourceTemplate: "galaxy-collection",
+      versioningTemplate: "pep440",
+    },
+  ],
+  packageRules: [
+    {
+      matchDatasources: ["galaxy-collection"],
+      groupName: "Galaxy collections",
+      rangeStrategy: "widen",
+      automerge: false,
+    },
+  ],
+{%- endif %}
 }

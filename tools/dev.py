@@ -35,8 +35,8 @@ pull, create and start nothing: a dev container that isn't up and current is an 
 isn't promised for `env` and `bootstrap`, which set a checkout up: they may write first.
 
 `run` takes options before its command (make/bridge.mk makes them from project.mk): --env=NAME
-passes the host's variable on, if it is set; --secret=NAME=op://vault/item/field gives the command
-a secret from 1Password, over a pipe (`hand_over`).
+passes the host's variable on, if it is set; --secret=NAME=op://<vault>/<item>/<field> gives the
+command a secret from 1Password, over a pipe (`hand_over`).
 """
 
 import collections
@@ -476,7 +476,7 @@ def from_host(args: Sequence[str]) -> tuple[FromHost, list[str]]:
         asked.references[name] = "".join(reference).strip()  # a comment in project.mk leaves some
         # Not shown, as it may be the value. Too short, too: make has cut it off at a `#`.
         if not re.fullmatch(r"op://[^/]+/[^/]+/.+", asked.references[name]):
-            msg = f"SECRET_{name} has to be where 1Password keeps it (op://vault/item/field)"
+            msg = f"SECRET_{name} has to be where 1Password keeps it (op://<vault>/<item>/<field>)"
             raise DevError(msg)
     return asked, command
 

@@ -66,6 +66,9 @@ Rules for any agent working in template-core. Read [README.md](README.md) and
 - **Suppressions** name the rule and give a reason: `# ruff: ignore[rule-name] why`.
 - **Design principles** (for proposals, plans and fixes):
   - Single source of truth: derive values; never keep two answers or files in sync by hand.
+  - A generated repo passes every gate as generated, with no exception (no allow-list entry,
+    baseline, skip or exclude for a template file). When a gate and the template disagree, one of
+    them is fixed, never excepted (D186).
   - CI enforces every mechanical step: drift, staleness, bad config, and template-update
     completeness (a Renovate update PR fails while a follow-up such as `make setup` or
     `repo-apply` is outstanding). Prefer lint rules plus contract tests; if a fix leaves a manual

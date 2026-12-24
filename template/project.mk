@@ -15,7 +15,7 @@
 # them; docs/template/core.md, "Passing a setting or a secret"). A secret is named by where 1Password
 # keeps it, never by its value:
 # FORWARD_ENV += E2E_PORT
-# SECRET_API_KEY := op://vault/item/field
+# SECRET_API_KEY := op://<vault>/<item>/<field>
 # SECRETS_FOR_seed := API_KEY
 
 ifeq ($(IN_DEVCONTAINER),1)

@@ -6,11 +6,19 @@ ROOT is the collection's directory (the one with galaxy.yml). ansible-test only 
 of the files git knows (tracked, and new ones it does not ignore) at that path under WORKSPACE,
 with the collections galaxy.yml depends on installed beside it from Galaxy. The template's own
 tooling is not the collection's content and is left out of the copy: this stack's files, and
-beside a collection at the repo's root the template's code directories too.
+beside a collection at the repo's root everything else the template put there (TEMPLATE_PATHS).
 
 - `lint`: ansible-lint.
 - `sanity`: `ansible-test sanity` on this interpreter, in ansible-test's own venv.
 - `units`: `ansible-test units` the same way; nothing to do without tests/unit.
+- `gates`: ansible-devkit's static checks of Ansible content (GATES), each over the same copy.
+  What they need to know about the collection is its `devkit.toml`; without one, DEVKIT_TOML.
+  Every gate runs; one finding fails.
+- `disclose`: ansible-devkit's disclosure gate over the commits this branch adds to the default
+  branch (on that branch, its last commit; every commit when there is none to compare with):
+  private addresses, device MACs, email addresses and secret references have no place in a
+  published collection's repo. Exemptions are read from `.disclose-allow` as the default branch
+  has it, so a branch cannot widen its own.
 - `build`: the Galaxy tarball in ansible/dist/, with its sha256 beside it.
 - `status`: `namespace=`, `name=`, `version=`, `tag=` and `released=true|false` (a GitHub release
   of that tag exists; needs GH_TOKEN and GITHUB_REPOSITORY), one per line, for CI.
@@ -19,21 +27,40 @@ beside a collection at the repo's root the template's code directories too.
 
 import argparse
 import hashlib
+import importlib.metadata
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import tomllib
 import urllib.error
 import urllib.request
 from pathlib import Path
 
 WORKSPACE = Path(os.environ.get("ANSIBLE_WORKSPACE", "/tmp/ansible-workspace"))  # noqa: S108
 STACK = Path(__file__).resolve().parent
+DEFAULT_BRANCH = "origin/main"  # what a branch is compared with (the workflows run on main too)
 DIST = STACK / "dist"
 OWN_FILES = {"collection.py", "layer.mk", "pyproject.toml", "uv.lock", "PURPOSE.md"}
-TEMPLATE_DIRECTORIES = {STACK.name, ".githooks", "make", "tools"}  # beside a collection at the repo's root
+# Beside a collection at the repo's root: what the template put there (a test in template-core
+# holds the list to a rendered repo). README.md, .gitignore and docs/ of your own are the collection's.
+TEMPLATE_PATHS = (
+    ".claude", ".copier-answers.yml", ".devcontainer", ".editorconfig", ".gitattributes", ".githooks",
+    ".github", ".hadolint.yaml", ".mcp.json", ".pre-commit-config.yaml", "AGENTS.md", "CLAUDE.md",
+    "Makefile", "REPO.md", "_typos.toml", "compose.yaml", "data", "docs/PURPOSE.md", "docs/template",
+    "logs", "make", "project.mk", "renovate.json5", "tools", "typos.base.toml", "zizmor.yml", STACK.name,
+)  # fmt: skip
+# ansible-devkit's checks of Ansible content. Its others are not run: the core's runner-guards.yml
+# runs workflow-fork-guard and lab-triggers, and the rest check an estate repo's rulebook, Home
+# Assistant plays and hard-coded facts, which a collection has none of.
+GATES = (
+    "inventory-strict", "silent-guards", "rootfs-seal", "vendored-secrets", "agent-tree-writes",
+    "molecule-verify", "no-tracked-ignored", "defaults-resolved", "regex-anchors", "dependencies",
+    "diff-leak",
+)  # fmt: skip
 FIELD = r"^{key}:\s*[\"']?([^\"'\s#]+)[\"']?\s*(?:#.*)?$"
 VERSION = re.compile(r"\d+\.\d+\.\d+")
 
@@ -85,7 +112,33 @@ def run(*argv: str, cwd: Path, env: dict[str, str] | None = None) -> None:
         raise CollectionError(msg)
 
 
-def workspace(root: Path) -> tuple[Path, dict[str, str]]:
+# What the gates are told about a collection that has no devkit.toml of its own: where its Ansible
+# and Python are, and that no directory on a target is an unprivileged agent's.
+DEVKIT_TOML = """\
+[paths]
+ansible_roots = ["roles", "playbooks"]
+vendored = ["tests/output/"]
+[silent_guards]
+own_collections = "<namespace>.<name>"
+vendored_collections_dir = "collections.galaxy"
+[regex_anchors]
+paths = ["plugins", "tests"]
+[agent_tree]
+tree_roots = []
+concat_roots = []
+config_dir_aliases = {}
+[molecule]
+selector = "ci/affected-scenarios.sh"
+"""
+
+
+def template_owned(file: str, root: Path) -> bool:
+    if root == STACK:
+        return Path(file).parts[0] in OWN_FILES
+    return any(file == path or file.startswith(f"{path}/") for path in TEMPLATE_PATHS)
+
+
+def workspace(root: Path, *, install: bool = True) -> tuple[Path, dict[str, str]]:
     """A fresh copy of the collection where ansible-test accepts it, and its dependencies."""
     namespace, name, _version = identity(root)
     copy = WORKSPACE / "ansible_collections" / namespace / name
@@ -96,8 +149,7 @@ def workspace(root: Path) -> tuple[Path, dict[str, str]]:
     ).stdout  # fmt: skip
     for file in filter(None, listed.split("\0")):
         source = root / file
-        top = Path(file).parts[0]
-        if top in (OWN_FILES if root == STACK else TEMPLATE_DIRECTORIES):
+        if template_owned(file, root):
             continue
         # a deleted file is still listed until it is staged; a link is copied as a link
         if source.is_symlink() or source.is_file():
@@ -105,7 +157,7 @@ def workspace(root: Path) -> tuple[Path, dict[str, str]]:
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, target, follow_symlinks=False)
     env = {"ANSIBLE_COLLECTIONS_PATH": str(WORKSPACE)}
-    if wanted := dependencies(root):
+    if install and (wanted := dependencies(root)):
         run("ansible-galaxy", "collection", "install", "-p", str(WORKSPACE), *wanted, cwd=copy)
     return copy, env
 
@@ -114,12 +166,18 @@ def python() -> str:
     return f"{sys.version_info.major}.{sys.version_info.minor}"
 
 
+def on_ansible_core() -> None:
+    """Say which ansible-core this run is on: `make ansible-sanity` runs once for each it tests."""
+    print(f"ansible-core {importlib.metadata.version('ansible-core')}", flush=True)
+
+
 def lint(root: Path) -> None:
     copy, env = workspace(root)
     run("ansible-lint", cwd=copy, env=env)
 
 
 def sanity(root: Path) -> None:
+    on_ansible_core()
     copy, env = workspace(root)
     run("ansible-test", "sanity", "--venv", "--python", python(), "--color", cwd=copy, env=env)
 
@@ -128,6 +186,7 @@ def units(root: Path) -> None:
     if not (root / "tests" / "unit").is_dir():
         print("no tests/unit: nothing to run")
         return
+    on_ansible_core()
     copy, env = workspace(root)
     run("ansible-test", "units", "--venv", "--python", python(), "--color", cwd=copy, env=env)
 
@@ -141,6 +200,76 @@ def build(root: Path) -> None:
     digest = hashlib.sha256(tarball.read_bytes()).hexdigest()
     (DIST / "sha256").write_text(f"{digest}  {tarball.name}\n")
     print(f"built {tarball} (sha256 {digest})")
+
+
+def git(*argv: str, cwd: Path) -> str | None:
+    """What git printed, or None when it said no."""
+    done = subprocess.run(["git", *argv], cwd=cwd, capture_output=True, text=True, check=False)  # noqa: S603, S607
+    return None if done.returncode else done.stdout.strip()
+
+
+def own_baseline(copy: Path, root: Path) -> None:
+    """Keep only the collection's own files in the copy's baseline of dependency findings.
+
+    While ansible-devkit's own workflow still checks the whole repo, the baseline holds the
+    template's files too. They are not in the copy, so here those entries would be stale.
+    """
+    settings = tomllib.loads((copy / "devkit.toml").read_text()).get("dependencies", {})
+    baseline = copy / settings.get("baseline", "deps-baseline.json")
+    if not baseline.is_file():
+        return
+    recorded = json.loads(baseline.read_text())
+    for section in ("entries", "reasons"):
+        recorded[section] = {
+            key: value
+            for key, value in recorded.get(section, {}).items()
+            if not template_owned(key.split("|")[1], root)
+        }
+    baseline.write_text(json.dumps(recorded, indent=2) + "\n")
+
+
+def gates(root: Path) -> None:
+    copy, _env = workspace(root, install=False)
+    if not (copy / "devkit.toml").is_file():
+        namespace, name, _version = identity(root)
+        (copy / "devkit.toml").write_text(DEVKIT_TOML.replace("<namespace>.<name>", f"{namespace}.{name}"))
+    own_baseline(copy, root)
+    # the checks ask git what is tracked: the copy is a repository of exactly the collection's files
+    run("git", "init", "--quiet", cwd=copy)
+    run("git", "add", "--all", "--force", cwd=copy)
+    failed = []
+    for gate in GATES:
+        print("+ devkit check", gate, flush=True)
+        done = subprocess.run(  # noqa: S603
+            ["devkit", "check", gate], cwd=copy, env=os.environ | {"DEVKIT_ROOT": str(copy)}, check=False  # noqa: S607
+        )
+        if done.returncode:
+            failed.append(gate)
+    if failed:
+        msg = f"{', '.join(failed)} failed (paths are from the collection's directory)"
+        raise CollectionError(msg)
+
+
+def disclose(_root: Path) -> None:
+    repo = Path(git("rev-parse", "--show-toplevel", cwd=STACK) or "")
+    head = git("rev-parse", "HEAD", cwd=repo)
+    if not head:
+        msg = "nothing is committed yet: the disclosure gate reads commits"
+        raise CollectionError(msg)
+    scope = ["--allow-missing", "secrets-cache", "--allow-missing", "trufflehog"]
+    since = git("merge-base", "HEAD", DEFAULT_BRANCH, cwd=repo)
+    if since == head:  # this is main itself: read the commit that was just merged
+        since = git("rev-parse", "--verify", "--quiet", "HEAD^", cwd=repo)
+    with tempfile.TemporaryDirectory() as scratch:
+        if since:
+            scope += ["--since", since]
+            allow = git("show", f"{since}:.disclose-allow", cwd=repo)
+            if allow is not None:
+                (Path(scratch) / "allow").write_text(allow + "\n")
+                scope += ["--allow", f"{scratch}/allow"]
+        else:
+            print(f"no {DEFAULT_BRANCH} to compare with: every commit is read, with no exemptions")
+        run("devkit", "disclose", "--repo", str(repo), "--sha", head, *scope, cwd=repo)
 
 
 def released(tag: str) -> bool:
@@ -190,7 +319,10 @@ def notes(root: Path) -> None:
     print(section.group(1).strip())
 
 
-ACTIONS = {"lint": lint, "sanity": sanity, "units": units, "build": build, "notes": notes}
+ACTIONS = {
+    "lint": lint, "sanity": sanity, "units": units, "gates": gates, "disclose": disclose,
+    "build": build, "notes": notes,
+}  # fmt: skip
 
 
 def main() -> int:

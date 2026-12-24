@@ -42,11 +42,11 @@ endif
 # What a project's targets get from the host, as environment variables, declared in project.mk
 # (docs/template/core.md, "Passing a setting or a secret"):
 #   FORWARD_ENV += E2E_PORT                       a setting, passed on when it is set
-#   SECRET_API_KEY := op://vault/item/field       where 1Password keeps a secret: never its value
+#   SECRET_API_KEY := op://<vault>/<item>/<field>  where 1Password keeps a secret: never its value
 #   SECRETS_FOR_sync := API_KEY                   the secrets that `make sync` gets, and it alone
 SECRET_TARGETS := $(patsubst SECRETS_FOR_%,%,$(filter SECRETS_FOR_%,$(.VARIABLES)))
 SECRET_NAMES := $(sort $(foreach t,$(SECRET_TARGETS),$(SECRETS_FOR_$(t))))
-$(foreach n,$(SECRET_NAMES),$(if $(filter op://%,$(firstword $(SECRET_$(n)))),,$(error SECRET_$(n) has to be where 1Password keeps it (op://vault/item/field), never its value)))
+$(foreach n,$(SECRET_NAMES),$(if $(filter op://%,$(firstword $(SECRET_$(n)))),,$(error SECRET_$(n) has to be where 1Password keeps it (op://<vault>/<item>/<field>), never its value)))
 $(if $(filter $(HOST_TARGETS),$(SECRET_TARGETS)),$(error a host target gets no secrets (SECRETS_FOR_$(firstword $(filter $(HOST_TARGETS),$(SECRET_TARGETS)))): it can call `op` itself))
 
 ifneq ($(IN_DEVCONTAINER),1)
