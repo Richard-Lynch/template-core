@@ -5,11 +5,12 @@ The queue is in memory (python/conftest.py ``jobs``): a worker run here finishes
 
 import importlib.util
 import pkgutil
+import subprocess
+import sys
 
 import anyio
 import procrastinate
 import pytest
-import structlog
 from alembic import command
 from alembic.config import Config
 from procrastinate.testing import InMemoryConnector
@@ -26,6 +27,24 @@ from {{ package_name }}.worker import (
     run,
     wait_for_the_queue,
 )
+
+# A new process, whose first import of project code logs an error from a frame holding a value.
+LOGS_ON_IMPORT = """
+import sys
+import structlog
+
+class ProjectCode:
+    def find_spec(self, name, *_):
+        if name == "{{ package_name }}.modules":
+            held = "made-up-value".upper()
+            try:
+                raise ValueError(len(held))
+            except ValueError:
+                structlog.get_logger().exception("failed")
+
+sys.meta_path.insert(0, ProjectCode())
+import {{ package_name }}.worker
+"""
 
 
 def test_every_modules_tasks_are_registered_under_its_name() -> None:
@@ -153,25 +172,11 @@ def test_the_ping_command_fails_without_a_worker(monkeypatch: pytest.MonkeyPatch
     assert main(["ping"]) == 1
 
 
-def test_an_error_a_job_logs_has_no_local_variables(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    def fails_holding_a_value() -> None:
-        held = "made-up-value".upper()  # upper: a traceback quotes this line
-        raise ValueError(len(held))
-
-    async def a_job_logs_it(*, check: bool) -> int:
-        try:
-            fails_holding_a_value()
-        except ValueError:
-            structlog.get_logger().exception("failed")
-        return int(check)
-
-    structlog.configure(processors=[structlog.dev.ConsoleRenderer()])  # as in a new process
-    monkeypatch.setattr(worker, "run", a_job_logs_it)
-    assert main([]) == 0
-    out = capsys.readouterr().out
-    assert "fails_holding_a_value" in out
+def test_an_error_logged_while_the_worker_is_imported_has_no_local_variables() -> None:
+    script = [sys.executable, "-c", LOGS_ON_IMPORT]
+    # ruff: ignore[subprocess-without-shell-equals-true] this interpreter, on the script above
+    out = subprocess.run(script, capture_output=True, text=True, check=True).stdout
+    assert "ValueError" in out
     assert "MADE-UP-VALUE" not in out
 
 

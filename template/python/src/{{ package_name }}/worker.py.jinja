@@ -19,8 +19,11 @@ from importlib import resources
 import procrastinate
 from alembic.script import ScriptDirectory
 
+# Before project code, which can log: it makes structlog's defaults safe.
+from {{ package_name }} import observability  # ruff: ignore[unused-import] imported for that
+
+# isort: split
 import {{ package_name }}.modules
-from {{ package_name }} import observability
 from {{ package_name }}.modules.common.adapters.db import (
     DatabaseSettings,
 )
@@ -204,6 +207,5 @@ def main(argv: list[str] | None = None) -> int:
     Returns:
         The process's exit status.
     """
-    observability.hide_locals()
     args = sys.argv[1:] if argv is None else argv
     return asyncio.run(run(check=args == ["ping"]))

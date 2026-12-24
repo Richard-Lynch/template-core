@@ -3,6 +3,7 @@
 Seeded by template-core: yours.
 """
 
+import subprocess
 import sys
 
 import pytest
@@ -22,6 +23,24 @@ from {{ package_name }}.module import Module
 from {{ package_name }}.registry import build_modules
 
 runner = CliRunner()
+
+# A new process, whose first import of project code logs an error from a frame holding a value.
+LOGS_ON_IMPORT = """
+import sys
+import structlog
+
+class ProjectCode:
+    def find_spec(self, name, *_):
+        if name == "{{ package_name }}.modules":
+            held = "made-up-value".upper()
+            try:
+                raise ValueError(len(held))
+            except ValueError:
+                structlog.get_logger().exception("failed")
+
+sys.meta_path.insert(0, ProjectCode())
+import {{ package_name }}.cli
+"""
 
 
 def test_version() -> None:
@@ -67,6 +86,14 @@ def test_a_crash_shows_its_traceback_but_no_local_variables(
     assert "MADE-UP-VALUE" not in err
 
 
+def test_an_error_logged_while_the_command_line_is_imported_has_no_local_variables() -> None:
+    script = [sys.executable, "-c", LOGS_ON_IMPORT]
+    # ruff: ignore[subprocess-without-shell-equals-true] this interpreter, on the script above
+    out = subprocess.run(script, capture_output=True, text=True, check=True).stdout
+    assert "ValueError" in out
+    assert "MADE-UP-VALUE" not in out
+
+
 def test_every_module_is_mounted_under_its_name() -> None:
     """`<app> <module> <command>`: each registered module's commands, from ``build_modules()``."""
     commands = typer.main.get_group(app).commands
@@ -82,10 +109,6 @@ def test_module_commands_log_to_stderr_and_print_only_their_result() -> None:
     @commands.command()
     def emit() -> None:
         structlog.get_logger().info("emitted")
-        try:
-            fails_holding_a_value()
-        except ValueError:
-            structlog.get_logger().exception("failed")
         typer.echo('{"ok": true}')
 
     cli = typer.Typer()
@@ -105,5 +128,3 @@ def test_module_commands_log_to_stderr_and_print_only_their_result() -> None:
     assert result.exit_code == 0, result.output
     assert result.stdout == '{"ok": true}\n'
     assert "emitted" in result.stderr
-    assert "fails_holding_a_value" in result.stderr
-    assert "MADE-UP-VALUE" not in result.stderr  # a logged error's local variables stay out

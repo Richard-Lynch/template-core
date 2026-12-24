@@ -3,9 +3,9 @@
 managed by template-core.
 """
 
+import importlib.util
 import logging
 import sys
-from dataclasses import replace
 
 import logfire
 import structlog
@@ -18,20 +18,21 @@ TRACEBACKS = structlog.processors.ExceptionRenderer(
 )
 
 
-def hide_locals() -> None:
-    """Keep local variables out of the errors structlog's console renderer prints.
+def console_like(default: dev.ConsoleRenderer) -> dev.ConsoleRenderer:
+    """A console renderer in ``default``'s colours, whose errors have no local variables."""
+    formatter = dev.plain_traceback
+    if importlib.util.find_spec("rich") is not None:
+        color_system = "truecolor" if default.colors else None
+        formatter = dev.RichTracebackFormatter(show_locals=False, color_system=color_system)
+    return dev.ConsoleRenderer(colors=default.colors, exception_formatter=formatter)
 
-    configure() calls it; so do ``module.py`` and ``worker.py``, for the processes that log with
-    structlog's defaults (a command, the worker). An ``exception_formatter`` you chose stays.
-    """
-    defaults = (dev.default_exception_formatter, dev.default_monochrome_exception_formatter)
-    for renderer in structlog.get_config()["processors"]:
-        if not isinstance(renderer, dev.ConsoleRenderer):
-            continue
-        formatter = renderer.exception_formatter
-        is_default = any(formatter is default for default in defaults)
-        if is_default and isinstance(formatter, dev.RichTracebackFormatter):
-            renderer.exception_formatter = replace(formatter, show_locals=False)
+
+# For a command and the worker, which never call configure(): structlog's defaults, made safe.
+if not structlog.is_configured():  # never the project's own configuration
+    defaults = structlog.get_config()["processors"]
+    structlog.configure(
+        processors=[console_like(p) if isinstance(p, dev.ConsoleRenderer) else p for p in defaults]
+    )
 
 
 def configure(*, service: str, level: str = "INFO", json: bool | None = None) -> None:
@@ -51,11 +52,10 @@ def configure(*, service: str, level: str = "INFO", json: bool | None = None) ->
         structlog.processors.StackInfoRenderer(),
         TRACEBACKS if json else dev.set_exc_info,
         logfire.StructlogProcessor(),  # must come before the renderer
-        structlog.processors.JSONRenderer() if json else dev.ConsoleRenderer(),
+        structlog.processors.JSONRenderer() if json else console_like(dev.ConsoleRenderer()),
     ]
     structlog.configure(
         processors=processors,
         wrapper_class=structlog.make_filtering_bound_logger(logging.getLevelNamesMapping()[level]),
         cache_logger_on_first_use=True,
     )
-    hide_locals()
