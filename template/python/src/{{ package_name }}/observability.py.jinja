@@ -53,12 +53,14 @@ def log_context(self: Job, original: Callable[[Job], JSONDict] = Job.log_context
 
 
 def leave_out_options(record: logging.LogRecord) -> bool:
-    """Drop a periodic task's options, its arguments among them, and keep the line."""
-    vars(record).pop("kwargs", None)
+    """Empty a periodic task's options, its arguments among them; the line and the field stay."""
+    if hasattr(record, "kwargs"):
+        record.kwargs = {}  # not deleted: a project's formatter may name it
     return True
 
 
 Job.log_context = log_context
+del Job.call_string  # fails here if a new procrastinate has renamed it
 Job.call_string = property(lambda job: f"{job.task_name}[{job.id}]")
 logging.getLogger("procrastinate.periodic").addFilter(leave_out_options)
 {%- endif %}

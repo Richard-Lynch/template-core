@@ -4,7 +4,9 @@ The queue is in memory (python/conftest.py ``jobs``): a worker run here finishes
 """
 
 import asyncio
+import contextlib
 import importlib.util
+import io
 import logging
 import pkgutil
 import subprocess
@@ -146,17 +148,19 @@ async def test_no_log_line_has_a_jobs_arguments(
     conninfo = url.render_as_string(hide_password=False)
     connector = procrastinate.PsycopgConnector(conninfo=conninfo, min_size=0, max_size=4)
     probe = procrastinate.App(connector=connector)
-    hanging, ticked = asyncio.Event(), asyncio.Event()
+    failed, hanging, ticked = asyncio.Event(), asyncio.Event(), asyncio.Event()
 
     @probe.task(name="succeeds")
     async def succeeds(value: str) -> None:
         assert value == "made-up-value"
 
-    @probe.task(name="fails", retry=1)
-    async def fails(value: str) -> None:
+    @probe.task(name="fails", retry=1, pass_context=True)
+    async def fails(context: procrastinate.JobContext, value: str) -> None:
+        if context.job.attempts:  # the retry: the last time
+            failed.set()
         raise ValueError(len(value))
 
-    @probe.task(name="hangs", queue="hangs")
+    @probe.task(name="hangs")
     async def hangs(value: str) -> None:
         hanging.set()
         await asyncio.sleep(len(value) * 60)
@@ -164,33 +168,36 @@ async def test_no_log_line_has_a_jobs_arguments(
     with caplog.at_level(logging.DEBUG, logger="procrastinate"):
         # pyrefly: ignore[bad-argument-type] procrastinate passes the timestamp by name
         @probe.periodic(cron="* * * * * */1", task_kwargs={"value": "made-up-value"})
-        @probe.task(name="ticks", queue="hangs")
+        @probe.task(name="ticks")
         async def ticks(timestamp: int, value: str) -> None:
             assert timestamp
             assert value == "made-up-value"
             ticked.set()
 
         async with probe.open_async():
-            ids = {
-                task.name: await task.defer_async(value="made-up-value")
-                for task in (succeeds, fails, hangs)
-            }
-            await probe.run_worker_async(
-                queues=["default"], wait=False, install_signal_handlers=False
-            )
-            stopped = asyncio.create_task(
+            async with asyncio.timeout(30):
+                ids = {
+                    task.name: await task.defer_async(value="made-up-value")
+                    for task in (succeeds, fails, hangs)
+                }
+            working = asyncio.create_task(
                 probe.run_worker_async(
-                    queues=["hangs"],
-                    concurrency=2,
+                    concurrency=4,
+                    fetch_job_polling_interval=0.1,
                     shutdown_graceful_timeout=0.1,
                     install_signal_handlers=False,
                 )
             )
-            async with asyncio.timeout(30):
-                await hanging.wait()
-                await ticked.wait()
-            stopped.cancel()
-            await asyncio.wait([stopped])
+            try:
+                async with asyncio.timeout(30):
+                    for reached in (failed, hanging, ticked):
+                        await reached.wait()
+            finally:
+                working.cancel()
+                stopped, _ = await asyncio.wait([working], timeout=30)
+                assert stopped, "the worker did not stop"
+                with contextlib.suppress(asyncio.CancelledError):
+                    working.result()  # raises what else ended it
 
     assert [r for r in caplog.records if "made-up-value" in f"{r.getMessage()} {vars(r)}"] == []
     # What the lines are for is still there.
@@ -209,6 +216,27 @@ async def test_no_log_line_has_a_jobs_arguments(
         assert f"{name}[{ids[name]}]" in record.getMessage()
         assert vars(record)["duration"] >= 0
         assert bool(record.exc_info) == (action != "job_success")
+
+
+def test_a_formatter_that_names_a_periodic_tasks_options_keeps_its_line() -> None:
+    lines = io.StringIO()
+    handler = logging.StreamHandler(lines)
+    handler.setFormatter(logging.Formatter("%(action)s %(task)s %(kwargs)s"))
+    periodic = logging.getLogger("procrastinate.periodic")
+    level = periodic.level
+    periodic.addHandler(handler)
+    periodic.setLevel(logging.INFO)
+    probe = procrastinate.App(connector=InMemoryConnector())
+    try:
+        # pyrefly: ignore[bad-argument-type] procrastinate passes the timestamp by name
+        @probe.periodic(cron="* * * * *", task_kwargs={"value": "made-up-value"})
+        @probe.task(name="ticks")
+        async def ticks(timestamp: int, value: str) -> None:
+            raise NotImplementedError(timestamp, value)
+    finally:
+        periodic.removeHandler(handler)
+        periodic.setLevel(level)
+    assert lines.getvalue() == "registering_periodic_task ticks {}\n"
 
 
 @pytest.mark.anyio
