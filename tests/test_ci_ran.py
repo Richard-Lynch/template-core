@@ -52,9 +52,10 @@ def github(monkeypatch: pytest.MonkeyPatch) -> Github:
             "nightly": "success",
             "nightly_age": 0,
             "event": "pull_request",
-            "earlier": "pull_request",
+            "earlier": "success",
             "earlier_age": 0,
             "earlier_tree": HEAD,
+            "changed": "README.md",
         }
         assert facts.keys() <= fact.keys()
         fact |= facts
@@ -75,15 +76,17 @@ def github(monkeypatch: pytest.MonkeyPatch) -> Github:
                     for i, name in enumerate(names)
                 ]
                 return json.dumps([{"jobs": rows}])
-            if "status=success" in path:  # the runs to rely on
-                event = path.split("event=")[1].split("&")[0]
-                age = timedelta(days=int(fact["earlier_age"]))
-                row = {
-                    "id": 5,
-                    "created_at": (now - age).isoformat(),
-                    "head_commit": {"tree_id": fact["earlier_tree"]},
-                }
-                return json.dumps({"workflow_runs": [row] if event == fact["earlier"] else []})
+            if "/runs?per_page=100" in path:  # this run, the one before it and an older green one
+                created = (now - timedelta(days=int(fact["earlier_age"]))).isoformat()
+                rows = [
+                    {"id": i, "conclusion": conclusion, "created_at": created, "head_commit": on}
+                    for i, conclusion, on in [
+                        (1, None, {"tree_id": HEAD}),
+                        (5, fact["earlier"] or None, {"tree_id": fact["earlier_tree"]}),
+                        (4, "success", {"tree_id": HEAD if fact["earlier"] != "success" else "x"}),
+                    ]
+                ]
+                return json.dumps({"workflow_runs": rows})
             if "/workflows/" in path:
                 row = {
                     "conclusion": fact["nightly"],
@@ -100,6 +103,7 @@ def github(monkeypatch: pytest.MonkeyPatch) -> Github:
         monkeypatch.setattr(full_run, "gh", gh)
         monkeypatch.setattr(ci_ran, "ci_plan", lambda: plan)
         monkeypatch.setattr(ci_ran, "tree", lambda: HEAD)
+        monkeypatch.setattr(ci_ran, "changed_by_head", lambda: [fact["changed"]])
         monkeypatch.setattr(ci_ran.time, "sleep", lambda _: None)
         monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
         monkeypatch.setenv("GITHUB_RUN_ID", "1")
@@ -187,63 +191,51 @@ def test_a_required_check_under_another_name_is_noticed(
     assert capsys.readouterr().out.endswith(f"ran:\n- checks: {name}\n")
 
 
-@pytest.fixture
-def changed(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    paths = ["README.md"]
-    monkeypatch.setattr(ci_ran, "changed_by_head", lambda: paths)
-    return paths
-
-
 def test_a_merge_of_what_its_pr_tested_relies_on_that_run(
-    github: Github,
-    changed: list[str],
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+    github: Github, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     github(PR_PLAN, ran(PR_PLAN), event="push")
     assert ci_ran.relied_on("o/r") == "5"
     monkeypatch.setenv("RELIED_ON", "5")
     assert ci_ran.verify() == 0
     assert "https://github.com/o/r/actions/runs/5 tested this" in capsys.readouterr().out
-    changed.append(".devcontainer/Dockerfile")
-    assert ci_ran.relied_on("o/r") == "", "the run on main has to cache the new image"
 
 
 @pytest.mark.parametrize(
     "facts",
     [
+        {"earlier": "failure"},
+        {"earlier": ""},
+        {"earlier_age": 2},
         {"earlier_tree": "c" * 40},
         {"tree": "c" * 40},
-        {"earlier_age": 8},
-        {"earlier": "push"},
-        {"event": "workflow_dispatch"},
-        {"event": "pull_request"},
         {"conclusion": "failure"},
+        {"changed": ".devcontainer/Dockerfile"},
     ],
     ids=str,
 )
 def test_with_any_doubt_nothing_is_relied_on(
-    github: Github, changed: list[str], facts: dict[str, str | int]
+    github: Github,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    facts: dict[str, str | int],
 ) -> None:
-    """`tree`: the PR's head has this content, but what its run tested, the merge, had not."""
-    github(PR_PLAN, ran(PR_PLAN), **{"event": "push"} | facts)
+    """Nor by the last job, re-run alone after the first one chose run 5.
+
+    `earlier`: the newest run on this content failed or is running, whatever an older one did.
+    `tree`: the PR's branch has this content, but what its run tested, the merge, had not.
+    `changed`: the run on main has to cache the new image.
+    """
+    github(PR_PLAN, ran(PR_PLAN), event="push", **facts)
     assert ci_ran.relied_on("o/r") == ""
+    monkeypatch.setenv("RELIED_ON", "5")
+    assert ci_ran.verify() == 1
+    assert "re-run all jobs" in capsys.readouterr().out
 
 
-def test_a_run_that_did_less_than_this_commit_needs_is_not_relied_on(
-    github: Github, changed: list[str]
-) -> None:
+def test_a_run_that_did_less_than_this_commit_needs_is_not_relied_on(github: Github) -> None:
     github(PR_PLAN, ran(DOCS_PLAN), event="push")
     assert ci_ran.relied_on("o/r") == ""
-
-
-def test_a_night_with_nothing_new_relies_on_the_last_full_run(github: Github) -> None:
-    jobs = ran(FULL_PLAN)
-    jobs["gate / make check-full (devcontainer)"] = jobs.pop(CHECK)
-    github(FULL_PLAN, jobs, event="schedule", earlier="workflow_dispatch")
-    assert ci_ran.relied_on("o/r") == "5"
-    github(FULL_PLAN, {"already tested": {}}, event="schedule", earlier="schedule")
-    assert ci_ran.relied_on("o/r") == "", "a night that relied on another ran nothing itself"
 
 
 def test_a_record_quoted_in_other_output_is_none() -> None:

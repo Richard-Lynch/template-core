@@ -14,7 +14,6 @@ import yaml
 
 from tests.kit.render import TEMPLATE, render
 from tools import docs_index
-from tools.ci_ran import EARLIER
 from tools.dogfood import (
     HELLO,
     HELLO_DIRS,
@@ -76,6 +75,16 @@ def bash(script: str, **env: str) -> subprocess.CompletedProcess[str]:
     argv = ["bash", "-e", "-c", script]
     env |= {"PATH": os.environ["PATH"]}
     return subprocess.run(argv, env=env, capture_output=True, text=True, check=False)
+
+
+def output_of(step: Job, tmp_path: Path, python3: str, **env: str) -> str:
+    """What the step writes to GITHUB_OUTPUT when python3 is this script."""
+    (tmp_path / "python3").write_text(f"#!/bin/sh\n{python3}\n")
+    (tmp_path / "python3").chmod(0o755)
+    env |= {"PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"}
+    env |= {"GITHUB_OUTPUT": str(tmp_path / "output")}
+    subprocess.run(["bash", "-e", "-c", step["run"]], env=env, check=True)
+    return (tmp_path / "output").read_text()
 
 
 def e2e_jobs(jobs: dict[str, Job]) -> dict[str, Job]:
@@ -170,12 +179,10 @@ def test_the_required_e2e_check_passes_only_when_every_job_did(ci_jobs: dict[str
     assert_e2e_check_reads_every_job(ci_jobs)
 
 
-def test_only_a_merge_or_a_night_may_rely_on_an_earlier_run(ci_jobs: dict[str, Job]) -> None:
-    """Never a PR, whose checks have to report, nor a run by hand. Without an answer, all run."""
+def test_only_a_merge_may_rely_on_an_earlier_run(ci_jobs: dict[str, Job]) -> None:
+    """Never a PR, whose checks have to report, nor a full run."""
     assert_only_an_earlier_run_skips("gate", ci_jobs["gate"])
-    already = ci_jobs["already"]
-    assert already["if"] == "github.event_name == 'push' || github.event_name == 'schedule'"
-    assert set(EARLIER) == {"push", "schedule"}
+    assert ci_jobs["already"]["if"] == "github.event_name == 'push'"
 
 
 @pytest.mark.parametrize(
@@ -184,13 +191,8 @@ def test_only_a_merge_or_a_night_may_rely_on_an_earlier_run(ci_jobs: dict[str, J
 def test_without_an_answer_no_earlier_run_is_relied_on(
     ci_jobs: dict[str, Job], tmp_path: Path, script: str, run: str
 ) -> None:
-    (tmp_path / "python3").write_text(f"#!/bin/sh\n{script}\n")
-    (tmp_path / "python3").chmod(0o755)
-    output = tmp_path / "output"
-    path = f"{tmp_path}{os.pathsep}{os.environ['PATH']}"
-    argv = ["bash", "-e", "-c", ci_jobs["already"]["steps"][-1]["run"]]
-    subprocess.run(argv, env={"PATH": path, "GITHUB_OUTPUT": str(output)}, check=True)
-    assert output.read_text() == f"run={run}\n"
+    step = ci_jobs["already"]["steps"][-1]
+    assert output_of(step, tmp_path, script) == f"run={run}\n"
 
 
 def test_the_e2e_guard_sees_a_test_in_no_job_or_two(ci_jobs: dict[str, Job]) -> None:
@@ -264,14 +266,7 @@ def test_without_an_answer_an_e2e_job_runs_all_its_tests(
     ci_jobs: dict[str, Job], tmp_path: Path, script: str, tests: str
 ) -> None:
     (step,) = [s for s in ci_jobs["e2e-web"]["steps"] if s.get("id") == "choose"]
-    (tmp_path / "python3").write_text(f"#!/bin/sh\n{script}\n")
-    (tmp_path / "python3").chmod(0o755)
-    output = tmp_path / "output"
-    path = f"{tmp_path}{os.pathsep}{os.environ['PATH']}"
-    argv = ["bash", "-e", "-c", step["run"]]
-    env = {"PATH": path, "TESTS": "a b", "GITHUB_OUTPUT": str(output)}
-    subprocess.run(argv, env=env, check=True)
-    assert output.read_text() == f"tests={tests}\n"
+    assert output_of(step, tmp_path, script, TESTS="a b") == f"tests={tests}\n"
 
 
 def test_a_full_run_is_one_the_schedule_or_a_person_starts() -> None:
