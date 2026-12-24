@@ -78,11 +78,15 @@ deprecated = "error" # warnings do not fail a check, so promote the ones that ma
 minversion = "9.0"
 strict = true
 testpaths = ["tests"]
+pythonpath = ["."] # `from tests.kit import ...`; `prepend` mode put the root there itself
 # `loadgroup`: a combination's tests run on one worker, which renders it once (D155).
 # No .pytest_cache in the bind-mounted checkout.
 # At most 4 workers, whatever the machine has: several sessions share one Docker VM, and 8 took at
 # least half as much memory again as 4 (D153).
+# `importlib`: the default mode can fail with ImportPathMismatchError on a bind mount. Safe only
+# while every test file has its own module name (D161; tests/conftest.py checks it).
 addopts = [
+  "--import-mode=importlib",
   "-p",
   "no:cacheprovider",
   "-ra",

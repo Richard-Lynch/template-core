@@ -175,6 +175,10 @@ side effect (a registry filled at import, structlog configured by an earlier tes
 some orders: rerun serially with the seed it printed (`ARGS="-n0 --randomly-seed=<n>"`) and
 reset the shared state in a fixture, as `fresh_structlog` does.
 
+`ImportPathMismatchError` naming the same path twice means pytest compared a file with itself and got
+a mismatch, which can happen for a moment on Docker's shared folders: run it again. If it keeps
+failing, look for two test files with the same module name.
+
 ## The API check (libraries)
 
 `make api-check` (part of `make python-check`) runs griffe on the package against the newest `v*`
