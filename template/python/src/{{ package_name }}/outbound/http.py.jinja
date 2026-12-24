@@ -45,7 +45,8 @@ BaseUrl = Annotated[str, AfterValidator(_usable)]
 """A setting's type: a base URL that no client can use stops the app where its settings are read.
 
 Set ``hide_input_in_errors=True`` in the settings' ``model_config``, or pydantic prints the value.
-The error's ``errors()`` and ``json()`` still have it, and Logfire records it for an error in a span.
+The error's ``errors()`` and ``json()`` still have it, and Logfire records it for an error in
+a span.
 """
 
 
