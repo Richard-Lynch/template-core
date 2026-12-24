@@ -6,9 +6,16 @@ managed by template-core.
 import importlib.util
 import logging
 import sys
+{%- if 'worker' in interfaces %}
+from collections.abc import Callable
+{%- endif %}
 
 import logfire
 import structlog
+{%- if 'worker' in interfaces %}
+from procrastinate.jobs import Job
+from procrastinate.types import JSONDict
+{%- endif %}
 from structlog import dev
 from structlog.typing import Processor
 
@@ -33,6 +40,30 @@ if not structlog.is_configured():  # never the project's own configuration
     structlog.configure(
         processors=[console_like(p) if isinstance(p, dev.ConsoleRenderer) else p for p in defaults]
     )
+
+{%- if 'worker' in interfaces %}
+
+
+# A job's arguments can be personal data too, and procrastinate has no option to keep them out of
+# its log. Its lines get them from these two members of Job, whatever they say and whichever logger
+# writes them (a worker makes its own), so both leave them out. The job's row still has them.
+def log_context(self: Job, original: Callable[[Job], JSONDict] = Job.log_context) -> JSONDict:
+    """The fields a log record gets: procrastinate's own, for the job without its arguments."""
+    return original(self.evolve(task_kwargs={}))
+
+
+def leave_out_options(record: logging.LogRecord) -> bool:
+    """Empty a periodic task's options, its arguments among them; the line and the field stay."""
+    if hasattr(record, "kwargs"):
+        record.kwargs = {}  # not deleted: a project's formatter may name it
+    return True
+
+
+Job.log_context = log_context
+del Job.call_string  # fails here if a new procrastinate has renamed it
+Job.call_string = property(lambda job: f"{job.task_name}[{job.id}]")
+logging.getLogger("procrastinate.periodic").addFilter(leave_out_options)
+{%- endif %}
 
 
 def configure(*, service: str, level: str = "INFO", json: bool | None = None) -> None:

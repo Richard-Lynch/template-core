@@ -282,7 +282,6 @@ can still show a value:
 
 - The exception's own message and notes, and what you log yourself.
 - A value written in the source: the console and a crash quote the lines around the error.
-- A job's arguments, which the worker logs when the job fails.
 - FastAPI's debug page (`FastAPI(debug=True)`, which the template never sets).
 - structlog configured by you: your call replaces these defaults, and one made before the import
   keeps structlog's own. Use `structlog.configure()`: after the import, `configure_once()` only warns.
@@ -299,6 +298,13 @@ venv, restarting until `make setup` has installed it and reloading on every chan
 
 - A task is thin: it builds the real adapters and calls a plain function over ports, which the
   tests run with fakes. Its arguments are JSON (pass ids and ISO strings, not models).
+- Pass a job the ID of a row, not the data in it: arguments stay readable in the queue's table. The
+  log leaves them out, at every level and in the extra fields (`observability.py` does it), and keeps
+  the job's name, ID, status, duration and error. To see a job's arguments, look up its ID:
+  `SELECT args FROM procrastinate_jobs WHERE id = ...`. What a task returns is logged when it
+  succeeds, and its locks are in the extra fields, so keep private values out of both. An error's own
+  message is logged too, and `procrastinate defer` and `procrastinate shell` print arguments to
+  whoever runs them.
 - The service never sees procrastinate: it hands work to a queue port (`ports/outbound.py`),
   implemented by deferring the task (`adapters/tasks.py`).
 - The app opens the procrastinate app in its lifespan, so routes can defer jobs.
