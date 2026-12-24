@@ -33,6 +33,12 @@ friction: ## host: report a template problem on template-core from a draft (dedu
 	$(if $(FILE),,$(error FILE is required: a draft, e.g. make friction FILE=logs/friction-x.md))
 	@python3 tools/dev.py dk friction $(FILE) $(ARGS)
 
+# For `make run`, on the host and inside: make expands the `$` in a variable that it exports, and one
+# given on its command line is exported by default.
+ifneq ($(filter run,$(MAKECMDGOALS)),)
+unexport ARGS
+endif
+
 ifneq ($(IN_DEVCONTAINER),1)
 # On the host: anything else (and `make` alone) runs in the devcontainer, variables passed along
 # verbatim: unexpanded ($(value)), single-quoted for the shell, any ' inside it escaped.
@@ -51,4 +57,16 @@ else
 .PHONY: help
 help: ## list targets (`make` alone)
 	@dk help $(MAKEFILE_LIST)
+
+# ARGS is a command line for this recipe's shell, as typed: with $(value) make expands no `$` in it.
+# It isn't passed on, and neither are make's flags: a make that the command starts would obey both.
+# A project's own `run` wins without a warning: the recipe is a pattern's, which make takes only for a
+# target that has none. It skips patterns for a .PHONY target, so FORCE does that job here.
+run: ## run a command line in the devcontainer, from the repo's root: ARGS="python logs/x.py"
+ifneq ($(filter run,$(MAKECMDGOALS)),)
+.PHONY: FORCE
+r%n: FORCE
+	$(if $(value ARGS),,$(error ARGS is required, e.g. make run ARGS="python logs/x.py"))
+	@unset MAKEFLAGS MFLAGS; $(value ARGS)
+endif
 endif

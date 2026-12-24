@@ -1,19 +1,12 @@
 # managed by template-core: the core's targets. The root Makefile includes this file first, then
 # every other */layer.mk; like each of them, it feeds the composites (`make setup`, `lint`, `check`)
 # through the LAYER_* lists. Its leaf targets end in `-core`; the repo-wide verbs keep plain names.
-
-# For `make run`, here and on the host: make expands the `$` in a variable that it exports, and one
-# given on its command line is exported by default.
-ifneq ($(filter run,$(MAKECMDGOALS)),)
-unexport ARGS
-endif
-
 ifeq ($(IN_DEVCONTAINER),1)
 LAYER_SETUP += setup-core
 LAYER_LINT += lint-core
 LAYER_CHECK += check-core
 
-.PHONY: run setup-core lint-core docs-index drift update regenerate template-why add-stack remove-stack
+.PHONY: setup-core lint-core docs-index drift update regenerate template-why add-stack remove-stack
 
 # With ARGS typed after a test target, and only test targets as goals, the coverage floor is not
 # applied. Everything else keeps it: no ARGS, `make check`, a make run by another make, and ARGS from
@@ -21,12 +14,6 @@ LAYER_CHECK += check-core
 # bridge's, can only add goals, and MAKELEVEL a number that is no target: neither turns the floor off.
 FLOOR_OFF = $(and $(filter command,$(origin ARGS)),$(strip $(ARGS)),$(if $(filter-out test test-on $(LAYER_TEST),$(MAKECMDGOALS) $(TYPED_GOALS) $(filter-out 0,$(MAKELEVEL))),,yes))
 FLOOR_NOTE = $(if $(FLOOR_OFF),@echo "ARGS was given: the coverage floor was not applied; \`make check\` applies it")
-
-# ARGS is a command line for this recipe's shell, as typed: with $(value) make expands no `$` in it.
-# It isn't passed on, and neither are make's flags: a make that the command starts would obey both.
-run: ## run a command line in the devcontainer, from the repo's root (scratch scripts go in logs/): ARGS="python logs/x.py"
-	$(if $(value ARGS),,$(error ARGS is required, e.g. make run ARGS="python logs/x.py"))
-	@unset MAKEFLAGS MFLAGS; $(value ARGS)
 
 setup-core:
 	git config core.hooksPath .githooks

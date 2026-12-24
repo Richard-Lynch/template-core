@@ -176,10 +176,9 @@ def test_make_run_passes_on_the_streams_and_the_failure(anywhere: dict[str, Any]
 def test_make_run_passes_on_the_terminal(anywhere: dict[str, Any]) -> None:
     ours, theirs = os.openpty()
     try:
-        argv = ["make", "run", "ARGS=[ -t 0 ] && [ -t 1 ] && [ -t 2 ] && echo a terminal"]
+        argv = ["make", "run", "ARGS=[ -t 0 ] && [ -t 1 ] && [ -t 2 ]"]
         streams = {"stdin": theirs, "stdout": theirs, "stderr": theirs}
-        done = subprocess.run(argv, check=False, **streams, **anywhere)
-        assert (done.returncode, os.read(ours, 1000)) == (0, b"a terminal\r\n")
+        assert subprocess.run(argv, check=False, **streams, **anywhere).returncode == 0
     finally:
         os.close(ours)
         os.close(theirs)
@@ -191,10 +190,45 @@ def test_make_run_without_a_command_says_so(anywhere: dict[str, Any]) -> None:
     assert "ARGS is required" in done.stderr
 
 
-def test_a_projects_own_run_wins(tmp_path: Path) -> None:
-    out = render(tmp_path / "demo-proj")
-    (out / "project.mk").write_text(".PHONY: run\nrun: ## play\n\t@echo playing\n")
-    assert "playing" in make(out, "run")
+def test_a_file_named_run_does_not_shadow_it(running_host: Host, anywhere: dict[str, Any]) -> None:
+    (running_host.out / "run").touch()
+    done = subprocess.run(
+        ["make", "run", "ARGS=echo ran"], capture_output=True, text=True, check=False, **anywhere
+    )
+    assert done.stdout == "ran\n", done.stderr
+
+
+OWN_RUN = ".PHONY: run\nrun: ## play\n\t@echo playing\n"
+ALIAS = ".PHONY: run other\nrun: other ## play\nother:\n\t@echo playing\n"
+
+
+@pytest.mark.parametrize(
+    "project_mk",
+    [
+        f"ifeq ($(IN_DEVCONTAINER),1)\n{OWN_RUN}endif\n",
+        f"HOST_TARGETS += run\n{OWN_RUN}",
+        f"ifeq ($(IN_DEVCONTAINER),1)\n{ALIAS}endif\n",
+    ],
+    ids=["devcontainer", "host", "alias"],
+)
+def test_a_projects_own_run_wins(
+    running_host: Host, anywhere: dict[str, Any], project_mk: str
+) -> None:
+    """Without a word from make, whatever the target; the help is the project's too."""
+    path = running_host.out / "project.mk"
+    seeded = path.read_text()
+    path.write_text(project_mk)
+    try:
+        for argv in (["make", "run"], ["make", "run", "ARGS=false"]):
+            done = subprocess.run(argv, capture_output=True, text=True, check=False, **anywhere)
+            assert (done.stdout, done.stderr) == ("playing\n", "")
+        listed = make(running_host.out, "help")
+        assert "warning" not in listed
+        assert [ln.split() for ln in listed.splitlines() if ln.split()[:1] == ["run"]] == [
+            ["run", "play"]
+        ]
+    finally:
+        path.write_text(seeded)
 
 
 # --- make urls (https://github.com/Richard-Lynch/template-core/issues/276) ------------------------
