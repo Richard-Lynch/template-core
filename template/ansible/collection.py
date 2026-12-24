@@ -134,8 +134,22 @@ selector = "ci/affected-scenarios.sh"
 
 def template_owned(file: str, root: Path) -> bool:
     if root == STACK:
-        return Path(file).parts[0] in OWN_FILES
+        return Path(file).parts[:1] in [(own,) for own in OWN_FILES]
     return any(file == path or file.startswith(f"{path}/") for path in TEMPLATE_PATHS)
+
+
+def own_ignores(copy: Path, root: Path) -> None:
+    """Keep only the collection's own files in the copy's tests/sanity/ignore-*.txt.
+
+    While ansible-devkit's own workflow still runs sanity over the whole repo, those lists name the
+    template's files too. They are not in the copy, and ansible-test fails an ignore of a file
+    that does not exist.
+    """
+    for ignores in sorted((copy / "tests" / "sanity").glob("ignore-*.txt")):
+        lines = ignores.read_text().splitlines(keepends=True)
+        own = [line for line in lines if not (line.split() and template_owned(line.split()[0], root))]
+        if own != lines:
+            ignores.write_text("".join(own))
 
 
 def workspace(root: Path, *, install: bool = True) -> tuple[Path, dict[str, str]]:
@@ -156,6 +170,7 @@ def workspace(root: Path, *, install: bool = True) -> tuple[Path, dict[str, str]
             target = copy / file
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, target, follow_symlinks=False)
+    own_ignores(copy, root)
     env = {"ANSIBLE_COLLECTIONS_PATH": str(WORKSPACE)}
     if install and (wanted := dependencies(root)):
         run("ansible-galaxy", "collection", "install", "-p", str(WORKSPACE), *wanted, cwd=copy)
@@ -222,11 +237,15 @@ def own_baseline(copy: Path, root: Path) -> None:
     baseline = copy / settings.get("baseline", "deps-baseline.json")
     if not baseline.is_file():
         return
-    recorded = json.loads(baseline.read_text())
+    try:
+        recorded = json.loads(baseline.read_text())
+    except ValueError as error:
+        msg = f"{baseline.name} is not valid JSON: {error}"
+        raise CollectionError(msg) from None
     for section in ("entries", "reasons"):
         recorded[section] = {
             key: value
-            for key, value in recorded.get(section, {}).items()
+            for key, value in (recorded.get(section) or {}).items()
             if not template_owned(key.partition("|")[2].partition("|")[0], root)
         }
     baseline.write_text(json.dumps(recorded, indent=2) + "\n")

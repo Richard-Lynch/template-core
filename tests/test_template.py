@@ -788,19 +788,6 @@ def test_the_ansible_stack_runs_ansible_devkit_s_gates_itself(project: Project) 
     assert not collection.template_owned("docs/usage.md", project.path)
     assert collection.template_owned("collection.py", stack)
     assert not collection.template_owned("docs/template/x.md", stack)
-    # while ansible-devkit's own workflow still checks the whole repo, its baseline of dependency
-    # findings names template files: the copy's keeps the collection's own entries only
-    with tempfile.TemporaryDirectory() as scratch:
-        copy = Path(scratch)
-        (copy / "devkit.toml").write_text('[dependencies]\nbaseline = "known.json"\n')
-        ours, theirs = "DEP-02|roles/a/tasks/main.yml|x", "DEP-04|.github/workflows/core.yml|y"
-        recorded = {"entries": {ours: 1, theirs: 2}, "reasons": {ours: "a b c", theirs: "d e f"}}
-        (copy / "known.json").write_text(json.dumps(recorded))
-        collection.own_baseline(copy, project.path)
-        assert json.loads((copy / "known.json").read_text()) == {
-            "entries": {ours: 1},
-            "reasons": {ours: "a b c"},
-        }
     renovate = read_json5(project.path / "renovate.json5")
     managers = renovate["customManagers"]
     assert isinstance(managers, list)
@@ -823,6 +810,46 @@ def test_the_ansible_stack_runs_ansible_devkit_s_gates_itself(project: Project) 
             "automerge": False,
         }
     ]
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
+def test_a_root_collection_s_lists_name_only_its_own_files_in_the_copy(project: Project) -> None:
+    """D188: what ansible-devkit's own workflow still needs for the template's files (dependency
+    baseline entries, sanity ignores) is dropped from the copy the stack checks, where those files
+    are not; a malformed baseline is a message, not a traceback."""
+    if not project.ansible:
+        return
+    stack = project.path / "ansible"
+    collection = stack_module(project)
+    # while ansible-devkit's own workflow still checks the whole repo, its baseline of dependency
+    # findings names template files: the copy's keeps the collection's own entries only
+    with tempfile.TemporaryDirectory() as scratch:
+        copy = Path(scratch)
+        (copy / "devkit.toml").write_text('[dependencies]\nbaseline = "known.json"\n')
+        ours, theirs = "DEP-02|roles/a/tasks/main.yml|x", "DEP-04|.github/workflows/core.yml|y"
+        recorded = {"entries": {ours: 1, theirs: 2}, "reasons": {ours: "a b c", theirs: "d e f"}}
+        (copy / "known.json").write_text(json.dumps(recorded))
+        collection.own_baseline(copy, project.path)
+        # the same for ansible-test's ignores: one of a file that is not in the copy fails sanity
+        ignores = copy / "tests" / "sanity" / "ignore-2.21.txt"
+        ignores.parent.mkdir(parents=True)
+        kept = "# why\nplugins/modules/x.py validate-modules:doc-missing # ours\n"
+        ignores.write_text(
+            kept + "tools/dev.py pylint:disallowed-name\n.githooks/pre-push shebang\n"
+        )
+        collection.own_ignores(copy, project.path)
+        assert ignores.read_text() == kept
+        collection.own_ignores(copy, stack)  # in ansible/, only the stack's own files are left out
+        assert ignores.read_text() == kept
+        (copy / "known.json").write_text('{"entries": {"no-bar": 1}, "reasons": null}')
+        # a malformed key is devkit's to refuse, not a crash here
+        collection.own_baseline(copy, stack)
+        (copy / "known.json").write_text(json.dumps(recorded))
+        collection.own_baseline(copy, project.path)
+        assert json.loads((copy / "known.json").read_text()) == {
+            "entries": {ours: 1},
+            "reasons": {ours: "a b c"},
+        }
 
 
 # What ansible-devkit's disclosure gate reads as a reference to a 1Password item (its `op-ref`).
@@ -1268,6 +1295,23 @@ def test_the_worker_interface_needs_the_db_stack(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="worker needs the db stack"):
         render(tmp_path / "p", interfaces=["rest", "worker"])
     render(tmp_path / "q", interfaces=["rest", "worker"], stacks=["python", "db"])
+
+
+def test_env_py_can_retire_every_example_revision() -> None:
+    """D190: env.py takes the example out of a database by its revision and its table's columns. A
+    second example revision, or another column, has to be added there."""
+    (migrations,) = (TEMPLATE / "template" / "python").glob("src/*/migrations")
+    (example,) = (migrations / "versions").glob("hello_*.py")
+    revision = example.read_text()
+    env = (migrations / "env.py.jinja").read_text()
+    assert re.findall(r'^EXAMPLE = "(\w+)"', env, re.MULTILINE) == re.findall(
+        r'^revision: str = "(\w+)"', revision, re.MULTILINE
+    )
+    (columns,) = re.findall(r"^EXAMPLE_COLUMNS = (.+)$", env, re.MULTILINE)
+    assert ast.literal_eval(columns) == set(re.findall(r'sa\.Column\("(\w+)"', revision))
+    assert re.findall(r'^TABLE = "(\w+)"', env, re.MULTILINE) == re.findall(
+        r'op\.create_table\(\s*"(\w+)"', revision
+    )
 
 
 # The seeds every repo has; they describe only the core and link the layer docs index (D150).

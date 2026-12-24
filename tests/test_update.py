@@ -213,6 +213,52 @@ def test_an_example_turned_off_never_returns(template_repo: TemplateRepo, tmp_pa
     assert_answers(out, python_example=False, _commit="v1.1.0")
 
 
+def example_off_with(out: Path, alembic: str, *, check: bool = True) -> str:
+    """`make example-off` where ``alembic``, a line of shell, stands in for `uv run alembic heads`:
+    this repo's venv has no Alembic (the e2e runs the real one)."""
+    uv = out.parent / "uv"
+    uv.write_text(f"#!/bin/sh\n{alembic}\n")
+    uv.chmod(0o755)
+    return make(out, "example-off", "MAKE=true", f"UV={uv}", check=check)
+
+
+def test_example_off_changes_nothing_if_alembic_can_t_load_the_revisions(
+    template_repo: TemplateRepo, tmp_path: Path
+) -> None:
+    """A mistake in a revision of the project's is no reason to keep the example's: Alembic's own
+    error says what to mend, before anything has changed."""
+    out = released_project(template_repo, tmp_path / "p", stacks=["python", "db"])
+    output = example_off_with(out, "echo 'SyntaxError in mine.py' >&2; exit 1", check=False)
+    assert "SyntaxError in mine.py" in output
+    assert "kept" not in output
+    assert git(out, "status", "--porcelain") == ""
+
+
+@pytest.mark.parametrize("kept", [False, True])
+def test_example_off_keeps_a_revision_the_project_builds_on(
+    template_repo: TemplateRepo, tmp_path: Path, *, kept: bool
+) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/238: the example's revision goes, and
+    comes back only if Alembic can't load the project's own without it. The next update leaves a
+    kept one alone."""
+    out = released_project(template_repo, tmp_path / "p", stacks=["python", "db"])
+    revision = "python/src/demo_proj/migrations/versions/hello_0001_echoes.py"
+    before = (out / revision).read_text()
+
+    output = example_off_with(out, f"test -f {revision}" if kept else "true")
+
+    assert (out / revision).exists() == kept
+    assert (f"kept {revision}" in output) == kept
+    assert "true db-migrate" in output  # this checkout's database, which env.py takes hello out of
+    assert_absent(out, *HELLO)
+    commit(out, "example off")
+    template_repo.release("v1.1.0", {"make/bridge.mk": template_repo.read("make/bridge.mk") + "\n"})
+    update(out)
+    assert_answers(out, python_example=False, _commit="v1.1.0")
+    assert (out / revision).exists() == kept
+    assert not kept or (out / revision).read_text() == before
+
+
 def test_example_off_turns_webs_half_off_too(template_repo: TemplateRepo, tmp_path: Path) -> None:
     """https://github.com/Richard-Lynch/template-core/issues/278: hello's web half was deleted but
     its answer stayed true. With both off, `make web-example-off` has nothing left to do."""
