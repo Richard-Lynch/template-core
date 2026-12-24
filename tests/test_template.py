@@ -889,6 +889,32 @@ def test_a_library_scopes_api_check_and_declares_its_breaks(project: Project) ->
 
 
 @pytest.mark.parametrize("project", ALL, indirect=True)
+def test_an_app_gives_smoke_made_up_settings_in_a_file_of_its_own(project: Project) -> None:
+    """D192 (dk v0.10.0): the python docs show an app's `python/smoke.toml` as `dk python smoke`
+    takes it, and the template ships no such file, which is the project's."""
+    if not project.python:
+        pytest.skip("no python stack")
+    assert not (project.path / "python" / "smoke.toml").exists()
+    docs = (project.path / "docs" / "template" / "python.md").read_text()
+    section = docs.partition("\n## Settings for `make smoke`\n")[2].partition("\n## ")[0]
+    assert bool(section) is project.app
+    assert ("(#settings-for-make-smoke)" in docs) is project.app
+    assert "python-smoke" not in docs.replace(section, "")  # no other way out is named
+    if not project.app:
+        return
+    example = re.search(r"```toml\n(.*?)```", section, re.DOTALL)
+    assert example, "python.md shows a smoke.toml"
+    (table,) = tomllib.loads(example.group(1)).items()  # one table and nothing else
+    assert table[0] == "made-up-settings"
+    prefix = f"{project.package.upper()}_"  # the settings' env_prefix
+    assert all(
+        name.startswith(prefix) and isinstance(value, str) for name, value in table[1].items()
+    )
+    for said in ("Never a real credential", "`op://`", "`DATABASE_URL`", "commit it"):
+        assert said in section, said
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
 def test_compose_devcontainer(project: Project) -> None:
     """OD-3: compose, one project per checkout, the guard's hash label, loopback-only ports."""
     dc = read_json5(project.path / ".devcontainer" / "devcontainer.json")
