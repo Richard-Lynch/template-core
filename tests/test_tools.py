@@ -5,6 +5,7 @@ test points its ROOT at a throwaway checkout. Every other behaviour is devkit-co
 there.
 """
 
+import ast
 import contextlib
 import importlib.util
 import json
@@ -36,6 +37,13 @@ def dev() -> ModuleType:
 
 
 # --- dev.py ---------------------------------------------------------------------------------------
+
+
+def test_the_hosts_python_can_read_it() -> None:
+    """The oldest that README.md allows. ruff formats for this repo's own, where `except (A, B):`
+    loses its parentheses, a syntax error before 3.14: an exception with a name keeps them."""
+    for path in ("tools/dev.py", ".githooks/pre-commit", ".githooks/pre-push"):
+        ast.parse((TEMPLATE / "template" / path).read_text(), path, feature_version=(3, 12))
 
 
 @pytest.fixture

@@ -25,6 +25,12 @@ make build               # sdist + wheel into python/dist/
 make python-docs  # docs with live reload; `make urls` prints the address
 {%- endif %}
 ```
+{%- if kind == 'app' %}
+
+**A setting or an API key for `make serve`.** `EXAMPLE_KEY=x make serve` on the host doesn't reach the
+server until `project.mk` names the variable: [how](core.md#passing-a-setting-or-a-secret), and how
+to take a secret from 1Password.
+{%- endif %}
 
 **A commit is not type-checked.** The git hooks run Ruff and the other lint checks at each commit,
 but Pyrefly only at the push. Before you hand on a commit without pushing it, run
@@ -35,7 +41,8 @@ but Pyrefly only at the push. Before you hand on a commit without pushing it, ru
 starts the devcontainer and dev server if needed. No URL or port to configure, in any worktree. A
 server it started runs on when Claude Code ends (`make down` stops it); a start that fails leaves
 nothing running, and `/tmp/serve.log` in the devcontainer says why. The endpoint has no
-authentication: do not expose it beyond development.
+authentication: do not expose it beyond development. The server it starts gets no setting or secret
+from your shell; if `make serve` needs one, start that on the host first, and the bridge uses it.
 
 **MCP errors.** A client sees only that a tool, resource or prompt failed: the error's text is in
 the server's log. To tell the client something, raise `ToolError`, `ResourceError` or `PromptError`

@@ -27,6 +27,23 @@ case "$*" in
   inspect*) cat inspect ;;
 esac
 """
+# Or `docker exec` really runs its command, here.
+RUNNING_DOCKER = FAKE_DOCKER.replace(
+    'case "$*" in\n',
+    """case "$*" in
+  exec*)
+    shift
+    while :; do
+      case "$1" in
+        --interactive) shift ;;
+        --env=*) export "${1#--env=}"; shift ;;
+        *) break ;;
+      esac
+    done
+    shift
+    IN_DEVCONTAINER=1 exec "$@" ;;
+""",
+)
 # The bridged command is only logged: it "passes".
 FAKE_CLI = """#!/bin/sh
 echo "devcontainer $*" >> "$(dirname "$0")/log"
@@ -35,7 +52,7 @@ for arg; do
 done
 """
 # Or it really runs, here, in a session of its own as in the container; signals to the CLI don't
-# reach it.
+# reach it. It has this host's environment, but for the variables that HOST_ONLY names.
 RUNNING_CLI = f"""#!{sys.executable}
 import os, signal, subprocess, sys
 from pathlib import Path
@@ -43,10 +60,29 @@ signal.signal(signal.SIGINT, signal.SIG_DFL)
 Path(__file__).with_name("cli.pid").write_text(str(os.getpid()))
 args = sys.argv[sys.argv.index("--workspace-folder") + 2 :]
 env = os.environ | {{"IN_DEVCONTAINER": "1"}}
+for name in env.pop("HOST_ONLY", "").split():
+    env.pop(name, None)
 while args[0].startswith("--remote-env="):
     name, _, value = args.pop(0).removeprefix("--remote-env=").partition("=")
     env[name] = value
 sys.exit(subprocess.Popen(args, env=env, start_new_session=True).wait())
+"""
+
+
+# 1Password's CLI, for tests that name their own with `Host.program`: never the real one. It answers
+# `op read` with the file `op-value` beside it, or as 1Password's does when it can't: exit 1, a line
+# on stderr. With `op-says-nothing` its prompt is never answered; with `op-lingers` a process that
+# it leaves behind keeps its output open.
+FAKE_OP = """#!/bin/sh
+cd "$(dirname "$0")" || exit 99
+echo "op $*" >> op.log
+[ -e op-says-nothing ] && { echo $$ > op.pid; exec sleep 100; }
+[ -e op-leaks ] && { cat op-value; echo "[ERROR] can't print $(cat op-value)" >&2; exit 1; }
+[ -e op-refuses ] && { echo "[ERROR] $(cat op-refuses)" >&2; exit 1; }
+[ -e op-lingers ] && sleep 20 &
+[ -e op-value ] || printf 'made-up'
+[ -e op-value ] && cat op-value
+exit 0
 """
 
 
@@ -57,9 +93,8 @@ class Host:
         self.out = render(tmp / "demo-proj")
         self.bin = tmp / "bin"
         self.bin.mkdir()
-        for name, script in {"docker": FAKE_DOCKER, "devcontainer": FAKE_CLI}.items():
-            (self.bin / name).write_text(script)
-            (self.bin / name).chmod(0o755)
+        self.program("docker", FAKE_DOCKER)
+        self.program("devcontainer", FAKE_CLI)
         spec = importlib.util.spec_from_file_location("dev", self.out / "tools" / "dev.py")
         assert spec is not None
         assert spec.loader is not None
@@ -75,6 +110,18 @@ class Host:
             "PATH": f"{self.bin}:{os.environ['PATH']}",
         }
         self.container("running")
+
+    def program(self, name: str, script: str) -> None:
+        """Put ``script`` first on the host's PATH, as ``name``."""
+        (self.bin / name).write_text(script)
+        (self.bin / name).chmod(0o755)
+
+    def limit(self, name: str, seconds: int) -> None:
+        """Shorten one of dev.py's limits."""
+        path = self.out / "tools" / "dev.py"
+        lines = path.read_text().splitlines()
+        (old,) = (line for line in lines if line.startswith(f"{name} = "))
+        path.write_text(path.read_text().replace(old, f"{name} = {seconds}"))
 
     def container(self, state: str) -> None:
         """The dev container is `running`, `paused`, `stopped`, `absent`, `stale` or `foreign`; or

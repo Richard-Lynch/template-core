@@ -11,7 +11,7 @@ ones this repo has).
 | Area or file | What it holds |
 | --- | --- |
 | `Makefile`, `make/` | the composite targets and the bridge that runs every target in the devcontainer |
-| `project.mk` | this project's own targets (yours) |
+| `project.mk` | this project's own targets, and the [settings and secrets](#passing-a-setting-or-a-secret) they get from the host (yours) |
 | `.devcontainer/`, `compose.yaml` | the dev image and this checkout's compose project |
 | `.github/` | CI (`core.yml` and one caller per layer), rulesets, repository settings |
 | `tools/dev.py` | the host bootstrap (`make` on the host calls it) |
@@ -84,6 +84,56 @@ your terminal if there is one.
   command's own status first (`Error 3`).
 
 A `run` target of your own in `project.mk` replaces it.
+
+### Passing a setting or a secret
+
+On the host, a target that runs in the devcontainer sees nothing of your shell's environment, bar git's
+own variables in a hook. A variable you set for it is dropped without a word: `make` can't tell which
+of your shell's were meant. What does get there is declared in `project.mk`, outside its `ifeq`, and
+arrives as an environment variable.
+
+**A setting:** add its name to `FORWARD_ENV`.
+
+```make
+FORWARD_ENV += E2E_PORT EXAMPLE_TOKENS
+```
+
+Then `E2E_PORT=4173 make <target>` works, and so does `make <target> E2E_PORT=4173`. The first arrives
+exactly as you set it, also when it is empty, has several lines or is JSON; in the second make reads a
+`$`, so write it `$$`. A name that isn't set stays unset. In a makefile, give a default with
+`E2E_PORT ?= 3000`, since `:=` wins over the environment. The names that the devcontainer sets itself
+(`PATH`, `HOME`, `IN_DEVCONTAINER`, ...) are refused; others that change how tools run, such as
+`NODE_OPTIONS`, are yours to name. The variables of the template's own targets (`ARGS`, `NAME`,
+`VERSION`, ...) are always passed on, so they don't go in the list.
+
+**A secret:** name it, say where 1Password keeps it (in its app: Copy Secret Reference), and say which
+target needs it.
+
+```make
+SECRET_EXAMPLE_API_KEY := op://Private/example/api-key
+SECRETS_FOR_sync := EXAMPLE_API_KEY
+```
+
+`make sync` on the host then asks 1Password's CLI (`op`) for it, which may ask you, and the target has
+`EXAMPLE_API_KEY` in its environment for that run. No other target gets it or makes 1Password ask. The
+reference is committed: if its names say too much, 1Password takes their IDs as well. It needs the ID
+for a name with anything but letters, digits, `-`, `_`, `.` and spaces, and make would change a `$` or a
+`#`. A target that runs `sync` needs a line of its own (`SECRETS_FOR_all := $(SECRETS_FOR_sync)`).
+
+- **It isn't written anywhere:** not to a file, `.env`, an argument, `docker inspect` or make's output.
+  While the target runs, every process it starts has it, and other processes of the same user in the
+  devcontainer, root and whoever controls Docker can read it there.
+- **Let the program read it from its environment.** `--key=$(EXAMPLE_API_KEY)` in a recipe puts
+  it in the output and the process list, and `make -p`, `env` or `set -x` in a recipe print it.
+- **Never** put the value in `project.mk`, in `FORWARD_ENV` (arguments, which `ps` shows), in `.env` or
+  on make's command line (your shell's history).
+- **CI** doesn't ask 1Password, and the template's own jobs pass on none of yours: keep a target that
+  needs a secret out of `make check`. In a workflow of your own, give the job's secret to
+  workflows-python's `devcontainer-run` action, as a `NAME=value` line in its `env`.
+- **A variable that is already set** on the host is used instead of 1Password's, and `make` says so.
+- **When it can't be had,** the target doesn't start, and `make` says why: no `op`, not signed in, a
+  wrong reference, an empty field, no answer within a minute, `IS_HEADLESS_HOOK=1` (it can't wait for
+  you), or a `make` typed inside the devcontainer, which has no `op`.
 
 ### Stopping a command
 

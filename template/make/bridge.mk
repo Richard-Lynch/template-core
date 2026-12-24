@@ -39,9 +39,21 @@ ifneq ($(filter run,$(MAKECMDGOALS)),)
 unexport ARGS
 endif
 
+# What a project's targets get from the host, as environment variables, declared in project.mk
+# (docs/template/core.md, "Passing a setting or a secret"):
+#   FORWARD_ENV += E2E_PORT                       a setting, passed on when it is set
+#   SECRET_API_KEY := op://vault/item/field       where 1Password keeps a secret: never its value
+#   SECRETS_FOR_sync := API_KEY                   the secrets that `make sync` gets, and it alone
+SECRET_TARGETS := $(patsubst SECRETS_FOR_%,%,$(filter SECRETS_FOR_%,$(.VARIABLES)))
+SECRET_NAMES := $(sort $(foreach t,$(SECRET_TARGETS),$(SECRETS_FOR_$(t))))
+$(foreach n,$(SECRET_NAMES),$(if $(filter op://%,$(firstword $(SECRET_$(n)))),,$(error SECRET_$(n) has to be where 1Password keeps it (op://vault/item/field), never its value)))
+$(if $(filter $(HOST_TARGETS),$(SECRET_TARGETS)),$(error a host target gets no secrets (SECRETS_FOR_$(firstword $(filter $(HOST_TARGETS),$(SECRET_TARGETS)))): it can call `op` itself))
+
 ifneq ($(IN_DEVCONTAINER),1)
-# On the host: anything else (and `make` alone) runs in the devcontainer, variables passed along
-# verbatim: unexpanded ($(value)), single-quoted for the shell, any ' inside it escaped.
+# On the host: anything else (and `make` alone) runs in the devcontainer. The variables of the
+# template's targets (FORWARD_VARS) are passed along for its make's command line, verbatim: unexpanded
+# ($(value)), single-quoted for the shell, any ' inside it escaped. A project's settings and secrets
+# go by name; tools/dev.py puts them in the environment there.
 FORWARD := $(or $(filter-out $(HOST_TARGETS),$(MAKECMDGOALS)),help)
 FORWARD_VARS := ARGS PYTHON VERSION ALIAS NAME DESCRIPTION MODULE STACK MSG REV DB KIND WORKER FILE TYPE TEXT TYPED_GOALS
 # Each goal runs in a make of its own, which has to know if it was not the only one typed, or was run
@@ -49,14 +61,25 @@ FORWARD_VARS := ARGS PYTHON VERSION ALIAS NAME DESCRIPTION MODULE STACK MSG REV 
 TYPED_GOALS := $(MAKECMDGOALS) $(filter-out 0,$(MAKELEVEL))
 TYPED_GOALS := $(if $(word 2,$(TYPED_GOALS)),$(TYPED_GOALS))
 Q := '
-shell-quote = $(Q)$(subst $(Q),$(Q)\$(Q)$(Q),$(value $(1)))$(Q)
+quoted = $(Q)$(subst $(Q),$(Q)\$(Q)$(Q),$(1))$(Q)
+shell-quote = $(call quoted,$(value $(1)))
+$(if $(filter $(FORWARD_VARS) $(FORWARD_ENV),$(SECRET_NAMES)),$(error $(firstword $(filter $(FORWARD_VARS) $(FORWARD_ENV),$(SECRET_NAMES))) is a secret: it can't also be in FORWARD_ENV or be a variable of the template's targets, which others can see))
+FROM_HOST = $(foreach n,$(FORWARD_ENV),$(call quoted,--env=$(n))) $(foreach n,$(SECRETS_FOR_$@),$(call quoted,--secret=$(n)=$(SECRET_$(n))))
 .PHONY: $(FORWARD)
 $(FORWARD):
-	@python3 tools/dev.py run make $@ $(foreach v,$(FORWARD_VARS),$(if $(value $(v)),$(v)=$(call shell-quote,$(v))))
+	@python3 tools/dev.py run $(FROM_HOST) make $@ $(foreach v,$(FORWARD_VARS),$(if $(value $(v)),$(v)=$(call shell-quote,$(v))))
 else
 .PHONY: help
 help: ## list targets (`make` alone)
 	@dk help $(MAKEFILE_LIST)
+
+# Nothing here asks 1Password: the host's make has, or CI has set the variable. A target that needs a
+# secret it wasn't given stops, also when another target runs it. The check is in the target's SHELL,
+# which make expands before each recipe of the target and of what it needs, so before any of them
+# runs. Unlike a prerequisite, it doesn't make a target out of a misspelt name. `override`: a SHELL on
+# make's command line is used, but doesn't skip the check.
+need-secrets = $(foreach n,$(SECRETS_FOR_$(1)),$(if $(value $(n)),,$(error `make $(1)` needs the secret $(n): run it on the host, which asks 1Password (a target that runs it needs a SECRETS_FOR_ line too); in CI, set $(n) from a secret of the job)))
+$(foreach t,$(SECRET_TARGETS),$(eval $(t): override SHELL = $$(call need-secrets,$(t))$(SHELL)))
 
 # ARGS is a command line for this recipe's shell, as typed: with $(value) make expands no `$` in it.
 # It isn't passed on, and neither are make's flags: a make that the command starts would obey both.
