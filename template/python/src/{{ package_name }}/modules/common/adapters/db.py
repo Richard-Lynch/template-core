@@ -68,8 +68,18 @@ def database_url(libpq_url: str) -> str:
 
     Returns:
         The SQLAlchemy URL.
+
+    Raises:
+        ValueError: no engine can be made for it. The address and the reason stay out of the error,
+            since the reason can quote the password.
     """
-    return libpq_url.replace("postgresql://", "postgresql+psycopg://", 1)
+    url = libpq_url.replace("postgresql://", "postgresql+psycopg://", 1)
+    try:
+        make_engine(url)  # connects to nothing
+    except Exception:  # ruff: ignore[catch-exception-or-base-exception] may quote the password
+        msg = "DATABASE_URL is not an address SQLAlchemy can use: postgresql://user:password@host/name"
+        raise ValueError(msg) from None
+    return url
 
 
 def make_engine(url: str) -> AsyncEngine:
@@ -85,7 +95,7 @@ def make_engine(url: str) -> AsyncEngine:
 
 
 def make_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
-    """Sessions on ``engine`` that keep their loaded attributes after a commit.
+    """Sessions on an ``engine`` of your own, as ``sessions()`` makes them on the app's.
 
     Returns:
         The session factory.
@@ -93,34 +103,34 @@ def make_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession
     return async_sessionmaker(engine, expire_on_commit=False)
 
 
-@functools.cache
-def app_sessions() -> async_sessionmaker[AsyncSession]:
-    """Sessions on the process's one engine, built from ``DATABASE_URL`` now, not yet connected.
+class AppSessions(async_sessionmaker[AsyncSession]):
+    """Sessions on one engine, made from ``DATABASE_URL`` when first needed.
 
-    ``main.py`` calls it at startup, so an address that is missing or unusable stops the server.
-
-    Returns:
-        The session factory behind every one of ``sessions()``.
+    So wiring the modules (a command's ``--help``) needs no database.
     """
-    return make_session_factory(make_engine(DatabaseSettings().sqlalchemy_url))
 
+    def bind_engine(self) -> None:
+        """Make the engine, not yet connected, unless ``configure(bind=...)`` gave one.
 
-class LazySessions(async_sessionmaker[AsyncSession]):
-    """``app_sessions()``, called only when a session opens."""
+        ``main.py`` calls it at startup: a missing or unusable address stops the server.
+        """
+        if self.kw["bind"] is None:
+            self.configure(bind=make_engine(DatabaseSettings().sqlalchemy_url))
 
     def __call__(self, **options: object) -> AsyncSession:
         """A new session."""
-        return app_sessions()(**options)
+        self.bind_engine()
+        return super().__call__(**options)
 
 
 @functools.cache
-def sessions() -> async_sessionmaker[AsyncSession]:
-    """The process-wide session factory; wiring modules with it (``--help``) needs no database.
+def sessions() -> AppSessions:
+    """The process-wide session factory; its sessions keep their attributes after a commit.
 
     Returns:
         The session factory every repository of the running app shares.
     """
-    return LazySessions()
+    return AppSessions(expire_on_commit=False)
 
 
 @asynccontextmanager

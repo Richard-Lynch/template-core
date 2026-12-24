@@ -21,7 +21,7 @@ from {{ package_name }} import __version__, observability
 from {{ package_name }}.module import Module
 {%- if 'db' in stacks %}
 from {{ package_name }}.modules.common.adapters.db import (
-    app_sessions,
+    sessions,
 )
 {%- endif %}
 from {{ package_name }}.registry import build_modules
@@ -95,7 +95,7 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
 {%- if 'db' in stacks %}
-        app_sessions()  # a missing or unusable DATABASE_URL stops here, not at the first request
+        sessions().bind_engine()  # a missing or unusable DATABASE_URL stops the server here
 {%- endif %}
         observability.configure(service=SERVICE, level=settings.log_level)
 {%- if 'mcp' in interfaces %}

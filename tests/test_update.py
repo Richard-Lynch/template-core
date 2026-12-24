@@ -394,7 +394,7 @@ def test_an_app_keeps_its_seeded_http_helper_beside_the_owned_one(tmp_path: Path
     assert_lint_clean(out)
 
 
-# main just before #281: the seeded db.py gave DATABASE_URL a default and had no `app_sessions`.
+# main just before #281: the seeded db.py gave DATABASE_URL a default and had no `AppSessions`.
 DATABASE_URL_DEFAULT = "96d10285f7c8669c73ce6e7525f51cf5f244924c"
 
 

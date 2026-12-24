@@ -3,6 +3,7 @@
 {% if 'worker' in interfaces %}import re
 {% endif %}import subprocess
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,7 @@ from {{ package_name }}.migrations import reset as db_reset
 from {{ package_name }}.modules.common.adapters.db import (
     DatabaseSettings,
     database_url,
+    make_engine,
     sessions,
     transaction,
 )
@@ -24,7 +26,7 @@ from {{ package_name }}.modules.common.adapters.db import (
 PACKAGE = "{{ package_name }}"
 # What every entry point says without DATABASE_URL, before it knows of any database to reach.
 MISSING = r"for DatabaseSettings\nDATABASE_URL\n  Field required"
-PRIVATE = "made-up"  # short: pydantic would cut a long address in the middle
+PRIVATE = "made-up"
 # An adapters/db.py from before the setting was required is yours to change: these tests then wait.
 required = pytest.mark.skipif(
     not DatabaseSettings.model_fields["database_url"].is_required(),
@@ -53,10 +55,36 @@ def test_one_session_factory_per_process() -> None:
     assert sessions() is sessions()
 
 
+@pytest.fixture
+def fresh_sessions() -> Iterator[None]:
+    """``sessions()`` as in a new process, here and for the next test."""
+    sessions.cache_clear()
+    yield
+    sessions.cache_clear()
+
+
 @pytest.mark.anyio
-async def test_every_session_shares_one_engine() -> None:
-    async with sessions()() as one, sessions()() as two:
+@pytest.mark.usefixtures("fresh_sessions")
+async def test_the_app_s_sessions_can_be_configured() -> None:
+    engine = make_engine("postgresql+psycopg://u:p@elsewhere/d")
+    sessions().configure(bind=engine, autoflush=False)
+    async with sessions()() as one, sessions().begin() as two:
+        assert one.bind is two.bind is engine
+        assert one.autoflush is two.autoflush is False
+
+
+@pytest.mark.anyio
+@pytest.mark.usefixtures("fresh_sessions")
+async def test_one_engine_until_the_cache_is_cleared(monkeypatch: pytest.MonkeyPatch) -> None:
+    async with sessions()() as one, sessions().begin() as two:
         assert one.bind is two.bind
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@elsewhere/d")
+    sessions.cache_clear()
+    async with sessions()() as after:
+        assert after.get_bind().engine.url.host == "elsewhere"
+
+
+SESSION = f"from {PACKAGE}.modules.common.adapters import db; make = db.sessions(); make()"
 
 
 @required
@@ -64,18 +92,29 @@ async def test_every_session_shares_one_engine() -> None:
 @pytest.mark.parametrize(
     ("url", "error"),
     [
-        (f"postgres://app:{PRIVATE}@db:5432/app", "sqlalchemy.dialects:postgres"),
-        (f"postgresql://app:{PRIVATE}@db:port/app", "DATABASE_URL"),
+        (f"postgres://u:{PRIVATE}@a/d", "is not an address SQLAlchemy can use"),
+        (f"postgresql://u:{PRIVATE}@a:1,u:{PRIVATE}@b:2/d", "is not an address SQLAlchemy can use"),
+        (f"postgresql://u:{PRIVATE}@a:port/d", "Input should be a valid URL"),
     ],
+    ids=["scheme", "two-hosts", "port"],
 )
-def test_an_unusable_database_url_stops_the_server_and_hides_the_password(
+def test_an_unusable_database_url_is_named_and_not_shown(
     monkeypatch: pytest.MonkeyPatch, url: str, error: str
 ) -> None:
+    assert len(url) < 50  # pydantic cuts a longer one in the middle: that would hide it too
     monkeypatch.setenv("DATABASE_URL", url)
-    server = run("uvicorn", f"{PACKAGE}.main:app", "--port", "0")
-    assert server.returncode != 0
-    assert error in server.stderr
-    assert PRIVATE not in server.stdout + server.stderr
+    for started in (
+        run("uvicorn", f"{PACKAGE}.main:app", "--port", "0"),
+        run("alembic", "current"),
+        run("python", "-c", SESSION),
+{%- if 'worker' in interfaces %}
+        run("{{ project_name }}-worker"),
+{%- endif %}
+    ):
+        assert started.returncode != 0
+        assert "DATABASE_URL" in started.stderr
+        assert error in started.stderr
+        assert PRIVATE not in started.stdout + started.stderr
 
 
 @required
@@ -92,8 +131,7 @@ def test_migrations_need_database_url(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.slow
 def test_a_session_needs_database_url(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("DATABASE_URL")
-    code = f"from {PACKAGE}.modules.common.adapters import db; make = db.sessions(); make()"
-    opened = run("python", "-c", code)
+    opened = run("python", "-c", SESSION)
     assert opened.returncode == 1
     assert "make()" in opened.stderr  # not where the modules are wired
     assert "DATABASE_URL\n  Field required" in opened.stderr
