@@ -51,7 +51,7 @@ def without_revisions(config: Config, empty: Path) -> Config:
     Returns:
         The same config.
     """
-    config.set_main_option("path_separator", "os")
+    config.set_main_option("path_separator", "os")  # beside an option set here, not pyproject's
     config.set_main_option("version_locations", str(empty))
     return config
 
@@ -77,32 +77,38 @@ def test_the_migrations_render_as_sql(
 
 @pytest.mark.integration
 @pytest.mark.parametrize(
-    ("columns", "stamp", "left"),
+    ("since", "said"),
     [
-        ("id int, text text, received_at timestamptz", "hello0001", False),
-        ("id int, text text, received_at timestamptz, mine int", "hello0001", True),
-        ("id int, text text, received_at timestamptz", None, True),
+        ("INSERT INTO hello_echoes VALUES (1)", r"dropped its table hello_echoes \(rows: 1\)"),
+        ("ALTER TABLE hello_echoes ADD mine int", "kept its table hello_echoes: the columns .*"),
+        (
+            "CREATE TABLE mine (echo int REFERENCES hello_echoes)",
+            "kept its table hello_echoes: .* on table mine depends on table hello_echoes",
+        ),
+        ("DELETE FROM alembic_version", ""),
     ],
-    ids=["the example's", "changed since", "not stamped"],
+    ids=["the example's", "changed since", "depended on", "not stamped"],
 )
 def test_an_upgrade_removes_the_example_s_table_only(
-    worker_id: str, tmp_path: Path, columns: str, stamp: str | None, *, left: bool
+    worker_id: str, tmp_path: Path, capsys: pytest.CaptureFixture[str], since: str, said: str
 ) -> None:
     """After `make example-off`, in a database that ran the example's migration (env.py)."""
     with scratch_database(f"example_{worker_id}") as url:
         config = without_revisions(alembic_config(url), tmp_path)
         command.upgrade(config, "heads")
         engine = create_engine(url, hide_parameters=True)
+        example = "id int PRIMARY KEY, text text, received_at timestamptz"
         with engine.begin() as connection:
-            connection.execute(text(f"CREATE TABLE hello_echoes ({columns})"))
-            if stamp:
-                version = text("INSERT INTO alembic_version VALUES (:stamp)")
-                connection.execute(version, {"stamp": stamp})
+            connection.execute(text(f"CREATE TABLE hello_echoes ({example})"))
+            connection.execute(text("INSERT INTO alembic_version VALUES ('hello0001')"))
+            connection.execute(text(since))
         command.upgrade(config, "heads")
+        told = capsys.readouterr()
         with engine.connect() as connection:
-            assert inspect(connection).has_table("hello_echoes") == left
+            assert inspect(connection).has_table("hello_echoes") == (not said.startswith("dropped"))
             assert connection.scalars(text("SELECT version_num FROM alembic_version")).all() == []
         engine.dispose()
+        assert re.fullmatch(said and f"(?s).*removed its revision hello0001 .*{said}\n", told.err)
 
 
 @pytest.mark.integration
@@ -111,9 +117,10 @@ def test_a_scratch_database_is_never_another_run_s() -> None:
     names = text("SELECT datname FROM pg_database")
     with scratch_database("é" * 63) as one, scratch_database("é" * 63) as two:
         engine = create_engine(one, isolation_level="AUTOCOMMIT", hide_parameters=True)
-        killed = f"test_{secrets.token_hex(8)}_app_gw0"
+        killed = f'test_{secrets.token_hex(8)}_a"b:c%d'
         with engine.connect() as connection:
-            connection.execute(text(f'CREATE DATABASE "{killed}"'))
+            quoted = connection.dialect.identifier_preparer.quote_identifier(killed)
+            connection.exec_driver_sql(f"CREATE DATABASE {quoted}")
         engine.dispose()  # and nobody is connected to `one`, as between two tests
         with scratch_database("next") as url:
             engine = create_engine(url, hide_parameters=True)

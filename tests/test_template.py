@@ -1119,10 +1119,9 @@ def test_env_py_can_retire_every_example_revision() -> None:
     )
     (columns,) = re.findall(r"^EXAMPLE_COLUMNS = (.+)$", env, re.MULTILINE)
     assert ast.literal_eval(columns) == set(re.findall(r'sa\.Column\("(\w+)"', revision))
-    assert set(re.findall(r'(?:has|create)_table\(\s*"(\w+)"', env + revision)) == {
-        "alembic_version",
-        "hello_echoes",
-    }
+    assert re.findall(r'^TABLE = "(\w+)"', env, re.MULTILINE) == re.findall(
+        r'op\.create_table\(\s*"(\w+)"', revision
+    )
 
 
 # The seeds every repo has; they describe only the core and link the layer docs index (D150).

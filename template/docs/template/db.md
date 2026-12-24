@@ -65,7 +65,9 @@ The db stack runs Postgres 18 as the `db` service of this checkout's compose pro
   has its own database, migrated once, and each test's writes are rolled back (a commit becomes a
   savepoint). For an empty database of its own, a test uses `scratch_database("label")` from
   `conftest`. Every database's name is new, so test runs in one checkout don't share any
-  (`test_<16 hex digits>_<label>`). The next run drops what a killed one left.
+  (`test_<16 hex digits>_<label>`). The next run drops what a killed one left:
+  a database of the same role whose maker's session has ended and that nobody is in. So give the
+  tests a direct connection, without a pooler or an idle timeout.
 - **Values in errors:** the engines are made with `hide_parameters=True`, so SQLAlchemy leaves a
   statement's values out of its error text and its SQL log; give any engine you make the same.
   Some places can still show a value:
@@ -103,8 +105,11 @@ The db stack runs Postgres 18 as the `db` service of this checkout's compose pro
 - **The example** is hello's `EchoLog` and its own Alembic branch (`hello`). `make example-off`
   deletes the revision. A database that ran it, here or deployed, loses `hello_echoes` and its rows
   at its next `alembic upgrade` (`make db-migrate`): `migrations/env.py` does it, so there is no
-  command to run before you pull and no file to keep. SQL made with `alembic upgrade --sql` leaves
-  this out. Remove the example before your revisions build on it: if one does, `make example-off`
+  command to run before you pull and no file to keep. It says what it removed. The table stays if
+  you changed its columns or something depends on it (a foreign key, a view). `alembic downgrade`
+  and `alembic stamp` do the same; `alembic current` and `alembic check` change nothing, and fail
+  with `Can't locate revision` until the database is upgraded. SQL made with `alembic upgrade --sql`
+  leaves this out. Remove the example before your revisions build on it: if one does, `make example-off`
   keeps the example's revision, as yours, and its table stays. The gate then asks for a row class
   for the table, or for the revision that drops it (`make db-revision`).
 - **Removing the stack:** `make remove-stack STACK=db` takes out everything the template wrote,

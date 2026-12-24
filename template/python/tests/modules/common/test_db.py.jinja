@@ -120,7 +120,8 @@ SESSION = f"from {PACKAGE}.modules.common.adapters import db; make = db.sessions
 # In an app that got the db stack later, main.py has no such line yet: the server needs no database
 # until the app has a revision, and tests/test_migrations.py then fails without the line.
 MAIN = Path(db.__file__).parents[3] / "main.py"
-SERVER = [("uvicorn", f"{PACKAGE}.main:app", "--port", "0")] * ("bind_engine()" in MAIN.read_text())
+UVICORN = ("uvicorn", f"{PACKAGE}.main:app", "--port", "0")
+SERVER = [UVICORN] if "bind_engine()" in MAIN.read_text() else []
 
 
 @required

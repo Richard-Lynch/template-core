@@ -97,7 +97,8 @@ def scratch_database(label: str) -> Iterator[str]:
     """A new, empty database on ``DATABASE_URL``'s server, dropped afterwards.
 
     Its name is new each time and ends in ``label``, so no two tests, workers or runs share one.
-    First it drops those that killed runs left, never one in use.
+    First it drops those that killed runs left, never one in use: its maker's session says so, so a
+    server that ends idle sessions, or a pooler in between, would let another run drop it.
 
     Yields:
         Its SQLAlchemy URL.
@@ -113,13 +114,15 @@ def scratch_database(label: str) -> Iterator[str]:
     )
     try:
         with admin.connect() as connection:  # open all along: it says the database is in use
+            quote = connection.dialect.identifier_preparer.quote_identifier
+            drop = "DROP DATABASE IF EXISTS {} WITH (FORCE)"
             for left in connection.scalars(LEFT_BEHIND).all():
-                connection.execute(text(f'DROP DATABASE IF EXISTS "{left}" WITH (FORCE)'))
-            connection.execute(text(f'CREATE DATABASE "{name}"'))
+                connection.exec_driver_sql(drop.format(quote(left)))
+            connection.exec_driver_sql(f"CREATE DATABASE {quote(name)}")
             try:
                 yield server.set(database=name).render_as_string(hide_password=False)
             finally:
-                connection.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+                connection.exec_driver_sql(drop.format(quote(name)))
     finally:
         admin.dispose()
 

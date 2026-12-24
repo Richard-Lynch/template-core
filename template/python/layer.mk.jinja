@@ -118,15 +118,20 @@ module-remove: export MODULE_NAME := $(value NAME)
 
 {% if 'db' in stacks -%}
 # A database that ran the example's migration loses its table at its next upgrade
-# (migrations/env.py). The file comes back only if Alembic can't load the project's revisions
-# without it: one of them builds on it.
+# (migrations/env.py). The file comes back if one of the project's revisions builds on it: Alembic
+# loads them all before (or this stops with its error, nothing changed), not without the file, and
+# again with it.
 EXAMPLE_REVISION := python/src/{{ package_name }}/migrations/versions/hello_0001_echoes.py
 {% endif -%}
 example-off: ## python: remove the hello example for good, web's half too if there is one (clean tree only; same template version), then the gate
+{%- if 'db' in stacks %}
+	$(UV) run alembic heads > /dev/null
+{%- endif %}
 	copier update --defaults --vcs-ref :current: --data python_example=false $(if $(wildcard web/layer.mk),--data web_example=false)
 	dk module remove hello
 {%- if 'db' in stacks %}
 	@$(UV) run alembic heads > /dev/null 2>&1 || { git checkout HEAD -- $(EXAMPLE_REVISION) && \
+		$(UV) run alembic heads > /dev/null && \
 		echo "example-off: kept $(EXAMPLE_REVISION), which a revision of yours builds on. It is yours now, and so is its table, hello_echoes."; }
 	$(MAKE) db-migrate
 {%- endif %}
