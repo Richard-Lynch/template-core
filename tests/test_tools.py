@@ -124,7 +124,7 @@ class FakeDocker:
         self.ran.append(argv)
         return subprocess.CompletedProcess(argv, 0, "", "")
 
-    def watched(self, argv: list[str], *_: object) -> int:
+    def watched(self, argv: list[str], _what: str, stdout: object = None) -> int:
         return self.run(argv).returncode
 
 
