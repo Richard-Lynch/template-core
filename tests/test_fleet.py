@@ -137,6 +137,19 @@ def test_pins_flags_floating_refs_to_own_repos(
         (5, "Richard-Lynch/workflows-python/.github/workflows/ci.yml@v3"),
         (12, "Richard-Lynch/devkit-core@main"),
     ]
+    # A floating call of the organisation's copy is one too, and a row can name its owner.
+    moved = (
+        "jobs:\n  ci:\n    uses: code-is-magic/workflows-python/.github/workflows/python.yml@main\n"
+    )
+    assert fleet.floating(moved) == [
+        (3, "code-is-magic/workflows-python/.github/workflows/python.yml@main")
+    ]
+    assert fleet.floating(moved.replace("@main", "@v4.0.1")) == []
+    assert fleet.floating(moved.replace("code-is-magic", "someone-else")) == []
+    (tmp_path / "moved.toml").write_text(
+        '[[repo]]\nname = "app-moved"\nrole = "generated"\nowner = "code-is-magic"\n'
+    )
+    assert [r.slug for r in fleet.load(tmp_path / "moved.toml")] == ["code-is-magic/app-moved"]
     (tmp_path / "fleet.toml").write_text(FLEET)
     monkeypatch.setattr(fleet, "FLEET", tmp_path / "fleet.toml")
     listing = json.dumps(

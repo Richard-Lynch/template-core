@@ -29,13 +29,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 FLEET = ROOT / "fleet.toml"
-OWNER = "Richard-Lynch"
+OWNER = "Richard-Lynch"  # a row's owner unless it names another
+OWNERS = (OWNER, "code-is-magic")  # the accounts whose repos are the fleet's own (D193)
 TEMPLATE = f"{OWNER}/template-core"
 ROLES = ("template", "tool", "generated")
 VERSION = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
 SHA = re.compile(r"[0-9a-f]{40}")
+OWN = "|".join(map(re.escape, OWNERS))
 USES = re.compile(
-    rf"""^\s*(?:-\s*)?uses:\s*["']?(?P<uses>{OWNER}/[\w.-]+(?:/[^@\s"']*)?@(?P<ref>[^\s"'#]+))""",
+    rf"""^\s*(?:-\s*)?uses:\s*["']?(?P<uses>(?:{OWN})/[\w.-]+(?:/[^@\s"']*)?@(?P<ref>[^\s"'#]+))""",
     re.IGNORECASE,
 )
 FOLDER_LABEL = "devcontainer.local_folder"
@@ -51,15 +53,19 @@ class Repo:
     name: str
     role: str
     note: str = ""
+    owner: str = OWNER
 
     @property
     def slug(self) -> str:
-        return f"{OWNER}/{self.name}"
+        return f"{self.owner}/{self.name}"
 
 
 def load(path: Path) -> list[Repo]:
     rows = tomllib.loads(path.read_text()).get("repo", [])
-    return [Repo(str(r["name"]), str(r["role"]), str(r.get("note", ""))) for r in rows]
+    return [
+        Repo(str(r["name"]), str(r["role"]), str(r.get("note", "")), str(r.get("owner", OWNER)))
+        for r in rows
+    ]
 
 
 def run(argv: list[str]) -> subprocess.CompletedProcess[str]:
@@ -248,7 +254,9 @@ def pins(repos: list[Repo]) -> int:
             errors += 1
     if flagged or errors:
         return 1
-    print(f"✓ every {OWNER} workflow call in the fleet is pinned to a vX.Y.Z or a SHA")
+    print(
+        f"✓ every {' and '.join(OWNERS)} workflow call in the fleet is pinned to a vX.Y.Z or a SHA"
+    )
     return 0
 
 

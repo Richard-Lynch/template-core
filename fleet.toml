@@ -4,6 +4,8 @@
 #   role  "template": template-core; "tool": a repo template-core pins (it releases to the fleet);
 #         "generated": a repo generated from template-core (it takes template releases)
 #   note  why it is here, or its state
+#   owner the account it lives under, when that is not Richard-Lynch (a repo moved to the
+#         organisation code-is-magic)
 #
 # `[[lifecycle]]` rows have lifecycles.toml's schema (its header), with ids F<n>; tools/lifecycles.py
 # reads them with the rest, `make dogfood` puts them in README's table, and tests/test_lifecycles.py
@@ -16,6 +18,7 @@ role = "template"
 
 [[repo]]
 name = "devkit-core"
+owner = "code-is-magic"
 role = "tool"
 
 [[repo]]
@@ -32,6 +35,7 @@ role = "tool"
 
 [[repo]]
 name = "app-any-deck"
+owner = "code-is-magic"
 role = "generated"
 note = "the pilot (was app-mr-potato-head); regenerates on v2.0.0 (#36)"
 
