@@ -6,9 +6,11 @@ tools/dev.py's uvx at the dev image's pin; a fake `uvx` on PATH runs this enviro
 offline, and `--no-search` keeps the dry run off GitHub.
 """
 
+import contextlib
 import os
 import re
 import stat
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -70,6 +72,21 @@ def app(released: TemplateRepo, tmp_path_factory: pytest.TempPathFactory) -> Pat
     return out
 
 
+@contextlib.contextmanager
+def from_github(app: Path, owner: str) -> Iterator[None]:
+    """The app as a real one is: rendered from ``owner``'s template-core on GitHub, not from a
+    directory. dk v0.10.0 files friction in the template-core that `_src_path` names, and refuses
+    any other source."""
+    answers = app / ".copier-answers.yml"
+    before = answers.read_text()
+    (local,) = re.findall(r"^_src_path: .*$", before, re.MULTILINE)
+    answers.write_text(before.replace(local, f"_src_path: gh:{owner}/template-core"))
+    try:
+        yield
+    finally:
+        answers.write_text(before)
+
+
 @pytest.mark.parametrize(
     ("path", "owner", "layer"),
     [
@@ -89,13 +106,19 @@ def test_template_why_says_whose_a_path_is(app: Path, path: str, owner: str, lay
 def test_friction_dry_run_files_the_draft_with_the_repos_facts(app: Path, tmp_path: Path) -> None:
     draft = app / "logs" / "friction-lint.md"
     draft.write_text(DRAFT)
-    output = make(
-        app, "friction", f"FILE={draft}", "ARGS=--dry-run --no-search", env=fake_uvx(tmp_path)
-    )
-    assert "make lint fails on a fresh app" in output
+    argv = ("friction", f"FILE={draft}", "ARGS=--dry-run --no-search")
+    env = fake_uvx(tmp_path)
+    with from_github(app, "acme"):
+        output = make(app, *argv, env=env)
+    # In the template-core the repo came from, whoever owns it (dk v0.10.0).
+    assert "would create 'make lint fails on a fresh app' in acme/template-core " in output
     assert "v1.0.0" in output  # the template version
     assert "python/ruff.base.toml" in output
     assert "owned" in output  # the path's template-why block
+    # Rendered from a directory, as here, there is no template-core to file it in: refused.
+    refused = make(app, *argv, env=env, check=False)
+    assert "dk: .copier-answers.yml: _src_path is not template-core on GitHub" in refused
+    assert "would create" not in refused
 
 
 def test_friction_never_puts_the_remotes_credentials_in_the_issue(
@@ -106,9 +129,9 @@ def test_friction_never_puts_the_remotes_credentials_in_the_issue(
     try:
         draft = app / "logs" / "friction-secret.md"
         draft.write_text(DRAFT)
-        output = make(
-            app, "friction", f"FILE={draft}", "ARGS=--dry-run --no-search", env=fake_uvx(tmp_path)
-        )
+        argv = ("friction", f"FILE={draft}", "ARGS=--dry-run --no-search")
+        with from_github(app, "acme"):
+            output = make(app, *argv, env=fake_uvx(tmp_path))
     finally:
         git(app, "remote", "remove", "origin")
     assert SECRET not in output
