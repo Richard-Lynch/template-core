@@ -1,0 +1,1 @@
+A web hook (ESLint, Prettier, tsc, the lockfile) that fails now ends with its exit status, the signal if one ended it, whether the kernel killed something for lack of memory meanwhile, and the command. Before, a tool that was killed showed only `exit code: 1`, which looked like a lint error with no message.

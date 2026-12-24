@@ -574,6 +574,13 @@
       "excludes": []
     },
     {
+      "path": "web/run_hook.py",
+      "ownership": "owned",
+      "owner": "web",
+      "purpose": "runs a hook; after a failure, its exit status or signal",
+      "excludes": []
+    },
+    {
       "path": "web/scaffold/feature/",
       "ownership": "owned",
       "owner": "web.mod-feature",

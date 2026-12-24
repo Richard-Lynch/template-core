@@ -18,6 +18,10 @@ config (typescript-eslint `strictTypeChecked`, `tsc` with `exactOptionalProperty
 - `make web-check` (part of `make check`) is `web-lint` (the prek hooks: Prettier, ESLint, the
   lockfile), `web-types` (tsc), `web-test` (Vitest with coverage) and `web-build`; CI runs each as
   its own job. `make web-audit` checks every locked dependency.
+- After a failed hook, `run_hook.py:` gives the exit status, the signal if there was one, and the
+  command, and says if the kernel killed something for memory meanwhile. A tool ended by a signal
+  did not finish, so it says nothing about your code. With no report and neither of those, the cause
+  is not known: run the command by itself.
 
 ## Rules for agents
 
