@@ -29,7 +29,7 @@ check: $(LAYER_CHECK) ## the gate: everything CI checks (the core's and each lay
 check-core: lint-core $(LAYER_CHECK_CORE) ## the core's gate (CI's core job, full history): its lint, the layers' history checks, then gitleaks over every commit
 	gitleaks git --redact --no-banner
 
-lint: $(LAYER_LINT) ## every prek hook over every file (each layer's too), then each layer's lint
+lint: $(LAYER_LINT) ## every prek hook over every file git doesn't ignore (each layer's too), then each layer's lint
 	@:
 
 fix: $(LAYER_FIX) ## format + autofix every layer

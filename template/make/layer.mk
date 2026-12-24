@@ -11,9 +11,10 @@ LAYER_CHECK += check-core
 setup-core:
 	git config core.hooksPath .githooks
 
-# The core's prek hooks over every file (each layer's prek project runs in its own lint).
+# The core's prek hooks over every file git doesn't ignore, new ones included (each layer's prek
+# project runs in its own lint).
 lint-core:
-	prek run --all-files $(addprefix --skip ,$(LAYER_PREK))
+	python3 make/prek_lint.py $(addprefix --skip ,$(LAYER_PREK))
 	dk docs check
 
 docs-index: ## rewrite REPO.md's index and required-checks table from every PURPOSE.md, MODULE.md and ruleset (`make lint` fails if stale)
