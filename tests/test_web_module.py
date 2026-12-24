@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 from copier import run_copy
 
-from tests.kit.gate import make, web_setup
+from tests.kit.gate import devcontainer_env, make, web_setup
 from tests.kit.render import TEMPLATE, commit, git, render
 
 SCAFFOLD = TEMPLATE / "template" / "web" / "scaffold" / "feature"
@@ -113,7 +113,8 @@ def test_a_project_sets_its_own_limits_and_a_hanging_test_fails(clean: Path) -> 
     config.write_text(shipped.replace("defineConfig({})", f"defineConfig({{ {OWN_LIMITS} }})"))
     (clean / "web" / "src" / "test" / "own.ts").write_text(OWN_SETUP)
     (clean / "web" / "src" / "hangs.test.ts").write_text(HANGS)
-    output = make(clean, "web-test", "ARGS=src/hangs.test.ts", check=False)
+    env = devcontainer_env(clean) | {"NO_COLOR": "1"}
+    output = make(clean, "web-test", "ARGS=src/hangs.test.ts", check=False, env=env)
     assert "Test timed out in 1234ms" in output, output
     assert "1 failed | 1 passed" in output, output
 
