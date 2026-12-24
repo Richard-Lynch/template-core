@@ -4,17 +4,12 @@
 minversion = "9.0"
 strict = true
 testpaths = ["tests"]
-pythonpath = ["."] # `from tests.conftest import ...`; `prepend` mode put the root there itself
 # At most 8 workers: each is ~300 MB (FastAPI, Polars, DuckDB...), so one per core on a big machine
 # risks crashed workers when Docker's memory is short, and a suite this size gains nothing past 8.
 # A failure ends with pytest's short summary (`-ra`, short tracebacks), after a coverage table that
 # lists only what is missing (friction #18). No .pytest_cache: the checkout is bind-mounted, and CI
 # runs it as another uid.
-# `importlib`: the default mode stats each test file twice and fails with ImportPathMismatchError when
-# the inode numbers differ, as they can on Docker Desktop's bind mounts when memory is short
-# (https://github.com/Richard-Lynch/template-core/issues/295).
 addopts = [
-  "--import-mode=importlib",
   "-p",
   "no:cacheprovider",
   "-ra",

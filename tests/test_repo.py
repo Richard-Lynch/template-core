@@ -3,7 +3,9 @@
 import json
 import os
 import re
+import shutil
 import subprocess
+import sys
 import time
 import tomllib
 from pathlib import Path
@@ -49,6 +51,44 @@ def test_image_tool_pins_match_the_lock() -> None:
     for arg, package in (("PREK_VERSION", "prek"), ("COPIER_VERSION", "copier")):
         (pinned,) = re.findall(rf"^ARG {arg}=(\S+)$", dockerfile, flags=re.MULTILINE)
         assert pinned == locked[package], f"{arg}={pinned} but uv.lock has {locked[package]}"
+
+
+# pytest where two stats of one file never agree on its inode number. Run with `-P`, so only the
+# config's `pythonpath` puts the root on sys.path, as when `pytest` itself is run.
+UNSTABLE_INODES = """
+import os, sys
+import pytest
+
+os.path.samefile = lambda *paths: False
+sys.exit(pytest.main(["-n", "0", "--collect-only", "-q"]))
+"""
+
+
+def test_collection_does_not_need_stable_inode_numbers(tmp_path: Path) -> None:
+    """D161, https://github.com/Richard-Lynch/template-core/issues/295: no mismatch error with
+    this repo's pytest config, and the tests still import from the root and from `tests`."""
+    shutil.copy(TEMPLATE / "pyproject.toml", tmp_path)
+    (tmp_path / "at_root.py").touch()
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "__init__.py").touch()
+    (tmp_path / "tests" / "conftest.py").write_text("NOW = 1\n")
+    (tmp_path / "tests" / "test_one.py").write_text(
+        "import at_root\nfrom tests.conftest import NOW\n\ndef test_one(): pass\n"
+    )
+    argv = [sys.executable, "-P", "-c", UNSTABLE_INODES]
+    done = subprocess.run(argv, cwd=tmp_path, capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "tests/test_one.py::test_one" in done.stdout
+
+
+def test_every_test_directory_is_a_package() -> None:
+    """D161: with `--import-mode=importlib`, of two test files with one module name the second is
+    skipped without a word. Packages all the way up to `tests` give every file its own name."""
+    tests = TEMPLATE / "tests"
+    folders = {folder for path in tests.rglob("*.py") for folder in path.parents}
+    folders = {folder for folder in folders if folder.is_relative_to(tests)}
+    assert tests in folders
+    assert not [str(folder) for folder in folders if not (folder / "__init__.py").is_file()]
 
 
 def test_makefile_has_the_targets_ci_runs() -> None:
