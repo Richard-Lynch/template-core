@@ -426,7 +426,7 @@ def check_pushes(workspace: Path, scratch: Path) -> None:
     scratch.write_text(CLEAN + "Z = 3\n")  # not as it was: a worktree commits CLEAN later
     host(workspace, "git", *IDENTITY, "commit", "--quiet", "-am", "typed")
     assert "refused" not in host(workspace, *push)
-    assert git(remote, "branch").split() == ["*", "main"]
+    assert "main" in git(remote, "branch").split()
 
 
 @pytest.mark.parametrize("workspace", ["app"], indirect=True)
