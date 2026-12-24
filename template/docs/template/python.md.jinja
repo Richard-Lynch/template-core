@@ -327,7 +327,11 @@ app, a command or the worker), what goes to Logfire, and a command that crashes.
 `observability.py` does it, so the app, `cli.py` and `worker.py` import it before your modules. What
 can still show a value:
 
-- The exception's own message and notes, and what you log yourself.
+- The exception's own message and notes, and what you log yourself. pydantic's message quotes the
+  input, and for a missing setting everything it had read, a `SecretStr`'s text too. So give every
+  settings class `hide_input_in_errors=True` in its `model_config`, as the template's have.
+- A pydantic error's data, which Logfire records in a span and in `logfire.exception()`: it has the
+  input whatever the class says. So read settings at startup, outside a span, as the template does.
 - A value written in the source: the console and a crash quote the lines around the error.
 - FastAPI's debug page (`FastAPI(debug=True)`, which the template never sets).
 - structlog configured by you: your call replaces these defaults, and one made before the import

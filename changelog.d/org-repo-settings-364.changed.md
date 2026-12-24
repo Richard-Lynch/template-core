@@ -1,0 +1,1 @@
+Document creating a repo in an organisation: once the copy's pull request is merged, make repo-apply with an admin token in GH_TOKEN makes the rulesets live; codeowners defaults to @<repo_owner>/maintainers outside the fleet owner's account.

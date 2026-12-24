@@ -1118,3 +1118,8 @@ def test_a_repo_in_another_account_names_its_own_owner(tmp_path: Path) -> None:
     )
     core = (out / ".github" / "workflows" / "core.yml").read_text()
     assert f"uses: {const('github_owner')}/{const('workflows_repo')}/" in core
+    # Unanswered, the code owner of a repo outside the fleet owner's account is its team.
+    team = render(tmp_path / "q", stacks=["python"], kind="library", repo_owner="some-org")
+    assert (team / ".github" / "CODEOWNERS").read_text().splitlines()[
+        1
+    ] == "* @some-org/maintainers"
