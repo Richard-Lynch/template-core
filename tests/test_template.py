@@ -1271,6 +1271,23 @@ def test_the_worker_interface_needs_the_db_stack(tmp_path: Path) -> None:
     render(tmp_path / "q", interfaces=["rest", "worker"], stacks=["python", "db"])
 
 
+def test_env_py_can_retire_every_example_revision() -> None:
+    """D190: env.py takes the example out of a database by its revision and its table's columns. A
+    second example revision, or another column, has to be added there."""
+    (migrations,) = (TEMPLATE / "template" / "python").glob("src/*/migrations")
+    (example,) = (migrations / "versions").glob("hello_*.py")
+    revision = example.read_text()
+    env = (migrations / "env.py.jinja").read_text()
+    assert re.findall(r'^EXAMPLE = "(\w+)"', env, re.MULTILINE) == re.findall(
+        r'^revision: str = "(\w+)"', revision, re.MULTILINE
+    )
+    (columns,) = re.findall(r"^EXAMPLE_COLUMNS = (.+)$", env, re.MULTILINE)
+    assert ast.literal_eval(columns) == set(re.findall(r'sa\.Column\("(\w+)"', revision))
+    assert re.findall(r'^TABLE = "(\w+)"', env, re.MULTILINE) == re.findall(
+        r'op\.create_table\(\s*"(\w+)"', revision
+    )
+
+
 # The seeds every repo has; they describe only the core and link the layer docs index (D150).
 CORE_SEEDS = ("README.md", "AGENTS.md", "REPO.md")
 
