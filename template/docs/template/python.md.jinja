@@ -25,6 +25,10 @@ make build               # sdist + wheel into python/dist/
 make python-docs  # docs with live reload; `make urls` prints the address
 {%- endif %}
 ```
+
+**A commit is not type-checked.** The git hooks run Ruff and the other lint checks at each commit,
+but Pyrefly only at the push. Before you hand on a commit without pushing it, run
+`make check`: it type-checks every stack (`make python-types` is Pyrefly alone).
 {%- if kind == 'app' and 'mcp' in interfaces %}
 
 **MCP.** Claude Code picks up this checkout's MCP server from `.mcp.json`: a stdio bridge that

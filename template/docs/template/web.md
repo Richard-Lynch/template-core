@@ -22,6 +22,9 @@ config (typescript-eslint `strictTypeChecked`, `tsc` with `exactOptionalProperty
   command, and says if the kernel killed something for memory meanwhile. A tool ended by a signal
   did not finish, so it says nothing about your code. With no report and neither of those, the cause
   is not known: run the command by itself.
+- **A commit is not type-checked.** The git hooks run Prettier, ESLint and the lockfile check at
+  each commit, but `tsc` only at the push. Before you hand on a commit without pushing it, run
+  `make check`: it type-checks every stack (`make web-types` is `tsc` alone).
 
 ## Rules for agents
 
