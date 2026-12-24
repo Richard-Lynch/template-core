@@ -100,10 +100,10 @@ def leave_out_options(record: logging.LogRecord) -> bool:
 
 
 if Job.log_context.__module__ != __name__:  # once, however often this module is loaded
-    Job.log_context = log_context
     del Job.call_string  # fails here if a new procrastinate has renamed it
     Job.call_string = property(lambda job: f"{job.task_name}[{job.id}]")
     logging.getLogger("procrastinate.periodic").addFilter(leave_out_options)
+    Job.log_context = log_context  # last: it says that the rest is done
 {%- endif %}
 
 

@@ -1,6 +1,7 @@
 """The worker (managed by template-core): its tasks, and the ping that proves one runs.
 
 The queue is in memory (python/conftest.py ``jobs``): a worker run here finishes what was deferred.
+The tests that take ``empty_database`` use one in Postgres instead.
 """
 
 import asyncio
@@ -253,6 +254,25 @@ def test_loading_observability_again_replaces_nothing_again() -> None:
     before = dict(vars(Job)), list(periodic.filters)
     runpy.run_path(observability.__file__, run_name=observability.__name__)
     assert (dict(vars(Job)), periodic.filters) == before
+
+
+# A new process where procrastinate has renamed a member of Job that observability.py replaces.
+RENAMED_MEMBER = """
+from procrastinate.jobs import Job
+del Job.call_string
+for _ in range(2):
+    try:
+        import {{ package_name }}.observability
+    except AttributeError as error:
+        print(error)
+"""
+
+
+def test_every_import_fails_if_procrastinate_renamed_a_member() -> None:
+    script = [sys.executable, "-c", RENAMED_MEMBER]
+    # ruff: ignore[subprocess-without-shell-equals-true] this interpreter, on the script above
+    out = subprocess.run(script, capture_output=True, text=True, check=True).stdout
+    assert out.count("call_string") == 2
 
 
 def test_a_formatter_that_names_a_periodic_tasks_options_keeps_its_line() -> None:
