@@ -12,7 +12,7 @@ permissions:
   contents: read
 jobs:
   template:
-    uses: {{ github_owner }}/{{ workflows_repo }}/.github/workflows/drift.yml@{{ workflows_ref }}
+    uses: {{ shared_owner }}/{{ workflows_repo }}/.github/workflows/drift.yml@{{ shared_workflows_ref }}
     permissions:
       contents: read
       packages: read

@@ -11,6 +11,7 @@ bump of a pin needs `make dogfood`, which fetches the files it would ship, and i
 them.
 """
 
+import itertools
 import re
 import subprocess
 import threading
@@ -167,10 +168,11 @@ def test_bootstrap_retries_the_job_workflows_python_names() -> None:
 def test_no_shipped_workflow_or_hook_passes_args(tmp_path: Path) -> None:
     """D172: with ARGS typed, a test target drops the coverage floor. Neither what the template
     ships nor the workflows it calls, at their pinned tags, may do that."""
-    owner = DEFAULT_ANSWERS["github_owner"]
+    owners = [str(DEFAULT_ANSWERS[name]) for name in ("github_owner", "org_owner")]
     called: set[str] = set()
-    for kind in ("app", "library"):
-        out = render(tmp_path / kind, kind=kind, stacks=["python", "web"])
+    for owner, kind in itertools.product(owners, ("app", "library")):  # each owner's copies (D193)
+        project = tmp_path / owner / kind
+        out = render(project, kind=kind, stacks=["python", "web"], repo_owner=owner)
         shipped = [*out.glob(".github/workflows/*.yml"), *out.glob(".githooks/*")]
         shipped += out.glob("**/.pre-commit-config.yaml")
         for path in shipped:

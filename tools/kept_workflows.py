@@ -24,12 +24,35 @@ RAW = "https://raw.githubusercontent.com"
 TIMEOUT = 30  # seconds, each try
 
 
+def constants(env: jinja2.Environment, repo_owner: str | None) -> dict[str, object]:
+    """Each question's default for a repo of ``repo_owner`` (None: the default owner's).
+
+    A derived constant (D193) is Jinja over the constants before it, so they render in order; a
+    question's own Jinja default stays as written.
+    """
+    values: dict[str, object] = {}
+    for name, spec in questions().items():
+        default = spec.get("default")
+        if name == "repo_owner" and repo_owner is not None:
+            default = repo_owner
+        constant = spec.get("when") is False or name == "repo_owner"  # the rest isn't needed here
+        if constant and isinstance(default, str) and "{{" in default:
+            default = env.from_string(default).render(values)
+        values[name] = default
+    return values
+
+
 def calls() -> set[str]:
-    """Every reusable workflow the template calls: `owner/repo/.github/workflows/x.yml@tag`."""
-    constants = {name: spec.get("default") for name, spec in questions().items()}
+    """Every reusable workflow the template calls: `owner/repo/.github/workflows/x.yml@tag`.
+
+    For a repo of the default owner and for one in the organisation, which calls its own copies at
+    their own tags (D193).
+    """
     env = jinja2.Environment(undefined=jinja2.StrictUndefined, autoescape=False)  # ruff: ignore[jinja2-autoescape-false] renders workflow names, not HTML
+    org = str(constants(env, None)["org_owner"])
     return {
-        env.from_string(call).render(constants)
+        env.from_string(call).render(constants(env, owner))
+        for owner in (None, org)
         for source in (ROOT / "template" / ".github" / "workflows").iterdir()
         for call in CALL.findall(source.read_text())
     }

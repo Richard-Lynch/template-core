@@ -18,6 +18,19 @@ CONSTANTS = (
         "The web workflows tag the web gate calls.",
         "datasource=github-tags depName=Richard-Lynch/workflows-web",
     ),
+    constant(
+        "web",
+        "org_workflows_web_ref",
+        "v1.0.1",
+        "The web workflows tag a repo in the organisation calls.",
+        "datasource=github-tags depName=code-is-magic/workflows-web",
+    ),
+    constant(
+        "web",
+        "shared_workflows_web_ref",
+        "{{ org_workflows_web_ref if shared_owner == org_owner else workflows_web_ref }}",
+        "The web workflows tag this repo calls: its shared owner's.",
+    ),
 )
 
 PARAMETERS = (

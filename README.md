@@ -63,12 +63,18 @@ Two more core questions say whose the repo is: `repo_owner` (default `github_own
 lives under, and `codeowners` (default `@<github_owner>`, or `@<repo_owner>/maintainers` when the
 repo lives elsewhere), an `@user` or `@org/team` for CODEOWNERS and REPO.md. A repo in an
 organisation answers `repo_owner`, and `codeowners` when its owner is not that team (which has to
-exist, with write access); `github_owner` stays where the shared workflows live.
+exist, with write access). Where the shared workflows and the Renovate presets come from follows
+from `repo_owner` too, with no second answer (D193): a repo in the organisation `org_owner`
+(`code-is-magic`) calls the organisation's copies at their own tags (`org_workflows_ref`,
+`org_workflows_web_ref`), extends its Renovate preset and trusts its tags in `zizmor.yml`; every
+other repo calls `github_owner`'s. A repo that moves there runs
+`make update ARGS="-d repo_owner=code-is-magic -d codeowners=@code-is-magic/maintainers"` once.
 
 Fleet-wide constants (`when: false`: never stored, so a change reaches every repo on its next
 update, D22): `cooldown_days` (7), `library_pythons` (3.13–3.15), `library_dev_python` (3.14),
 `coverage_floor` (95), `github_owner`, `workflows_repo` + `workflows_ref` (an exact tag,
-Renovate-bumped), `renovate_repo`. The hidden `reseed` (never stored) is how `make add-stack` brings a
+Renovate-bumped), `renovate_repo`, and the organisation's `org_owner`, `org_workflows_ref` and
+`org_workflows_web_ref`. The hidden `reseed` (never stored) is how `make add-stack` brings a
 new stack's seeds.
 
 Seeds are written once, so an option turned on later (`cli` in `interfaces`, `data` in `features`,
