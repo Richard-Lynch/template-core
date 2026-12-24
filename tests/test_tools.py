@@ -532,6 +532,9 @@ class FakeCI:
         return 1 if self.refuse else 0
 
 
+NOREPLY = "123+octo-cat@users.noreply.github.com"
+
+
 class FakeHost:
     """git runs for real in the copy; GitHub (gh) and `dk repo apply` are recorded and faked."""
 
@@ -540,6 +543,7 @@ class FakeHost:
         self.calls: list[list[str]] = []
         self.real = subprocess.run
         self.ci = FakeCI({7: [ci_run(7, "core")]})
+        self.signed_in = True
 
     def __call__(self, argv: Sequence[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
         argv = list(argv)
@@ -564,11 +568,13 @@ class FakeHost:
             code, stdout = self.ci.view(argv)
         elif argv[:3] == ["gh", "run", "rerun"]:
             code = self.ci.rerun(argv[3])
+        elif argv[:3] == ["gh", "api", "user"]:
+            code, stdout = (0, NOREPLY) if self.signed_in else (4, "")
         return subprocess.CompletedProcess(argv, code, stdout, "")
 
     def ran(self) -> list[list[str]]:
         """The calls that act (not git's own queries)."""
-        quiet = {"rev-parse", "remote", "diff-tree", "status"}
+        quiet = {"rev-parse", "remote", "diff-tree", "status", "var", "rev-list", "config"}
         return [c for c in self.calls if not (c[0] == "git" and c[1] in quiet)]
 
 
@@ -585,6 +591,8 @@ def fresh_copy(
         monkeypatch.setenv(var, "t")
     for var in ("GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"):
         monkeypatch.setenv(var, "t@example.com")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)  # never this machine's identity
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     monkeypatch.setattr(dev, "ROOT", root)
     monkeypatch.setattr(dev, "up", lambda: None)
     monkeypatch.setattr(dev, "CI_POLL_S", 0)
@@ -592,6 +600,11 @@ def fresh_copy(
     host = FakeHost(tmp_path / "origin.git")
     monkeypatch.setattr(dev.subprocess, "run", host)
     return root, host
+
+
+def commit_as(monkeypatch: pytest.MonkeyPatch, author: str, committer: str) -> None:
+    monkeypatch.setenv("GIT_AUTHOR_EMAIL", author)
+    monkeypatch.setenv("GIT_COMMITTER_EMAIL", committer)
 
 
 def test_bootstrap_takes_a_fresh_copy_to_green_ci(
@@ -619,10 +632,11 @@ def test_bootstrap_takes_a_fresh_copy_to_green_ci(
 
 
 def test_bootstrap_skips_the_steps_already_done(
-    dev: ModuleType, fresh_copy: tuple[Path, FakeHost]
+    dev: ModuleType, fresh_copy: tuple[Path, FakeHost], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Resumable: a local bootstrap, then a public one, re-runs nothing that is done."""
     root, host = fresh_copy
+    commit_as(monkeypatch, NOREPLY, NOREPLY)
     assert dev.main(["bootstrap", "--local"]) == 0
     assert not any(c[0] == "gh" for c in host.calls)
     host.calls.clear()
@@ -640,6 +654,99 @@ def test_bootstrap_skips_the_steps_already_done(
 def test_bootstrap_refuses_an_unknown_option(dev: ModuleType) -> None:
     with pytest.raises(dev.DevError, match="unknown option"):
         dev.bootstrap(["--everyone"])
+
+
+# --- bootstrap --public: the email addresses it would publish -----------------------------------
+# https://github.com/Richard-Lynch/template-core/issues/217
+
+
+@pytest.mark.parametrize("who", ["GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"])
+def test_a_public_bootstrap_stops_before_it_publishes_an_email(
+    dev: ModuleType, fresh_copy: tuple[Path, FakeHost], monkeypatch: pytest.MonkeyPatch, who: str
+) -> None:
+    """Author or committer: nothing is started, committed or created, and a re-run just works."""
+    root, host = fresh_copy
+    commit_as(monkeypatch, NOREPLY, NOREPLY)
+    monkeypatch.setenv(who, "me@example.com")
+    monkeypatch.setattr(dev, "up", lambda: pytest.fail("started the devcontainer"))
+    with pytest.raises(dev.DevError) as stopped:
+        dev.main(["bootstrap", "--public"])
+    message = str(stopped.value)
+    assert "public history for good: me@example.com\n" in message
+    assert f"    git config user.email {NOREPLY}\n" in message
+    assert "    unset GIT_AUTHOR_EMAIL GIT_COMMITTER_EMAIL\n" in message  # they outrank config
+    assert 'ARGS="--public --publish-email"' in message
+    assert [c[:2] for c in host.ran()] == [["git", "init"], ["gh", "api"]]
+    # What the message says to do, then again.
+    monkeypatch.setattr(dev, "up", lambda: None)
+    monkeypatch.delenv("GIT_AUTHOR_EMAIL")
+    monkeypatch.delenv("GIT_COMMITTER_EMAIL")
+    git(root, "config", "user.email", NOREPLY)
+    assert dev.main(["bootstrap", "--public"]) == 0
+    assert git(root, "log", "--format=%ae %ce").split() == [NOREPLY, NOREPLY]
+
+
+def test_a_public_bootstrap_reads_the_config_git_reads(
+    dev: ModuleType, fresh_copy: tuple[Path, FakeHost], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An included file's author.email outranks the repo's user.email; without gh's answer the
+    message gives the address's form."""
+    root, host = fresh_copy
+    host.signed_in = False
+    monkeypatch.delenv("GIT_AUTHOR_EMAIL")
+    monkeypatch.delenv("GIT_COMMITTER_EMAIL")
+    included, config = root.parent / "work.gitconfig", root.parent / "gitconfig"
+    included.write_text("[author]\n\temail = me@example.com\n")
+    config.write_text(f"[user]\n\temail = {NOREPLY}\n[include]\n\tpath = {included}\n")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+    with pytest.raises(dev.DevError, match=r"for good: me@example\.com") as stopped:
+        dev.main(["bootstrap", "--public"])
+    form = "ID+USERNAME@users.noreply.github.com"
+    assert f"    git config author.email {form}\n" in str(stopped.value)
+    assert "unset" not in str(stopped.value)
+
+
+def test_a_public_bootstrap_checks_the_commits_it_would_push(
+    dev: ModuleType, fresh_copy: tuple[Path, FakeHost], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A commit made before (--local) counts, whatever git would use now; a pushed one doesn't."""
+    root, host = fresh_copy
+    assert dev.main(["bootstrap", "--local"]) == 0
+    commit_as(monkeypatch, NOREPLY, NOREPLY)
+    host.calls.clear()
+    with pytest.raises(dev.DevError, match=r"for good: t@example\.com") as stopped:
+        dev.main(["bootstrap", "--public"])
+    assert "git commit --amend --no-edit --reset-author" in str(stopped.value)
+    assert [c[:2] for c in host.ran()] == [["gh", "api"]]
+    assert dev.main(["bootstrap", "--public", "--publish-email"]) == 0
+    git(root, "fetch", "--quiet", "origin")
+    assert dev.main(["bootstrap", "--public"]) == 0
+
+
+def test_only_a_public_bootstrap_checks_the_email(
+    dev: ModuleType, fresh_copy: tuple[Path, FakeHost]
+) -> None:
+    _, host = fresh_copy
+    assert dev.main(["bootstrap"]) == 0
+    assert not any(c[:2] in (["git", "var"], ["git", "rev-list"]) for c in host.calls)
+
+
+@pytest.mark.parametrize(
+    ("email", "safe"),
+    [
+        (NOREPLY, True),
+        ("octo-cat@users.noreply.github.com", True),
+        ("49699333+dependabot[bot]@users.noreply.github.com", True),
+        ("noreply@github.com", True),
+        ("me@github.com", False),
+        ("me@example.com", False),
+        ("ID+USERNAME@users.noreply.github.com", False),  # the form, pasted as it is
+        ("me@users.noreply.github.com.example.com", False),
+        ("me@example.com@users.noreply.github.com", False),
+    ],
+)
+def test_only_githubs_noreply_addresses_are_safe(dev: ModuleType, email: str, safe: bool) -> None:
+    assert (dev.NOREPLY.fullmatch(email) is not None) is safe
 
 
 # --- bootstrap's CI wait: every run on the first commit ---------------------------------------

@@ -37,7 +37,9 @@ cd my-service && make bootstrap   # [ARGS=--public] [ARGS=--local: no GitHub]
 `make setup`, which installs the hooks and writes `python/uv.lock`), the first commit with the hooks
 running, `gh repo create` (private unless `--public`) and push, `make repo-apply` (rulesets, merge
 settings, environments, Pages, as admin) and waits for every CI run on that commit. A step already done is
-skipped, so after a failure run it again. Claude Code's `new-repo` skill
+skipped, so after a failure run it again. With `--public` it first checks the email addresses that
+would become public, and stops at any that isn't a GitHub noreply address; to publish one on
+purpose, add `--publish-email`. Claude Code's `new-repo` skill
 ([cc-marketplace](https://github.com/Richard-Lynch/cc-marketplace)) asks the questions and runs both.
 
 Questions (asked once, stored in `.copier-answers.yml`; each layer's live in its directory):
@@ -127,7 +129,7 @@ plugin in [cc-marketplace](https://github.com/Richard-Lynch/cc-marketplace).
 <!-- lifecycles:start (make dogfood) -->
 | ID | Lifecycle | Runs in | Target | How | Verifies | Skill |
 | --- | --- | --- | --- | --- | --- | --- |
-| L1 | Create a repo | a generated repo | `make bootstrap` | `uvx copier copy gh:Richard-Lynch/template-core <dir>` (the one raw command, OD-8), then `make bootstrap` in it | one commit, pushed to a new GitHub repo, settings applied, every CI run on the first commit green (a library's first release only warned until PyPI is set up) | `cc-marketplace:new-repo` |
+| L1 | Create a repo | a generated repo | `make bootstrap` | `uvx copier copy gh:Richard-Lynch/template-core <dir>` (the one raw command, OD-8), then `make bootstrap` in it (private; `ARGS=--public` stops before the first commit if your git email isn't a GitHub noreply address, unless you add `--publish-email`) | one commit, pushed to a new GitHub repo, settings applied, every CI run on the first commit green (a library's first release only warned until PyPI is set up) | `cc-marketplace:new-repo` |
 | L2 | Add a module | a generated repo | `make module` | `make module NAME=<name> [KIND=feature] [DESCRIPTION=...]` (`make module` alone lists the kinds): a feature's domain, ports, application and an adapter per interface (REST, MCP, CLI: `<app> <module> <command>`) with tests; `KIND=cli`: commands only | MODULE.md valid, the module registered, the gate passes | `template-module` |
 | L2b | Add a web module | a generated repo | `make web-test` | add `web/src/modules/<name>/index.tsx` default-exporting a WebModule; `make check` | App.tsx shows it with no registration; its tests and the gate pass | `template-web` |
 | L3 | Add a stack | a generated repo | `make add-stack` `make repo-apply` | `make add-stack STACK=<stack>` on a clean tree, `make check` (the host rebuilds the devcontainer), commit with any lockfile it made; after merging, `make repo-apply` adds the stack's ruleset | the stack's directory and seeds arrive; every other path is unchanged but the shared ones; the gate passes; after merging, its `ci-<stack>` ruleset is live | `template-stack` |

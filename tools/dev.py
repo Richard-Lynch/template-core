@@ -10,7 +10,7 @@ managed by template-core.
     python3 tools/dev.py urls              host URLs of the dev servers' published ports
     python3 tools/dev.py mcp               MCP over stdio to this checkout's app (`.mcp.json`)
     python3 tools/dev.py dk <args...>      devkit-core's `dk` on the host, at the dev image's pin
-    python3 tools/dev.py bootstrap [--local] [--public]
+    python3 tools/dev.py bootstrap [--local] [--public [--publish-email]]
                                            a fresh copy to a green repo on GitHub (L1, resumable)
 
 On the host, `make <target>` is `dev.py run make <target>` (make/bridge.mk), so a person, Claude
@@ -26,6 +26,7 @@ CI alike. Stdlib only; needs docker (with compose) and the devcontainer CLI (or 
 """
 
 import collections
+import contextlib
 import fnmatch
 import hashlib
 import json
@@ -95,6 +96,12 @@ CI_WARN_ONLY = {
         ),
     ),
 }
+# The addresses GitHub gives an account instead of its real one (`[ID+]USERNAME@`, or a bot's), and
+# its own as the committer of a merge made on github.com: safe in a public history.
+# https://docs.github.com/en/account-and-profile/reference/email-addresses-reference
+NOREPLY = re.compile(
+    r"(?:(?:\d+\+)?[a-z\d_-]+(?:\[bot\])?@users\.noreply\.|noreply@)github\.com", re.IGNORECASE
+)
 # Git's per-invocation environment, set for hooks: `commit -a` / `commit <paths>` stage into
 # index.lock or a temporary index (GIT_INDEX_FILE), and a worktree's GIT_DIR is in the main
 # checkout. Forwarded so a hook run in the devcontainer sees the same repository state; the paths
@@ -775,19 +782,70 @@ def succeeds(*argv: str) -> bool:
     return subprocess.run(argv, check=False, capture_output=True, cwd=ROOT).returncode == 0
 
 
+def noreply_address() -> str:
+    """The owner's GitHub noreply address, or its form when `gh` can't say."""
+    query = '"\\(.id)+\\(.login)@users.noreply.github.com"'
+    found = ""
+    with contextlib.suppress(DevError, OSError):  # signed out, offline, or no gh
+        found = capture("gh", "api", "user", "--jq", query)
+    return found if NOREPLY.fullmatch(found) else "ID+USERNAME@users.noreply.github.com"
+
+
+def check_public_emails() -> None:
+    """Stop if a public push would publish an address that is not a GitHub noreply one.
+
+    Before the first commit: the author and committer git would use (`git var` reads the
+    environment and every config file, as `git commit` does). After it: those of each commit
+    origin does not have yet. Only the terminal is told the address.
+    """
+    committed = succeeds("git", "rev-parse", "--verify", "--quiet", "HEAD")
+    if committed:
+        log = ("git", "rev-list", "--no-commit-header", "--format=%ae%n%ce", "HEAD")
+        emails = capture(*log, "--not", "--remotes=origin").splitlines()
+    else:
+        idents = [capture("git", "var", f"GIT_{who}_IDENT") for who in ("AUTHOR", "COMMITTER")]
+        emails = [ident.rpartition("<")[2].partition(">")[0] for ident in idents]
+    exposed = sorted({email for email in emails if email and not NOREPLY.fullmatch(email)})
+    if not exposed:
+        return
+    # What outranks user.email has to go, or be set instead, for the noreply address to be used.
+    overrides = [v for v in ("GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL") if v in os.environ]
+    keys = [k for k in ("author.email", "committer.email") if succeeds("git", "config", k)]
+    noreply = noreply_address()
+    fix = [f"unset {' '.join(overrides)}"] if overrides else []
+    fix += [f"git config {key} {noreply}" for key in ("user.email", *keys)]
+    if committed:
+        fix.append("git commit --amend --no-edit --reset-author")
+    amend = " (and amend each commit that has the other)" if committed else ""
+    lines = [
+        f"--public would put this in the public history for good: {', '.join(exposed)}",
+        f"To use your noreply address (https://github.com/settings/emails) in this repo{amend}:",
+        *(f"    {line}" for line in fix),
+        "    make bootstrap ARGS=--public",
+        "To publish it on purpose:",
+        '    make bootstrap ARGS="--public --publish-email"',
+    ]
+    msg = "\n".join(lines)
+    raise DevError(msg)
+
+
 def bootstrap(args: list[str]) -> None:
     """Lifecycle L1 after `uvx copier copy`: from a fresh copy to a repo on GitHub with green CI.
 
     git init, `make up` (postCreate `make setup` installs the hooks and writes python/uv.lock), the
     first commit (the hooks run in the devcontainer), then unless --local: `gh repo create` (private
     unless --public) and push, `make repo-apply`, and wait for every CI run on that commit. A step
-    already done is skipped, so after a failure `make bootstrap` again resumes.
+    already done is skipped, so after a failure `make bootstrap` again resumes. --public stops first
+    if a commit would publish an email address that isn't a GitHub noreply one (--publish-email
+    allows it).
     """
-    if unknown := set(args) - {"--local", "--public"}:
-        msg = f"unknown option(s) {sorted(unknown)}: --local (no GitHub), --public"
+    if unknown := set(args) - {"--local", "--public", "--publish-email"}:
+        msg = f"unknown option(s) {sorted(unknown)}: --local (no GitHub), --public, --publish-email"
         raise DevError(msg)
     if not (ROOT / ".git").exists():
         step("git init", "git", "init", "--quiet", "--initial-branch=main")
+    if "--public" in args and "--publish-email" not in args:
+        check_public_emails()
     up()
     if not succeeds("git", "rev-parse", "--verify", "--quiet", "HEAD"):
         step("stage the copy", "git", "add", "--all")
