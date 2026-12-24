@@ -29,7 +29,7 @@ DEADLINE_S = 60
 
 # A server: it runs until it is told to end, and so does its child, in a session of its own, and
 # that one's child, which has no environment. Each notes its start and every signal it gets. With
-# a file `stubborn` beside it, signals don't end it. As `uv run fastmcp` it is the MCP bridge.
+# a file `stubborn` beside it, signals don't end it.
 SERVER = f"""#!{sys.executable}
 import os, signal, subprocess, sys, time
 from pathlib import Path
@@ -43,8 +43,6 @@ def told(signum, _):
     if not Path(__file__).with_name("stubborn").exists():
         os._exit(0)
 
-if "fastmcp" in sys.argv:
-    sys.exit()
 for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT):
     signal.signal(number, told)
 generation = int(sys.argv[2]) if sys.argv[1:2] == ["generation"] else 1
@@ -57,18 +55,6 @@ while True:
     time.sleep(1)
 """
 FAMILY = 3
-# The app is healthy once a server runs. A `sick` one never is, and says so, but for the first time,
-# only when all three processes run: a start fails then, however long they took.
-CURL = f"""#!/bin/sh
-cd "$(dirname "$0")" || exit 1
-[ -e sick ] || {{ [ -s log.txt ]; exit; }}
-[ -e asked ] || {{ touch asked; exit 1; }}
-for _ in $(seq 1200); do
-    [ "$(grep -c start log.txt 2>/dev/null)" = {FAMILY} ] && break
-    sleep 0.05
-done
-exit 1
-"""
 NEEDS_A_KEY = "SECRET_API_KEY := op://vault/item/field\nSECRETS_FOR_long := API_KEY\n"
 PROJECT_MK = "ifeq ($(IN_DEVCONTAINER),1)\n.PHONY: long\nlong: ## run a server\n\t@server\nendif\n"
 
@@ -97,8 +83,8 @@ class Bridge(Host):
 
     def __init__(self, tmp: Path) -> None:
         super().__init__(tmp)
-        scripts = {"docker": RUNNING_DOCKER, "devcontainer": RUNNING_CLI, "curl": CURL}
-        for name, script in (scripts | dict.fromkeys(("server", "uv", "prek"), SERVER)).items():
+        scripts = {"docker": RUNNING_DOCKER, "devcontainer": RUNNING_CLI}
+        for name, script in (scripts | dict.fromkeys(("server", "prek"), SERVER)).items():
             self.program(name, script)
         (self.out / "project.mk").write_text(PROJECT_MK)
         self.stderr = tmp / "stderr.txt"
@@ -373,47 +359,6 @@ def test_a_stopped_commit_or_push_is_refused_and_stops_its_checks(
     bridge.assert_told(checks, signum)
     assert git(out, "rev-parse", "HEAD").strip() == head
     assert git(remote, "for-each-ref") == ""
-
-
-MCP = ("python3", "tools/dev.py", "mcp")
-
-
-def test_a_failed_mcp_start_leaves_nothing_running(bridge: Bridge) -> None:
-    bridge.limit("MCP_START_TIMEOUT_S", 0)
-    (bridge.bin / "sick").touch()
-    process, servers = bridge.serve(*MCP)
-    assert process.wait(DEADLINE_S) == 1
-    assert "dev server not healthy after 0s" in bridge.stderr.read_text()
-    assert alive(servers) == set()
-
-
-def test_a_signal_while_a_failed_mcp_start_is_being_stopped_still_stops_it(bridge: Bridge) -> None:
-    bridge.limit("MCP_START_TIMEOUT_S", 0)
-    bridge.limit("STOP_GRACE_S", 5)
-    (bridge.bin / "sick").touch()
-    (bridge.bin / "stubborn").touch()
-    process, servers = bridge.serve(*MCP)
-    until(lambda: any(what == "15" for _, what in bridge.notes()), "the stop has begun")
-    os.killpg(process.pid, signal.SIGINT)
-    assert process.wait(DEADLINE_S) == -signal.SIGINT
-    assert alive(servers) == set()
-
-
-def test_an_interrupted_mcp_start_leaves_nothing_running(bridge: Bridge) -> None:
-    (bridge.bin / "sick").touch()
-    process, servers = bridge.serve(*MCP)
-    os.kill(process.pid, signal.SIGTERM)
-    assert process.wait(DEADLINE_S) == -signal.SIGTERM
-    assert alive(servers) == set()
-
-
-def test_an_mcp_server_that_started_or_was_found_runs_on(bridge: Bridge) -> None:
-    process, servers = bridge.serve(*MCP)
-    assert process.wait(DEADLINE_S) == 0
-    assert bridge.begin(*MCP).wait(DEADLINE_S) == 0
-    assert bridge.servers() == servers
-    assert alive(servers) == servers
-    bridge.assert_told(servers)
 
 
 def test_an_e2e_probe_past_its_deadline_fails(monkeypatch: pytest.MonkeyPatch) -> None:

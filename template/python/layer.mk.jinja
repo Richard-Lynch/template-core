@@ -90,11 +90,16 @@ test-on: ## python: tests on another interpreter in its own venv: PYTHON=3.13 [A
 	$(FLOOR_NOTE)
 {%- if kind == 'app' %}
 
-.PHONY: serve smoke module module-remove deps deps-sync example-off{% if 'worker' in interfaces %} worker-ping{% endif %}
+.PHONY: serve smoke python-smoke module module-remove deps deps-sync example-off{% if 'worker' in interfaces %} worker-ping{% endif %}
 serve: ## python: dev server with reload (REST /api, OpenAPI /docs, MCP /mcp); `make urls` for its address
 	$(UV) run uvicorn {{ package_name }}.main:app --reload --reload-dir src --host 0.0.0.0 --port 8000
 
-smoke: ## python: build the prod image (python/Dockerfile), start it, probe it, remove it
+# CI's smoke job (python.yml, `smoke: true`) runs `smoke`. It has no recipe here, so a recipe for it in
+# project.mk runs after python-smoke and doesn't replace it. SMOKE_JOB tells the root Makefile that
+# this repo has the job, for the project's SMOKE_CHECKS.
+SMOKE_JOB := yes
+smoke: python-smoke ## python: build the prod image (python/Dockerfile), start it, probe it, remove it; then this project's SMOKE_CHECKS
+python-smoke:
 	dk python smoke
 
 module: ## python: add a module of a kind (`make module` alone lists them): NAME=notes [KIND=feature] [STACK=python] [DESCRIPTION="Search notes."]{% if 'db' in stacks %} [DB=1: with a repository]{% endif %}{% if 'worker' in interfaces %} [WORKER=1: and a background job]{% endif %}
@@ -111,11 +116,11 @@ module-remove: ## python: remove a module, its tests, registry lines and index e
 	dk module remove "$$MODULE_NAME" $(ARGS)
 module-remove: export MODULE_NAME := $(value NAME)
 
-example-off: ## python: remove the hello example for good (clean tree only; same template version), then the gate
+example-off: ## python: remove the hello example for good, web's half too if there is one (clean tree only; same template version), then the gate
 {%- if 'db' in stacks %}
 	$(if $(wildcard python/src/{{ package_name }}/migrations/versions/hello_0001_echoes.py),$(UV) run alembic upgrade heads && $(UV) run alembic downgrade hello@base)
 {%- endif %}
-	copier update --defaults --vcs-ref :current: --data python_example=false
+	copier update --defaults --vcs-ref :current: --data python_example=false $(if $(wildcard web/layer.mk),--data web_example=false)
 	dk module remove hello
 	$(MAKE) check ARGS=
 

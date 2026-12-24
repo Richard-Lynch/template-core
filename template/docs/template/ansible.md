@@ -27,7 +27,8 @@ How the ansible stack (`ansible/`: one Ansible collection) is checked, built and
   `/tmp/ansible-workspace`, with the collections `galaxy.yml` depends on installed beside it from
   Galaxy. A file `.gitignore` lists is not checked and not built.
 - The checks run on the devcontainer's Python. ansible-lint, the gates and the build use the locked
-  tools; sanity and the unit tests run on the ansible-core versions of `ANSIBLE_CORE_VERSIONS`.
+  tools; sanity and the unit tests run on the ansible-core versions of `ANSIBLE_CORE_VERSIONS`, each
+  laid over the locked tools at its newest patch release (inside the cooldown, not in `uv.lock`).
 
 ## The static gates and the disclosure gate
 
@@ -42,6 +43,7 @@ Both are ansible-devkit's, at the release `ansible/uv.lock` pins; no workflow of
   collection with more to tell them (a directory on a target that an agent can write, the script
   that selects molecule scenarios, a baseline of dependency findings) says so in a `devkit.toml`
   beside `galaxy.yml`, which then replaces the defaults in `ansible/collection.py` (`DEVKIT_TOML`).
+  Each check is run by name, so a `[checks] skip` list in that file is not read.
 - `make ansible-disclose` is part of `make check-core` (CI's core job, which has every commit). It
   reads what the branch adds to `main`, commit messages and authors included, and fails on a
   private address, a device's MAC, an email address outside the reserved example names, a SteamID
@@ -49,6 +51,9 @@ Both are ansible-devkit's, at the release `ansible/uv.lock` pins; no workflow of
   `192.0.2.10`, `user@example.com`, `op://<vault>/<item>/<field>`. A fixture that has to break a
   rule is exempted in `.disclose-allow` at the repo's root (`<rule> <path glob> <reason>`), which
   is read as `main` has it: the exemption merges in its own PR first.
+- The gate reads each new commit's author and committer too. A GitHub noreply address
+  (`<id>+<login>@users.noreply.github.com`) passes; any other real address fails every PR, so set
+  `git config user.email` to your noreply address before the first commit.
 
 ## Moving to another ansible-core
 
@@ -56,7 +61,8 @@ Both are ansible-devkit's, at the release `ansible/uv.lock` pins; no workflow of
 holds one version: the one the collection's callers run. To move to the next, expand and contract:
 
 1. **Expand.** Add the new version beside the old in `project.mk`, one line:
-   `ANSIBLE_CORE_VERSIONS := 2.21 2.22`. Every check now runs on both, in the same required job.
+   `ANSIBLE_CORE_VERSIONS := 2.21 2.22`. Sanity and the unit tests now run on both, in the same
+   required job.
 2. Fix what the new version finds; move the callers to it.
 3. **Contract.** When no caller runs the old version, drop it: `ANSIBLE_CORE_VERSIONS := 2.22`.
    Delete the line once the template's own default is that version.

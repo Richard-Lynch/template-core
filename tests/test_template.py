@@ -724,7 +724,7 @@ def stack_module(project: Project) -> types.ModuleType:
 
 @pytest.mark.parametrize("project", ALL, indirect=True)
 def test_the_ansible_stack_tests_a_declared_list_of_ansible_core_versions(project: Project) -> None:
-    """D187: sanity and the unit tests run on each ansible-core of `ANSIBLE_CORE_VERSIONS`, which
+    """D189: sanity and the unit tests run on each ansible-core of `ANSIBLE_CORE_VERSIONS`, which
     holds one. A move to another adds it in one line and removes it afterwards (expand and
     contract): both then run in the same required job, never a standing matrix."""
     if not project.ansible:
@@ -737,6 +737,8 @@ def test_the_ansible_stack_tests_a_declared_list_of_ansible_core_versions(projec
         assert '--with "ansible-core==$core.*"' in one
         both = make(project.path, "--dry-run", target, "ANSIBLE_CORE_VERSIONS=2.21 2.22")
         assert "for core in 2.21 2.22; do" in both
+    empty = make(project.path, "--dry-run", "ansible-sanity", "ANSIBLE_CORE_VERSIONS=", check=False)
+    assert "ANSIBLE_CORE_VERSIONS is empty" in empty  # never a gate that tested nothing
     # the one line a repo adds is its project.mk's, read after the stack's default
     (project.path / "project.mk").write_text("ANSIBLE_CORE_VERSIONS := 2.20 2.21\n")
     assert "for core in 2.20 2.21; do" in make(project.path, "--dry-run", "ansible-check")
@@ -747,10 +749,10 @@ def test_the_ansible_stack_tests_a_declared_list_of_ansible_core_versions(projec
 
 @pytest.mark.parametrize("project", ALL, indirect=True)
 def test_the_ansible_stack_runs_ansible_devkit_s_gates_itself(project: Project) -> None:
-    """D187: the static gates are in the ansible job and the disclosure gate in the core's (it reads
+    """D189: the static gates are in the ansible job and the disclosure gate in the core's (it reads
     commits), from ansible-devkit as a locked tool at the fleet's pinned release; no workflow of
     ansible-devkit is called. Beside a collection at the repo's root, nothing the template renders
-    is the collection's (D186: the gates never need an exception for a template file)."""
+    is the collection's (D188: the gates never need an exception for a template file)."""
     if not project.ansible:
         pytest.skip("no ansible stack")
     stack = project.path / "ansible"
@@ -781,6 +783,19 @@ def test_the_ansible_stack_runs_ansible_devkit_s_gates_itself(project: Project) 
     assert not collection.template_owned("docs/usage.md", project.path)
     assert collection.template_owned("collection.py", stack)
     assert not collection.template_owned("docs/template/x.md", stack)
+    # while ansible-devkit's own workflow still checks the whole repo, its baseline of dependency
+    # findings names template files: the copy's keeps the collection's own entries only
+    with tempfile.TemporaryDirectory() as scratch:
+        copy = Path(scratch)
+        (copy / "devkit.toml").write_text('[dependencies]\nbaseline = "known.json"\n')
+        ours, theirs = "DEP-02|roles/a/tasks/main.yml|x", "DEP-04|.github/workflows/core.yml|y"
+        recorded = {"entries": {ours: 1, theirs: 2}, "reasons": {ours: "a b c", theirs: "d e f"}}
+        (copy / "known.json").write_text(json.dumps(recorded))
+        collection.own_baseline(copy, project.path)
+        assert json.loads((copy / "known.json").read_text()) == {
+            "entries": {ours: 1},
+            "reasons": {ours: "a b c"},
+        }
     renovate = read_json5(project.path / "renovate.json5")
     managers = renovate["customManagers"]
     assert isinstance(managers, list)
@@ -811,7 +826,7 @@ SECRET_REFERENCE = re.compile(r"op://[A-Za-z0-9][^\s'\"`<>]*")
 
 @pytest.mark.parametrize("project", ALL, indirect=True)
 def test_no_rendered_file_looks_like_a_secret_reference(project: Project) -> None:
-    """D186: a generated repo passes every gate with no exception. The placeholder for where
+    """D188: a generated repo passes every gate with no exception. The placeholder for where
     1Password keeps a secret is `op://<vault>/<item>/<field>`, which a scanner for secret
     references does not read as one."""
     for path in project.path.rglob("*"):

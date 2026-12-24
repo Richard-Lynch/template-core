@@ -1,5 +1,5 @@
 **The ansible stack runs ansible-devkit's gates itself, on a declared list of ansible-core versions**
-(D186, D187). `make ansible-check` gains `make ansible-gates` (ansible-devkit's static checks of
+(D188, D189). `make ansible-check` gains `make ansible-gates` (ansible-devkit's static checks of
 roles, plugins and molecule scenarios; a `devkit.toml` beside `galaxy.yml` is read if there is one), and
 `make check-core` gains `make ansible-disclose` (its disclosure gate over what a branch adds to
 `main`; exemptions in `.disclose-allow`). ansible-devkit is a locked tool in `ansible/uv.lock`: run

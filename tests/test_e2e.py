@@ -19,6 +19,7 @@ import threading
 import time
 from collections.abc import Iterator, Mapping
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -127,11 +128,14 @@ def assert_hooks_rejected(output: str) -> None:
 
 
 def mcp_session(
-    workspace: Path, argv: list[str], *messages: Mapping[str, object], last_id: int
-) -> dict[int, dict[str, object]]:
-    """Speak MCP over the stdio command as Claude Code does; replies by id, until ``last_id``."""
+    workspace: Path, *requests: tuple[str, Mapping[str, object]], killed: bool = False
+) -> list[dict[str, Any]]:
+    """Speak MCP with the command in `.mcp.json`, as Claude Code does: a result per request. One
+    that isn't done yet, as its answer says, is sent again. Then the client goes, or kills it."""
+    command = json.loads((workspace / ".mcp.json").read_text())["mcpServers"]["e2e-app"]
+    results: list[dict[str, Any]] = []
     with subprocess.Popen(
-        argv,
+        [command["command"], *command["args"]],
         cwd=workspace,
         env=host_env(),
         stdin=subprocess.PIPE,
@@ -144,53 +148,57 @@ def mcp_session(
         killer = threading.Timer(180, os.killpg, (proc.pid, signal.SIGKILL))
         killer.start()
         try:
-            proc.stdin.write("".join(json.dumps(m) + "\n" for m in messages))
-            proc.stdin.flush()
-            replies: dict[int, dict[str, object]] = {}
-            while last_id not in replies:
-                line = proc.stdout.readline()
-                assert line, f"the bridge closed stdout early; replies so far: {replies}"
-                reply = json.loads(line)  # anything that isn't JSON-RPC on stdout fails here
-                if isinstance(reply.get("id"), int):
-                    replies[reply["id"]] = reply
+            while len(results) < len(requests):
+                method, params = requests[len(results)]
+                message = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
+                proc.stdin.write(json.dumps(message) + "\n")
+                proc.stdin.flush()
+                reply: dict[str, Any] = {}
+                while "id" not in reply:
+                    line = proc.stdout.readline()
+                    assert line, f"the bridge closed stdout early; results so far: {results}"
+                    reply = json.loads(line)  # anything that isn't JSON-RPC on stdout fails here
+                if "Not yet: " not in json.dumps(reply):
+                    results.append(reply["result"])
         finally:
             killer.cancel()
+            if killed:
+                proc.kill()
             proc.stdin.close()
-            os.killpg(proc.pid, signal.SIGTERM)
-    return replies
+            proc.wait(60)
+    return results
 
 
-def check_mcp_bridge(workspace: Path) -> None:
-    """Claude Code's view (O16): `.mcp.json` starts this checkout's server and proxies stdio."""
-    initialize = {
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "initialize",
-        "params": {
-            "protocolVersion": "2025-06-18",
-            "capabilities": {},
-            "clientInfo": {"name": "e2e", "version": "0"},
-        },
-    }
-    call = {
-        "jsonrpc": "2.0",
-        "id": 2,
-        "method": "tools/call",
-        "params": {"name": "hello_echo", "arguments": {"text": "Ada"}},
-    }
-    initialized = {"jsonrpc": "2.0", "method": "notifications/initialized"}
-    command = json.loads((workspace / ".mcp.json").read_text())["mcpServers"]["e2e-app"]
-    argv = [command["command"], *command["args"]]
+# Until none runs: grep fails then. It isn't one itself, as no argument of it is `relay` alone.
+NO_RELAY = """for _ in $(seq 60); do
+    grep -lsz '^relay$' /proc/[0-9]*/cmdline || exit 0
+    sleep 1
+done
+exit 1"""
+
+
+def check_mcp_bridge(dc: Devcontainer) -> None:
+    """Claude Code's view (O16): `.mcp.json` connects to this checkout's app, and starts it when a
+    session first uses it. The next session finds it up. Neither leaves its end in the container."""
+    workspace = dc.workspace
+    client = {"name": "e2e", "version": "0"}
+    params = {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": client}
+    listing: tuple[str, dict[str, object]] = ("tools/list", {})
+    echo = ("tools/call", {"name": "hello_echo", "arguments": {"text": "Ada"}})
+    connect = ("tools/call", {"name": "connect_app"})
     with STEPS.step(f"{workspace.name}, host: MCP over stdio (starts the dev server)"):
-        replies = mcp_session(workspace, argv, initialize, initialized, call, last_id=2)
-    server = replies[1]["result"]
-    assert isinstance(server, dict)
-    # serverInfo is the stdio proxy's (`fastmcp run`); the app's own name and version are checked by
-    # the project's test_app.py over /mcp.
-    assert "- hello_*: " in server["instructions"]  # the app's module list, through the proxy
-    result = replies[2]["result"]
-    assert isinstance(result, dict)
-    assert result["structuredContent"]["text"] == "Ada"
+        first = mcp_session(workspace, ("initialize", params), listing, connect, listing, echo)
+    opened, before, connected, after, echoed = first
+    assert "call `connect_app`" in opened["instructions"]
+    assert [tool["name"] for tool in before["tools"]] == ["connect_app"]
+    assert "- hello_*: " in connected["content"][0]["text"], connected  # the app's module list
+    assert "hello_echo" in [tool["name"] for tool in after["tools"]]
+    assert echoed["structuredContent"]["text"] == "Ada"
+    with STEPS.step(f"{workspace.name}, host: MCP over stdio, the app is up"):
+        opened, echoed = mcp_session(workspace, ("initialize", params), echo, killed=True)
+    assert opened["serverInfo"]["name"] == "e2e-app"  # the app's own answer
+    assert echoed["structuredContent"]["text"] == "Ada"
+    dc.exec("sh", "-c", NO_RELAY)
 
 
 def check_interrupt(dc: Devcontainer) -> None:
@@ -379,7 +387,7 @@ def test_app(workspace: Path) -> None:
     assert "mcp: {" in smoke
 
     check_interrupt(dc)
-    check_mcp_bridge(workspace)
+    check_mcp_bridge(dc)
 
     # The cli interface (#69): the app's command line mounts each module's commands by discovery,
     # `<app> <module> <command>`; hello's echo goes through its service to Postgres and back. Its
@@ -497,10 +505,13 @@ def test_web(workspace: Path) -> None:
     echo = json.loads(get(dc, "http://web:5173/api/probe_notes/echo?text=Ada"))
     assert echo["text"] == "Ada"
 
-    # `make web-example-off`'s steps, then the whole gate: the app has no modules left.
-    update(workspace, {"web_example": False}, vcs_ref="v1.0.0")
+    # `make example-off`'s steps with the web stack, which are `make web-example-off`'s for web's
+    # half, then the whole gate: probe_notes is the only module left.
+    update(workspace, {"python_example": False, "web_example": False}, vcs_ref="v1.0.0")
+    dc.exec("dk", "module", "remove", "hello")
     assert not (workspace / "web" / "src" / "modules" / "hello").exists()
-    commit(workspace, "web example off")
+    assert not (workspace / "python" / "src" / "e2e_web" / "modules" / "hello").exists()
+    commit(workspace, "example off")
     gate(dc)
     check_stop(workspace, "dev", "web")
 
@@ -770,14 +781,48 @@ UNSEALED = """
 """
 
 
+def check_disclosure(dc: Devcontainer, workspace: Path) -> None:
+    """D189: the disclosure gate fails a commit with a real secret reference, reads what a branch
+    adds to origin/main with the exemptions main has (never the branch's own), and on main reads
+    the commit just merged."""
+    (workspace / "notes.txt").write_text("the key is at op://Homelab/router/password\n")
+    git(workspace, "add", "notes.txt")
+    git(workspace, *IDENTITY, "commit", "-qm", "a real reference")
+    with pytest.raises(pytest.fail.Exception, match=r"(?s)op-ref.*notes\.txt"):
+        dc.exec("make", "ansible-disclose")
+    # What CI reads: the commits a branch adds to origin/main, with the exemptions main has. A
+    # branch cannot exempt itself: its own .disclose-allow is not the one that is read.
+    git(workspace, "update-ref", "refs/remotes/origin/main", "HEAD~1")  # main, before the reference
+    (workspace / ".disclose-allow").write_text("op-ref notes*.txt a made-up reference\n")
+    git(workspace, "add", ".disclose-allow")
+    git(workspace, "commit", "-qm", "exempt it")
+    with pytest.raises(pytest.fail.Exception, match=r"(?s)op-ref.*notes\.txt") as refused:
+        dc.exec("make", "ansible-disclose")
+    assert "every commit is read" not in str(refused.value)
+    # once main has the exemption, a branch that adds such a file passes, and the report says why
+    git(workspace, "update-ref", "refs/remotes/origin/main", "HEAD")
+    (workspace / "notes2.txt").write_text("and at op://Homelab/switch/password\n")
+    git(workspace, "add", "notes2.txt")
+    git(workspace, "commit", "-qm", "another, exempted on main")
+    exempted = dc.exec("make", "ansible-disclose")
+    assert "--since" in exempted
+    assert "a made-up reference" in exempted
+    assert '"matched": 1' in exempted
+    # on main itself (CI's run of a merge), the commit just merged is read: never nothing, never all
+    git(workspace, "update-ref", "refs/remotes/origin/main", "HEAD")
+    merged = dc.exec("make", "ansible-disclose")
+    assert "every commit is read" not in merged
+    assert "--since" in merged
+
+
 @pytest.mark.parametrize("workspace", ["ansible"], indirect=True)
 def test_ansible(workspace: Path) -> None:
     """A standalone collection (https://github.com/Richard-Lynch/template-core/issues/45): the gate
     lints it, runs ansible-test's sanity and unit tests where ansible-test accepts a collection,
     and builds the Galaxy tarball with its digest, leaving the checkout as committed; the release's
     notes are the CHANGELOG section of galaxy.yml's version. ansible-devkit's static gates and its
-    disclosure gate, over every commit, pass on the repo as generated, with no exception (D186);
-    a role that breaks a rule, or a commit with a real secret reference, fails them (D187).
+    disclosure gate, over every commit, pass on the repo as generated, with no exception (D188);
+    a role that breaks a rule, or a commit with a real secret reference, fails them (D189).
 
     Not `gate()`: ansible-test says "WARNING" about the container's locale in every run, which is
     not this repo's to fix, so the output is not held to no warning here.
@@ -817,8 +862,4 @@ def test_ansible(workspace: Path) -> None:
     with pytest.raises(pytest.fail.Exception, match="rootfs-seal failed"):
         dc.exec("make", "ansible-gates")
     tasks.write_text(tasks.read_text().replace(UNSEALED, ""))
-    (workspace / "notes.txt").write_text("the key is at op://Homelab/router/password\n")
-    git(workspace, "add", "notes.txt")
-    git(workspace, *IDENTITY, "commit", "-qm", "a real reference")
-    with pytest.raises(pytest.fail.Exception, match=r"(?s)op-ref.*notes\.txt"):
-        dc.exec("make", "ansible-disclose")
+    check_disclosure(dc, workspace)

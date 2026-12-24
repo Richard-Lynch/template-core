@@ -214,7 +214,11 @@ def own_baseline(copy: Path, root: Path) -> None:
     While ansible-devkit's own workflow still checks the whole repo, the baseline holds the
     template's files too. They are not in the copy, so here those entries would be stale.
     """
-    settings = tomllib.loads((copy / "devkit.toml").read_text()).get("dependencies", {})
+    try:
+        settings = tomllib.loads((copy / "devkit.toml").read_text()).get("dependencies", {})
+    except tomllib.TOMLDecodeError as error:
+        msg = f"devkit.toml is not valid TOML: {error}"
+        raise CollectionError(msg) from None
     baseline = copy / settings.get("baseline", "deps-baseline.json")
     if not baseline.is_file():
         return
@@ -223,7 +227,7 @@ def own_baseline(copy: Path, root: Path) -> None:
         recorded[section] = {
             key: value
             for key, value in recorded.get(section, {}).items()
-            if not template_owned(key.split("|")[1], root)
+            if not template_owned(key.partition("|")[2].partition("|")[0], root)
         }
     baseline.write_text(json.dumps(recorded, indent=2) + "\n")
 
@@ -251,11 +255,12 @@ def gates(root: Path) -> None:
 
 
 def disclose(_root: Path) -> None:
-    repo = Path(git("rev-parse", "--show-toplevel", cwd=STACK) or "")
-    head = git("rev-parse", "HEAD", cwd=repo)
-    if not head:
-        msg = "nothing is committed yet: the disclosure gate reads commits"
+    top = git("rev-parse", "--show-toplevel", cwd=STACK)
+    head = git("rev-parse", "HEAD", cwd=STACK)
+    if not top or not head:
+        msg = "git has no commit to read here (the disclosure gate reads commits, in a git repository)"
         raise CollectionError(msg)
+    repo = Path(top)
     scope = ["--allow-missing", "secrets-cache", "--allow-missing", "trufflehog"]
     since = git("merge-base", "HEAD", DEFAULT_BRANCH, cwd=repo)
     if since == head:  # this is main itself: read the commit that was just merged

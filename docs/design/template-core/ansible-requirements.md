@@ -22,7 +22,7 @@ already gives it to every repo), **collection** (stays the collection's own file
 | 3 | `ansible-test sanity`, with `tests/sanity/ignore-*.txt` | all 8 (ignores: 6) | devkit `reusable-ci` | **stack**: `make ansible-sanity` |
 | 4 | `ansible-test units` over `tests/unit` | 6 (not storage, workstation) | devkit `reusable-ci` | **stack**: `make ansible-test` (nothing to run without the directory) |
 | 5 | Galaxy dependencies installed beside the collection from `galaxy.yml` ranges | 7 (common is depended on by 6) | devkit `reusable-ci` | **stack**: `collection.py` installs them for every check |
-| 6 | ansible-core matrix 2.19, 2.20, 2.21 | all 8 | devkit `reusable-ci` input | **stack**: `ANSIBLE_CORE_VERSIONS`, a declared list sanity and the unit tests run on. One entry (2.21, what the callers run); a second for the length of a move, in one line of `project.mk`, then removed (expand and contract, D187). **Dropped**: a standing three-version matrix |
+| 6 | ansible-core matrix 2.19, 2.20, 2.21 | all 8 | devkit `reusable-ci` input | **stack**: `ANSIBLE_CORE_VERSIONS`, a declared list sanity and the unit tests run on. One entry (2.21, what the callers run); a second for the length of a move, in one line of `project.mk`, then removed (expand and contract, D189). **Dropped**: a standing three-version matrix |
 | 7 | One stable required check | all 8 (`ci / gate`) | devkit `reusable-ci` | **stack**: `ansible / make ansible-check (devcontainer)` in `ci-ansible.json`, beside the core's |
 | 8 | Build the Galaxy tarball, with a digest | all 8 | devkit `reusable-release` | **stack**: `make ansible-build`, in the gate and the release |
 | 9 | Release on a version change only (R1, R2): version from `galaxy.yml`, notes from `CHANGELOG.md` | all 8 | devkit `reusable-release` | **stack**: `ansible-release.yml`; an unchanged version releases nothing |
@@ -30,7 +30,7 @@ already gives it to every repo), **collection** (stays the collection's own file
 | 11 | Tag and GitHub release with the tarball | all 8 | devkit `reusable-release`, tag made by a release App | **stack**: `github-release` job with the job's own token, after Galaxy has it. **Dropped**: the release App (the python library's release has none either) |
 | 12 | Separate version and tag beside another released module | none yet (service repos to come) | not supported (one root kind) | **stack**: tag `ansible-v<version>` beside a python library; image plus collection is **open** |
 | 13 | Secrets scan of every commit | all 8 | devkit `reusable-disclose` (gitleaks, trufflehog) | **core**: gitleaks in `make check-core`. **Dropped**: trufflehog |
-| 14 | Estate disclosure rules (private addresses, MACs, emails, `op://`), `.disclose-allow` | all 8 | devkit `reusable-disclose` | **stack**: `make ansible-disclose`, in `make check-core` (the core's job has every commit). The same scanner (`devkit disclose`, a locked tool), over what the branch adds to `main`, with `.disclose-allow` read from `main`. Its gitleaks pass runs too. **Changed**: the scanner is the one the PR's lock pins, not the base's (`ansible/uv.lock` is reviewed like any file). The template's own placeholder is no reference any more (D186) |
+| 14 | Estate disclosure rules (private addresses, MACs, emails, `op://`), `.disclose-allow` | all 8 | devkit `reusable-disclose` | **stack**: `make ansible-disclose`, in `make check-core` (the core's job has every commit). The same scanner (`devkit disclose`, a locked tool), over what the branch adds to `main`, with `.disclose-allow` read from `main`. Its gitleaks pass runs too. **Changed**: the scanner is the one the PR's lock pins, not the base's (`ansible/uv.lock` is reviewed like any file). The template's own placeholder is no reference any more (D188) |
 | 15 | Ansible static gates (`devkit check all`, 18 checks, `devkit.toml` skips) | all 8 | devkit `reusable-ci` | **stack**: `make ansible-gates`, in the gate: the eleven checks of Ansible content (table below), over the collection's files only, with its `devkit.toml`. **Dropped**: seven (table below) |
 | 16 | Workflow lint and runner guards (actionlint, fork guard, lab triggers) | all 8 | devkit `reusable-ci` | **core**: actionlint and zizmor hooks, `runner-guards.yml` |
 | 17 | Role argument specs generated from `meta/argument_specs.py` (`devkit argspec`) | roles in all 8 | devkit CLI, run by hand | **open**: generated files are committed, so nothing breaks; the generator stays in ansible-devkit |
@@ -63,7 +63,9 @@ go once the collections are converted; its checks can move in one step later
 
 The gates run over the collection's own files. Beside a collection at the repo's root, the
 template's files are left out: the core's hooks (zizmor, hadolint, actionlint) check those, and no
-baseline or exclude names them (D186).
+baseline or exclude names them (D188). That takes all of `.github/` and `project.mk` with them, a
+collection's own workflow included (row 19): zizmor holds its action pins, and nothing holds an
+ad-hoc install written there (https://github.com/Richard-Lynch/template-core/issues/385).
 
 ## What is open, in one place
 
