@@ -1385,3 +1385,47 @@ def test_a_repo_in_another_account_names_its_own_owner(tmp_path: Path) -> None:
     assert (team / ".github" / "CODEOWNERS").read_text().splitlines()[
         1
     ] == "* @some-org/maintainers"
+
+
+def test_a_repo_in_the_organisation_calls_its_copies(tmp_path: Path) -> None:
+    """D193: `repo_owner` alone moves the workflows, their tags, the Renovate preset, the zizmor
+    policy and the code owner to the organisation's; nothing new is stored."""
+    org, home = str(const("org_owner")), str(const("github_owner"))
+    ref, web_ref = const("org_workflows_ref"), const("org_workflows_web_ref")
+    for value in (ref, web_ref):
+        assert re.fullmatch(r"v\d+\.\d+\.\d+", str(value)), "called by exact tag (OD-6)"
+    out = render(tmp_path / "p", stacks=["python", "web"], repo_owner=org)
+    workflows = out / ".github" / "workflows"
+    used = {
+        line.split("uses: ")[1].split("/.github/")[0] + "@" + line.rsplit("@", 1)[1]
+        for path in workflows.glob("*.yml")
+        for line in path.read_text().splitlines()
+        if "uses: " in line and "/.github/" in line
+    }
+    assert used == {f"{org}/{const('workflows_repo')}@{ref}", f"{org}/workflows-web@{web_ref}"}
+    guards = (workflows / "runner-guards.yml").read_text()
+    assert f'["{org}/{const("workflows_repo")}", "{org}/workflows-web"]' in guards
+    renovate = read_json5(out / "renovate.json5")
+    assert renovate["extends"] == [f"github>{org}/{const('renovate_repo')}:project.json5"]
+    zizmor = load(out / "zizmor.yml")
+    assert isinstance(zizmor, dict)
+    policies = zizmor["rules"]["unpinned-uses"]["config"]["policies"]
+    assert policies == {f"{org}/*": "ref-pin", "*": "hash-pin"}
+    codeowners = out / ".github" / "CODEOWNERS"
+    assert codeowners.read_text().splitlines()[1] == f"* @{org}/maintainers"
+    # These owned files name the home account only for what has no copy: ansible-devkit, and links.
+    left = [
+        line
+        for path in (
+            *workflows.glob("*.yml"),
+            out / "renovate.json5",
+            out / "zizmor.yml",
+            codeowners,
+        )
+        for line in path.read_text().splitlines()
+        if home in line and "ansible-devkit" not in line and f"github.com/{home}/" not in line
+    ]
+    assert left == []
+    stored = set(answers(out))
+    assert "repo_owner" in stored
+    assert not stored & {"org_owner", "shared_owner", "shared_workflows_ref", "org_workflows_ref"}

@@ -398,6 +398,58 @@
       "renovate": null
     },
     {
+      "id": "core.org-owner",
+      "title": "org_owner",
+      "summary": "The organisation with its own shared repos (D193).",
+      "status": "supported",
+      "since": null,
+      "issue": null,
+      "parts": [],
+      "layer": "core",
+      "key": "org_owner",
+      "value": "code-is-magic",
+      "renovate": null
+    },
+    {
+      "id": "core.org-workflows-ref",
+      "title": "org_workflows_ref",
+      "summary": "The workflows tag a repo in the organisation calls.",
+      "status": "supported",
+      "since": null,
+      "issue": null,
+      "parts": [],
+      "layer": "core",
+      "key": "org_workflows_ref",
+      "value": "v4.0.1",
+      "renovate": "datasource=github-tags depName=code-is-magic/workflows-python"
+    },
+    {
+      "id": "core.shared-owner",
+      "title": "shared_owner",
+      "summary": "Whose shared workflows and Renovate presets this repo uses: derived from repo_owner.",
+      "status": "supported",
+      "since": null,
+      "issue": null,
+      "parts": [],
+      "layer": "core",
+      "key": "shared_owner",
+      "value": "{{ org_owner if repo_owner | lower == org_owner | lower else github_owner }}",
+      "renovate": null
+    },
+    {
+      "id": "core.shared-workflows-ref",
+      "title": "shared_workflows_ref",
+      "summary": "The workflows tag this repo calls: its shared owner's.",
+      "status": "supported",
+      "since": null,
+      "issue": null,
+      "parts": [],
+      "layer": "core",
+      "key": "shared_workflows_ref",
+      "value": "{{ org_workflows_ref if shared_owner == org_owner else workflows_ref }}",
+      "renovate": null
+    },
+    {
       "id": "core.cooldown-days",
       "title": "cooldown_days",
       "summary": "uv exclude-newer and Renovate minimumReleaseAge (D2).",
@@ -465,6 +517,32 @@
       "key": "workflows_web_ref",
       "value": "v1.0.0",
       "renovate": "datasource=github-tags depName=Richard-Lynch/workflows-web"
+    },
+    {
+      "id": "web.org-workflows-web-ref",
+      "title": "org_workflows_web_ref",
+      "summary": "The web workflows tag a repo in the organisation calls.",
+      "status": "supported",
+      "since": null,
+      "issue": null,
+      "parts": [],
+      "layer": "web",
+      "key": "org_workflows_web_ref",
+      "value": "v1.0.1",
+      "renovate": "datasource=github-tags depName=code-is-magic/workflows-web"
+    },
+    {
+      "id": "web.shared-workflows-web-ref",
+      "title": "shared_workflows_web_ref",
+      "summary": "The web workflows tag this repo calls: its shared owner's.",
+      "status": "supported",
+      "since": null,
+      "issue": null,
+      "parts": [],
+      "layer": "web",
+      "key": "shared_workflows_web_ref",
+      "value": "{{ org_workflows_web_ref if shared_owner == org_owner else workflows_web_ref }}",
+      "renovate": null
     }
   ],
   "parameters": [

@@ -94,6 +94,28 @@ CONSTANTS = (
         "datasource=github-tags depName=Richard-Lynch/ansible-devkit",
     ),
     constant("core", "renovate_repo", "config-renovate", "The shared Renovate presets."),
+    constant(
+        "core", "org_owner", "code-is-magic", "The organisation with its own shared repos (D193)."
+    ),
+    constant(
+        "core",
+        "org_workflows_ref",
+        "v4.0.1",
+        "The workflows tag a repo in the organisation calls.",
+        "datasource=github-tags depName=code-is-magic/workflows-python",
+    ),
+    constant(
+        "core",
+        "shared_owner",
+        "{{ org_owner if repo_owner | lower == org_owner | lower else github_owner }}",
+        "Whose shared workflows and Renovate presets this repo uses: derived from repo_owner.",
+    ),
+    constant(
+        "core",
+        "shared_workflows_ref",
+        "{{ org_workflows_ref if shared_owner == org_owner else workflows_ref }}",
+        "The workflows tag this repo calls: its shared owner's.",
+    ),
     constant("core", "cooldown_days", 7, "uv exclude-newer and Renovate minimumReleaseAge (D2)."),
 )
 
