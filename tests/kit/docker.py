@@ -2,9 +2,12 @@
 
 import hashlib
 import json
+import os
 import re
+import signal
 import subprocess
 import tempfile
+import threading
 from pathlib import Path
 
 import pytest
@@ -117,10 +120,10 @@ class Devcontainer:
         outcome = next(line for line in reversed(out.splitlines()) if line.startswith("{"))
         return str(json.loads(outcome)["containerId"])
 
-    def exec(self, *command: str) -> str:
+    def exec(self, *command: str, limit_s: float | None = None) -> str:
         argv = ("exec", "--workspace-folder", str(self.workspace), *CI_ENV, *command)
         with STEPS.step(f"{self.workspace.name}: {' '.join(command)}"):
-            return self.cli(*argv)
+            return self.cli(*argv, limit_s=limit_s)
 
     def stdout(self, *command: str) -> str:
         """A command's stdout alone, as a pipe gets it: its logs (stderr) stay out (#90). Merged,
@@ -143,8 +146,9 @@ class Devcontainer:
         assert_cleaned(self.workspace)
 
     @staticmethod
-    def cli(*args: str, merged: bool = True) -> str:
-        """The CLI's stdout, with its stderr merged in (or, unmerged, only in a failure message)."""
+    def cli(*args: str, merged: bool = True, limit_s: float | None = None) -> str:
+        """The CLI's stdout, with its stderr merged in (or, unmerged, only in a failure message).
+        After ``limit_s`` it is killed, which is a failure."""
         # stdin stays open (a pipe nobody writes) until the command ends. Under
         # docker-outside-of-docker with a root-owned socket (Docker Desktop), the feature proxies it
         # through socat, which closes the exec stream soon after stdin hits EOF: output is cut and
@@ -158,11 +162,18 @@ class Devcontainer:
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT if merged else stderr,
                 text=True,
+                start_new_session=limit_s is not None,  # so that all of it can be killed
             ) as proc,
         ):
             assert proc.stdout is not None
-            output = proc.stdout.read()
-            returncode = proc.wait()
+            killer = threading.Timer(limit_s or 0, os.killpg, (proc.pid, signal.SIGKILL))
+            if limit_s is not None:
+                killer.start()
+            try:
+                output = proc.stdout.read()
+                returncode = proc.wait()
+            finally:
+                killer.cancel()
             stderr.seek(0)
             logs = stderr.read()
         if returncode != 0:

@@ -36,6 +36,7 @@ isn't promised for `env` and `bootstrap`, which set a checkout up: they may writ
 
 import collections
 import contextlib
+import dataclasses
 import fnmatch
 import hashlib
 import json
@@ -157,10 +158,10 @@ GIT_ENV = (
 # missing status is that, never a pass (a hook must not pass a check that never ran).
 #
 # That file's path, unique to the call, is in the environment of everything the command starts, so
-# it is also how `stop` finds those processes, and only those. The wrapper outlives a signal sent to
-# all of them (`trap :`, which its command doesn't inherit), so the output stays connected until
-# the command has ended. Without the file's directory the call was stopped before its command
-# began: the wrapper starts nothing.
+# it is also how `stop` finds those processes. The wrapper outlives a signal sent to all of them
+# (`trap :`, which its command doesn't inherit), so the output stays connected until the command
+# has ended. Without the file's directory the call was stopped before its command began: the
+# wrapper starts nothing.
 STATUS_VAR = "DEV_RUN_STATUS"
 WRAPPER = (
     'trap : INT TERM HUP QUIT; [ -d "${DEV_RUN_STATUS%/*}" ] || exit 1; '
@@ -393,38 +394,50 @@ def interrupted(signum: int, _: object) -> None:
     raise Interrupted(signum)
 
 
+@dataclasses.dataclass
+class Call:
+    """One call into the devcontainer: its status file, and the CLI that runs its command."""
+
+    status: Path
+    client: subprocess.Popen[bytes] | None = None
+
+
 @contextlib.contextmanager
-def call() -> Generator[Path]:
-    """The path of a new call's status file. In the block, STOP_SIGNALS raise Interrupted."""
+def call() -> Generator[Call]:
+    """A new call. One of STOP_SIGNALS or an error, anywhere in the block, ends what it started."""
     # Those the caller ignores stay ignored: nohup, a shell's background job.
     heard = [n for n in STOP_SIGNALS if signal.getsignal(n) != signal.SIG_IGN]
     before = {number: signal.signal(number, interrupted) for number in heard}
     with tempfile.TemporaryDirectory(prefix="dev-run-", dir=git_common_dir()) as scratch:
-        yield Path(scratch) / "status"
+        this = Call(Path(scratch) / "status")
+        try:
+            yield this
+        except Interrupted as stopped:  # no second one comes: `interrupted` ignores the others
+            stop(this.status, stopped.signum)
+            if this.client:
+                try:
+                    this.client.wait(STOP_CLI_S)
+                except subprocess.TimeoutExpired:
+                    this.client.kill()
+            raise
+        except Exception:
+            stop(this.status, signal.SIGTERM)
+            raise
     for number, handler in before.items():
         signal.signal(number, handler)
 
 
-def execute(command: Sequence[str], status: Path, *, quiet: bool = False) -> int:
-    """Run ``command`` in the devcontainer as part of the call ``status``: the CLI's exit code.
+def execute(command: Sequence[str], this: Call, *, quiet: bool = False) -> int:
+    """Run ``command`` in the devcontainer as part of ``this`` call: the CLI's exit code.
 
-    Interrupted, it returns once the command has ended too. ``quiet``: no stdin, all output on
-    stderr.
+    ``quiet``: no stdin, all output on stderr.
     """
     env = [f"--remote-env={name}={os.environ[name]}" for name in GIT_ENV if name in os.environ]
-    env.append(f"--remote-env={STATUS_VAR}={status}")
+    env.append(f"--remote-env={STATUS_VAR}={this.status}")
     argv = [*cli(), "exec", "--workspace-folder", str(ROOT), *env, *EXIT_STATUS, *command]
     stdin, stdout = (subprocess.DEVNULL, sys.stderr) if quiet else (None, None)
-    with subprocess.Popen(argv, stdin=stdin, stdout=stdout) as process:
-        try:
-            return process.wait()
-        except Interrupted as stopped:
-            stop(status, stopped.signum)
-            try:
-                process.wait(STOP_CLI_S)
-            except subprocess.TimeoutExpired:
-                process.kill()
-            raise
+    this.client = subprocess.Popen(argv, stdin=stdin, stdout=stdout)
+    return this.client.wait()
 
 
 def stop(status: Path, signum: int) -> None:
@@ -446,6 +459,12 @@ def stop(status: Path, signum: int) -> None:
             )
 
 
+def stat(pid: int) -> tuple[str, int, int]:
+    """In the devcontainer: a process's state, its parent and the time it started."""
+    fields = Path(f"/proc/{pid}/stat").read_text(errors="replace").rpartition(")")[2].split()
+    return fields[0], int(fields[1]), int(fields[19])  # proc_pid_stat(5), from field 3 on
+
+
 def processes(status: str, known: dict[int, int]) -> dict[int, int]:
     """In the devcontainer: the call's running processes, by id, with the time each started.
 
@@ -457,15 +476,13 @@ def processes(status: str, known: dict[int, int]) -> dict[int, int]:
     started: dict[int, int] = {}
     found: set[int] = set()
     for entry in Path("/proc").glob("[0-9]*"):
+        pid = int(entry.name)
         with contextlib.suppress(OSError):  # it has ended, or its environment is another user's
-            stat = (entry / "stat").read_text(errors="replace")
-            state, parent, *rest = stat.rpartition(")")[2].split()  # proc_pid_stat(5), from field 3
+            state, parent, start = stat(pid)
             if state == "Z":
                 continue
-            pid = int(entry.name)
-            parents[pid], started[pid] = int(parent), int(rest[17])
-            marked = mark in (entry / "environ").read_bytes().split(b"\0")
-            if marked or known.get(pid) == started[pid]:
+            parents[pid], started[pid] = parent, start
+            if known.get(pid) == start or mark in (entry / "environ").read_bytes().split(b"\0"):
                 found.add(pid)
     while more := {pid for pid, parent in parents.items() if parent in found} - found:
         found |= more
@@ -475,7 +492,7 @@ def processes(status: str, known: dict[int, int]) -> dict[int, int]:
 def stop_here(status: str, signum: int) -> int:
     """In the devcontainer: ask the call's processes to end with ``signum``, wait, then kill.
 
-    They are looked up again right before each signal, never signalled by an id from earlier.
+    Each signal goes through a pidfd whose start time is checked first: never to a reused id.
     """
     with contextlib.suppress(OSError):
         Path(status).unlink(missing_ok=True)
@@ -483,9 +500,14 @@ def stop_here(status: str, signum: int) -> int:
 
     def send(number: int, known: dict[int, int]) -> dict[int, int]:
         targets = processes(status, known)
-        for pid in targets:
-            with contextlib.suppress(ProcessLookupError, PermissionError):
-                os.kill(pid, number)
+        for pid, started in targets.items():
+            with contextlib.suppress(OSError):  # it has ended, or is another user's: still there
+                pidfd = os.pidfd_open(pid)
+                try:
+                    if stat(pid)[2] == started:
+                        signal.pidfd_send_signal(pidfd, number)
+                finally:
+                    os.close(pidfd)
         return targets
 
     asked = send(signum, {})
@@ -498,6 +520,7 @@ def stop_here(status: str, signum: int) -> int:
         if time.monotonic() > deadline:
             print(f"processes {sorted(left)} don't end", file=sys.stderr)
             return 1
+        asked |= left
         time.sleep(0.05)
     return 0
 
@@ -510,11 +533,11 @@ def run(command: list[str]) -> int:
     if in_devcontainer():
         return subprocess.run(command, check=False).returncode
     up()
-    with call() as status:
-        returncode = execute(command, status)
-        if status.is_file():
-            return int(status.read_text())
-        stop(status, signal.SIGTERM)  # the CLI was killed or cut off; its command may run on
+    with call() as this:
+        returncode = execute(command, this)
+        if this.status.is_file():
+            return int(this.status.read_text())
+        stop(this.status, signal.SIGTERM)  # the CLI was killed or cut off; its command may run on
     if returncode != 0 and headless():  # most likely npx has no copy; `make up` wouldn't fetch one
         msg = f"the devcontainer CLI failed ({returncode})"
         raise not_ready(msg, "make help")
@@ -579,13 +602,13 @@ def start_server() -> None:
     It is one call, server included: a start that fails or is interrupted stops all it started,
     and never a server that it found. After one that succeeds the server runs on.
     """
-    with call() as status:
+    with call() as this:
 
         def quietly(*command: str) -> bool:
             # stdin and stdout belong to the MCP client.
-            status.unlink(missing_ok=True)
-            execute(command, status, quiet=True)
-            return status.is_file() and int(status.read_text()) == 0
+            this.status.unlink(missing_ok=True)
+            execute(command, this, quiet=True)
+            return this.status.is_file() and int(this.status.read_text()) == 0
 
         def healthy() -> bool:
             url = f"{APP_URL}/healthz"
@@ -594,18 +617,13 @@ def start_server() -> None:
         if healthy():
             return
         print("starting the dev server (`make serve`) in the devcontainer", file=sys.stderr)
-        ready = False
-        try:
-            quietly("bash", "-c", "setsid nohup make serve > /tmp/serve.log 2>&1 < /dev/null &")
-            deadline = time.monotonic() + MCP_START_TIMEOUT_S
-            while not (ready := healthy()) and time.monotonic() <= deadline:
-                time.sleep(1)
-        finally:
-            if not ready:
-                stop(status, signal.SIGTERM)
-    if not ready:
-        msg = f"dev server not healthy after {MCP_START_TIMEOUT_S}s: see /tmp/serve.log"
-        raise DevError(msg)
+        quietly("bash", "-c", "setsid nohup make serve > /tmp/serve.log 2>&1 < /dev/null &")
+        deadline = time.monotonic() + MCP_START_TIMEOUT_S
+        while not healthy():
+            if time.monotonic() > deadline:
+                msg = f"dev server not healthy after {MCP_START_TIMEOUT_S}s: see /tmp/serve.log"
+                raise DevError(msg)
+            time.sleep(1)
 
 
 def mcp() -> None:

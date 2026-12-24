@@ -6,6 +6,7 @@ CLI runs the command in a session of its own and leaves it running when it is si
 `docker exec` runs here. The real devcontainer is tests/test_e2e.py's.
 """
 
+import importlib.util
 import os
 import signal
 import subprocess
@@ -17,7 +18,7 @@ from pathlib import Path
 import pytest
 
 from tests.kit.host import FAKE_DOCKER, Host
-from tests.kit.render import commit, git
+from tests.kit.render import TEMPLATE, commit, git
 
 pytestmark = pytest.mark.skipif(
     not Path("/proc").is_dir(), reason="dev.py's part in the container reads Linux's /proc"
@@ -157,7 +158,8 @@ class Bridge(Host):
                 os.killpg(process.pid, signal.SIGKILL)
                 process.wait(DEADLINE_S)
         for pid in alive(self.servers()):
-            os.kill(pid, signal.SIGKILL)
+            if str(self.bin).encode() in Path(f"/proc/{pid}/cmdline").read_bytes():  # not reused
+                os.kill(pid, signal.SIGKILL)
 
 
 @pytest.fixture
@@ -222,6 +224,87 @@ def test_a_command_whose_client_was_killed_is_stopped(bridge: Bridge) -> None:
     os.kill(int((bridge.bin / "cli.pid").read_text()), signal.SIGKILL)
     assert process.wait(DEADLINE_S) > 0
     assert alive(servers) == set()
+
+
+def test_a_signal_while_a_lost_command_is_being_stopped_still_stops_it(bridge: Bridge) -> None:
+    """The Ctrl-C reaches the stop that is under way too, and ends that."""
+    bridge.limit("STOP_GRACE_S", 5)
+    (bridge.bin / "stubborn").touch()
+    process, servers = bridge.serve("make", "long")
+    os.kill(int((bridge.bin / "cli.pid").read_text()), signal.SIGKILL)
+    until(lambda: any(what == "15" for _, what in bridge.notes()), "the stop has begun")
+    os.killpg(process.pid, signal.SIGINT)
+    process.wait(DEADLINE_S)
+    assert alive(servers) == set()
+
+
+# dev.py, signalled at the one moment that nothing outside it can hit: the devcontainer CLI has
+# been started and Popen hasn't returned yet. The command runs by then.
+SIGNALLED_IN_POPEN = """
+import os, runpy, signal, subprocess, sys, time
+from pathlib import Path
+start, log = subprocess.Popen, Path(sys.argv.pop(1))
+def popen(argv, **options):
+    process = start(argv, **options)
+    if argv[-1] == "server":
+        while not log.is_file() or log.read_text().count("start") < 3:
+            time.sleep(0.02)
+        os.kill(os.getpid(), signal.SIGTERM)
+    return process
+subprocess.Popen = popen
+sys.argv = ["tools/dev.py", "run", "server"]
+runpy.run_path("tools/dev.py", run_name="__main__")
+"""
+
+
+def test_a_signal_while_the_client_is_being_started_stops_the_command(bridge: Bridge) -> None:
+    log = str(bridge.bin / "log.txt")
+    process, servers = bridge.serve(sys.executable, "-c", SIGNALLED_IN_POPEN, log)
+    assert process.wait(DEADLINE_S) == -signal.SIGTERM
+    assert alive(servers) == set()
+    bridge.assert_told(servers, signal.SIGTERM)
+
+
+def test_a_process_of_another_user_is_reported(bridge: Bridge) -> None:
+    """Root's, which ignores the signal that sudo passes on: its environment can't be read and it
+    can't be signalled. It was found as sudo's child, and sudo is killed: from then on only its id
+    and start time tell."""
+    bridge.limit("STOP_GRACE_S", 1)
+    pid_file = bridge.out.parent / "root.pid"
+    script = f"trap '' TERM; echo $$ > {pid_file}; exec sleep 100"
+    process = bridge.begin("python3", "tools/dev.py", "run", "sudo", "-n", "sh", "-c", script)
+    until(lambda: pid_file.is_file() and pid_file.read_text().endswith("\n"), "root's runs")
+    root = int(pid_file.read_text())
+    try:
+        os.kill(process.pid, signal.SIGTERM)
+        assert process.wait(DEADLINE_S) == -signal.SIGTERM
+        assert alive({root}) == {root}
+        said = bridge.stderr.read_text()
+        assert "may still run in the devcontainer (" in said
+        assert "don't end" in said
+    finally:
+        if alive({root}):
+            subprocess.run(["sudo", "-n", "sh", "-c", f"kill -KILL {root}"], check=True)
+
+
+def test_a_reused_id_is_not_signalled(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """The process that was found has ended since, and another one has its id."""
+    path = TEMPLATE / "template" / "tools" / "dev.py"
+    spec = importlib.util.spec_from_file_location("dev", path)
+    assert spec is not None
+    assert spec.loader is not None
+    dev = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(dev)
+    with subprocess.Popen(["sleep", "100"]) as other:
+        started = int(Path(f"/proc/{other.pid}/stat").read_text().rpartition(")")[2].split()[19])
+        found = iter([{other.pid: started - 1}])
+        monkeypatch.setattr(dev, "processes", lambda *_: next(found, {}))
+        try:
+            assert dev.stop_here(str(tmp_path / "gone" / "status"), signal.SIGTERM) == 0
+            with pytest.raises(subprocess.TimeoutExpired):
+                other.wait(1)
+        finally:
+            other.kill()
 
 
 def test_a_command_that_cannot_be_stopped_is_reported(bridge: Bridge) -> None:

@@ -63,8 +63,9 @@ workers. They get the same signal, have 10 seconds to end, and are then killed; 
 that. Other commands in the same devcontainer aren't touched. A git hook works the same way, so a
 commit or push you interrupt is refused and its checks stop.
 
-`kill -9` can't be noticed, so it leaves the command running in the devcontainer. The same goes for
-a Docker that doesn't answer, which `make` reports. `make down` stops what is left.
+`kill -9` can't be noticed, so it leaves the command running in the devcontainer. A program that both
+detaches itself and clears its environment isn't found either. When Docker doesn't answer, or a
+process can't be ended (one of root's, say), `make` says so. `make down` stops what is left.
 
 ### `IS_HEADLESS_HOOK=1`: fail instead of waiting
 

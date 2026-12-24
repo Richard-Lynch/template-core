@@ -203,20 +203,20 @@ def check_interrupt(dc: Devcontainer) -> None:
         ) as serve,
     ):
         try:
-            assert json.loads(get(dc, url)) == {"status": "ok"}
-            assert "/proc/" in dc.exec("sh", "-c", uvicorn)
+            assert json.loads(get(dc, url, limit_s=180)) == {"status": "ok"}
+            assert "/proc/" in dc.exec("sh", "-c", uvicorn, limit_s=60)
             serve.terminate()  # make alone gets it
             code = serve.wait(60)
-        finally:
-            if serve.poll() is None:  # failed: leaving the block would wait for it forever
+        finally:  # leaving the block waits for it; a server that it leaves goes with `workspace`
+            if serve.poll() is None:
                 os.killpg(serve.pid, signal.SIGKILL)
         log.seek(0)
         said = log.read()
     assert code == -signal.SIGTERM, said
     assert "Application shutdown complete" in said  # asked, not killed
-    assert "/proc/" not in dc.exec("sh", "-c", uvicorn)
-    with pytest.raises(pytest.fail.Exception):
-        dc.exec("curl", "--silent", "--fail", url)
+    assert "/proc/" not in dc.exec("sh", "-c", uvicorn, limit_s=60)
+    closed = f"curl --silent --max-time 10 {url} || echo closed"
+    assert "closed" in dc.exec("sh", "-c", closed, limit_s=60)
 
 
 def check_args(dc: Devcontainer) -> None:
@@ -324,7 +324,7 @@ def test_app(workspace: Path) -> None:
     gate(dc)
 
 
-def get(dc: Devcontainer, url: str) -> str:
+def get(dc: Devcontainer, url: str, limit_s: float | None = None) -> str:
     """GET ``url`` from inside the dev container, retrying while the server starts."""
     return dc.exec(
         "curl",
@@ -336,6 +336,7 @@ def get(dc: Devcontainer, url: str) -> str:
         "1",
         "--retry-all-errors",
         url,
+        limit_s=limit_s,
     )
 
 
