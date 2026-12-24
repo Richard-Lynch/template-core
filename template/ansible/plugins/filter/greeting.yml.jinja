@@ -11,7 +11,7 @@ DOCUMENTATION:
       type: str
       required: true
 EXAMPLES: |
-  greeting: "{{ 'world' | greeting }}"
+  greeting: "{% raw %}{{ 'world' | greeting }}{% endraw %}"
 RETURN:
   _value:
     description: The greeting.

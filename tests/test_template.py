@@ -268,6 +268,10 @@ def expected_targets(project: Project) -> set[str]:
     want |= {"check", "run"}
     want |= {"lint", "fix", "test", "audit", "upgrade", "drift", "update", "docs-index"}
     want |= {"add-stack", "remove-stack", "check-core", "template-why", "friction", "regenerate"}
+    if project.ansible:
+        want |= {"ansible-setup", "ansible-check", "ansible-lint", "ansible-sanity", "ansible-test"}
+        want |= {"ansible-build", "ansible-upgrade", "ansible-add"}
+        want |= {"ansible-release-status", "ansible-release-notes"}
     if project.python:
         want |= {"python-check", "python-setup", "python-lint", "python-types", "python-test"}
         want |= {"python-fix"}
@@ -508,7 +512,8 @@ def test_a_ci_caller_and_required_checks_per_stack(project: Project) -> None:
     stacks = answers(project.path)["stacks"]
     assert isinstance(stacks, list)
     checked = [s for s in stacks if s not in SERVICE_STACKS]
-    assert workflows - {"docs", "drift", "release", "runner-guards"} == {"core", *checked}
+    other = {"ansible-release", "docs", "drift", "release", "runner-guards"}
+    assert workflows - other == {"core", *checked}
     assert rulesets == {"main", "tags", *(f"ci-{s}" for s in checked)}
 
     core = caller(project, "core")
@@ -537,7 +542,8 @@ def test_a_ci_caller_and_required_checks_per_stack(project: Project) -> None:
         assert required_checks(project, "ci-python") == want
     environments = read_json5(project.path / ".github" / "repo-settings.json")["environments"]
     publish = {"testpypi": {"branches": ["main"]}, "pypi": {"branches": ["main"]}}
-    assert environments == (publish if project.library else {})
+    galaxy = {"galaxy": {"branches": ["main"]}} if project.ansible else {}
+    assert environments == galaxy | (publish if project.library else {})
 
 
 FULL_SHA = re.compile(r"^[\w./-]+@[0-9a-f]{40}$")
@@ -682,8 +688,8 @@ def test_the_ansible_stack_is_a_collection_with_its_gate_and_release(project: Pr
     # a collection that keeps galaxy.yml at the repo's root says so in project.mk
     rooted = make(project.path, "--dry-run", "ansible-build", "ANSIBLE_COLLECTION=.")
     assert f"collection.py {project.path} build" in rooted
-    checks = load(ruleset)["rules"][0]["parameters"]["required_status_checks"]
-    assert [check["context"] for check in checks] == ["ansible / make ansible-check (devcontainer)"]
+    assert_text(ruleset, '"context": "ansible / make ansible-check (devcontainer)"')
+    assert ruleset.read_text().count('"context"') == 1
     release = load(workflows / "ansible-release.yml")
     assert isinstance(release, dict)
     jobs = release["jobs"]

@@ -147,7 +147,7 @@ def test_a_python_app_change_runs_the_web_test() -> None:
     """test_web's project is a python app behind the web stack."""
     plan = select(["template/python/src/{{ package_name }}/main.py.jinja"])
     assert f"{E2E}::test_web" in plan.e2e
-    assert plan.skipped_e2e == [f"{E2E}::test_db_alone"]
+    assert sorted(plan.skipped_e2e) == [f"{E2E}::test_ansible", f"{E2E}::test_db_alone"]
 
 
 def test_the_web_layers_files_outside_its_directory_count_as_web() -> None:
