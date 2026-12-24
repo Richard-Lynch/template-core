@@ -112,7 +112,7 @@ The owner's calls, 2026-12-03:
 2. **Hex modules are built in #34:** the layers above, fakes in tests only, an owned `src/common`,
    ESLint-enforced, glob discovery, and `make module` rendering beside python's half.
 3. **Audit everything.** `pnpm audit` covers every locked dependency. Accepted advisories go in
-   `pnpm-workspace.yaml` `auditConfig.ignoreGhsas`, each with a reason and a revisit date.
+   `pnpm-workspace.yaml` `audit.ignore`, each with a reason and a revisit date (D169).
 4. **No decision needed:**
    - a `require_serial` ESLint hook;
    - template-core's tests capped at 8 xdist workers;

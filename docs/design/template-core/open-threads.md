@@ -43,7 +43,7 @@ Each of these is an open question in entities.md; the decision agenda numbers th
 ## Decided, no questions open (tracked, not discussed)
 
 - Workflows consolidation: the new `workflows` repo (not created yet).
-- Reliability backlog: #76, #90, config-renovate#13, preset pinning, the cross-spawn revisit (2026-12-08).
+- Reliability backlog: #76, #90, config-renovate#13, preset pinning.
 - Owner housekeeping: delete `tc-live-check`, remove the leftover containers, and decide on template-core-compare.
 - One release mechanism everywhere (#111): main's CI tags a merged version bump, with one version
   source; template-core, the tool repos and generated repos aligned. **Scheduled for after v3** (owner, 2026-12-05).

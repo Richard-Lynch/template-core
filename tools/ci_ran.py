@@ -13,6 +13,9 @@ those logs and compares (D156). It fails when a part that was chosen left no rec
     python3 -m tools.ci_ran verify                  ci.yml's last job; with RELIED_ON set, it asks
                                                     again whether there is such a run
 
+`verify` also reads the dates of the accepted audit advisories (D169): it warns once one has passed,
+and a full run fails when that was over a week ago.
+
 pytest's own record is written by tests/kit/combinations.py. Standard library only, and `gh`.
 """
 
@@ -24,12 +27,12 @@ import sys
 import time
 import urllib.request
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from tests.kit.github_job import in_github_job
 from tools import full_run
 from tools.full_run import GhError, gh
-from tools.select_tests import E2E, PR_SET, ROOT, Plan, changed_by_head, ci_plan
+from tools.select_tests import E2E, FULL_RUNS, PR_SET, ROOT, Plan, changed_by_head, ci_plan
 
 RECORD = "template-core ran: "
 # A line of its own, after the time GitHub puts before each: not one quoted in other output.
@@ -42,6 +45,11 @@ RELY = timedelta(days=1)  # what isn't in the repo changes too: vulnerabilities,
 IMAGE = (".devcontainer/", "compose.yaml")  # a merge that changes these has to cache a new image
 NIGHTLY = timedelta(days=2)  # one night may be missed or late
 TRIES, WAIT = 8, 8  # a finished job's log can take a moment to appear
+# An advisory's id, in whatever setting or flag of pnpm or uv accepts it, and what its line ends in.
+ADVISORY = "(GHSA|CVE|PYSEC|OSV|MAL)-[0-9a-z]"
+NOT_CONFIG = (":!*.md*", ":!docs", ":!tests")  # these only write about advisories
+REVISIT = re.compile(r"# revisit (\d{4}-\d\d-\d\d): \S")
+GRACE = timedelta(days=7)  # of warnings only, before a full run fails
 
 type Json = dict[str, object]
 
@@ -231,6 +239,37 @@ def nightly() -> None:
         warn("No nightly run", f"The last full run on main is {age.days} days old (D156).")
 
 
+def exceptions() -> dict[str, date | None]:
+    """Every line of config, here or in template/, that accepts an advisory, with its revisit date.
+
+    None if it has no valid one.
+
+    Raises:
+        RuntimeError: git could not search.
+    """
+    argv = ["git", "grep", "-niE", ADVISORY, "--", ".", *NOT_CONFIG]
+    done = subprocess.run(argv, cwd=ROOT, capture_output=True, text=True, check=False)
+    if done.returncode > 1:  # 1 is no match
+        raise RuntimeError(done.stderr)
+    found: dict[str, date | None] = {}
+    for line in done.stdout.splitlines():
+        dated = REVISIT.search(line)
+        try:
+            found[line] = date.fromisoformat(dated[1]) if dated else None
+        except ValueError:  # no such day
+            found[line] = None
+    return found
+
+
+def overdue(*, full: bool) -> bool:
+    """Name the accepted advisories whose date has passed; whether that fails this run."""
+    today = datetime.now(UTC).date()
+    late = {line: day for line, day in exceptions().items() if day and day < today}
+    for line in late:
+        warn("Accepted advisory to revisit", f"{line} (drop it, or give it a new date: D169)")
+    return full and any(today - day > GRACE for day in late.values())
+
+
 def tell(*about: Callable[[], None]) -> None:
     """Advice only: if GitHub doesn't answer, say so and go on."""
     for one in about:
@@ -266,12 +305,16 @@ def verify() -> int:
         warn("More ran than was chosen", ", ".join(extra))
     if os.environ.get("GITHUB_EVENT_NAME") in {"pull_request", "push"}:
         tell(lambda: slow(repo, run), nightly)
+    expired = overdue(full=os.environ.get("GITHUB_EVENT_NAME") in FULL_RUNS)
     if lost:
         print(
             "::error title=Not everything chosen ran::A green job left no record of it; see below"
         )
         print("Chosen, but no job's log shows it ran:")
         print("\n".join(f"- {one}" for one in lost))
+        return 1
+    if expired:
+        print(f"::error title=Accepted advisory expired::Over {GRACE.days} days ago; see above")
         return 1
     count = len(names(ran, "combinations"))
     print(f"ran what was chosen: {count} combinations and {len(names(ran, 'tests'))} tests")
