@@ -103,6 +103,11 @@ def group_name(combo: Combo) -> str:
     return combo.id.replace("[", "(").replace("]", ")")
 
 
+# What the shared action sets in every job. Tools act on CI; without UV_LOCKED `uv sync` would
+# update a stale lock, unseen.
+JOB = {"CI": "true", "UV_LOCKED": "1"}
+
+
 def marks(combo: Combo) -> list[pytest.MarkDecorator]:
     """Grouped so one xdist worker renders each; `matrix` on all but the one `make test` runs."""
     group = pytest.mark.xdist_group(group_name(combo))
@@ -142,6 +147,9 @@ def pytest_configure(config: pytest.Config) -> None:
     os.environ[SHARED_DIR] = tempfile.mkdtemp(prefix="template-core-run-")
     config.add_cleanup(lambda: shutil.rmtree(os.environ.pop(SHARED_DIR), ignore_errors=True))
     choice, in_job = config.getoption("--combinations"), in_github_job()
+    if in_job and any(os.environ.get(name) != value for name, value in JOB.items()):
+        msg = f"a GitHub job must set {JOB}: did the action that starts the container change?"
+        raise pytest.UsageError(msg)
     gate = in_job and not config.getoption("--not-the-gate")
     # CI's gate must run what was chosen for the commit, whatever its command line says.
     wanted = "all"

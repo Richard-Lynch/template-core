@@ -59,6 +59,7 @@ def test_makefile_has_the_targets_ci_runs() -> None:
 
 type Job = dict[str, Any]
 SOME_CHOSEN = "steps.choose.outputs.tests != 'none'"
+UNLESS_TESTED = "${{ !cancelled() && !needs.already.outputs.run }}"
 RESULT = re.compile(r"\$\{\{ needs\.([\w-]+)\.result \}\}")
 
 
@@ -76,9 +77,24 @@ def bash(script: str, **env: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(argv, env=env, capture_output=True, text=True, check=False)
 
 
+def output_of(step: Job, tmp_path: Path, python3: str, **env: str) -> str:
+    """What the step writes to GITHUB_OUTPUT when python3 is this script."""
+    (tmp_path / "python3").write_text(f"#!/bin/sh\n{python3}\n")
+    (tmp_path / "python3").chmod(0o755)
+    env |= {"PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"}
+    env |= {"GITHUB_OUTPUT": str(tmp_path / "output")}
+    subprocess.run(["bash", "-e", "-c", step["run"]], env=env, check=True)
+    return (tmp_path / "output").read_text()
+
+
 def e2e_jobs(jobs: dict[str, Job]) -> dict[str, Job]:
     """The jobs that run end-to-end tests: every one with `make e2e` in a step."""
     return {name: job for name, job in jobs.items() if "make e2e" in json.dumps(job.get("steps"))}
+
+
+def assert_only_an_earlier_run_skips(name: str, job: Job) -> None:
+    assert job.get("needs") == "already", f"{name} has needs: {job.get('needs')}"
+    assert job.get("if") == UNLESS_TESTED, f"{name} has if: {job.get('if')}"
 
 
 def assert_e2e_tests_run_once(jobs: dict[str, Job]) -> None:
@@ -86,9 +102,11 @@ def assert_e2e_tests_run_once(jobs: dict[str, Job]) -> None:
     found = e2e_jobs(jobs)
     listed: list[str] = []
     for name, job in found.items():
-        # Only these keys: no `if`, `needs` or `continue-on-error`, and no `strategy`, whose matrix
+        assert_only_an_earlier_run_skips(name, job)
+        # Only these keys: no other `needs`, no `continue-on-error`, and no `strategy`, whose matrix
         # has one result for all its jobs.
-        extra = set(job) - {"name", "runs-on", "timeout-minutes", "permissions", "env", "steps"}
+        keys = {"name", "needs", "if", "runs-on", "timeout-minutes", "permissions", "env", "steps"}
+        extra = set(job) - keys
         assert not extra, f"{name} has {sorted(extra)}"
         *steps, warning = job["steps"]
         (container,) = [step for step in steps if "run" in step.get("with", {})]
@@ -116,21 +134,27 @@ def assert_e2e_check_reads_every_job(jobs: dict[str, Job]) -> None:
     fails on any other result than success of any one job: failed, cancelled, never started."""
     (check,) = [job for job in jobs.values() if job.get("name") == E2E_CHECK]
     names = {"gate", *e2e_jobs(jobs)}
-    assert set(check["needs"]) == names, "the required check needs every end-to-end job"
+    assert set(check["needs"]) == {"already", *names}, (
+        "the required check needs every end-to-end job"
+    )
     assert check["if"] == "always()"
     assert "continue-on-error" not in check
     step, _, verify = check["steps"]
     assert all(not {"if", "continue-on-error"} & set(s) for s in check["steps"])
     assert set(step) == {"env", "run"}
     assert verify["run"] == "python3 -m tools.ci_ran verify"  # on the runner: no container
+    relied = "${{ needs.already.outputs.run }}"
+    assert step["env"].pop("RELIED_ON") == verify["env"]["RELIED_ON"] == relied
     reads = {}
     for variable, value in step["env"].items():
         found = RESULT.fullmatch(value)
         assert found, f"{variable} is {value}"
         reads[variable] = found[1]
 
-    def passes(results: dict[str, str]) -> bool:
-        env = {variable: results.get(job, "") for variable, job in reads.items()}
+    def passes(results: dict[str, str], earlier: str = "") -> bool:
+        env = {"RELIED_ON": earlier} | {
+            variable: results.get(job, "") for variable, job in reads.items()
+        }
         return bash(step["run"], **env).returncode == 0
 
     green = dict.fromkeys(names, "success")
@@ -138,6 +162,10 @@ def assert_e2e_check_reads_every_job(jobs: dict[str, Job]) -> None:
     for name in names:
         for result in ("failure", "cancelled", "skipped", ""):
             assert not passes(green | {name: result}), f"passes with {name} {result or 'unknown'}"
+    skipped = dict.fromkeys(names, "skipped")
+    assert passes(skipped, "5")
+    assert not passes(skipped)
+    assert not passes(skipped | {"gate": "failure"}, "5")
 
 
 def test_every_e2e_test_is_in_exactly_one_ci_job(ci_jobs: dict[str, Job]) -> None:
@@ -149,6 +177,22 @@ def test_the_required_e2e_check_passes_only_when_every_job_did(ci_jobs: dict[str
     (rule,) = [r for r in ruleset["rules"] if r["type"] == "required_status_checks"]
     assert E2E_CHECK in {c["context"] for c in rule["parameters"]["required_status_checks"]}
     assert_e2e_check_reads_every_job(ci_jobs)
+
+
+def test_only_a_merge_may_rely_on_an_earlier_run(ci_jobs: dict[str, Job]) -> None:
+    """Never a PR, whose checks have to report, nor a full run."""
+    assert_only_an_earlier_run_skips("gate", ci_jobs["gate"])
+    assert ci_jobs["already"]["if"] == "github.event_name == 'push'"
+
+
+@pytest.mark.parametrize(
+    ("script", "run"), [("echo 5", "5"), ("echo 5; exit 1", ""), ("exit 0", "")]
+)
+def test_without_an_answer_no_earlier_run_is_relied_on(
+    ci_jobs: dict[str, Job], tmp_path: Path, script: str, run: str
+) -> None:
+    step = ci_jobs["already"]["steps"][-1]
+    assert output_of(step, tmp_path, script) == f"run={run}\n"
 
 
 def test_the_e2e_guard_sees_a_test_in_no_job_or_two(ci_jobs: dict[str, Job]) -> None:
@@ -202,7 +246,7 @@ def test_the_e2e_guard_sees_a_job_the_required_check_misses(ci_jobs: dict[str, J
         assert_e2e_check_reads_every_job(ci_jobs)
     check["needs"].append("e2e-web")  # needed again, but its result no longer decides
     step = check["steps"][0]
-    script, step["run"] = step["run"], step["run"].replace('[ "$WEB" = success ] && ', "")
+    script, step["run"] = step["run"], step["run"].replace('[ "$WEB" = "$want" ] && ', "")
     assert step["run"] != script
     with pytest.raises(AssertionError, match="passes with e2e-web failure"):
         assert_e2e_check_reads_every_job(ci_jobs)
@@ -222,14 +266,7 @@ def test_without_an_answer_an_e2e_job_runs_all_its_tests(
     ci_jobs: dict[str, Job], tmp_path: Path, script: str, tests: str
 ) -> None:
     (step,) = [s for s in ci_jobs["e2e-web"]["steps"] if s.get("id") == "choose"]
-    (tmp_path / "python3").write_text(f"#!/bin/sh\n{script}\n")
-    (tmp_path / "python3").chmod(0o755)
-    output = tmp_path / "output"
-    path = f"{tmp_path}{os.pathsep}{os.environ['PATH']}"
-    argv = ["bash", "-e", "-c", step["run"]]
-    env = {"PATH": path, "TESTS": "a b", "GITHUB_OUTPUT": str(output)}
-    subprocess.run(argv, env=env, check=True)
-    assert output.read_text() == f"tests={tests}\n"
+    assert output_of(step, tmp_path, script, TESTS="a b") == f"tests={tests}\n"
 
 
 def test_a_full_run_is_one_the_schedule_or_a_person_starts() -> None:

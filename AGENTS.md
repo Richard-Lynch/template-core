@@ -20,6 +20,7 @@ Rules for any agent working in template-core. Read [README.md](README.md) and
     and the end-to-end tests the change can affect. Target: under 5 minutes. A change to the
     selection, `copier.yml`, a `layer.toml`, a template file every repo gets (outside the stacks'
     own) or an unknown file runs everything.
+    A merge to main runs nothing again when its PR's run tested the very same content (D158).
   - **Every night and before a release:** a full run, with everything. `make release` refuses a
     commit without one that passed; `make full-run` starts it. When the nightly run is red, every
     PR's checks and `make fleet-status` say so: fix it before anything else.

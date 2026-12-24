@@ -19,7 +19,35 @@ concurrency:
   group: ${{ github.workflow }}-${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
   cancel-in-progress: true
 jobs:
+  already:
+    # A merge to main whose content is exactly what its PR's run tested runs nothing again (D158).
+    # The output is the run it relies on, which the last job checks once more and names. Without an
+    # answer everything chosen runs.
+    name: already tested
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: &read-runs
+      contents: read
+      actions: read # earlier runs, their jobs and logs
+    outputs:
+      run: ${{ steps.relied.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2 # the commit and its parent: what it changes
+      - id: relied
+        run: |
+          run=$(python3 -m tools.ci_ran relied) || run=
+          echo "relies on: ${run:-no earlier run, so everything chosen runs}"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   gate:
+    needs: already
+    if: &unless-tested ${{ !cancelled() && !needs.already.outputs.run }}
     # `make check` in this repo's devcontainer: lint, types, fast tests over the chosen combinations.
     # A full run's is `make check-full`: no event reaches the container, so the target says it.
     uses: Richard-Lynch/workflows-python/.github/workflows/python.yml@v4.0.0
@@ -42,6 +70,8 @@ jobs:
   # required check below reads every job's result. tools/ci_ran.py knows these jobs by `e2e `.
   e2e-app:
     name: e2e app
+    needs: already
+    if: *unless-tested
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions: &e2e-permissions
@@ -72,6 +102,8 @@ jobs:
 
   e2e-web:
     name: e2e web and rebuild
+    needs: already
+    if: *unless-tested
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions: *e2e-permissions
@@ -83,6 +115,8 @@ jobs:
 
   e2e-library:
     name: e2e library, hooks and db
+    needs: already
+    if: *unless-tested
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions: *e2e-permissions
@@ -98,28 +132,30 @@ jobs:
     # chosen ran (tools/ci_ran.py). It must always run: GitHub counts a skipped required check as
     # passed, so a failed, cancelled or skipped job has to fail here. It runs in the runner's own
     # shell, not the devcontainer (an exception to D41): it is what notices a devcontainer action
-    # that ran nothing.
+    # that ran nothing. The jobs above may be skipped only for an earlier run (`already`, only on a
+    # merge to main), and then that run has to count still.
     name: make e2e (devcontainer)
-    needs: [gate, e2e-app, e2e-web, e2e-library]
+    needs: [already, gate, e2e-app, e2e-web, e2e-library]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions:
-      contents: read
-      actions: read # this run's jobs and logs, and how the last full run on main ended
+    permissions: *read-runs
     steps:
       - env:
+          RELIED_ON: ${{ needs.already.outputs.run }}
           GATE: ${{ needs.gate.result }}
           APP: ${{ needs.e2e-app.result }}
           WEB: ${{ needs.e2e-web.result }}
           LIBRARY: ${{ needs.e2e-library.result }}
         run: |
           echo "gate: $GATE; app: $APP; web and rebuild: $WEB; library, hooks and db: $LIBRARY"
-          [ "$GATE" = success ] && [ "$APP" = success ] && [ "$WEB" = success ] && [ "$LIBRARY" = success ]
+          want=success; [ -z "$RELIED_ON" ] || want=skipped
+          [ "$GATE" = "$want" ] && [ "$APP" = "$want" ] && [ "$WEB" = "$want" ] && [ "$LIBRARY" = "$want" ]
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 2 # the commit and its parent: what it changes
       - run: python3 -m tools.ci_ran verify
         env:
+          RELIED_ON: ${{ needs.already.outputs.run }}
           GH_TOKEN: ${{ github.token }}

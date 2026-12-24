@@ -17,7 +17,7 @@ PR_PLAN = select(["template/web/package.json"])  # the PR set and test_web
 DOCS_PLAN = select(["README.md"])
 FULL_PLAN = select(["copier.yml"])
 # Not records, in any job's log: they neither count nor stop the check.
-EXAMPLES = ("{}", "{example}", '{"commit": 1}', '{"commit": "x", "tests": [["a"]]}')
+EXAMPLES = ("{}", "{example}", '{"tree": 1}', '{"tree": "x", "tests": [["a"]]}')
 
 
 def ran(plan: Plan) -> dict[str, dict[str, object]]:
@@ -46,12 +46,16 @@ def github(monkeypatch: pytest.MonkeyPatch) -> Github:
 
     def having(plan: Plan, jobs: dict[str, dict[str, object]], **facts: str | int) -> None:
         fact: dict[str, str | int] = {
-            "commit": HEAD,
+            "tree": HEAD,
             "conclusion": "success",
             "minutes": 3,
             "nightly": "success",
             "nightly_age": 0,
             "event": "pull_request",
+            "earlier": "success",
+            "earlier_age": 0,
+            "earlier_tree": HEAD,
+            "changed": "README.md",
         }
         assert facts.keys() <= fact.keys()
         fact |= facts
@@ -59,7 +63,7 @@ def github(monkeypatch: pytest.MonkeyPatch) -> Github:
         names = list(jobs)
 
         def log(_repo: str, job: object) -> str:
-            record = {"commit": fact["commit"], **jobs[names[int(str(job))]]}
+            record = {"tree": fact["tree"], **jobs[names[int(str(job))]]}
             examples = [f"{ci_ran.RECORD}{text}" for text in EXAMPLES]
             lines = [*examples, f"{ci_ran.RECORD}{json.dumps(record)}", "more \x1b[1moutput"]
             return "".join(f"2026-12-24T00:00:00.0000000Z {line}\r\n" for line in lines)
@@ -72,6 +76,17 @@ def github(monkeypatch: pytest.MonkeyPatch) -> Github:
                     for i, name in enumerate(names)
                 ]
                 return json.dumps([{"jobs": rows}])
+            if "/runs?per_page=100" in path:  # this run, the one before it and an older green one
+                created = (now - timedelta(days=int(fact["earlier_age"]))).isoformat()
+                rows = [
+                    {"id": i, "conclusion": conclusion, "created_at": created, "head_commit": on}
+                    for i, conclusion, on in [
+                        (1, None, {"tree_id": HEAD}),
+                        (5, fact["earlier"] or None, {"tree_id": fact["earlier_tree"]}),
+                        (4, "success", {"tree_id": HEAD if fact["earlier"] != "success" else "x"}),
+                    ]
+                ]
+                return json.dumps({"workflow_runs": rows})
             if "/workflows/" in path:
                 row = {
                     "conclusion": fact["nightly"],
@@ -87,7 +102,8 @@ def github(monkeypatch: pytest.MonkeyPatch) -> Github:
         monkeypatch.setattr(ci_ran, "log", log)
         monkeypatch.setattr(full_run, "gh", gh)
         monkeypatch.setattr(ci_ran, "ci_plan", lambda: plan)
-        monkeypatch.setattr(ci_ran, "commit", lambda: HEAD)
+        monkeypatch.setattr(ci_ran, "tree", lambda: HEAD)
+        monkeypatch.setattr(ci_ran, "changed_by_head", lambda: [fact["changed"]])
         monkeypatch.setattr(ci_ran.time, "sleep", lambda _: None)
         monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
         monkeypatch.setenv("GITHUB_RUN_ID", "1")
@@ -144,7 +160,7 @@ def test_a_full_run_that_ran_only_the_pr_set_fails(github: Github) -> None:
 
 
 def test_only_green_jobs_of_this_commit_count(github: Github) -> None:
-    github(PR_PLAN, ran(PR_PLAN), commit="c" * 40)
+    github(PR_PLAN, ran(PR_PLAN), tree="c" * 40)
     assert ci_ran.verify() == 1
     github(PR_PLAN, ran(PR_PLAN), conclusion="failure")
     assert ci_ran.verify() == 1
@@ -161,6 +177,65 @@ def test_only_the_job_that_should_produce_a_record_may(github: Github) -> None:
     jobs[CHECK], jobs[AUDIT] = jobs[AUDIT], jobs[CHECK]
     github(PR_PLAN, jobs)
     assert ci_ran.verify() == 1
+
+
+@pytest.mark.parametrize("name", [CHECK, AUDIT])
+def test_a_required_check_under_another_name_is_noticed(
+    github: Github, capsys: pytest.CaptureFixture[str], name: str
+) -> None:
+    """Its record still counts, but every PR would wait for the old name for good."""
+    jobs = ran(PR_PLAN)
+    jobs[name.replace("(devcontainer)", "(renamed)")] = jobs.pop(name)
+    github(PR_PLAN, jobs)
+    assert ci_ran.verify() == 1
+    assert capsys.readouterr().out.endswith(f"ran:\n- checks: {name}\n")
+
+
+def test_a_merge_of_what_its_pr_tested_relies_on_that_run(
+    github: Github, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    github(PR_PLAN, ran(PR_PLAN), event="push")
+    assert ci_ran.relied_on("o/r") == "5"
+    monkeypatch.setenv("RELIED_ON", "5")
+    assert ci_ran.verify() == 0
+    assert "https://github.com/o/r/actions/runs/5 tested this" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "facts",
+    [
+        {"earlier": "failure"},
+        {"earlier": ""},
+        {"earlier_age": 2},
+        {"earlier_tree": "c" * 40},
+        {"tree": "c" * 40},
+        {"conclusion": "failure"},
+        {"changed": ".devcontainer/Dockerfile"},
+    ],
+    ids=str,
+)
+def test_with_any_doubt_nothing_is_relied_on(
+    github: Github,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    facts: dict[str, str | int],
+) -> None:
+    """Nor by the last job, re-run alone after the first one chose run 5.
+
+    `earlier`: the newest run on this content failed or is running, whatever an older one did.
+    `tree`: the PR's branch has this content, but what its run tested, the merge, had not.
+    `changed`: the run on main has to cache the new image.
+    """
+    github(PR_PLAN, ran(PR_PLAN), event="push", **facts)
+    assert ci_ran.relied_on("o/r") == ""
+    monkeypatch.setenv("RELIED_ON", "5")
+    assert ci_ran.verify() == 1
+    assert "re-run all jobs" in capsys.readouterr().out
+
+
+def test_a_run_that_did_less_than_this_commit_needs_is_not_relied_on(github: Github) -> None:
+    github(PR_PLAN, ran(DOCS_PLAN), event="push")
+    assert ci_ran.relied_on("o/r") == ""
 
 
 def test_a_record_quoted_in_other_output_is_none() -> None:
@@ -231,4 +306,4 @@ def test_in_ci_a_finished_target_leaves_its_record(
     monkeypatch.setattr(ci_ran, "in_github_job", lambda: True)
     ci_ran.done("audit", "0")
     (record,) = ci_ran.records(capsys.readouterr().out)
-    assert record == {"commit": ci_ran.commit(), "finished": "make audit"}
+    assert record == {"tree": ci_ran.tree(), "finished": "make audit"}
