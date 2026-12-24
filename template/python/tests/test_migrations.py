@@ -89,7 +89,7 @@ def test_the_migrations_render_as_sql(
     ],
     ids=["the example's", "changed since", "depended on", "not stamped"],
 )
-def an_upgrade_removes_the_example_s_table_only(
+def test_an_upgrade_removes_the_example_s_table_only(
     worker_id: str, tmp_path: Path, capsys: pytest.CaptureFixture[str], since: str, said: str
 ) -> None:
     """After `make example-off`, in a database that ran the example's migration (env.py)."""
