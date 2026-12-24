@@ -6,12 +6,16 @@ through prek, with a stand-in for `pnpm` that does what each test needs of ESLin
 report through the same hooks is tests/test_web_module.py's.
 """
 
+import contextlib
+import importlib
 import os
 import signal
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 import yaml
@@ -66,7 +70,7 @@ def test_a_silent_failure_is_explained(lint: Lint) -> None:
     output = lint("exit 1")
     want = "run_hook.py: exit status 1: pnpm exec eslint --max-warnings 0 --no-warn-ignored "
     assert want in output
-    assert "If there is no report above, the tool ended without printing one" in output
+    assert "If there is no report above, the tool ended without one" in output
     assert "- exit code: 1\n" in output
     assert "Error 1" in output  # make's: still a failure
 
@@ -96,59 +100,91 @@ def test_success_is_quiet(lint: Lint) -> None:
     assert "Error" not in output
 
 
-def start(web: Path, *command: str) -> subprocess.Popen[str]:
+def helper(web: Path, *command: str, stdin: str = "") -> subprocess.CompletedProcess[str]:
     """The helper itself, with each of its streams apart."""
-    return subprocess.Popen(
+    return subprocess.run(
         [sys.executable, "run_hook.py", *command],
         cwd=web / "web",
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        input=stdin,
+        capture_output=True,
         text=True,
+        check=False,
+        timeout=60,
     )
 
 
 def test_the_command_has_the_helpers_own_streams(web: Path) -> None:
-    helper = start(web, "sh", "-c", "cat; echo problem >&2; exit 3")
-    out, err = helper.communicate("typed")
-    assert out == "typed"
-    assert err.startswith("problem\nrun_hook.py: exit status 3: sh -c ")
-    assert helper.returncode == 3
+    done = helper(web, "sh", "-c", "cat; echo problem >&2; exit 3", stdin="typed")
+    assert done.stdout == "typed"
+    assert done.stderr.startswith("problem\nrun_hook.py: exit status 3: sh -c ")
+    assert done.returncode == 3
 
 
 def test_a_status_over_128_is_not_called_a_signal(web: Path) -> None:
-    helper = start(web, "sh", "-c", "exit 137")
-    _, err = helper.communicate()
-    assert "exit status 137, which usually means SIGKILL: " in err
-    assert "ended by" not in err
-    assert "did not finish" not in err
-    assert helper.returncode == 137
+    done = helper(web, "sh", "-c", "exit 137")
+    assert "exit status 137, which usually means SIGKILL: " in done.stderr
+    assert "ended by" not in done.stderr
+    assert "did not finish" not in done.stderr
+    assert done.returncode == 137
 
 
 def test_a_command_that_cannot_start_says_so(web: Path) -> None:
-    helper = start(web, "no-such-tool")
-    _, err = helper.communicate()
-    assert err.startswith("run_hook.py: could not start the command: ")
-    assert "no-such-tool" in err
-    assert "Traceback" not in err
-    assert helper.returncode == 127
+    done = helper(web, "no-such-tool", "--flag")
+    want = "run_hook.py: exit status 127, could not start: no-such-tool --flag\n"
+    assert done.stderr.startswith(want)
+    assert "No such file" in done.stderr
+    assert "Traceback" not in done.stderr
+    assert done.returncode == 127
+
+
+@pytest.fixture
+def run_hook(web: Path, monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    monkeypatch.syspath_prepend(web / "web")
+    return importlib.import_module("run_hook")
+
+
+ROSE = ("10", "11")
+
+
+@pytest.mark.parametrize("counts", [ROSE, ("10", "10"), ("10", "9"), ("10", ""), ("", "11")])
+def test_a_memory_kill_is_mentioned_only_if_the_count_rose(
+    run_hook: ModuleType,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    counts: tuple[str, str],
+) -> None:
+    events = tmp_path / "memory.events"
+    events.write_text(f"oom 5\noom_kill {counts[0]}\n")
+    monkeypatch.setattr(run_hook, "EVENTS", events)
+    assert run_hook.main(["sh", "-c", f"echo 'oom_kill {counts[1]}' > {events}; exit 1"]) == 1
+    assert ("the kernel killed a process" in capfd.readouterr().err) is (counts == ROSE)
 
 
 @pytest.mark.parametrize("number", [signal.SIGINT, signal.SIGTERM])
-@pytest.mark.parametrize("polite", [True, False])
-def test_a_cancelled_command_is_not_left_running(
-    web: Path, number: signal.Signals, *, polite: bool
+def test_a_cancel_from_the_terminal_ends_both(
+    web: Path, tmp_path: Path, number: signal.Signals
 ) -> None:
-    """Also one that ends with status 0 when told to stop: the check did not pass."""
-    code = "import os, signal, sys, time; "
-    action = "lambda *_: sys.exit(0)" if polite else "signal.SIG_DFL"
-    code += f"signal.signal({int(number)}, {action}); print(os.getpid(), flush=True); "
-    helper = start(web, sys.executable, "-c", code + "time.sleep(120)")
-    assert helper.stdout
-    pid = int(helper.stdout.readline())
-    helper.send_signal(number)  # to the helper alone
-    _, err = helper.communicate(timeout=60)
-    with pytest.raises(ProcessLookupError):
-        os.kill(pid, 0)
-    assert err == ""
-    assert helper.returncode == 128 + number
+    """A terminal's Ctrl-C goes to the whole process group. prek itself signals no hook."""
+    ready = tmp_path / "ready"
+    process = subprocess.Popen(
+        [sys.executable, "run_hook.py", "sh", "-c", f"echo > {ready}; exec sleep 120"],
+        cwd=web / "web",
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
+    try:
+        deadline = time.monotonic() + 60
+        while not ready.exists():
+            assert time.monotonic() < deadline, "the command never started"
+            time.sleep(0.05)
+        os.killpg(process.pid, number)
+        _, err = process.communicate(timeout=60)  # until neither holds the pipes
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(process.pid, signal.SIGKILL)
+        process.wait(timeout=60)
+    assert "Traceback" not in err
+    assert process.returncode != 0
