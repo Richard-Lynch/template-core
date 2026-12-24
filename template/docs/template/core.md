@@ -51,5 +51,45 @@ devkit-core commit is its release tag's, and stops if it isn't. It remembers a p
 `~/.cache/template-core/devkit-verified`, for every checkout on the machine. `make down` and
 `make clean` always work.
 
+### `IS_HEADLESS_HOOK=1`: fail instead of waiting
+
+On the host, `make` starts the devcontainer when it isn't running, and builds its image when that is
+missing or out of date, which can take minutes. A caller that can't wait, such as a Claude Code hook,
+sets `IS_HEADLESS_HOOK=1` in the environment. Every target that runs in the devcontainer, and
+`make up`, then fails within a few seconds unless the devcontainer is up and current. It builds,
+pulls, creates and starts nothing, a stopped container included, and prints one line with the reason
+and the command for you to run (`make up`). When the devcontainer is ready, the target runs as
+always, however long it takes, so give the hook a timeout too.
+
+The git hooks are gates: with the variable set and no devcontainer ready, a commit or push is
+refused, never let through unchecked.
+
+The template ships no Claude Code hook that formats before a commit: git's pre-commit hook already
+runs the formatters, on what is being committed. If you want one for yourself, put this in
+`.claude/settings.local.json`:
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Bash(git commit *)",
+            "command": "IS_HEADLESS_HOOK=1 make -C \"$CLAUDE_PROJECT_DIR\" fix >&2 || true",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Keep the `|| true`: a failed `make` exits with 2, which tells Claude Code to block the call. It
+changes files on disk, not what is already staged.
+
 `make` alone lists every target, each layer's included. [lifecycles.md](lifecycles.md) maps each
 lifecycle to its target and skill.

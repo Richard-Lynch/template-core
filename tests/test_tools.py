@@ -668,6 +668,15 @@ def test_no_answer_is_never_a_yes(
     assert len(pinned.asked) == 2
 
 
+def test_a_headless_caller_does_not_wait_for_an_unproven_pin(
+    dev: ModuleType, monkeypatch: pytest.MonkeyPatch, pinned: Pinned
+) -> None:
+    monkeypatch.setenv("IS_HEADLESS_HOOK", "1")
+    with pytest.raises(dev.DevError, match=r"isn't verified on this machine yet; .*`make up`"):
+        dev.main(["run", "make", "fix"])
+    assert (pinned.asked, pinned.ran) == ([], [])
+
+
 def test_a_server_that_never_answers_is_given_up_on(
     dev: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

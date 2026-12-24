@@ -24,6 +24,9 @@ template update, an added stack) `env` takes the project down so the next `devco
 rebuilds it. The devcontainer CLI runs `env` first (initializeCommand) from the CLI, the editor and
 CI alike, so it is also where the image's devkit-core pin is proven before a build. Stdlib only;
 needs docker (with compose), git and the devcontainer CLI (or npx) on the host.
+
+With IS_HEADLESS_HOOK=1 (a caller that can't wait, such as a Claude Code hook) `run` and `up` build,
+pull, create and start nothing: a dev container that isn't up and current is an error, at once.
 """
 
 import collections
@@ -75,6 +78,8 @@ DEVKIT_VERIFIED = Path(".cache", "template-core", "devkit-verified")
 DEVKIT_TIMEOUT_S = 20
 # Git may ask nobody for a login: no terminal, no askpass program (an editor sets one), no ssh one.
 GIT_NO_PROMPT = {"GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "", "SSH_ASKPASS_REQUIRE": "never"}
+# With IS_HEADLESS_HOOK=1, how long Docker has to say whether the dev container is ready.
+HEADLESS_TIMEOUT_S = 3
 # Claude Code waits 30 s for an MCP server (MCP_TIMEOUT); leave room for the bridge itself.
 MCP_START_TIMEOUT_S = 25
 # `bootstrap`: how long every first CI run may take to appear after the push, and to finish; how
@@ -154,6 +159,15 @@ class DevError(Exception):
 
 def in_devcontainer() -> bool:
     return os.environ.get("IN_DEVCONTAINER") == "1"
+
+
+def headless() -> bool:
+    return os.environ.get("IS_HEADLESS_HOOK") == "1"
+
+
+def not_ready(why: str) -> DevError:
+    """The one line a headless caller gets instead of a wait."""
+    return DevError(f"{why}; IS_HEADLESS_HOOK=1 doesn't wait for that: run `make up` yourself")
 
 
 def cli() -> list[str]:
@@ -248,6 +262,19 @@ def dev_container() -> dict[str, str] | None:
     return labels or {}
 
 
+def outdated() -> str | None:
+    """Why this project's dev container has to be recreated; None if it needn't, or none exists."""
+    labels = dev_container()
+    if labels is None:
+        return None
+    if labels.get("config_hash") != config_hash():
+        return "its config changed"
+    # Started by `docker compose up` rather than the devcontainer CLI: `exec` can't find it (S1).
+    if "devcontainer.local_folder" not in labels:
+        return "it was not started by the devcontainer CLI"
+    return None
+
+
 def env() -> None:
     """Write .env, make the shared volumes, and drop a stale dev container so it is rebuilt."""
     path = ROOT / ".env"
@@ -256,14 +283,7 @@ def env() -> None:
         path.write_text(body)
     for volume in SHARED_VOLUMES:
         capture("docker", "volume", "create", volume)
-    labels = dev_container()
-    if labels is None:
-        return
-    stale = labels.get("config_hash") != config_hash()
-    # Started by `docker compose up` rather than the devcontainer CLI: `exec` can't find it (S1).
-    foreign = "devcontainer.local_folder" not in labels
-    if stale or foreign:
-        why = "its config changed" if stale else "it was not started by the devcontainer CLI"
+    if why := outdated():
         print(f"dev.py: recreating the dev container ({why})", file=sys.stderr)
         compose_down("--remove-orphans", quiet=True)
 
@@ -275,9 +295,37 @@ def container_id() -> str | None:
     return ids.splitlines()[0] if ids else None
 
 
+def require_ready() -> None:
+    """Fail unless the dev container is up and current. Only asks Docker, for a few seconds."""
+
+    def late(*_: object) -> None:
+        msg = f"no answer in {HEADLESS_TIMEOUT_S}s"
+        raise TimeoutError(msg)
+
+    signal.signal(signal.SIGALRM, late)  # one limit for all the calls together
+    signal.alarm(HEADLESS_TIMEOUT_S)
+    try:
+        why = outdated()
+        running = container_id()
+    except (DevError, OSError) as error:  # OSError: too late, or no docker at all
+        msg = f"can't ask Docker for the devcontainer ({' '.join(str(error).split())})"
+        raise not_ready(msg) from error
+    finally:
+        signal.alarm(0)
+    if why:
+        msg = f"the devcontainer has to be recreated ({why})"
+        raise not_ready(msg)
+    if not running:
+        msg = "the devcontainer isn't running"
+        raise not_ready(msg)
+
+
 def up() -> None:
     """Start the devcontainer if it is not running. Progress goes to stderr: stdout stays clean."""
     devkit_ref()  # before any docker call
+    if headless():
+        require_ready()
+        return
     env()
     if container_id():
         return
@@ -447,6 +495,9 @@ def devkit_tag(tag: str) -> str | None:
 
     Run outside the checkout, whose own git config could send the URL elsewhere.
     """
+    if headless():  # the network can take DEVKIT_TIMEOUT_S
+        msg = f"devkit-core {tag} isn't verified on this machine yet"
+        raise not_ready(msg)
     ref = f"refs/tags/{tag}"
     peeled = ref + "^{}"  # an annotated tag's commit; a lightweight tag is one itself
     print(f"dev.py: checking devkit-core {tag} at {DEVKIT_CORE} (once per pin)", file=sys.stderr)

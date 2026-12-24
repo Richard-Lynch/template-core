@@ -4,7 +4,8 @@
 #   as you; a layer adds its own with `HOST_TARGETS += ...` in its layer.mk;
 # - every other target, run on the host, re-runs itself in this checkout's devcontainer
 #   (tools/dev.py starts it if needed, and rebuilds it first if its config changed); inside the
-#   devcontainer (IN_DEVCONTAINER=1) it runs directly.
+#   devcontainer (IN_DEVCONTAINER=1) it runs directly. With IS_HEADLESS_HOOK=1 in the environment (a
+#   caller that can't wait) it fails at once unless the devcontainer is up and current.
 # Every goal is .PHONY, so a file named like a target can never shadow it (TRAP-0017); recipes are
 # single tool or script invocations, the logic in devkit-core's `dk` (pinned in the dev image).
 SHELL := /bin/bash
