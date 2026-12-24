@@ -46,6 +46,10 @@ they first run at the commit: its size, and gitleaks' search for secrets. The gi
 files being committed or pushed. A hook that reads the whole tree (typos, the import rules, the type
 checkers) sees new files as well.
 
+A push runs every step of a commit again on the files being pushed, and each layer's type checker,
+which a commit leaves out. The report is on stderr; look in it for `Failed`, since steps that passed
+can follow. `make check` runs the same checks.
+
 The first `make` with a new dev image pin needs the network: `tools/dev.py` checks that the pinned
 devkit-core commit is its release tag's, and stops if it isn't. It remembers a proven pin in
 `~/.cache/template-core/devkit-verified`, for every checkout on the machine. `make down` and

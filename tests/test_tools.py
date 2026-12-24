@@ -354,7 +354,7 @@ def test_a_hook_bridges_into_the_checkout_git_runs_it_in_not_its_own(
         text=True,
         check=True,
     )
-    ran, *argv = result.stdout.split()
+    ran, *argv = (result.stdout if hook == "pre-commit" else result.stderr).split()
     assert Path(ran) == (worktree / "tools" / "dev.py").resolve()
     assert argv[:2] == ["run", "prek"]
     assert f"--hook-dir={worktree.resolve() / '.githooks'}" in argv
@@ -447,7 +447,8 @@ def test_a_hook_fails_when_its_bridged_status_is_lost(
         assert "never reported its exit status" in result.stderr
     else:
         assert result.returncode == 5, result.stderr
-        assert result.stdout == (refs or "")
+        assert result.stdout == ""
+        assert (refs or "") in result.stderr  # pre-push's report goes there
 
 
 # --- the devkit-core pin (https://github.com/Richard-Lynch/template-core/issues/203) --------------

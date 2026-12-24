@@ -411,6 +411,27 @@ def test_a_changed_config_rebuilds_the_dev_container(workspace: Path) -> None:
     check_stop(workspace, "dev", "worker", "db")
 
 
+def check_pushes(workspace: Path, scratch: Path) -> None:
+    """A type error passes the commit; the push is refused and names the step that failed
+    (https://github.com/Richard-Lynch/template-core/issues/275)."""
+    remote = workspace.parent / "e2e-app.git"
+    git(workspace, "init", "--quiet", "--bare", str(remote))
+    scratch.write_text(CLEAN + 'Z: int = "three"\n')
+    host(workspace, "git", *IDENTITY, "commit", "--quiet", "-am", "type error")
+    push = ("git", "push", "--quiet", str(remote), "HEAD:refs/heads/main")
+    output = host(workspace, *push, ok=False)
+    assert re.findall(r"- hook id: (.+)", output) == ["pyrefly"]
+    assert "is not assignable to `int`" in output
+    *_, closing, refused = output.splitlines()
+    assert closing.startswith("pre-push: refused: see what failed above")
+    assert refused.startswith("error: failed to push some refs")
+    assert git(remote, "branch") == ""
+    scratch.write_text(CLEAN + "Z = 3\n")  # not as it was: a worktree commits CLEAN later
+    host(workspace, "git", *IDENTITY, "commit", "--quiet", "-am", "typed")
+    assert "refused" not in host(workspace, *push)
+    assert "main" in git(remote, "branch").split()
+
+
 @pytest.mark.parametrize("workspace", ["app"], indirect=True)
 def test_host_commits_and_worktrees_run_their_own_checkouts_hooks(workspace: Path) -> None:
     # A commit on the host runs the hooks in the devcontainer against what is being committed: the
@@ -426,6 +447,8 @@ def test_host_commits_and_worktrees_run_their_own_checkouts_hooks(workspace: Pat
     scratch.write_text(CLEAN + "Y = 3\n")
     host(workspace, "git", *IDENTITY, "commit", "--quiet", "-m", "commit <paths>", str(scratch))
     assert_no_diff(workspace)
+
+    check_pushes(workspace, scratch)
 
     # Each worktree gets its own devcontainer, with working git and its own hooks.
     worktree = workspace.parent / "e2e-app-worktree"
