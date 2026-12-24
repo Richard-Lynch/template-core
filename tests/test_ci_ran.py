@@ -3,6 +3,7 @@
 import json
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from urllib.error import URLError
 
 import pytest
 
@@ -55,12 +56,13 @@ def github(monkeypatch: pytest.MonkeyPatch) -> Github:
         now = datetime.now(UTC)
         names = list(jobs)
 
+        def log(_repo: str, job: object) -> str:
+            record = {"commit": fact["commit"], **jobs[names[int(str(job))]]}
+            lines = ["some \x1b[1moutput", f"{ci_ran.RECORD}{json.dumps(record)}", "more"]
+            return "".join(f"2026-12-24T00:00:00.0000000Z {line}\r\n" for line in lines)
+
         def gh(*args: str) -> str:
             path = args[-1]
-            if path.endswith("/logs"):
-                record = {"commit": fact["commit"], **jobs[names[int(path.split("/")[-2])]]}
-                lines = ["some output", f"{ci_ran.RECORD}{json.dumps(record)}", "more"]
-                return "".join(f"2026-12-24T00:00:00.0000000Z {line}\r\n" for line in lines)
             if "/jobs?" in path:
                 rows = [
                     {"id": i, "name": name, "conclusion": fact["conclusion"]}
@@ -79,6 +81,7 @@ def github(monkeypatch: pytest.MonkeyPatch) -> Github:
             )
 
         monkeypatch.setattr(ci_ran, "gh", gh)
+        monkeypatch.setattr(ci_ran, "log", log)
         monkeypatch.setattr(full_run, "gh", gh)
         monkeypatch.setattr(ci_ran, "ci_plan", lambda: plan)
         monkeypatch.setattr(ci_ran, "commit", lambda: HEAD)
@@ -141,6 +144,19 @@ def test_only_green_jobs_of_this_commit_count(github: Github) -> None:
     github(PR_PLAN, ran(PR_PLAN), commit="c" * 40)
     assert ci_ran.verify() == 1
     github(PR_PLAN, ran(PR_PLAN), conclusion="failure")
+    assert ci_ran.verify() == 1
+
+
+def test_a_job_whose_log_cannot_be_read_does_not_count(
+    github: Github, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    github(PR_PLAN, ran(PR_PLAN))
+
+    def log(_repo: str, _job: object) -> str:
+        msg = "no answer"
+        raise URLError(msg)
+
+    monkeypatch.setattr(ci_ran, "log", log)
     assert ci_ran.verify() == 1
 
 

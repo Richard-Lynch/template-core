@@ -18,6 +18,7 @@ import re
 import subprocess
 import sys
 import time
+import urllib.request
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
@@ -47,8 +48,8 @@ def record(**ran: object) -> str:
     return RECORD + json.dumps({"commit": commit(), **ran})
 
 
-def records(log: str) -> list[Json]:
-    return [json.loads(line) for line in FOUND.findall(log)]
+def records(text: str) -> list[Json]:
+    return [json.loads(line) for line in FOUND.findall(text)]
 
 
 def names(ran: list[Json], key: str) -> set[str]:
@@ -108,6 +109,19 @@ def jobs(repo: str, run: str) -> list[Json]:
     return [job for page in pages for job in page["jobs"]]
 
 
+def log(repo: str, job: object) -> str:
+    """A finished job's log.
+
+    Not through `gh api`: some versions refuse to print a log, for its terminal colours. GitHub
+    redirects to a storage host, which must not get the token (hence `unredirected`).
+    """
+    url = f"https://api.github.com/repos/{repo}/actions/jobs/{job}/logs"
+    request = urllib.request.Request(url)
+    request.add_unredirected_header("Authorization", f"Bearer {os.environ['GH_TOKEN']}")
+    with urllib.request.urlopen(request, timeout=30) as answer:  # ruff: ignore[suspicious-url-open-usage] as above
+        return answer.read().decode(errors="replace")
+
+
 def collect(repo: str, run: str, head: str) -> list[Json]:
     """The records of the run's green jobs, for this commit."""
     ran: list[Json] = []
@@ -115,11 +129,11 @@ def collect(repo: str, run: str, head: str) -> list[Json]:
         if job["conclusion"] != "success":
             continue
         try:
-            log = gh("api", f"repos/{repo}/actions/jobs/{job['id']}/logs")
-        except GhError as error:
+            text = log(repo, job["id"])
+        except OSError as error:  # urllib's errors are these
             print(f"no log of {job['name']} yet: {error}")
             continue
-        ran += [one for one in records(log) if one["commit"] == head]
+        ran += [one for one in records(text) if one["commit"] == head]
     return ran
 
 
