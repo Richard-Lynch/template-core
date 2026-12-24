@@ -76,5 +76,7 @@ another module, of a fake outside a test, or of React in domain, ports or adapte
   is stuck. Yours win: `test: { testTimeout: 60_000 }` in `vite.config.ts`, a third argument to one
   slow `test(...)`, or `configure({ asyncUtilTimeout })` in a setup file of your own (add it to
   `test.setupFiles` there; it runs after the template's).
+  `Failed to start forks worker` is Vitest's own 60 s limit, on a machine busier still: `make
+  web-test ARGS=--maxWorkers=1` needs a third of the CPU at once.
 - **Audit.** `make web-audit` covers every locked dependency. An accepted advisory goes in
   `pnpm-workspace.yaml`'s `auditConfig.ignoreGhsas` (the template's), with why and a revisit date.
