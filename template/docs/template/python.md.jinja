@@ -414,4 +414,6 @@ venv, restarting until `make setup` has installed it and reloading on every chan
 - The app opens the procrastinate app in its lifespan, so routes can defer jobs.
 - Tests never reach the real queue: `python/conftest.py` puts the worker on an in-memory
   connector for every test; the `jobs` fixture is it (what was deferred, and a worker to run it).
+  The exception is the template's own `tests/test_worker.py`: two of its tests, of the queue's
+  migrations and of the worker's log, use a queue in a new, empty Postgres database of their own.
 - `make worker-ping` defers `ping` and waits for this checkout's worker to finish it.
