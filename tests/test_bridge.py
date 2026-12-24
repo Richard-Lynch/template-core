@@ -3,16 +3,14 @@
 Friction #17's regression test: quoted ARGS (and any variable) reach the devcontainer verbatim.
 """
 
-import importlib.util
 import json
-import os
-import signal
 import subprocess
 from pathlib import Path
 
 import pytest
 
 from tests.kit.docker import host_env
+from tests.kit.host import Host
 from tests.kit.render import commit, git, render
 
 STUB = """import json, sys
@@ -123,92 +121,6 @@ def test_project_mk_on_the_host_is_warning_free(tmp_path: Path) -> None:
 
 
 # --- IS_HEADLESS_HOOK (https://github.com/Richard-Lynch/template-core/issues/206) -----------------
-
-# Docker as files next to the script: `all`, `running` and `listed` (paused ones too) are what `ps`
-# lists, `inspect` the dev container; with `down`, `slow` or `sluggish` the daemon isn't there,
-# doesn't answer, or takes 2 seconds a call. Both fakes log.
-FAKE_DOCKER = """#!/bin/sh
-cd "$(dirname "$0")" || exit 99
-echo "docker $*" >> log
-[ -e down ] && { echo "Cannot connect to the Docker daemon." >&2; exit 1; }
-[ -e slow ] && exec sleep 60
-[ -e sluggish ] && sleep 2
-case "$*" in
-  "ps --all"*) cat all ;;
-  *status=running*) cat running ;;
-  ps*) cat listed ;;
-  inspect*) cat inspect ;;
-esac
-"""
-# The bridged command is only logged: it "passes".
-FAKE_CLI = """#!/bin/sh
-echo "devcontainer $*" >> "$(dirname "$0")/log"
-for arg; do
-  case "$arg" in --remote-env=DEV_RUN_STATUS=*) echo 0 > "${arg#*STATUS=}" ;; esac
-done
-"""
-
-
-class Host:
-    """A rendered repo on a host with a proven devkit-core pin and a stand-in for Docker."""
-
-    def __init__(self, tmp: Path) -> None:
-        self.out = render(tmp / "demo-proj")
-        self.bin = tmp / "bin"
-        self.bin.mkdir()
-        for name, script in {"docker": FAKE_DOCKER, "devcontainer": FAKE_CLI}.items():
-            (self.bin / name).write_text(script)
-            (self.bin / name).chmod(0o755)
-        spec = importlib.util.spec_from_file_location("dev", self.out / "tools" / "dev.py")
-        assert spec is not None
-        assert spec.loader is not None
-        dev = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(dev)
-        self.config_hash = dev.config_hash()
-        pin = dev.DEVKIT_PIN.search((self.out / ".devcontainer" / "Dockerfile").read_text())
-        proven = tmp / "home" / dev.DEVKIT_VERIFIED
-        proven.parent.mkdir(parents=True)
-        proven.write_text(f"{dev.DEVKIT_CORE} {pin[1]} {pin[2]}\n")
-        self.env = {k: v for k, v in host_env().items() if not k.startswith("GIT_")} | {
-            "HOME": str(tmp / "home"),
-            "PATH": f"{self.bin}:{os.environ['PATH']}",
-        }
-        self.container("running")
-
-    def container(self, state: str) -> None:
-        """The dev container is `running`, `paused`, `stopped`, `absent`, `stale` or `foreign`; or
-        it is running and Docker itself is `down`, `slow` or `sluggish`."""
-        labels = {"config_hash": self.config_hash, "devcontainer.local_folder": str(self.out)}
-        if state == "stale":
-            labels["config_hash"] = "old"
-        if state == "foreign":
-            del labels["devcontainer.local_folder"]
-        (self.bin / "inspect").write_text(json.dumps([{"Config": {"Labels": labels}}]))
-        (self.bin / "all").write_text("" if state == "absent" else "c1\n")
-        gone = state in {"absent", "stopped"}
-        (self.bin / "listed").write_text("" if gone else "c1\n")
-        (self.bin / "running").write_text("" if gone or state == "paused" else "c1\n")
-        if state in {"down", "slow", "sluggish"}:
-            (self.bin / state).touch()
-
-    def run(self, *argv: str, headless: bool = True) -> tuple[int, str, list[str]]:
-        """Run ``argv``: its exit code, its stderr, and what it asked of Docker and the CLI.
-
-        A run that waits for `slow` (60 seconds a call) is killed, its children too, and fails.
-        """
-        log = self.bin / "log"
-        log.write_text("")
-        env = self.env | ({"IS_HEADLESS_HOOK": "1"} if headless else {})
-        pipe = subprocess.PIPE
-        with subprocess.Popen(
-            argv, cwd=self.out, env=env, stdout=pipe, stderr=pipe, text=True, start_new_session=True
-        ) as process:
-            try:
-                _, stderr = process.communicate(timeout=45)
-            except subprocess.TimeoutExpired:
-                os.killpg(process.pid, signal.SIGKILL)
-                raise
-        return process.returncode, stderr, log.read_text().splitlines()
 
 
 @pytest.fixture

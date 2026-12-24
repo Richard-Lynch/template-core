@@ -12,6 +12,7 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from collections.abc import Iterator, Mapping
@@ -183,6 +184,42 @@ def check_mcp_bridge(workspace: Path) -> None:
     assert result["structuredContent"]["text"] == "Ada"
 
 
+def check_interrupt(dc: Devcontainer) -> None:
+    """Stopping `make serve` on the host ends the server in the devcontainer: once make returns, the
+    port is free (https://github.com/Richard-Lynch/template-core/issues/282)."""
+    url = "http://127.0.0.1:8000/healthz"
+    uvicorn = "grep -lz 'uvicor[n]' /proc/[0-9]*/cmdline 2>/dev/null || true"  # not itself
+    with (
+        STEPS.step(f"{dc.workspace.name}, host: make serve, stopped"),
+        tempfile.TemporaryFile("w+") as log,
+        subprocess.Popen(
+            ["make", "serve"],
+            cwd=dc.workspace,
+            env=host_env(),
+            stdin=subprocess.DEVNULL,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        ) as serve,
+    ):
+        killer = threading.Timer(180, os.killpg, (serve.pid, signal.SIGKILL))
+        killer.start()
+        try:
+            assert "healthy" in get(dc, url)
+            assert "/proc/" in dc.exec("sh", "-c", uvicorn)
+            serve.terminate()  # make alone gets it
+            code = serve.wait()
+        finally:
+            killer.cancel()
+        log.seek(0)
+        said = log.read()
+    assert code == -signal.SIGTERM, said
+    assert "Application shutdown complete" in said  # asked, not killed
+    assert "/proc/" not in dc.exec("sh", "-c", uvicorn)
+    with pytest.raises(pytest.fail.Exception):
+        dc.exec("curl", "--silent", "--fail", url)
+
+
 def check_args(dc: Devcontainer) -> None:
     """D172: tests run with ARGS pass without the coverage floor, also many times over the
     workers, each time in its own rolled-back transaction. ARGS not typed keeps the floor."""
@@ -215,6 +252,7 @@ def test_app(workspace: Path) -> None:
     assert "healthz: healthy" in smoke
     assert "mcp: {" in smoke
 
+    check_interrupt(dc)
     check_mcp_bridge(workspace)
 
     # The cli interface (#69): the app's command line mounts each module's commands by discovery,

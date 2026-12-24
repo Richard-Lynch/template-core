@@ -7,6 +7,7 @@ devcontainer runs the same hooks in the same environment (tools/dev.py).
 
 import contextlib
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -38,7 +39,12 @@ with tempfile.TemporaryFile() as stdin:
 with contextlib.suppress(OSError):  # stderr is closed: leave stdout as it is
     os.dup2(2, 1)
 # ruff: ignore[subprocess-without-shell-equals-true] this checkout's own dev.py
-code = subprocess.run([sys.executable, dev, "run", *prek], check=False).returncode
+with subprocess.Popen([sys.executable, dev, "run", *prek]) as bridge:
+    # A signal that ends the push is dev.py's to handle: it stops the checks first. Wait for that.
+    for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT):
+        if signal.getsignal(number) != signal.SIG_IGN:
+            signal.signal(number, lambda signum, _: bridge.send_signal(signum))
+    code = bridge.wait()
 if code:
     with contextlib.suppress(OSError):  # stderr closed or full: still refused, with prek's status
         os.write(

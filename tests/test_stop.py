@@ -1,0 +1,288 @@
+"""Stopping a host command stops what it started in the devcontainer.
+
+https://github.com/Richard-Lynch/template-core/issues/282. A rendered repo, the real `make`,
+`tools/dev.py` and git hooks. The stand-ins do what matters about the real ones: the devcontainer
+CLI runs the command in a session of its own and leaves it running when it is signalled itself, and
+`docker exec` runs here. The real devcontainer is tests/test_e2e.py's.
+"""
+
+import os
+import signal
+import subprocess
+import sys
+import time
+from collections.abc import Callable, Iterator
+from pathlib import Path
+
+import pytest
+
+from tests.kit.host import FAKE_DOCKER, Host
+from tests.kit.render import commit, git
+
+pytestmark = pytest.mark.skipif(
+    not Path("/proc").is_dir(), reason="dev.py's part in the container reads Linux's /proc"
+)
+DEADLINE_S = 60
+
+DOCKER = FAKE_DOCKER.replace(
+    'case "$*" in\n', 'case "$*" in\n  exec*) shift 2; IN_DEVCONTAINER=1 exec "$@" ;;\n'
+)
+CLI = f"""#!{sys.executable}
+import os, signal, subprocess, sys
+from pathlib import Path
+signal.signal(signal.SIGINT, signal.SIG_DFL)
+Path(__file__).with_name("cli.pid").write_text(str(os.getpid()))
+args = sys.argv[sys.argv.index("--workspace-folder") + 2 :]
+env = os.environ | {{"IN_DEVCONTAINER": "1"}}
+while args[0].startswith("--remote-env="):
+    name, _, value = args.pop(0).removeprefix("--remote-env=").partition("=")
+    env[name] = value
+sys.exit(subprocess.Popen(args, env=env, start_new_session=True).wait())
+"""
+# A server: it runs until it is told to end, and so does its child, in a session of its own, and
+# that one's child, which has no environment. Each notes its start and every signal it gets. With
+# a file `stubborn` beside it, signals don't end it. As `uv run fastmcp` it is the MCP bridge.
+SERVER = f"""#!{sys.executable}
+import os, signal, subprocess, sys, time
+from pathlib import Path
+
+def note(what):
+    with Path(__file__).with_name("log.txt").open("a") as log:
+        log.write(f"{{os.getpid()}} {{what}}\\n")
+
+def told(signum, _):
+    note(signum)
+    if not Path(__file__).with_name("stubborn").exists():
+        os._exit(0)
+
+if "fastmcp" in sys.argv:
+    sys.exit()
+for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT):
+    signal.signal(number, told)
+generation = int(sys.argv[2]) if sys.argv[1:2] == ["generation"] else 1
+if generation < 3:
+    again = [sys.executable, __file__, "generation", str(generation + 1)]
+    env = None if generation == 1 else {{}}
+    subprocess.Popen(again, env=env, start_new_session=True)
+note("start")
+while True:
+    time.sleep(1)
+"""
+FAMILY = 3
+# The app is healthy once a server runs, unless it is `sick`.
+CURL = '#!/bin/sh\ncd "$(dirname "$0")" && [ -s log.txt ] && [ ! -e sick ]\n'
+PROJECT_MK = "ifeq ($(IN_DEVCONTAINER),1)\n.PHONY: long\nlong: ## run a server\n\t@server\nendif\n"
+
+
+def until(done: Callable[[], bool], what: str) -> None:
+    deadline = time.monotonic() + DEADLINE_S
+    while not done():
+        assert time.monotonic() < deadline, f"not in {DEADLINE_S}s: {what}"
+        time.sleep(0.02)
+
+
+def alive(pids: set[int]) -> set[int]:
+    """Those still running: one that has ended has no command line, or is gone."""
+    running = set()
+    for pid in pids:
+        try:
+            if Path(f"/proc/{pid}/cmdline").read_bytes():
+                running.add(pid)
+        except OSError:
+            continue
+    return running
+
+
+class Bridge(Host):
+    """A host whose commands really run, in the "container"."""
+
+    def __init__(self, tmp: Path) -> None:
+        super().__init__(tmp)
+        scripts = {"docker": DOCKER, "devcontainer": CLI, "curl": CURL}
+        for name, script in (scripts | dict.fromkeys(("server", "uv", "prek"), SERVER)).items():
+            (self.bin / name).write_text(script)
+            (self.bin / name).chmod(0o755)
+        (self.out / "project.mk").write_text(PROJECT_MK)
+        self.stderr = tmp / "stderr.txt"
+        self.processes: list[subprocess.Popen[bytes]] = []
+
+    def limit(self, name: str, seconds: int) -> None:
+        """Shorten one of dev.py's limits."""
+        path = self.out / "tools" / "dev.py"
+        old = [line for line in path.read_text().splitlines() if line.startswith(f"{name} = ")]
+        assert len(old) == 1
+        path.write_text(path.read_text().replace(old[0], f"{name} = {seconds}"))
+
+    def notes(self) -> list[list[str]]:
+        log = self.bin / "log.txt"
+        lines = log.read_text().splitlines(keepends=True) if log.is_file() else []
+        return [line.split() for line in lines if line.endswith("\n")]
+
+    def servers(self) -> set[int]:
+        """Every server process there ever was."""
+        return {int(pid) for pid, what in self.notes() if what == "start"}
+
+    def assert_told(self, pids: set[int], *signals: int) -> None:
+        """Each of ``pids`` got these signals and no other."""
+        got: dict[int, set[int]] = {pid: set() for pid in pids}
+        for pid, what in self.notes():
+            if int(pid) in pids and what != "start":
+                got[int(pid)].add(int(what))
+        assert got == {pid: set(signals) for pid in pids}
+
+    def begin(self, *argv: str) -> subprocess.Popen[bytes]:
+        with self.stderr.open("ab") as stderr:
+            process = subprocess.Popen(
+                argv,
+                cwd=self.out,
+                env=self.env,
+                stdin=subprocess.DEVNULL,
+                stdout=stderr,
+                stderr=stderr,
+                start_new_session=True,
+            )
+        self.processes.append(process)
+        return process
+
+    def serve(self, *argv: str) -> tuple[subprocess.Popen[bytes], set[int]]:
+        """Start ``argv``, which runs a server; the servers it started, once all three run."""
+        before = self.servers()
+        process = self.begin(*argv)
+        until(lambda: len(self.servers() - before) == FAMILY, f"{argv} runs a server")
+        return process, self.servers() - before
+
+    def end(self) -> None:
+        for process in self.processes:
+            if process.poll() is None:
+                os.killpg(process.pid, signal.SIGKILL)
+                process.wait(DEADLINE_S)
+        for pid in alive(self.servers()):
+            os.kill(pid, signal.SIGKILL)
+
+
+@pytest.fixture
+def bridge(tmp_path: Path) -> Iterator[Bridge]:
+    made = Bridge(tmp_path)
+    yield made
+    made.end()
+
+
+@pytest.mark.parametrize(
+    ("send", "signum"),
+    [
+        (os.killpg, signal.SIGINT),  # Ctrl-C
+        (os.kill, signal.SIGTERM),  # `kill`: make alone gets it
+        (os.killpg, signal.SIGTERM),  # `timeout`
+        (os.killpg, signal.SIGHUP),  # a closed terminal
+        (os.killpg, signal.SIGQUIT),
+    ],
+    ids=["ctrl-c", "term", "term-group", "hangup", "quit"],
+)
+def test_a_stopped_target_stops_all_it_started_and_nothing_else(
+    bridge: Bridge, send: Callable[[int, int], None], signum: signal.Signals
+) -> None:
+    """Asked with the same signal, and ended by the time that make returns."""
+    other, others = bridge.serve("make", "long")
+    process, servers = bridge.serve("make", "long")
+    send(process.pid, signum)
+    code = process.wait(DEADLINE_S)
+    assert alive(servers) == set()
+    # make turns a SIGQUIT into a failure of its own, to dump no core.
+    assert code == -signum or (signum == signal.SIGQUIT and code > 0)
+    bridge.assert_told(servers, signum)
+    assert "Traceback" not in bridge.stderr.read_text()
+    assert "may still run" not in bridge.stderr.read_text()
+    assert alive(others) == others
+    bridge.assert_told(others)
+    assert other.poll() is None
+    assert len(list(bridge.out.glob("dev-run-*"))) == 1  # the other's
+
+
+def test_what_ignores_the_signal_is_killed_after_a_bounded_wait(bridge: Bridge) -> None:
+    bridge.limit("STOP_GRACE_S", 1)
+    (bridge.bin / "stubborn").touch()
+    process, servers = bridge.serve("make", "long")
+    os.kill(process.pid, signal.SIGTERM)
+    assert process.wait(DEADLINE_S) == -signal.SIGTERM
+    assert alive(servers) == set()
+    bridge.assert_told(servers, signal.SIGTERM)
+
+
+def test_a_signal_the_caller_ignores_stops_nothing(bridge: Bridge) -> None:
+    """nohup: the SIGHUP goes unheard, the SIGTERM after it doesn't."""
+    process, servers = bridge.serve("nohup", "make", "long")
+    os.killpg(process.pid, signal.SIGHUP)
+    os.killpg(process.pid, signal.SIGTERM)
+    process.wait(DEADLINE_S)
+    bridge.assert_told(servers, signal.SIGTERM)
+
+
+def test_a_command_whose_client_was_killed_is_stopped(bridge: Bridge) -> None:
+    process, servers = bridge.serve("make", "long")
+    os.kill(int((bridge.bin / "cli.pid").read_text()), signal.SIGKILL)
+    assert process.wait(DEADLINE_S) > 0
+    assert alive(servers) == set()
+
+
+def test_a_command_that_cannot_be_stopped_is_reported(bridge: Bridge) -> None:
+    process, servers = bridge.serve("make", "long")
+    (bridge.bin / "down").touch()  # Docker is gone
+    os.killpg(process.pid, signal.SIGTERM)
+    process.wait(DEADLINE_S)
+    said = bridge.stderr.read_text()
+    assert "may still run in the devcontainer (docker ps " in said
+    assert "`make down` stops it" in said
+    assert alive(servers) == servers
+
+
+@pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGTERM])
+@pytest.mark.parametrize("command", ["commit", "push"])
+def test_a_stopped_commit_or_push_is_refused_and_stops_its_checks(
+    bridge: Bridge, command: str, signum: signal.Signals
+) -> None:
+    out, remote = bridge.out, bridge.out.parent / "remote.git"
+    head = commit(out)
+    git(out, "init", "--quiet", "--bare", str(remote))
+    git(out, "config", "core.hooksPath", ".githooks")
+    git(out, "config", "user.name", "t")
+    git(out, "config", "user.email", "t@example.com")
+    argv = {
+        "commit": ("git", "commit", "--quiet", "--allow-empty", "-m", "x"),
+        "push": ("git", "push", "--quiet", str(remote), "HEAD:refs/heads/main"),
+    }[command]
+    process, checks = bridge.serve(*argv)
+    os.killpg(process.pid, signum)
+    assert process.wait(DEADLINE_S) != 0
+    until(lambda: not alive(checks), "the checks have ended")  # git may not wait for its hook
+    bridge.assert_told(checks, signum)
+    assert git(out, "rev-parse", "HEAD").strip() == head
+    assert git(remote, "for-each-ref") == ""
+
+
+MCP = ("python3", "tools/dev.py", "mcp")
+
+
+def test_a_failed_mcp_start_leaves_nothing_running(bridge: Bridge) -> None:
+    bridge.limit("MCP_START_TIMEOUT_S", 10)  # the server has to start within it, on a busy machine
+    (bridge.bin / "sick").touch()
+    process, servers = bridge.serve(*MCP)
+    assert process.wait(DEADLINE_S) == 1
+    assert "dev server not healthy after 10s" in bridge.stderr.read_text()
+    assert alive(servers) == set()
+
+
+def test_an_interrupted_mcp_start_leaves_nothing_running(bridge: Bridge) -> None:
+    (bridge.bin / "sick").touch()
+    process, servers = bridge.serve(*MCP)
+    os.kill(process.pid, signal.SIGTERM)
+    assert process.wait(DEADLINE_S) == -signal.SIGTERM
+    assert alive(servers) == set()
+
+
+def test_an_mcp_server_that_started_or_was_found_runs_on(bridge: Bridge) -> None:
+    process, servers = bridge.serve(*MCP)
+    assert process.wait(DEADLINE_S) == 0
+    assert bridge.begin(*MCP).wait(DEADLINE_S) == 0
+    assert bridge.servers() == servers
+    assert alive(servers) == servers
+    bridge.assert_told(servers)
