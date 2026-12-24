@@ -344,7 +344,8 @@ from `tests/live.py`: without the variable the test is skipped, and the summary 
 Fakes are for tests only. In the app a credential is a `Settings` field with no default, so a
 missing one fails at startup, never by quietly using a fake.
 {%- if kind == 'app' %} With the db stack `DATABASE_URL` is one too
-(`docs/template/db.md`). `make smoke` alone gets a made-up one, from `python/smoke.toml` (below).
+(`docs/template/db.md`). For any other, `make smoke` alone gets a made-up value from `python/smoke.toml`
+(below).
 
 ## Settings for `make smoke`
 
@@ -361,7 +362,8 @@ with that alone, because a `Settings` field has no default, gets a made-up value
 
 - **One table, `[made-up-settings]`, and nothing else.** Each entry is an environment variable of the
   smoke container, so a name has the settings' prefix, and every value is a string, as in an
-  environment (`"8080"`, `"true"`). With the db stack `DATABASE_URL` stays smoke's own.
+  environment (`"8080"`, `"true"`). With the db stack `DATABASE_URL` stays smoke's own: that name in
+  the file is refused.
 - **Made up, never a secret.** The file is committed, and CI's smoke job has no secret to give. A
   1Password reference (`op://`) is refused, before the image is built.
 - **Only `make smoke` reads it,** not `make serve`, the tests or production: everywhere else the app

@@ -116,9 +116,9 @@ def test_friction_dry_run_files_the_draft_with_the_repos_facts(app: Path, tmp_pa
     assert "python/ruff.base.toml" in output
     assert "owned" in output  # the path's template-why block
     # Rendered from a directory, as here, there is no template-core to file it in: refused.
-    refused = make(app, *argv, env=env, check=False)
-    assert "dk: .copier-answers.yml: _src_path is not template-core on GitHub" in refused
-    assert "would create" not in refused
+    with pytest.raises(AssertionError, match="_src_path is not template-core on GitHub") as refused:
+        make(app, *argv, env=env)  # it asserts the exit status
+    assert "would create" not in str(refused.value)
 
 
 def test_friction_never_puts_the_remotes_credentials_in_the_issue(
