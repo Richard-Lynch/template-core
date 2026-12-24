@@ -526,6 +526,29 @@ def test_a_step_that_never_ends(bridge: Bridge) -> None:
     client.told("Connected: ")
 
 
+def test_a_docker_that_gives_no_answer_ends_the_start(bridge: Bridge) -> None:
+    """`make`'s limit: https://github.com/Richard-Lynch/template-core/issues/377."""
+    bridge.limit("DOCKER_LIMIT_S", 5)
+    bridge.write("slow")
+    client = bridge.client()
+    client.hello()
+    client.told("Not connected: Docker gave no answer in 5s: ")
+    until(lambda: not bridge.waiting(), "nothing waits for it")
+    bridge.drop("slow")
+    client.told("Connected: ", "If the tools aren't in your list")
+
+
+def test_a_log_that_cannot_be_opened(bridge: Bridge) -> None:
+    """It keeps nobody from an app that is up, and is named when the app has to be started."""
+    log = bridge.bin.parent / "serve.log"
+    log.mkdir()
+    client = bridge.client()
+    client.hello()
+    client.told("Not connected: ", "Is a directory", str(log))
+    bridge.serve()
+    client.told("Connected: ")
+
+
 def test_a_connection_that_ends_in_the_middle_of_an_answer(bridge: Bridge) -> None:
     client = bridge.client()
     client.hello()

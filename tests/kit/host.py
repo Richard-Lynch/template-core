@@ -1,8 +1,10 @@
 """A rendered repo on a host without Docker: stand-ins answer for `docker` and `devcontainer`."""
 
+import contextlib
 import importlib.util
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -13,12 +15,13 @@ from tests.kit.render import render
 
 # Docker as files next to the script: `all`, `running` and `listed` (paused ones too) are what `ps`
 # lists, `inspect` the dev container; with `down`, `slow` or `sluggish` the daemon isn't there,
-# doesn't answer, or takes 2 seconds a call. Both fakes log.
+# doesn't answer (`waiting` gets the id of each process that waits for it), or takes 2 seconds a
+# call. Both fakes log.
 FAKE_DOCKER = """#!/bin/sh
 cd "$(dirname "$0")" || exit 99
 echo "docker $*" >> log
 [ -e down ] && { echo "Cannot connect to the Docker daemon." >&2; exit 1; }
-[ -e slow ] && exec sleep 60
+[ -e slow ] && { echo $$ >> waiting; exec sleep 100; }
 [ -e sluggish ] && sleep 2
 case "$*" in
   "ps --all"*) cat all ;;
@@ -52,7 +55,8 @@ for arg; do
 done
 """
 # Or it really runs, here, in a session of its own as in the container; signals to the CLI don't
-# reach it. It has this host's environment, but for the variables that HOST_ONLY names.
+# reach it, and it isn't the CLI's child, as the daemon starts it. It has this host's environment,
+# but for the variables that HOST_ONLY names.
 RUNNING_CLI = f"""#!{sys.executable}
 import os, signal, subprocess, sys
 from pathlib import Path
@@ -65,7 +69,24 @@ for name in env.pop("HOST_ONLY", "").split():
 while args[0].startswith("--remote-env="):
     name, _, value = args.pop(0).removeprefix("--remote-env=").partition("=")
     env[name] = value
-sys.exit(subprocess.Popen(args, env=env, start_new_session=True).wait())
+result, daemon = os.pipe()
+if os.fork() == 0:
+    os.setsid()
+    if os.fork() == 0:
+        code = subprocess.Popen(args, env=env, start_new_session=True).wait()
+        os.write(daemon, str(code).encode())
+    os._exit(0)
+os.close(daemon)
+sys.exit(int(os.read(result, 9) or 1))
+"""
+# `ps -A -o pid=,ppid=`, which every host has and the devcontainer, where these tests run, hasn't.
+FAKE_PS = f"""#!{sys.executable}
+from pathlib import Path
+for process in Path("/proc").glob("[0-9]*"):
+    try:
+        print(process.name, (process / "stat").read_text().rpartition(")")[2].split()[1])
+    except OSError:
+        pass  # it has ended
 """
 
 
@@ -95,6 +116,8 @@ class Host:
         self.bin.mkdir()
         self.program("docker", FAKE_DOCKER)
         self.program("devcontainer", FAKE_CLI)
+        if not shutil.which("ps"):
+            self.program("ps", FAKE_PS)
         spec = importlib.util.spec_from_file_location("dev", self.out / "tools" / "dev.py")
         assert spec is not None
         assert spec.loader is not None
@@ -139,10 +162,24 @@ class Host:
         if state in {"down", "slow", "sluggish"}:
             (self.bin / state).touch()
 
+    def waiting(self) -> list[int]:
+        """The processes that wait for a `slow` Docker, or that a test's own program put there."""
+        noted = self.bin / "waiting"
+        found = []
+        for line in noted.read_text().splitlines(keepends=True) if noted.is_file() else ():
+            if not line.endswith("\n"):
+                continue  # it is being written
+            with contextlib.suppress(OSError):  # it has ended
+                os.kill(int(line), 0)
+                proc = Path("/proc", line.strip(), "cmdline")
+                if not Path("/proc").is_dir() or proc.read_bytes():  # empty: nobody has reaped it
+                    found.append(int(line))
+        return found
+
     def run(self, *argv: str, headless: bool = True) -> tuple[int, str, list[str]]:
         """Run ``argv``: its exit code, its stderr, and what it asked of Docker and the CLI.
 
-        A run that waits for `slow` (60 seconds a call) is killed, its children too, and fails.
+        A run that waits for `slow` (100 seconds a call) is killed, its children too, and fails.
         """
         log = self.bin / "log"
         log.write_text("")

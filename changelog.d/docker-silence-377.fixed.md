@@ -1,0 +1,1 @@
+A Docker that doesn't answer no longer makes `make` and the git hooks wait for ever: after 60 seconds without an answer they stop with one line that says so, also when it falls silent while the devcontainer starts, and leave nothing behind that waits. A slow start, such as the first image build, has no limit and prints a line a minute.

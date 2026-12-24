@@ -17,7 +17,8 @@ import time
 from collections import Counter
 from collections.abc import Generator, Sequence
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -40,10 +41,20 @@ def dev() -> ModuleType:
 
 
 def test_the_hosts_python_can_read_it() -> None:
-    """The oldest that README.md allows. ruff formats for this repo's own, where `except (A, B):`
-    loses its parentheses, a syntax error before 3.14: an exception with a name keeps them."""
+    """An older one too, down to 3.8, to say that it is too old. ruff formats for this repo's own,
+    where `except (A, B):` loses its parentheses, a syntax error before 3.14: an exception with a
+    name keeps them."""
     for path in ("tools/dev.py", ".githooks/pre-commit", ".githooks/pre-push"):
-        ast.parse((TEMPLATE / "template" / path).read_text(), path, feature_version=(3, 12))
+        source = (TEMPLATE / "template" / path).read_text()
+        ast.parse(source, path, feature_version=(3, 8))
+        ruff = ["ruff", "check", "--isolated", "--target-version=py38", "--select=E9", "-"]
+        found = subprocess.run(ruff, input=source, capture_output=True, text=True, check=False)
+        assert found.returncode == 0, found.stdout  # what `ast` lets through, such as f-strings
+
+
+def test_the_readme_has_the_python_that_the_host_needs(dev: ModuleType) -> None:
+    needs = "python3 ≥ {}.{},".format(*dev.NEEDS_PYTHON)
+    assert needs in (TEMPLATE / "README.md").read_text()
 
 
 @pytest.fixture
@@ -113,6 +124,9 @@ class FakeDocker:
         self.ran.append(argv)
         return subprocess.CompletedProcess(argv, 0, "", "")
 
+    def watched(self, argv: list[str], _what: str, stdout: object = None) -> int:
+        return self.run(argv).returncode
+
 
 @pytest.mark.parametrize(
     ("labels", "recreated"),
@@ -137,6 +151,7 @@ def test_env_writes_the_project_and_recreates_a_stale_dev_container(
     monkeypatch.setattr(dev, "git_common_dir", lambda: tmp_path / ".git")
     monkeypatch.setattr(dev, "capture", docker.capture)
     monkeypatch.setattr(dev.subprocess, "run", docker.run)
+    monkeypatch.setattr(dev, "watched", docker.watched)
     dev.env()
     written = dict(line.split("=", 1) for line in (tmp_path / ".env").read_text().splitlines())
     assert written == {
@@ -191,7 +206,7 @@ def test_clean_takes_the_project_down_with_its_volumes_and_images(
         return docker.capture(*argv)
 
     def run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
-        if argv[:3] == ["docker", "image", "inspect"]:
+        if argv[:3] == ("docker", "image", "inspect"):
             return subprocess.CompletedProcess(argv, 0 if argv[3] in present else 1, "", "")
         return docker.run(argv, **kwargs)
 
@@ -199,6 +214,7 @@ def test_clean_takes_the_project_down_with_its_volumes_and_images(
     monkeypatch.setattr(dev, "config_hash", lambda: "fresh")
     monkeypatch.setattr(dev, "capture", capture)
     monkeypatch.setattr(dev.subprocess, "run", run)
+    monkeypatch.setattr(dev, "watched", docker.watched)
     dev.clean()
     assert dev.compose("down", "--volumes", "--rmi", "local", "--remove-orphans") in docker.ran
     removed = {argv[-1] for argv in docker.ran if argv[:3] == ["docker", "image", "rm"]}
@@ -235,7 +251,7 @@ def bridged(dev: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
         assert Path(status).parent.parent == tmp_path  # in the git dir: mounted, never tracked
         Path(status).write_text("0\n")
         calls.append([f"{prefix}<status>" if arg.startswith(prefix) else arg for arg in argv])
-        return MagicMock(wait=lambda: 0)
+        return MagicMock(wait=lambda *_: 0)
 
     monkeypatch.setattr(dev.subprocess, "Popen", popen)
     return calls
@@ -318,6 +334,64 @@ def test_a_bridged_command_reports_its_own_exit_status(dev: ModuleType) -> None:
     assert dev.run(["sh", "-c", "exit 3"]) == 3
     assert dev.run(["true"]) == 0
     assert dev.run(["no-such-command-here"]) == 127
+
+
+def test_the_docs_have_dockers_limits(dev: ModuleType) -> None:
+    doc = (TEMPLATE / "template" / "docs" / "template" / "core.md").read_text()
+    section = doc.partition("### When Docker doesn't answer")[2].partition("\n### ")[0]
+    assert f"takes over {dev.DOCKER_NOTICE_S} seconds" in section
+    assert f"after {dev.DOCKER_LIMIT_S} seconds" in section
+    assert dev.DOCKER_LIMIT_S == 60, "it says `once a minute` too"
+
+
+def test_a_stop_that_takes_its_time_is_not_blamed_on_docker(
+    dev: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`docker exec` lasts as long as its command, up to 12 seconds here; a question doesn't."""
+
+    def run(argv: tuple[str, ...], **_: object) -> subprocess.CompletedProcess[str]:
+        time.sleep(1)  # so that the notice, due at once, is there
+        return subprocess.CompletedProcess(argv, 0, "c1", "")
+
+    monkeypatch.setattr(dev, "DOCKER_NOTICE_S", 0)
+    monkeypatch.setattr(dev, "subprocess", SimpleNamespace(**(vars(subprocess) | {"run": run})))
+    with monkeypatch.context() as patched:
+        patched.setattr(dev, "container_id", lambda: "c1")
+        dev.stop(Path("/x/status"), 2)
+        assert capsys.readouterr().err == ""
+    dev.container_id()
+    assert "Docker hasn't answered yet" in capsys.readouterr().err
+
+
+def test_a_silence_during_a_command_is_said_less_and_less(
+    dev: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Twenty limits pass. Docker answers nothing, at first; from the twelfth on, everything."""
+    passed, asked = [0], [0]
+
+    def wait(_limit: int) -> int:
+        passed[0] += 1
+        if passed[0] > 20:
+            return 7
+        raise subprocess.TimeoutExpired([], 1)
+
+    def popen(*_: object, **__: object) -> MagicMock:
+        asked[0] += 1
+        return MagicMock(poll=lambda: 0 if passed[0] >= 12 else None)
+
+    monkeypatch.setattr(dev, "subprocess", SimpleNamespace(**(vars(subprocess) | {"Popen": popen})))
+    assert dev.wait(MagicMock(wait=wait), "x", lambda: True) == 7
+    assert capsys.readouterr().err.count("may be lost") == 4  # after 1, 2, 4 and 8
+    assert asked[0] == 2 + 9  # two at a time, no more, until there is an answer
+
+
+@pytest.mark.parametrize("args", [[], ["/x/status"], ["/x/status", "2", "x"]])
+def test_a_stop_with_other_arguments_prints_the_usage(
+    dev: ModuleType, monkeypatch: pytest.MonkeyPatch, args: list[str]
+) -> None:
+    monkeypatch.setenv("IN_DEVCONTAINER", "1")
+    monkeypatch.setattr(dev, "stop_here", lambda *_: pytest.fail("stopped something"))
+    assert dev.main(["stop", *args]) == 2
 
 
 def test_a_call_stopped_before_its_command_began_never_starts_it(
@@ -506,9 +580,14 @@ class Pinned:
         self.ran.append(argv)
         return subprocess.CompletedProcess(argv, 0, "", "")
 
+    def popen(self, argv: list[str], *, env: dict[str, str] | None = None, **_: object) -> Any:
+        if "ls-remote" in argv:
+            return self.answer(argv, env or {})
+        self.ran.append(argv)
+        return MagicMock(wait=lambda *_: 0)
+
     @contextlib.contextmanager
-    def popen(self, argv: list[str], *, env: dict[str, str], **_: object) -> Generator[MagicMock]:
-        assert "ls-remote" in argv
+    def answer(self, argv: list[str], env: dict[str, str]) -> Generator[MagicMock]:
         self.asked.append((argv, env))
         if isinstance(self.fails, Exception):
             raise self.fails
@@ -970,7 +1049,13 @@ def fresh_copy(
     monkeypatch.setattr(dev, "CI_POLL_S", 0)
     monkeypatch.setattr(dev, "CI_RERUN_WAIT_S", 0)
     host = FakeHost(tmp_path / "origin.git")
-    monkeypatch.setattr(dev.subprocess, "run", host)
+
+    def popen(argv: Sequence[str], **options: object) -> MagicMock:
+        return MagicMock(wait=lambda: host(argv, **options).returncode)
+
+    # dev.py's alone: FakeHost runs git with the real one.
+    fakes = {"run": host, "Popen": popen}
+    monkeypatch.setattr(dev, "subprocess", SimpleNamespace(**(vars(subprocess) | fakes)))
     return root, host
 
 
