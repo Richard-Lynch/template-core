@@ -113,7 +113,7 @@ def own_hook(project: Path, script: str, **keys: object) -> Path:
     argv = shlex.join(["sh", "-c", f"cd .. && {script}", "own"])
     hook = {"id": "own", "name": "own", "entry": argv, "language": "system", "verbose": True}
     config = {"repos": [{"repo": "local", "hooks": [{**hook, **keys}]}]}
-    (own / ".pre-commit-config.yaml").write_text(json.dumps(config))
+    (own / ".pre-commit-config.yaml").write_text(json.dumps(config) + "\n")
     return own
 
 
@@ -186,6 +186,56 @@ def test_a_new_file_that_cannot_be_read_fails_naming_it(project: Path) -> None:
     done = lint_own(project)
     assert done.returncode == 1, done.stdout + done.stderr
     assert done.stdout.endswith("so no hook checked them:\n  own/shut\n"), done.stdout
+
+
+# A layer of the project's own, as its owner wrote it before make/prek_lint.py existed.
+OWN_LAYER = """\
+ifeq ($(IN_DEVCONTAINER),1)
+LAYER_PREK += own/
+LAYER_LINT += own-lint
+.PHONY: own-lint
+own-lint:
+\tprek run --all-files own/
+endif
+"""
+OWN_PURPOSE = """\
+---
+name: own
+purpose: A layer of the project's own.
+owner: project
+committed: true
+contents: [layer.mk]
+---
+
+# own
+"""
+
+
+def test_a_layer_of_the_projects_own_that_leaves_new_files_out_is_named(project: Path) -> None:
+    """Its recipe is the owner's: `make lint` warns, once, until it calls the script."""
+    own = own_hook(project, 'printf "own:%s\\n" "$@"')
+    (own / "layer.mk").write_text(OWN_LAYER)
+    (own / "PURPOSE.md").write_text(OWN_PURPOSE)
+    (own / ".gitignore").write_text("ignored\n")
+    (own / "ignored").write_text("text\n")
+    make(project, "docs-index")
+    commit(project, "own layer")
+    assert_warning_free(make(project, "lint"))  # nothing new
+
+    for name in "abcde":
+        (own / name).write_text("text\n")
+    output = make(project, "lint")
+    warning = "Warning: the lint of own/ leaves out its 5 new file(s): see own/a, own/b, own/c\n"
+    assert output.count("Warning:") == output.count(warning) == 1, output
+    assert "(own/layer.mk or project.mk), replace `prek run --all-files`" in output
+    assert "own:PURPOSE.md" in output
+    assert "own:a" not in output
+
+    fixed = OWN_LAYER.replace("prek run --all-files", "python3 make/prek_lint.py")
+    (own / "layer.mk").write_text(fixed)
+    output = make(project, "lint")
+    assert_warning_free(output)
+    assert output.count("own:a\n") == 1
 
 
 def test_a_new_hook_directory_is_found_at_once(project: Path) -> None:

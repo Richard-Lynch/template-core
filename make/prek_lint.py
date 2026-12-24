@@ -14,6 +14,7 @@ naming those that changed, and any it can't read. A new file that a hook makes i
 """
 
 import hashlib
+import itertools
 import os
 import stat
 import subprocess
@@ -62,6 +63,28 @@ def report(problem: str, names: list[bytes]) -> bool:
     return bool(names)
 
 
+def calls_this(layer: str) -> bool:
+    """Whether a recipe runs this script: in the layer's make files, or naming it in project.mk."""
+    lines = [ln for mk in Path(layer).glob("*.mk") for ln in mk.read_text().splitlines()]
+    if (project := Path("project.mk")).is_file():
+        lines += [ln for ln in project.read_text().splitlines() if layer in ln]
+    return any("prek_lint.py" in ln.partition("#")[0] for ln in lines)
+
+
+def warn_left_out(args: list[str], names: list[bytes]) -> None:
+    """The core's run skips the layers that lint themselves: say if one leaves its new files out."""
+    skipped = [value for flag, value in itertools.pairwise(args) if flag == "--skip"]
+    for layer in (f"{value.rstrip('/')}/" for value in skipped):
+        new = [n.decode(errors="backslashreplace") for n in names if n.startswith(layer.encode())]
+        if new and not calls_this(layer):
+            some = ", ".join(new[:3])
+            print(f"Warning: the lint of {layer} leaves out its {len(new)} new file(s): see {some}")
+            print(
+                f"  In its recipe ({layer}layer.mk or project.mk), replace `prek run --all-files`"
+            )
+            print("  with `python3 make/prek_lint.py`.")
+
+
 def main(args: list[str]) -> int:
     listed = subprocess.run(NEW_FILES, stdout=subprocess.PIPE, check=False)
     if listed.returncode:  # git said why
@@ -83,6 +106,7 @@ def main(args: list[str]) -> int:
         "Hooks changed these new files (not yet added to git); look, then run it again:",
         [name for name, seen in before.items() if snapshot(name) != seen],
     )
+    warn_left_out(args, names)
     return code or int(unreadable or changed)
 
 
