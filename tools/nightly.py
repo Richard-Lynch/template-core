@@ -17,10 +17,11 @@ from datetime import UTC, datetime
 from tools.ci_ran import NIGHTLY
 from tools.full_run import REPO, GhError, Run, gh, latest
 
-TITLE = "The nightly full run is red or did not run"
 # Anyone can open an issue with this title or this text. Only a workflow of this repo can open one
-# as this user, and the mark tells it from another workflow's.
+# as this user. The title or the mark tells it from another workflow's, so that a person who edits
+# one of them doesn't cause a second issue.
 AUTHOR = "github-actions[bot]"
+TITLE = "The nightly full run is red or did not run"
 MARK = "<!-- template-core: nightly full run -->"
 TO_DO = """\
 What to do: fix it on main before anything else. If the code was not at fault, `make full-run` runs
@@ -30,18 +31,23 @@ what failed again. If only the full run could find the bug, add its combination 
 This text is rewritten after each red night. The issue is closed when a full run on main passes."""
 
 
-def newest() -> Run | None:
-    """The run that says how main is, finished or not."""
+def newest(state: str = "") -> Run | None:
+    """The newest nightly run on main (in ``state``), or a later run by hand that passed."""
     runs = [
-        latest("branch=main", ("schedule",)),
+        latest(f"branch=main{state}", ("schedule",)),
         latest("branch=main&status=success", ("workflow_dispatch",)),
     ]
     return max(filter(None, runs), key=lambda run: str(run["created_at"]), default=None)
 
 
+def pages(path: str) -> list:
+    """Every page of a list on GitHub."""
+    return json.loads(gh("api", "--paginate", "--slurp", path))
+
+
 def failed_jobs(run: Run) -> str:
     path = f"repos/{REPO}/actions/runs/{run['id']}/jobs?per_page=100"  # of the newest attempt
-    rows = json.loads(gh("api", path))["jobs"]
+    rows = [row for page in pages(path) for row in page["jobs"]]
     if not rows:
         return "none started"
     bad = [
@@ -52,57 +58,55 @@ def failed_jobs(run: Run) -> str:
     return ", ".join(bad) or "none by name; see the run"
 
 
-def trouble(run: Run | None) -> str | None:
-    """The issue's text; None if the run passed, and also while it is still going."""
-    if run is None:
-        return f"{MARK}\nNo full run has started on main yet.\n\n{TO_DO}\n"
-    old = datetime.now(UTC) - datetime.fromisoformat(str(run["created_at"])) > NIGHTLY
-    if old:
-        what = f"No nightly full run has started on main since {run['created_at']}. The last one:"
-    elif run["status"] == "completed" and run["conclusion"] != "success":
-        what = f"The full run on main ended in `{run['conclusion']}`."
+def judge() -> tuple[str, str]:
+    """The state the issue should have, `open` or `closed`, and its text; "" to leave it alone."""
+    started, ended = newest(), newest("&status=completed")
+    if started is None:
+        return "open", f"{MARK}\nNo full run has started on main yet.\n\n{TO_DO}\n"
+    if datetime.now(UTC) - datetime.fromisoformat(str(started["created_at"])) > NIGHTLY:
+        run, since = started, started["created_at"]
+        what = f"No nightly full run has started on main since {since}. The last one:"
+    elif ended and ended["conclusion"] != "success":
+        run, what = ended, f"The full run on main ended in `{ended['conclusion']}`."
+    elif ended and ended["id"] == started["id"]:
+        said = f"A full run on main passed: {ended['html_url']} (commit {ended['head_sha']})."
+        return "closed", f"{MARK}\n{said}\n"
     else:
-        return None
+        return "", ""  # a later one is still going: maybe the red one, run again in place
     facts = [
         f"- Commit: {run['head_sha']}",
         f"- Jobs that did not pass: {failed_jobs(run)}",
         f"- Run: {run['html_url']}",
     ]
-    return "\n".join([MARK, what, "", *facts, "", TO_DO, ""])
+    return "open", "\n".join([MARK, what, "", *facts, "", TO_DO, ""])
 
 
 def own_issue() -> str | None:
     """The API path of the open issue this opened before, if there is one."""
     query = "creator=github-actions%5Bbot%5D&state=open&sort=created&direction=asc&per_page=100"
-    for issue in json.loads(gh("api", f"repos/{REPO}/issues?{query}")):
-        if issue["user"]["login"] == AUTHOR and str(issue["body"]).startswith(MARK):
-            return f"repos/{REPO}/issues/{issue['number']}"
+    for page in pages(f"repos/{REPO}/issues?{query}"):
+        for issue in page:
+            ours = issue["title"] == TITLE or MARK in (issue["body"] or "")
+            if issue["user"]["login"] == AUTHOR and ours:
+                return f"repos/{REPO}/issues/{issue['number']}"
     return None
 
 
-def passed(run: Run | None) -> bool:
-    return run is not None and run["conclusion"] == "success"
-
-
 def needed() -> bool:
-    run = newest()
-    return trouble(run) is not None or (passed(run) and own_issue() is not None)
+    state, _ = judge()
+    return state == "open" or (state == "closed" and own_issue() is not None)
 
 
 def report() -> None:
-    run = newest()
-    text, issue = trouble(run), own_issue()
-    if text and issue:
-        gh("api", "-X", "PATCH", issue, "-f", f"title={TITLE}", "-f", f"body={text}")
-        print(f"rewrote {issue}")
-    elif text:
-        gh("api", f"repos/{REPO}/issues", "-f", f"title={TITLE}", "-f", f"body={text}")
+    state, text = judge()
+    issue = own_issue()
+    says = ("-f", f"title={TITLE}", "-f", f"body={text}")
+    if state and issue:
+        gh("api", "-X", "PATCH", issue, *says, "-f", f"state={state}")
+        print(f"{issue} is {state} and up to date")
+    elif state == "open":
+        gh("api", f"repos/{REPO}/issues", *says)
         print("opened an issue")
-    elif run and issue and passed(run):
-        said = f"A full run on main passed: {run['html_url']} (commit {run['head_sha']})."
-        gh("api", f"{issue}/comments", "-f", f"body={said}")
-        gh("api", "-X", "PATCH", issue, "-f", "state=closed", "-f", "state_reason=completed")
-        print(f"closed {issue}")
     else:
         print("nothing to write any more")
 

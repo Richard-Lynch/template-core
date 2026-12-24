@@ -222,9 +222,13 @@ generated libraries use, D143), Python at the root:
    refuses a commit without a full run that passed. A removed template file still needs a major, which it enforces. Renovate opens the copier
    PR everywhere.
 
-GitHub refuses a `v*` tag, pushed by anyone in any way, on a commit without the `full run` status
-that a passed full run gives it (`.github/rulesets/release-tags.json`, D178). **If the full
-run can't pass and the release can't wait**, the owner:
+Step 4 also wants every other CI run on that commit green and finished, the morning's nightly report
+included; `make full-run` runs a red one again.
+
+GitHub refuses a `v*` tag, also one pushed by hand, on a commit without the `full run` status that a
+passed full run gives it (`.github/rulesets/release-tags.json`, D178). This stops mistakes, not a
+person with write access: anyone who can push workflow files to this repo can set that status.
+**If the full run can't pass and the release can't wait**, the owner:
 
 1. On GitHub, Settings > Rules > Rulesets > `release-tags`: set the enforcement to Disabled.
 2. On an up-to-date main: `git tag --annotate vX.Y.Z --message vX.Y.Z`, then

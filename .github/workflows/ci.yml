@@ -162,9 +162,9 @@ jobs:
 
   record:
     # The commit status `full run`, which GitHub requires of a commit that gets a `v*` tag
-    # (.github/rulesets/release-tags.json, D178). A status and not this job's own check: GitHub's
-    # rulesets don't count the checks of scheduled and hand-started runs. No job may be called
-    # `full run`: a skipped one would pass for it on every commit. Runs no code of the repo.
+    # (.github/rulesets/release-tags.json, D178). A status and not this job's own check: GitHub
+    # documents that branch rulesets don't count the checks of scheduled and hand-started runs. No
+    # job may be called `full run`: a skipped one could pass for it. Runs no code of the repo.
     name: record the full run
     needs: e2e
     if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}

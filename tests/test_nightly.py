@@ -19,6 +19,7 @@ from tools.select_tests import FULL_RUNS, ROOT
 SHA = "a" * 40
 WORKFLOWS = sorted((ROOT / ".github" / "workflows").glob("*.yml"))
 JOBS = [("gate / make check-full (devcontainer)", "failure"), ("e2e app", "success")]
+PAGE = 100
 
 type Json = dict[str, Any]
 
@@ -26,7 +27,7 @@ type Json = dict[str, Any]
 def run(conclusion: str | None, hours: float = 4) -> Json:
     """A full run that started ``hours`` ago; None is one still going."""
     return {
-        "id": 7,
+        "id": int(hours * 10),
         "status": "completed" if conclusion else "in_progress",
         "conclusion": conclusion,
         "created_at": (datetime.now(UTC) - timedelta(hours=hours)).isoformat(),
@@ -45,7 +46,6 @@ class GitHub:
         self.by_hand: list[Json] = []
         self.jobs = JOBS
         self.issues: list[Json] = []
-        self.comments: list[str] = []
         self.writes = 0
         self.down = ""  # a call with this in it fails
 
@@ -75,10 +75,19 @@ class GitHub:
                 found = [one for one in found if one["conclusion"]]
             return json.dumps({"workflow_runs": found[:1]})
         if "/jobs?" in path:
-            return json.dumps({"jobs": [{"name": n, "conclusion": c} for n, c in self.jobs]})
+            rows = [{"name": name, "conclusion": conclusion} for name, conclusion in self.jobs]
+            return json.dumps([{"jobs": page} for page in self.paged(rows, args)])
         assert path.startswith(f"repos/{REPO}/issues?")
         assert "state=open" in path
-        return json.dumps(self.open_issues())  # everybody's: the tool may not rely on the filter
+        # Everybody's: the tool may not rely on the filter.
+        return json.dumps(self.paged(self.open_issues(), args))
+
+    def paged(self, rows: list[Json], args: tuple[str, ...]) -> list[list[Json]]:
+        """As `--slurp` gives them: a list of pages, only the first one without `--paginate`."""
+        assert "--slurp" in args
+        assert f"per_page={PAGE}" in args[-1]
+        found = [rows[at : at + PAGE] for at in range(0, max(len(rows), 1), PAGE)]
+        return found if "--paginate" in args else found[:1]
 
     def write(self, path: str, sent: dict[str, str], *, patch: bool) -> str:
         self.writes += 1
@@ -86,14 +95,10 @@ class GitHub:
             assert not patch
             self.add_issue(nightly.AUTHOR, sent["title"], sent["body"])
             return ""
-        number, *comments = path.removeprefix(f"repos/{REPO}/issues/").split("/")
-        issue = self.issues[int(number) - 1]
+        assert patch
+        issue = self.issues[int(path.removeprefix(f"repos/{REPO}/issues/")) - 1]
         assert issue["user"]["login"] == nightly.AUTHOR, "somebody else's issue"
-        if comments:
-            self.comments.append(sent["body"])
-        else:
-            assert patch
-            issue |= sent
+        issue |= sent
         return ""
 
 
@@ -150,8 +155,7 @@ def test_the_next_red_night_updates_the_issue_and_a_pass_closes_it(
     github.nights.insert(0, run("success", 3))
     morning(github, capsys)
     assert issue["state"] == "closed"
-    (comment,) = github.comments
-    assert "https://example.com/success/3" in comment
+    assert "passed: https://example.com/success/3" in issue["body"]
     writes = github.writes
     morning(github, capsys)
     assert github.writes == writes, "nothing more to say"
@@ -169,7 +173,10 @@ def test_the_next_red_night_updates_the_issue_and_a_pass_closes_it(
         ([run("failure")], [run("success", 1)], False),
         ([run("failure")], [run("success", 9)], True),
         ([run("failure")], [run("cancelled", 1), run("success", 9)], True),
-        ([run(None), run("failure", 28)], [], False),
+        ([run(None), run("failure", 28)], [], True),
+        ([run(None), run(None, 28), run("failure", 52)], [], True),
+        ([run(None), run("success", 60)], [], False),
+        ([run(None)], [], False),
         ([run("success", 60)], [], True),
         ([run(None, 60)], [], True),
         ([], [], True),
@@ -181,7 +188,10 @@ def test_the_next_red_night_updates_the_issue_and_a_pass_closes_it(
         "repaired-by-hand",
         "red-since",
         "red-and-hand-cancelled",
-        "still-going",
+        "red-and-one-still-going",
+        "red-and-two-still-going",
+        "passed-and-one-still-going",
+        "first-still-going",
         "stopped",
         "stuck",
         "none-ever",
@@ -217,8 +227,8 @@ def test_an_issue_somebody_else_opened_is_left_alone(
     others = [
         github.add_issue("mallory", nightly.TITLE, f"{nightly.MARK}\nThe full run"),
         github.add_issue("github-actions", nightly.TITLE, f"{nightly.MARK}\n"),
-        github.add_issue(nightly.AUTHOR, nightly.TITLE, f"quoted: {nightly.MARK}"),
-        github.add_issue(nightly.AUTHOR, nightly.TITLE, None),
+        github.add_issue(nightly.AUTHOR, "Another report", "The nightly full run"),
+        github.add_issue(nightly.AUTHOR, "Another report", None),
     ]
     before = json.dumps(others)
     github.nights = [run("success")]
@@ -229,6 +239,56 @@ def test_an_issue_somebody_else_opened_is_left_alone(
     morning(github, capsys)
     assert len(github.issues) == len(others) + 1
     assert json.dumps(others) == before
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        {"body": "I am on it"},
+        {"body": None},
+        {"title": "Broken again", "body": f"I am on it.\n{nightly.MARK}\n"},
+    ],
+    ids=["mark-gone", "no-text", "title-and-text-before-the-mark"],
+)
+def test_an_issue_a_person_edited_is_still_the_one(
+    github: GitHub, capsys: pytest.CaptureFixture[str], edit: Json
+) -> None:
+    github.nights = [run("failure")]
+    morning(github, capsys)
+    github.issues[0] |= edit
+    morning(github, capsys)
+    (issue,) = github.issues
+    assert issue["title"] == nightly.TITLE
+    assert "ended in `failure`" in issue["body"]
+
+
+def test_what_is_on_a_later_page_is_found(
+    github: GitHub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for _ in range(PAGE):
+        github.add_issue(nightly.AUTHOR, "Another report", "older")
+    github.jobs = [*[("fine", "success")] * PAGE, ("last", "failure")]
+    github.nights = [run("failure")]
+    morning(github, capsys)
+    morning(github, capsys)
+    (issue,) = github.issues[PAGE:]
+    assert "- Jobs that did not pass: `last` (failure)\n" in issue["body"]
+
+
+def test_closing_that_fails_and_is_tried_again_writes_once(
+    github: GitHub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    github.nights = [run("failure", 5)]
+    morning(github, capsys)
+    github.nights = [run("success")]
+    writes, github.down = github.writes, "state=closed"
+    assert nightly.main(["report"]) == 1
+    assert github.writes == writes, "nothing half done"
+    assert len(github.open_issues()) == 1
+    github.down = ""
+    morning(github, capsys)
+    assert github.writes == writes + 1
+    assert not github.open_issues()
 
 
 @pytest.mark.parametrize(
@@ -269,8 +329,10 @@ def test_only_the_report_job_may_write_and_no_pull_request_starts_it() -> None:
     assert whole[True]["workflow_dispatch"] is None
     assert whole["permissions"] == {}
     assert whole["jobs"]["report"]["if"] == "needs.look.outputs.needed == 'yes'"
+    assert whole["jobs"]["look"]["if"] == "github.ref == 'refs/heads/main'"
+    assert whole["jobs"]["report"]["needs"] == "look", "so skipped with it"
     for job in whole["jobs"].values():
-        assert "ref" not in job["steps"][0]["with"], "main's own code"
+        assert "ref" not in job["steps"][0]["with"], "the code of the ref that started it: main"
 
 
 def test_no_expression_reaches_a_shell_in_what_reports() -> None:
@@ -339,9 +401,9 @@ def test_a_full_run_gives_its_commit_the_status_a_release_tag_needs(
 
 
 def test_no_job_has_the_name_of_the_status_a_release_tag_needs() -> None:
-    """GitHub counts a skipped job as passed, and `record` is skipped on every push to main."""
+    """GitHub counts a skipped job as passed on a PR, and `record` is skipped on every push."""
     check = required_of_tags()
-    assert check["integration_id"] == 15368, "GitHub Actions: nobody can set it by hand"
+    assert check["integration_id"] == 15368, "GitHub Actions: only a workflow can set it"
     names = {
         str(job.get("name", key))
         for path in WORKFLOWS

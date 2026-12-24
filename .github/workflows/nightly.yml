@@ -13,6 +13,7 @@ concurrency:
 jobs:
   look:
     name: read the nightly run
+    if: github.ref == 'refs/heads/main' # started by hand on a branch, it would run the branch's code
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
