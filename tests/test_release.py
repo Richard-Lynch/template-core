@@ -146,6 +146,53 @@ def test_a_shipped_change_needs_a_fragment(fragments: Path) -> None:
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+def test_make_fragments_needs_a_login_only_when_there_is_something_to_check(
+    fragments: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/321: on a detached HEAD dk asks
+    GitHub first, so an untouched checkout of origin/main failed without a login."""
+    gh = Path(os.environ["PATH"].split(os.pathsep)[0]) / "gh"
+    gh.write_text("#!/bin/sh\necho 'please run: gh auth login' >&2\nexit 4\n")
+    git(fragments, "remote", "set-url", "origin", "https://github.com/o/t.git")
+
+    def make_fragments() -> tuple[int, str]:
+        argv = ["make", "-I", str(TEMPLATE), "-f", str(TEMPLATE / "Makefile"), "fragments"]
+        env = clean_env() | {"IN_DEVCONTAINER": "1"}
+        done = subprocess.run(
+            argv, cwd=fragments, env=env, capture_output=True, text=True, check=False
+        )
+        return done.returncode, done.stdout + done.stderr
+
+    git(fragments, "switch", "--quiet", "--detach", "origin/main")
+    code, output = make_fragments()
+    assert code == 0, output
+    assert "nothing here that isn't on origin/main" in output
+    # In CI a missing login fails, whatever is checked out.
+    monkeypatch.setenv("CI", "true")
+    code, output = make_fragments()
+    assert code != 0
+    assert "gh auth login" in output
+    monkeypatch.delenv("CI")
+    # A shipped change is not let through: not in the tree of that checkout, not on a branch. Nor is
+    # a new file where git is set not to show them.
+    git(fragments, "config", "status.showUntrackedFiles", "no")
+    (fragments / "template" / "new.txt").write_text("v2\n")
+    assert make_fragments()[0] != 0
+    git(fragments, "switch", "--quiet", "feat/worker")
+    git(fragments, "add", "-A")
+    git(fragments, "commit", "--quiet", "-m", "a shipped change, no fragment")
+    code, output = make_fragments()
+    assert code != 0
+    assert "add one (`dk release fragment TYPE TEXT`)" in output
+    # Nor in CI, on the merge commit of its pull request, when GitHub can't be asked.
+    git(fragments, "switch", "--quiet", "--detach", "origin/main")
+    git(fragments, "merge", "--quiet", "--no-ff", "--no-edit", "feat/worker")
+    monkeypatch.setenv("CI", "true")
+    code, output = make_fragments()
+    assert code != 0
+    assert "gh auth login" in output
+
+
 def test_a_feature_pr_may_not_bump_the_version(fragments: Path) -> None:
     path = fragments / "pyproject.toml"
     path.write_text(path.read_text().replace('"1.0.0"', '"1.0.1"'))

@@ -1,0 +1,133 @@
+# Reusable gate for template-core repos (AU2), one caller per stack (template-core#35). Called by tag:
+#   uses: Richard-Lynch/workflows-python/.github/workflows/python.yml@vX.Y.Z (exact tag; Renovate bumps it)
+# Every job runs its command in the caller's committed devcontainer (RULE-0077) through the
+# devcontainer-run action: devcontainers/ci builds .devcontainer/devcontainer.json exactly as the
+# editor does (postCreateCommand included), reusing the image cached in ghcr.
+# Permissions: the caller grants `contents: read, packages: write, pull-requests: read`; each job
+# keeps only what it needs. Only `image` (push to main, merged code) writes the cache; PR code never
+# holds a write token (STD-021). GH_TOKEN in the gate is its read-only token, for zizmor's online
+# audits and for dk's changelog-fragments check, which asks for the PR of the merge commit under
+# test (its branch and labels): a private repo's token reads that only with `pull-requests: read`.
+name: python
+on:
+  workflow_call:
+    inputs:
+      python-versions:
+        description: JSON list of extra interpreters to test on (libraries' SPEC 0 window); '[]' for none
+        type: string
+        default: "[]"
+      smoke:
+        description: Build the prod image and probe it with `make smoke` (apps; needs docker-outside-of-docker)
+        type: boolean
+        default: false
+      target:
+        description: Make target the gate job runs in the devcontainer
+        type: string
+        default: check
+      fetch-depth:
+        description: Commits to fetch; 0 = full history (API-break checks against the last tag, copier renders, history scans)
+        type: number
+        default: 1
+      audit:
+        description: Make target the audit job runs (known vulnerabilities in locked dependencies); '' skips the job
+        type: string
+        default: audit
+      image:
+        description: Cache the devcontainer image on pushes to main; one caller per repo sets it (the others false)
+        type: boolean
+        default: true
+permissions:
+  contents: read
+jobs:
+  image:
+    name: devcontainer image (cache)
+    if: inputs.image && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Richard-Lynch/workflows-python/.github/actions/devcontainer-run@86171ed1880c1c898eb6373473fe3ebe83cbe102 # v4.0.0 (this repo's own action, pinned)
+        with:
+          run: make --version
+          push: always
+
+  gate:
+    name: make ${{ inputs.target }} (devcontainer)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+      pull-requests: read # dk release check-fragments: the PR's branch and labels (template-core#117)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: ${{ inputs.fetch-depth }}
+      - uses: Richard-Lynch/workflows-python/.github/actions/devcontainer-run@86171ed1880c1c898eb6373473fe3ebe83cbe102 # v4.0.0 (this repo's own action, pinned)
+        with:
+          run: make "$TARGET"
+          # TARGET reaches the container as env, so the input is never spliced into a shell command
+          env: |
+            GH_TOKEN=${{ github.token }}
+            TARGET=${{ inputs.target }}
+
+  audit:
+    name: make ${{ inputs.audit }} (devcontainer)
+    if: inputs.audit != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Richard-Lynch/workflows-python/.github/actions/devcontainer-run@86171ed1880c1c898eb6373473fe3ebe83cbe102 # v4.0.0 (this repo's own action, pinned)
+        with:
+          run: make "$TARGET"
+          env: TARGET=${{ inputs.audit }}
+
+  test:
+    name: make test-on ${{ matrix.python }} (devcontainer)
+    if: inputs.python-versions != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ${{ fromJSON(inputs.python-versions) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Richard-Lynch/workflows-python/.github/actions/devcontainer-run@86171ed1880c1c898eb6373473fe3ebe83cbe102 # v4.0.0 (this repo's own action, pinned)
+        with:
+          run: make test-on PYTHON=${{ matrix.python }}
+
+  smoke:
+    name: make smoke (devcontainer)
+    if: inputs.smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The app devcontainer has docker-outside-of-docker: the prod image is built and probed
+      # (docker exec) on the runner's daemon, from inside the same environment as the gate.
+      - uses: Richard-Lynch/workflows-python/.github/actions/devcontainer-run@86171ed1880c1c898eb6373473fe3ebe83cbe102 # v4.0.0 (this repo's own action, pinned)
+        with:
+          run: make smoke

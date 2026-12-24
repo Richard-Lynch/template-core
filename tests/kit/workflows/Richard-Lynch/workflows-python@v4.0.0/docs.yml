@@ -1,0 +1,75 @@
+# Reusable docs deploy (D13), in two jobs so the write token never meets repository code:
+#   build  read-only: mike builds the Zensical site for one version into the local gh-pages branch
+#          inside the caller's devcontainer (`make docs-deploy`); only that branch leaves the job,
+#          as a git bundle artifact.
+#   push   contents: write: runs no repository code and no devcontainer. It fetches the bundle into
+#          a fresh repository (hooks and config of its own, nothing from the checkout) and pushes
+#          gh-pages, fast-forward only. GitHub Pages serves gh-pages (`make repo-apply` enables it).
+name: docs
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Version to deploy, e.g. `dev` (main) or `1.2.0` (a release)
+        type: string
+        default: dev
+      alias:
+        description: Alias to move to this version, e.g. `latest`; empty for none
+        type: string
+        default: ""
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Fetch gh-pages (absent before the first deploy)
+        run: |
+          if git ls-remote --exit-code --heads origin gh-pages > /dev/null; then
+            git fetch origin gh-pages:gh-pages
+          else
+            echo "no gh-pages yet: mike creates it"
+          fi
+      - uses: Richard-Lynch/workflows-python/.github/actions/devcontainer-run@86171ed1880c1c898eb6373473fe3ebe83cbe102 # v4.0.0 (this repo's own action, pinned)
+        with:
+          run: make docs-deploy VERSION=${{ inputs.version }} ALIAS=${{ inputs.alias }}
+          env: |
+            GIT_AUTHOR_NAME=github-actions[bot]
+            GIT_AUTHOR_EMAIL=41898282+github-actions[bot]@users.noreply.github.com
+            GIT_COMMITTER_NAME=github-actions[bot]
+            GIT_COMMITTER_EMAIL=41898282+github-actions[bot]@users.noreply.github.com
+      - name: Bundle gh-pages (the only thing that leaves this job)
+        run: git -c core.hooksPath=/dev/null bundle create gh-pages.bundle gh-pages
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gh-pages
+          path: gh-pages.bundle
+          if-no-files-found: error
+
+  push:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: gh-pages
+      - name: Push gh-pages from a fresh repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init --quiet --bare pages.git
+          git -C pages.git -c core.hooksPath=/dev/null fetch --quiet ../gh-pages.bundle gh-pages:gh-pages
+          git -C pages.git -c core.hooksPath=/dev/null -c credential.helper= \
+            push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gh-pages:gh-pages

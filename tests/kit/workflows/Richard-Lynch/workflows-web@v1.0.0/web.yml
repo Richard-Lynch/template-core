@@ -1,0 +1,133 @@
+# Reusable gate for template-core's node stacks (web), one caller per stack. Called by tag:
+#   uses: Richard-Lynch/workflows-web/.github/workflows/web.yml@vX.Y.Z (exact tag; Renovate bumps it)
+# Every job runs one make target of the stack (`make <stack>-lint`, -types, -test, -build, -audit)
+# in the caller's committed devcontainer (RULE-0077) through the devcontainer-run action:
+# devcontainers/ci builds .devcontainer/devcontainer.json exactly as the editor does
+# (postCreateCommand included), reusing the image cached in ghcr.
+# Permissions: the caller grants `contents: read, packages: write`; each job keeps only what it needs.
+# Only `image` (push to main, merged code) writes the cache; PR code never holds a write token
+# (STD-021). STACK reaches the container as env, so the input is never spliced into a shell command.
+name: web
+on:
+  workflow_call:
+    inputs:
+      stack:
+        description: The node stack's directory and make-target prefix (`web`)
+        type: string
+        default: web
+      audit:
+        description: Run `make <stack>-audit` (known vulnerabilities in the locked dependencies)
+        type: boolean
+        default: true
+      image:
+        description: Cache the devcontainer image on pushes to main; one caller per repo sets it (the others false)
+        type: boolean
+        default: true
+      fetch-depth:
+        description: Commits to fetch; 0 = full history
+        type: number
+        default: 1
+permissions:
+  contents: read
+jobs:
+  image:
+    name: devcontainer image (cache)
+    if: inputs.image && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Richard-Lynch/workflows-web/.github/actions/devcontainer-run@7bfadeb15375b7ec734f1aec69249a5fb3afff22 # v1.0.0 (this repo's own action, pinned)
+        with:
+          run: make --version
+          push: always
+
+  lint:
+    name: make ${{ inputs.stack }}-lint (devcontainer)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: ${{ inputs.fetch-depth }}
+      - uses: Richard-Lynch/workflows-web/.github/actions/devcontainer-run@7bfadeb15375b7ec734f1aec69249a5fb3afff22 # v1.0.0 (this repo's own action, pinned)
+        with:
+          run: make "$STACK-lint"
+          env: STACK=${{ inputs.stack }}
+
+  typecheck:
+    name: make ${{ inputs.stack }}-types (devcontainer)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: ${{ inputs.fetch-depth }}
+      - uses: Richard-Lynch/workflows-web/.github/actions/devcontainer-run@7bfadeb15375b7ec734f1aec69249a5fb3afff22 # v1.0.0 (this repo's own action, pinned)
+        with:
+          run: make "$STACK-types"
+          env: STACK=${{ inputs.stack }}
+
+  test:
+    name: make ${{ inputs.stack }}-test (devcontainer)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: ${{ inputs.fetch-depth }}
+      - uses: Richard-Lynch/workflows-web/.github/actions/devcontainer-run@7bfadeb15375b7ec734f1aec69249a5fb3afff22 # v1.0.0 (this repo's own action, pinned)
+        with:
+          run: make "$STACK-test"
+          env: STACK=${{ inputs.stack }}
+
+  build:
+    name: make ${{ inputs.stack }}-build (devcontainer)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: ${{ inputs.fetch-depth }}
+      - uses: Richard-Lynch/workflows-web/.github/actions/devcontainer-run@7bfadeb15375b7ec734f1aec69249a5fb3afff22 # v1.0.0 (this repo's own action, pinned)
+        with:
+          run: make "$STACK-build"
+          env: STACK=${{ inputs.stack }}
+
+  audit:
+    name: make ${{ inputs.stack }}-audit (devcontainer)
+    if: inputs.audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Richard-Lynch/workflows-web/.github/actions/devcontainer-run@7bfadeb15375b7ec734f1aec69249a5fb3afff22 # v1.0.0 (this repo's own action, pinned)
+        with:
+          run: make "$STACK-audit"
+          env: STACK=${{ inputs.stack }}

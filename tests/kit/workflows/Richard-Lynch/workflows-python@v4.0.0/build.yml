@@ -1,0 +1,72 @@
+# Reusable library build: is this version released yet, and if not, the sdist + wheel built in the
+# caller's devcontainer (artifact `dist`) with the release notes from CHANGELOG.md (artifact `notes`).
+# Holds no secret and no write permission: publishing is the caller's own jobs (Trusted Publishing
+# must be configured against the caller's workflow file, so the PyPI steps cannot live here).
+name: build
+on:
+  workflow_call:
+    outputs:
+      version:
+        description: "[project].version from pyproject.toml"
+        value: ${{ jobs.build.outputs.version }}
+      released:
+        description: "'true' when a GitHub release for v<version> already exists"
+        value: ${{ jobs.build.outputs.released }}
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      version: ${{ steps.status.outputs.version }}
+      released: ${{ steps.status.outputs.released }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # v2 layout: `dk python release` (devkit-core, in the dev image) and python/dist/. v1 layout
+      # (tools/release.py at the root, dist/) keeps working. The commands run in the devcontainer and
+      # write into the workspace; the runner reads the files back (devcontainers/ci exposes no stdout).
+      - id: layout
+        run: |
+          if [ -f tools/release.py ]; then
+            {
+              echo "status=python3 tools/release.py status"
+              echo "notes=python3 tools/release.py notes"
+              echo "dist=dist/"
+            } >> "$GITHUB_OUTPUT"
+          else
+            {
+              echo "status=dk python release status"
+              echo "notes=dk python release notes"
+              echo "dist=python/dist/"
+            } >> "$GITHUB_OUTPUT"
+          fi
+      - uses: Richard-Lynch/workflows-python/.github/actions/devcontainer-run@86171ed1880c1c898eb6373473fe3ebe83cbe102 # v4.0.0 (this repo's own action, pinned)
+        with:
+          run: ${{ steps.layout.outputs.status }} > .release-status
+          env: |
+            GH_TOKEN=${{ github.token }}
+            GITHUB_REPOSITORY=${{ github.repository }}
+      - id: status
+        run: cat .release-status >> "$GITHUB_OUTPUT"
+      - if: steps.status.outputs.released == 'false'
+        uses: Richard-Lynch/workflows-python/.github/actions/devcontainer-run@86171ed1880c1c898eb6373473fe3ebe83cbe102 # v4.0.0 (this repo's own action, pinned)
+        with:
+          run: make build && ${{ steps.layout.outputs.notes }} > dist-notes.md
+      - if: steps.status.outputs.released == 'false'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: ${{ steps.layout.outputs.dist }}
+          if-no-files-found: error
+      - if: steps.status.outputs.released == 'false'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: notes
+          path: dist-notes.md
+          if-no-files-found: error
