@@ -12,6 +12,9 @@ managed by template-core.
 {% endif %}{% if 'rest' in interfaces %}from fastapi import APIRouter
 {% endif %}{% if 'mcp' in interfaces %}from fastmcp import FastMCP
 {% endif %}
+# First of the package's imports: it makes structlog's defaults safe before project code can log.
+from {{ package_name }} import observability  # ruff: ignore[unused-import] imported for that
+
 NAME = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*")
 
 
