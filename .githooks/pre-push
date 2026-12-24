@@ -21,15 +21,8 @@ dev = checkout / "tools" / "dev.py"
 if not dev.is_file():
     sys.exit(f"{Path(__file__).name}: {checkout} has no tools/dev.py to run the hooks with")
 hooks = checkout / ".githooks"
-# --quiet: only the steps that failed, so a refused push ends with them.
-prek = ["prek", "--quiet", "hook-impl", f"--hook-dir={hooks}", "--script-version=4"]
+prek = ["prek", "hook-impl", f"--hook-dir={hooks}", "--script-version=4"]
 prek += ["--hook-type=pre-push", "--", *sys.argv[1:]]  # workspace mode: no --config
-
-
-def say(line: str) -> None:
-    with contextlib.suppress(OSError):  # stderr closed or full: the verdict doesn't depend on it
-        os.write(2, f"pre-push: {line}\n".encode())
-
 
 # git hands the hook one `<local ref> <local sha> <remote ref> <remote sha>` line per pushed ref. A
 # delete-only push (`git push --delete`) has nothing to check: don't start the devcontainer for it.
@@ -44,9 +37,11 @@ with tempfile.TemporaryFile() as stdin:
 # prek reports on stdout; git says on stderr that the push failed. A client may show only stderr.
 with contextlib.suppress(OSError):  # stderr is closed: leave stdout as it is
     os.dup2(2, 1)
-say("checking what you push; only failures are shown")
 # ruff: ignore[subprocess-without-shell-equals-true] this checkout's own dev.py
 code = subprocess.run([sys.executable, dev, "run", *prek], check=False).returncode
 if code:
-    say("refused. Fix the failure above and push again; `make check` runs the same checks")
+    with contextlib.suppress(OSError):  # stderr closed or full: still refused, with prek's status
+        os.write(
+            2, b"pre-push: refused: see what failed above; `make check` runs the same checks\n"
+        )
 sys.exit(128 - code if code < 0 else code)

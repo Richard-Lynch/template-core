@@ -1,10 +1,10 @@
-"""A refused push ends, on stderr, with the steps that failed and their output.
+"""A refused push says on stderr, where git's own error goes, which steps failed and why.
 
-https://github.com/Richard-Lynch/template-core/issues/275: prek's report went to stdout and ended
-with every step that passed, so a client that shows stderr, or only the end, had git's `failed to
-push some refs` and nothing else. Real pushes of a rendered project to a bare repository, through
-its own .githooks and real prek; a stand-in for `pnpm` answers for web/'s tools. The push from the
-host through a real devcontainer is tests/test_e2e.py's.
+https://github.com/Richard-Lynch/template-core/issues/275: prek's report went to stdout, so a client
+that shows only stderr had git's `failed to push some refs` and nothing else. Real pushes of a
+rendered project to a bare repository, through its own .githooks and real prek; a stand-in for
+`pnpm` answers for web/'s tools. The push from the host through a real devcontainer is
+tests/test_e2e.py's.
 """
 
 import os
@@ -28,9 +28,8 @@ PNPM = f"""\
 echo "{TSC}"
 exit 2
 """
-START = "pre-push: checking what you push; only failures are shown\n"
 END = re.compile(
-    r"\npre-push: refused\. Fix the failure above and push again; `make check` runs the same checks"
+    r"\npre-push: refused: see what failed above; `make check` runs the same checks"
     r"\nerror: failed to push some refs to .*\n\Z"
 )
 FAILED = re.compile(r"\.Failed\n *- hook id: (.+)\n")
@@ -104,22 +103,22 @@ def project(tmp_path_factory: pytest.TempPathFactory) -> Pushed:
     return Pushed(out, root / "bin")
 
 
-def test_a_refused_push_ends_with_every_failed_step(project: Pushed) -> None:
+def test_a_refused_push_names_every_failed_step(project: Pushed) -> None:
     bad = BAD_PYTHON | {"web/src/bad.ts": "export const x = 1;\n", "docs/bad.yaml": "a: [1\n"}
     code, stdout, stderr = project.push("all", bad)
     assert (code, stdout) == (1, "")
-    assert stderr.startswith(START)
     assert END.search(stderr), stderr
     assert FAILED.findall(stderr) == ["pyrefly", "tsc", "check-yaml"]
     assert "`Literal['three']` is not assignable to `int`" in stderr
     assert TSC in stderr
     assert "docs/bad.yaml: Failed to yaml decode" in stderr
-    assert "Passed" not in stderr
-    assert "Skipped" not in stderr
 
 
-def test_a_push_that_passes_prints_one_line(project: Pushed) -> None:
-    assert project.push("clean", GOOD_PYTHON) == (0, "", START)
+def test_a_push_that_passes_prints_the_report_alone(project: Pushed) -> None:
+    code, stdout, stderr = project.push("clean", GOOD_PYTHON)
+    assert (code, stdout) == (0, ""), stderr
+    assert re.search(r"pyrefly\.+Passed", stderr)
+    assert "pre-push:" not in stderr
 
 
 def test_a_type_error_passes_the_commit_and_not_the_push(project: Pushed) -> None:
@@ -165,9 +164,40 @@ def test_make_check_runs_what_only_a_push_runs(project: Pushed) -> None:
         assert " ".join(entry.split()[-2:]) in gate
 
 
-def test_a_repo_with_only_the_cores_hooks(tmp_path: Path) -> None:
+CONFIG = ".pre-commit-config.yaml"
+# Two hooks that prek runs at once: it can't tell which one changed the file, so it names both.
+SAME_PRIORITY = """\
+repos:
+  - repo: local
+    hooks:
+      - {id: looks, name: only looks, entry: "true", language: system, priority: 5}
+      - id: rewrites
+        name: rewrites a note
+        entry: sh -c 'echo more >> docs/note.md'
+        language: system
+        pass_filenames: false
+        priority: 5
+"""
+
+
+@pytest.mark.parametrize(
+    ("files", "said"),
+    [
+        ({"docs/bad.yaml": "a: [1\n"}, [r"- hook id: check-yaml", r"bad\.yaml: Failed to yaml"]),
+        (
+            {CONFIG: SAME_PRIORITY, "docs/note.md": "# Note\n"},
+            [r"Files were modified by following hooks\.+Failed", "only looks", "rewrites a note"],
+        ),
+        ({CONFIG: "repos: []\n"}, ["No hooks found"]),
+    ],
+    ids=["a step", "same priority", "no hooks"],
+)
+def test_a_repo_with_only_the_cores_hooks(
+    tmp_path: Path, files: dict[str, str], said: list[str]
+) -> None:
     core = Pushed(render(tmp_path / "demo-proj", stacks=["db"]), tmp_path)
-    code, _, stderr = core.push("bad", {"docs/bad.yaml": "a: [1\n"})
-    assert code == 1
-    assert FAILED.findall(stderr) == ["check-yaml"]
+    code, stdout, stderr = core.push("bad", files)
+    assert (code, stdout) == (1, "")
+    for reason in said:
+        assert re.search(reason, stderr), stderr
     assert END.search(stderr), stderr

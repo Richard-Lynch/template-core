@@ -152,6 +152,16 @@ def test_cli_prefers_an_installed_devcontainer_cli(
     assert dev.cli()[: len(expected)] == expected
 
 
+def test_a_headless_caller_does_not_download_the_cli(
+    dev: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(dev.shutil, "which", lambda name: name if name == "npx" else None)
+    monkeypatch.delenv("IS_HEADLESS_HOOK", raising=False)
+    assert "--offline" not in dev.cli()
+    monkeypatch.setenv("IS_HEADLESS_HOOK", "1")
+    assert dev.cli()[:3] == ["npx", "--yes", "--offline"]
+
+
 def test_cli_without_node_says_what_is_missing(
     dev: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -311,6 +321,9 @@ def test_a_bridged_command_whose_status_never_arrives_fails(
         dev.run(["prek"])
     monkeypatch.setenv("FAKE_CLI_MODE", "fail")
     assert dev.run(["prek"]) == 1  # the CLI's own failure stands
+    monkeypatch.setenv("IS_HEADLESS_HOOK", "1")  # npx with no copy of the CLI, and offline
+    with pytest.raises(dev.DevError, match=r"CLI failed \(1\); .*run `make help`"):
+        dev.run(["prek"])
     assert not [p for p in tmp_path.iterdir() if p.name.startswith("dev-run-")]  # cleaned up
 
 
@@ -341,9 +354,7 @@ def test_a_hook_bridges_into_the_checkout_git_runs_it_in_not_its_own(
         text=True,
         check=True,
     )
-    # pre-push reports on stderr, below its own first line.
-    output = result.stdout if hook == "pre-commit" else result.stderr.partition("\n")[2]
-    ran, *argv = output.split()
+    ran, *argv = (result.stdout if hook == "pre-commit" else result.stderr).split()
     assert Path(ran) == (worktree / "tools" / "dev.py").resolve()
     assert argv[:2] == ["run", "prek"]
     assert f"--hook-dir={worktree.resolve() / '.githooks'}" in argv
@@ -669,6 +680,15 @@ def test_no_answer_is_never_a_yes(
     pinned.fails = failure
     assert dev.devkit_ref() == COMMIT
     assert len(pinned.asked) == 2
+
+
+def test_a_headless_caller_does_not_wait_for_an_unproven_pin(
+    dev: ModuleType, monkeypatch: pytest.MonkeyPatch, pinned: Pinned
+) -> None:
+    monkeypatch.setenv("IS_HEADLESS_HOOK", "1")
+    with pytest.raises(dev.DevError, match=r"isn't verified on this machine yet; .*`make up`"):
+        dev.main(["run", "make", "fix"])
+    assert (pinned.asked, pinned.ran) == ([], [])
 
 
 def test_a_server_that_never_answers_is_given_up_on(

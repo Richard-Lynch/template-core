@@ -408,7 +408,7 @@ def test_a_changed_config_rebuilds_the_dev_container(workspace: Path) -> None:
 
 
 def check_pushes(workspace: Path, scratch: Path) -> None:
-    """A type error passes the commit; the push is refused and ends with the step that failed
+    """A type error passes the commit; the push is refused and names the step that failed
     (https://github.com/Richard-Lynch/template-core/issues/275)."""
     remote = workspace.parent / "e2e-app.git"
     git(workspace, "init", "--quiet", "--bare", str(remote))
@@ -418,9 +418,8 @@ def check_pushes(workspace: Path, scratch: Path) -> None:
     output = host(workspace, *push, ok=False)
     assert re.findall(r"- hook id: (.+)", output) == ["pyrefly"]
     assert "is not assignable to `int`" in output
-    assert "Passed" not in output
     *_, closing, refused = output.splitlines()
-    assert closing.startswith("pre-push: refused.")
+    assert closing.startswith("pre-push: refused: see what failed above")
     assert refused.startswith("error: failed to push some refs")
     assert git(remote, "branch") == ""
     scratch.write_text(CLEAN + "Z = 3\n")  # not as it was: a worktree commits CLEAN later
