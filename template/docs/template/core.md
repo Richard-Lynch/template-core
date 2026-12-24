@@ -55,6 +55,18 @@ devkit-core commit is its release tag's, and stops if it isn't. It remembers a p
 `~/.cache/template-core/devkit-verified`, for every checkout on the machine. `make down` and
 `make clean` always work.
 
+### Stopping a command
+
+Ctrl-C, `kill`, `timeout` or a closed terminal ends a `make <target>` on the host and what it runs in
+the devcontainer, with everything that started: a server's reloader and workers, a test run's
+workers. They get the same signal, have 10 seconds to end, and are then killed; `make` returns after
+that. Other commands in the same devcontainer aren't touched. A git hook works the same way, so a
+commit or push you interrupt is refused and its checks stop.
+
+`kill -9` can't be noticed, so it leaves the command running in the devcontainer. A program that both
+detaches itself and clears its environment isn't found either. When Docker doesn't answer, or a
+process can't be ended (one of root's, say), `make` says so. `make down` stops what is left.
+
 ### `IS_HEADLESS_HOOK=1`: fail instead of waiting
 
 On the host, `make` starts the devcontainer when it isn't running, and builds its image when that is

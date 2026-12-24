@@ -221,15 +221,15 @@ def bridged(dev: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
     monkeypatch.setattr(dev, "git_common_dir", lambda: tmp_path)
     calls: list[list[str]] = []
 
-    def run(argv: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+    def popen(argv: list[str], **_: object) -> MagicMock:
         prefix = "--remote-env=DEV_RUN_STATUS="
         (status,) = (arg.removeprefix(prefix) for arg in argv if arg.startswith(prefix))
         assert Path(status).parent.parent == tmp_path  # in the git dir: mounted, never tracked
         Path(status).write_text("0\n")
         calls.append([f"{prefix}<status>" if arg.startswith(prefix) else arg for arg in argv])
-        return subprocess.CompletedProcess(argv, 0)
+        return MagicMock(wait=lambda: 0)
 
-    monkeypatch.setattr(dev.subprocess, "run", run)
+    monkeypatch.setattr(dev.subprocess, "Popen", popen)
     return calls
 
 
@@ -301,6 +301,7 @@ def fake_cli(dev: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -
     script.write_text(FAKE_CLI)
     monkeypatch.setattr(dev, "up", lambda: None)
     monkeypatch.setattr(dev, "cli", lambda: [sys.executable, str(script)])
+    monkeypatch.setattr(dev, "container_id", lambda: None)  # nothing to stop after a lost status
     monkeypatch.setattr(dev, "git_common_dir", lambda: tmp_path)
 
 
@@ -309,6 +310,16 @@ def test_a_bridged_command_reports_its_own_exit_status(dev: ModuleType) -> None:
     assert dev.run(["sh", "-c", "exit 3"]) == 3
     assert dev.run(["true"]) == 0
     assert dev.run(["no-such-command-here"]) == 127
+
+
+def test_a_call_stopped_before_its_command_began_never_starts_it(
+    dev: ModuleType, tmp_path: Path
+) -> None:
+    """`stop` removes the status file's directory: a client still connecting comes too late."""
+    env = os.environ | {"DEV_RUN_STATUS": str(tmp_path / "gone" / "status")}
+    argv = [*dev.EXIT_STATUS, "touch", str(tmp_path / "ran")]
+    assert subprocess.run(argv, env=env, check=False).returncode == 1
+    assert not (tmp_path / "ran").exists()
 
 
 @pytest.mark.usefixtures("fake_cli")
@@ -398,6 +409,7 @@ spec.loader.exec_module(dev)
 dev.ROOT = Path(__file__).resolve().parents[1]
 dev.up = lambda: None
 dev.cli = lambda: [sys.executable, {cli!r}]
+dev.container_id = lambda: None
 dev.git_common_dir = lambda: dev.ROOT
 try:
     sys.exit(dev.main(sys.argv[1:]))

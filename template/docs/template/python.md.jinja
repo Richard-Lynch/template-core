@@ -32,8 +32,10 @@ but Pyrefly only at the push. Before you hand on a commit without pushing it, ru
 {%- if kind == 'app' and 'mcp' in interfaces %}
 
 **MCP.** Claude Code picks up this checkout's MCP server from `.mcp.json`: a stdio bridge that
-starts the devcontainer and dev server if needed. No URL or port to configure, in any worktree. The
-endpoint has no authentication: do not expose it beyond development.
+starts the devcontainer and dev server if needed. No URL or port to configure, in any worktree. A
+server it started runs on when Claude Code ends (`make down` stops it); a start that fails leaves
+nothing running, and `/tmp/serve.log` in the devcontainer says why. The endpoint has no
+authentication: do not expose it beyond development.
 
 **MCP errors.** A client sees only that a tool, resource or prompt failed: the error's text is in
 the server's log. To tell the client something, raise `ToolError`, `ResourceError` or `PromptError`
