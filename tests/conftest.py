@@ -1,4 +1,4 @@
-"""Fixtures shared by the template tests: every tier combination, rendered once per session.
+"""Fixtures shared by the template tests: every tier combination, rendered once per run.
 
 `make test` (the local gate) runs only the `all` combination: `params()` marks every other one
 `matrix`, which it deselects (D153). `make test-full` takes them all. CI's gate runs those
@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 from _pytest.mark import ParameterSet
 
-from tests.kit.combinations import COMBINATION, Combinations
+from tests.kit.combinations import COMBINATION, RENDERED, Combinations
 from tests.kit.gate import SHARED_DIR
 from tests.kit.github_job import in_github_job
 from tests.kit.render import TEMPLATE, TemplateRepo, git, render
@@ -92,9 +92,19 @@ class Project:
         return str(self.combo.answers.get("package_name", "demo_proj"))
 
 
+def group_name(combo: Combo) -> str:
+    """The combination's xdist group: its id with `(python,web)` for `[python,web]`.
+
+    xdist 3.9.0 ignores a group whose name holds a `]`, without a word
+    (https://github.com/pytest-dev/pytest-xdist/issues/1463). When a release fixes that,
+    tests/test_gate.py's test of it fails and says to use the id itself.
+    """
+    return combo.id.replace("[", "(").replace("]", ")")
+
+
 def marks(combo: Combo) -> list[pytest.MarkDecorator]:
     """Grouped so one xdist worker renders each; `matrix` on all but the one `make test` runs."""
-    group = pytest.mark.xdist_group(combo.id)
+    group = pytest.mark.xdist_group(group_name(combo))
     return [group] if "all" in combo.tiers else [group, pytest.mark.matrix]
 
 
@@ -168,6 +178,7 @@ def project(
         git(out, "init", "--quiet")
         git(out, "add", "-A")
         renders[combo.id] = out
+        request.node.user_properties.append((RENDERED, True))
     return Project(renders[combo.id], combo)
 
 
