@@ -121,10 +121,10 @@ def assert_hooks_rejected(output: str) -> None:
 
 
 def mcp_session(
-    workspace: Path, *requests: tuple[str, Mapping[str, object]]
+    workspace: Path, *requests: tuple[str, Mapping[str, object]], killed: bool = False
 ) -> list[dict[str, Any]]:
     """Speak MCP with the command in `.mcp.json`, as Claude Code does: a result per request. One
-    that isn't done yet, as its answer says, is sent again."""
+    that isn't done yet, as its answer says, is sent again. Then the client goes, or kills it."""
     command = json.loads((workspace / ".mcp.json").read_text())["mcpServers"]["e2e-app"]
     results: list[dict[str, Any]] = []
     with subprocess.Popen(
@@ -155,14 +155,25 @@ def mcp_session(
                     results.append(reply["result"])
         finally:
             killer.cancel()
+            if killed:
+                proc.kill()
             proc.stdin.close()
             proc.wait(60)
     return results
 
 
-def check_mcp_bridge(workspace: Path) -> None:
+# Until none runs: grep fails then. It isn't one itself, as no argument of it is `relay` alone.
+NO_RELAY = """for _ in $(seq 60); do
+    grep -lsz '^relay$' /proc/[0-9]*/cmdline || exit 0
+    sleep 1
+done
+exit 1"""
+
+
+def check_mcp_bridge(dc: Devcontainer) -> None:
     """Claude Code's view (O16): `.mcp.json` connects to this checkout's app, and starts it when a
-    session first uses it. The next session finds it up."""
+    session first uses it. The next session finds it up. Neither leaves its end in the container."""
+    workspace = dc.workspace
     client = {"name": "e2e", "version": "0"}
     params = {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": client}
     listing: tuple[str, dict[str, object]] = ("tools/list", {})
@@ -177,9 +188,10 @@ def check_mcp_bridge(workspace: Path) -> None:
     assert "hello_echo" in [tool["name"] for tool in after["tools"]]
     assert echoed["structuredContent"]["text"] == "Ada"
     with STEPS.step(f"{workspace.name}, host: MCP over stdio, the app is up"):
-        opened, echoed = mcp_session(workspace, ("initialize", params), echo)
+        opened, echoed = mcp_session(workspace, ("initialize", params), echo, killed=True)
     assert opened["serverInfo"]["name"] == "e2e-app"  # the app's own answer
     assert echoed["structuredContent"]["text"] == "Ada"
+    dc.exec("sh", "-c", NO_RELAY)
 
 
 def check_interrupt(dc: Devcontainer) -> None:
@@ -368,7 +380,7 @@ def test_app(workspace: Path) -> None:
     assert "mcp: {" in smoke
 
     check_interrupt(dc)
-    check_mcp_bridge(workspace)
+    check_mcp_bridge(dc)
 
     # The cli interface (#69): the app's command line mounts each module's commands by discovery,
     # `<app> <module> <command>`; hello's echo goes through its service to Postgres and back. Its

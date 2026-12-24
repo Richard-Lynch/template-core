@@ -43,7 +43,7 @@ opens, its tools are there at once. If not, opening the session starts nothing: 
 tool, `connect_app`, which starts the devcontainer and `make serve`, and then the app's own tools
 appear in the same session.
 
-- **It never waits in silence.** A call that would take over 25 seconds answers with the step it is at
+- **It never waits in silence.** If connecting takes over 25 seconds, the answer names the step it is at
   (Docker, 1Password, an image build, the server); that goes on, and a call a minute later finds it
   done. A start that fails says why and leaves no server running; the next call tries again.
 - **What it started stays up** when the session ends, as somebody else may use it by then: `make down`

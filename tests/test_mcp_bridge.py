@@ -62,8 +62,10 @@ cd "$(dirname "$0")" || exit 99
 echo "devcontainer $*" >> log
 echo "a line of the CLI's on stdout"
 {WAIT}
-[ -e up-waits ] && echo $$ > up.pid
-wait_for up-waits
+# In a child: the real one is npm's, and has docker as its own.
+[ -e up-waits ] && sh -c 'echo $$ > up.pid; for _ in $(seq 1200); do
+    [ -e up-waits ] || break; sleep 0.05
+done'
 [ -e up-fails ] && exit 1
 echo c1 | tee all listed running
 """
