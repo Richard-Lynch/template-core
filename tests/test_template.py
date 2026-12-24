@@ -375,6 +375,43 @@ def test_only_args_typed_after_a_test_target_drop_the_coverage_floor(tmp_path: P
     assert floors_off("python-test", "web-test") == set()
 
 
+# uv in place of a test run that is stopped early: it leaves a killed subprocess's data file behind.
+UV_LEAVES_COVERAGE_DATA = """#!/bin/sh
+touch "$COVERAGE_FILE" "$COVERAGE_FILE.host.pid7.Xkilledx"
+echo "wrote $COVERAGE_FILE: $(ls -A "$(dirname "$COVERAGE_FILE")" | wc -l)"
+exit "$UV_STATUS"
+"""
+
+
+@pytest.mark.parametrize("target", ["python-test", "test-on"])
+def test_a_run_s_coverage_data_is_its_own_and_goes_with_it(tmp_path: Path, target: str) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/214: no run finds another's data
+    files, passed or failed, and what a make target ran leaves none. The e2e has the real ones."""
+    out = render(tmp_path / "p", stacks=["python"], kind="library")
+    stub = tmp_path / "bin"
+    stub.mkdir()
+    (stub / "uv").write_text(UV_LEAVES_COVERAGE_DATA)
+    (stub / "uv").chmod(0o755)
+    env = devcontainer_env(out)
+    env |= {
+        "PATH": f"{stub}{os.pathsep}{env['PATH']}",
+        "COVERAGE_FILE": str(tmp_path / ".coverage"),
+    }
+    used = set()
+    for status in ("0", "0", "1"):
+        output = make(out, target, "PYTHON=3.13", check=False, env=env | {"UV_STATUS": status})
+        assert ("Error 1" in output) is (status == "1"), output
+        wrote = re.search(r"^wrote (.+): +(\d+)$", output, re.MULTILINE)
+        assert wrote, output
+        assert wrote[2] == "2", output  # it started empty
+        data = Path(wrote[1])
+        assert not data.parent.exists(), output
+        assert out not in data.parents
+        used.add(data)
+    assert len(used) == 3
+    assert not list(tmp_path.glob(".coverage*"))
+
+
 # tools/dev.py's `run`, with a dry run in place of the devcontainer (no host variable reaches it).
 RUN_IN_DEVCONTAINER = """\
 import os, sys
@@ -877,6 +914,23 @@ def test_typos_skips_revision_ids_but_not_the_words_around_them(tmp_path: Path) 
     (versions / f"{revision}_{wrong}_notes.py").write_text(text)
     found = typos("--config=typos.base.toml")
     assert found.count("should be") == found.count(f"`{wrong}` should be") == 2, found
+
+
+def test_typos_accepts_unparented_and_still_finds_misspellings(tmp_path: Path) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/265"""
+    out = render(tmp_path / "p", stacks=[])
+    wrong = "receive".replace("ei", "ie")
+    (out / "words.md").write_text(f"unparented Unparented issue-unparented is_unparented {wrong}\n")
+
+    def typos(option: str) -> list[str]:
+        argv = ["typos", option, "--format=brief", "words.md"]
+        done = subprocess.run(argv, cwd=out, capture_output=True, text=True, check=False)
+        assert done.returncode == 2, done.stderr  # misspellings found
+        return re.findall(r"`(\w+)` should be", done.stdout)
+
+    words = ["unparented", "Unparented", "unparented", "unparented", wrong]
+    assert typos("--isolated") == words
+    assert typos("--config=typos.base.toml") == [wrong]
 
 
 GH_STUB = """#!/bin/sh

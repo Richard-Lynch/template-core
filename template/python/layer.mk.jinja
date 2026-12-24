@@ -59,8 +59,11 @@ python-types: ## python: pyrefly
 
 # With ARGS, coverage is measured but not held to the floor (FLOOR_OFF: make/layer.mk).
 PYTEST = pytest $(if $(FLOOR_OFF),--cov-fail-under=0) $(ARGS)
+# Each run's coverage data goes in a new directory, removed at the end: a run stopped early (`-x`)
+# leaves data files behind, and pytest-cov deletes those beside its own, a running run's too.
+OWN_COVERAGE = data=$$(mktemp -d); trap 'rm -rf "$$data"' EXIT; COVERAGE_FILE="$$data/.coverage"
 python-test: ## python: pytest + coverage; with pytest's arguments, no coverage floor: ARGS="-k <name> -x"; one test 50 times: ARGS="<test id> --count=50"
-	$(UV) run $(PYTEST)
+	$(OWN_COVERAGE) $(UV) run $(PYTEST)
 	$(FLOOR_NOTE)
 
 test-live: ## python: only the live tests (real services, credentials from the environment): [ARGS=...]
@@ -82,7 +85,7 @@ python-add: ## python: add dependencies inside the cooldown: ARGS="httpx2" or AR
 
 test-on: ## python: tests on another interpreter in its own venv: PYTHON=3.13 [ARGS=...]
 	$(if $(PYTHON),,$(error PYTHON is required, e.g. make test-on PYTHON=3.13))
-	UV_PROJECT_ENVIRONMENT=/tmp/venv-$(PYTHON) $(UV) run --locked --all-groups --python $(PYTHON) $(PYTEST)
+	$(OWN_COVERAGE) UV_PROJECT_ENVIRONMENT=/tmp/venv-$(PYTHON) $(UV) run --locked --all-groups --python $(PYTHON) $(PYTEST)
 	$(FLOOR_NOTE)
 {%- if kind == 'app' %}
 

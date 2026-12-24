@@ -194,6 +194,10 @@ def check_args(dc: Devcontainer) -> None:
         dc.exec("env", f"ARGS={tests}", "make", "python-test")
     with pytest.raises(pytest.fail.Exception, match="no tests ran"):
         dc.exec("make", "python-test", "ARGS=-k nosuchtest")
+    # https://github.com/Richard-Lynch/template-core/issues/214: none of these runs, nor the gate's,
+    # left a coverage data file where pytest-cov would (COVERAGE_FILE in the image, or python/)
+    list_data = 'ls -A "$(dirname "$COVERAGE_FILE")" python | grep -E "^[.]coverage([.]|$)"'
+    assert dc.stdout("sh", "-c", f"{list_data} || echo none").split() == ["none"]
 
 
 @pytest.mark.parametrize("workspace", ["app"], indirect=True)
