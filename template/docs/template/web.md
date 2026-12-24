@@ -18,6 +18,9 @@ config (typescript-eslint `strictTypeChecked`, `tsc` with `exactOptionalProperty
 - `make web-check` (part of `make check`) is `web-lint` (the prek hooks: Prettier, ESLint, the
   lockfile), `web-types` (tsc), `web-test` (Vitest with coverage) and `web-build`; CI runs each as
   its own job. `make web-audit` checks every locked dependency.
+- A hook that was killed (for memory, say) or failed without a word says so, with the command and
+  what to try: `run_hook.py: the command was killed by SIGKILL ...`. Killed means the check did not
+  finish, not that your code is wrong.
 
 ## Rules for agents
 

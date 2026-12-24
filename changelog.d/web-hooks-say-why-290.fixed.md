@@ -1,0 +1,1 @@
+A web hook (ESLint, Prettier, tsc, the lockfile) that is killed, or fails without printing anything, now says so: the exit status, the signal or that memory ran out, the command, and what to try. Before, it showed only `exit code: 1`, which looked like a lint error.

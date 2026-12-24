@@ -1101,6 +1101,13 @@
           "excludes": []
         },
         {
+          "path": "web/run_hook.py",
+          "ownership": "owned",
+          "purpose": "runs a hook; names a signal or a silent failure",
+          "when": [],
+          "excludes": []
+        },
+        {
           "path": "web/.prettierrc.json",
           "ownership": "owned",
           "purpose": "",
