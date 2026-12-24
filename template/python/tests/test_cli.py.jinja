@@ -3,6 +3,9 @@
 Seeded by template-core: yours.
 """
 
+import subprocess
+import sys
+
 import pytest
 import structlog
 import typer
@@ -20,6 +23,24 @@ from {{ package_name }}.module import Module
 from {{ package_name }}.registry import build_modules
 
 runner = CliRunner()
+
+# A new process, whose first import of project code logs an error from a frame holding a value.
+LOGS_ON_IMPORT = """
+import sys
+import structlog
+
+class ProjectCode:
+    def find_spec(self, name, *_):
+        if name == "{{ package_name }}.modules":
+            held = "made-up-value".upper()
+            try:
+                raise ValueError(len(held))
+            except ValueError:
+                structlog.get_logger().exception("failed")
+
+sys.meta_path.insert(0, ProjectCode())
+import {{ package_name }}.cli
+"""
 
 
 def test_version() -> None:
@@ -44,6 +65,33 @@ def test_serve_runs_uvicorn_with_the_options(monkeypatch: pytest.MonkeyPatch) ->
             {"host": "127.0.0.1", "port": 9000, "reload": True, "reload_dirs": ["src"]},
         )
     ]
+
+
+def fails_holding_a_value(*_args: object, **_kwargs: object) -> None:
+    held = "made-up-value".upper()  # upper: a traceback quotes this line
+    raise ValueError(len(held))
+
+
+def test_a_crash_shows_its_traceback_but_no_local_variables(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("uvicorn.run", fails_holding_a_value)
+    monkeypatch.setattr(sys, "excepthook", sys.excepthook)  # app() sets Typer's: put it back
+    with pytest.raises(ValueError, match="13") as crash:
+        app(["serve"])
+    sys.excepthook(crash.type, crash.value, crash.tb)
+    err = capsys.readouterr().err
+    assert "fails_holding_a_value" in err
+    assert "ValueError" in err
+    assert "MADE-UP-VALUE" not in err
+
+
+def test_an_error_logged_while_the_command_line_is_imported_has_no_local_variables() -> None:
+    script = [sys.executable, "-c", LOGS_ON_IMPORT]
+    # ruff: ignore[subprocess-without-shell-equals-true] this interpreter, on the script above
+    out = subprocess.run(script, capture_output=True, text=True, check=True).stdout
+    assert "ValueError" in out
+    assert "MADE-UP-VALUE" not in out
 
 
 def test_every_module_is_mounted_under_its_name() -> None:
