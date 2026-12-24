@@ -308,8 +308,8 @@ To keep everything on the machine:
   `observability.configure(service=SERVICE, level=settings.log_level, export_telemetry=False)`.
 - **For one environment** (a deployment, CI, your shell): `{{ package_name | upper }}_EXPORT_TELEMETRY=false`.
   The variable wins over the code, so a project can keep everything local and let one deployment
-  send with `true`. Any value but true or false (or `1`/`0`, `yes`/`no`, `on`/`off`) stops the app at
-  startup.
+  send with `true`. `true`, `1`, `yes`, `y`, `on` and `t` mean yes, `false`, `0`, `no`, `n`, `off` and
+  `f` mean no, in upper or lower case. Any other value stops the app at startup.
 
 Only sending stops: the console and JSON logs, spans and error handling stay as they are.
 Commands and the worker send nothing unless your code calls `observability.configure()` in them:
@@ -322,8 +322,8 @@ leave the token out of that job, or run `make test ARGS=--no-logfire`.
 The switch covers what is configured after it is read: the variable when `observability.py` is
 imported, which the server, `cli.py` and `worker.py` do before your modules, and
 `export_telemetry=False` when `observability.configure()` runs. Logfire set up before that (in the
-package's `__init__.py`, say) keeps sending. Once sending is off, it stays off in that process and
-the ones it starts.
+package's `__init__.py`, say) keeps sending. Changing the switch in a running process isn't
+supported: restart it.
 
 A `logfire.configure()` of your own, after that, obeys the switch too. What you pass to it wins,
 though: `send_to_logfire=True` sends to Logfire, and an exporter you add sends where it says. Logfire's

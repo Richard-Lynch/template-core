@@ -28,6 +28,7 @@ PROJECT = {"project_name": "p", "project_url": "http://127.0.0.1"}
 TRACES, METRICS, LOGS = "/v1/traces", "/v1/metrics", "/v1/logs"
 EVERYTHING = {TRACES, METRICS, LOGS}
 TOKEN = {"LOGFIRE_TOKEN": "made-up"}
+DEADLINE_S = 60.0  # for what should take a second: a stall fails instead of hanging the run
 OTLP = "OTEL_EXPORTER_OTLP"
 # Each way to send: its variables ({url}: the server, {home}: a saved credentials file's directory)
 # and what arrives.
@@ -116,13 +117,18 @@ def way(
         return arrives
 
     yield choose
-    for thread in threads():
-        if thread.name == "check_logfire_token":  # it still asks the server, which stops next
-            thread.join()
-    monkeypatch.setenv(VARIABLE, "false")
-    observability.configure(service="test")  # before the environment is this machine's again
-    monkeypatch.undo()
-    structlog.reset_defaults()
+    # Logfire's check of a token still asks the server, which stops next.
+    checks = [thread for thread in threads() if thread.name == "check_logfire_token"]
+    for check in checks:
+        check.join(DEADLINE_S)
+    stalled = [check for check in checks if check.is_alive()]
+    try:
+        monkeypatch.setenv(VARIABLE, "false")
+        observability.configure(service="test")  # before the environment is this machine's again
+    finally:
+        monkeypatch.undo()
+        structlog.reset_defaults()
+    assert not stalled
 
 
 def emit() -> None:
@@ -225,7 +231,7 @@ assert ("pydantic_settings" in sys.modules) is before
 def test_the_switch_adds_no_import() -> None:
     """pydantic-settings would start Logfire's pydantic plugin, whose own settings can fail."""
     # ruff: ignore[subprocess-without-shell-equals-true] this interpreter, on the script above
-    subprocess.run([sys.executable, "-c", IMPORTS], check=True)
+    subprocess.run([sys.executable, "-c", IMPORTS], check=True, timeout=DEADLINE_S)
 
 
 # A new process that never calls observability.configure(), as a command and the worker don't.
@@ -247,5 +253,5 @@ def test_the_variable_holds_without_configure(
         monkeypatch.setenv(VARIABLE, value)
         receiver.received.clear()
         # ruff: ignore[subprocess-without-shell-equals-true] this interpreter, on the script above
-        subprocess.run(script, check=True)
+        subprocess.run(script, check=True, timeout=DEADLINE_S)
         assert bool(receiver.received) is sent

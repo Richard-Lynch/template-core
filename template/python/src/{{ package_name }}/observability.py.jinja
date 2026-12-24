@@ -40,8 +40,8 @@ SPELLINGS = dict.fromkeys(("true", "1", "yes", "y", "on", "t"), True) | dict.fro
 def may_export(*, in_code: bool = True) -> bool:
     """Whether telemetry may leave this machine; if not, turn off every way Logfire has to send it.
 
-    The variable wins over ``in_code``. Once off, sending stays off in this process and the ones it
-    starts.
+    The variable wins over ``in_code``. The switch is read when the process starts and configures;
+    changing it in a running process isn't supported.
 
     Raises:
         ValueError: the variable is neither true nor false. It doesn't show the value.
