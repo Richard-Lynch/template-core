@@ -6,6 +6,29 @@ versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by 
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-24
+
+Take it with `make update VERSION=v2.2.0` (Renovate opens the PR). A repo with the default answers
+gets no change but two new keys in `.copier-answers.yml` (`repo_owner`, `codeowners`).
+
+A repo that moved to the organisation code-is-magic runs, once:
+
+```sh
+make update VERSION=v2.2.0 ARGS="-d repo_owner=code-is-magic -d codeowners=@code-is-magic/maintainers"
+```
+
+Pass both answers: `codeowners` is stored, so it does not follow a later change of `repo_owner`.
+REPO.md is a seed, so its `owner:` line stays as it is: edit it by hand. `make bootstrap` still
+creates a new repo under your own account whatever `repo_owner` says.
+
+This release is tagged on the maintenance branch `v2` (v2.1.0 plus this change), not on main, whose
+next release is v3.0.0. Its commit has the `full run` status from the branch's own CI, which
+renders every combination and runs every end-to-end test.
+
+### Added
+
+- A repo names the account it lives under with `repo_owner` (default `Richard-Lynch`) and its code owner with `codeowners` (default `@Richard-Lynch`, or `@<repo_owner>/maintainers` elsewhere). A repo in the organisation code-is-magic (`repo_owner: code-is-magic`) also calls the organisation's copies of the shared workflows at their own tags, extends its Renovate preset and trusts its tags in `zizmor.yml`, all from that one answer; a repo with the defaults renders as before. A repo that moves runs `make update ARGS="-d repo_owner=code-is-magic -d codeowners=@code-is-magic/maintainers"` once. (#394)
+
 ## [2.1.0] - 2026-12-13
 
 Take it with `make update VERSION=v2.1.0` (Renovate opens the PR). Then, once, in the repo:
