@@ -2,7 +2,6 @@
 # React + TypeScript + Vite in web/, its dev server a compose service that proxies /api and /mcp to
 # the python app when there is one. The tiers (tests/kit/tiers.py) combine `axes`.
 name = "web"
-owner = "@Richard-Lynch"
 requires = []
 # Paths outside web/ this layer may write (contract-tested: nothing else outside web/ changes when
 # the layer is switched on).

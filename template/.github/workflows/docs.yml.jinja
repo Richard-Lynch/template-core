@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy:
-    uses: {{ github_owner }}/{{ workflows_repo }}/.github/workflows/docs.yml@{{ workflows_ref }}
+    uses: {{ shared_owner }}/{{ workflows_repo }}/.github/workflows/docs.yml@{{ shared_workflows_ref }}
     permissions:
       contents: write
       packages: read

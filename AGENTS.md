@@ -14,7 +14,7 @@ Rules for any agent working in template-core. Read [README.md](README.md) and
 - **`make <target>` is the only entrypoint** (`make` lists them), on the host and in the
   devcontainer alike (D63). Never introduce another runner or document a raw tool command.
 - **Layers.** `template/` mirrors a generated repo: the core at its root, each stack in a plain
-  directory (`template/python/`) with its `layer.toml` (owner, requires, axes, shared, root_owned)
+  directory (`template/python/`) with its `layer.toml` (requires, axes, shared, root_owned)
   and its questions (`copier.<layer>.yml`, included from `copier.yml`). A layer writes only its own
   directory and the paths its `layer.toml` declares `shared` (a contract test checks it); add its
   axes to `layer.toml` and the tiers test them.
