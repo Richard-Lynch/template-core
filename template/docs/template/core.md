@@ -90,7 +90,8 @@ A `run` target of your own in `project.mk` replaces it.
 On the host, a target that runs in the devcontainer sees nothing of your shell's environment, bar git's
 own variables in a hook. A variable you set for it is dropped without a word: `make` can't tell which
 of your shell's were meant. What does get there is declared in `project.mk`, outside its `ifeq`, and
-arrives as an environment variable.
+arrives as an environment variable. The prod image that `make smoke` starts gets none of it: a python
+app's made-up settings for that are in `python/smoke.toml` (`docs/template/python.md`).
 
 **A setting:** add its name to `FORWARD_ENV`.
 
