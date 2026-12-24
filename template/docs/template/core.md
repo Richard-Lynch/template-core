@@ -36,5 +36,10 @@ them, so the same command works in every repo.
 | `make docs-index` | refresh REPO.md's index and required-checks table |
 | `make repo-check`, `make repo-apply` | compare or apply `.github/`'s repository settings |
 
+The first `make` with a new dev image pin needs the network: `tools/dev.py` checks that the pinned
+devkit-core commit is its release tag's, and stops if it isn't. It remembers a proven pin in
+`~/.cache/template-core/devkit-verified`, for every checkout on the machine. `make down` and
+`make clean` always work.
+
 `make` alone lists every target, each layer's included. [lifecycles.md](lifecycles.md) maps each
 lifecycle to its target and skill.

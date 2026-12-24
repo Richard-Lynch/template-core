@@ -454,6 +454,36 @@ def test_own_tool_pins_skip_the_cooldown() -> None:
     )
 
 
+def test_dev_py_checks_the_devkit_pin_renovate_moves_and_the_image_installs() -> None:
+    """The release tag and commit tools/dev.py proves are the pair Renovate bumps together, and the
+    image installs that commit from the repo dev.py asked, so no build runs an unproven one.
+
+    https://github.com/Richard-Lynch/template-core/issues/203
+    """
+    spec = importlib.util.spec_from_file_location("dev", TEMPLATE / "template" / "tools" / "dev.py")
+    assert spec is not None
+    assert spec.loader is not None
+    dev = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(dev)
+    config = load(TEMPLATE / "renovate.json5")
+    assert isinstance(config, dict)
+    manager = next(m for m in config["customManagers"] if "devkit-core" in m["description"])
+    renovate = re.compile(manager["matchStrings"][0].replace("(?<", "(?P<"))
+    for path in (".devcontainer/Dockerfile", "template/.devcontainer/Dockerfile"):
+        text = (TEMPLATE / path).read_text()
+        (moved,) = renovate.finditer(text)
+        assert moved["packageName"] == dev.DEVKIT_CORE
+        (proven,) = dev.DEVKIT_PIN.findall(text)
+        assert proven == (moved["currentValue"], moved["currentDigest"])
+        source = f'"git+{dev.DEVKIT_CORE}@${{DEVKIT_CORE_REF}}#subdirectory=python"'
+        instructions = [line for line in text.splitlines() if not line.startswith("#")]
+        assert [line for line in instructions if "/devkit-core" in line] == [
+            f"RUN uv tool install {source} \\"
+        ]
+    for path in ("compose.yaml", "template/compose.yaml.jinja"):  # a build arg would replace it
+        assert "DEVKIT_CORE_REF" not in (TEMPLATE / path).read_text()
+
+
 def test_the_devcontainer_lock_has_a_renovate_manager() -> None:
     """The committed feature lock (D83) is matched whole: Renovate rewrites version, digest and
     integrity together, and with nothing new its rewrite is the file's own text."""
