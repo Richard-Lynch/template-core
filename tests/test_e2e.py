@@ -419,7 +419,7 @@ def test_host_commits_and_worktrees_run_their_own_checkouts_hooks(workspace: Pat
     assert command == "  make hook NAME=python:pyrefly"
     assert refused.startswith("error: failed to push some refs")
     assert "is not assignable to `int`" in host(workspace, *command.split(), ok=False)
-    scratch.write_text(CLEAN)
+    scratch.write_text(CLEAN + "Z = 3\n")
     host(workspace, "git", *IDENTITY, "commit", "--quiet", "-am", "typed")
     assert "make hook" not in host(workspace, *push)
 
