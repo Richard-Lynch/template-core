@@ -149,6 +149,7 @@ def test_expected_files(project: Project) -> None:
         f"{pkg}/outbound/http.py": app,
         "python/tests/outbound.py": app,
         "python/tests/test_outbound.py": app,
+        "python/tests/test_telemetry.py": app,
         "python/scaffold/integration/copier.yml": app,
         "python/scaffold/cli/copier.yml": app,  # refused without the cli interface (D131)
         f"{pkg}/modules/hello/MODULE.md": project.example,

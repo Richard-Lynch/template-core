@@ -901,6 +901,13 @@
       "excludes": []
     },
     {
+      "path": "python/tests/test_telemetry.py",
+      "ownership": "owned",
+      "owner": "python.app",
+      "purpose": "",
+      "excludes": []
+    },
+    {
       "path": "python/tests/test_worker.py",
       "ownership": "owned",
       "owner": "python.prov.queue",
