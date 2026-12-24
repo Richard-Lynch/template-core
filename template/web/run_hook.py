@@ -20,7 +20,7 @@ import tty
 from pathlib import Path
 
 CGROUP_EVENTS = Path("/sys/fs/cgroup/memory.events")
-SHOWN = 300  # characters of the command: prek adds every file's name to it
+SHOWN = 160  # characters of the command: prek adds every file's name to it
 
 
 def oom_kills() -> int:
