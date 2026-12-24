@@ -10,7 +10,7 @@ import contextlib
 import os
 import re
 import stat
-from collections.abc import Iterator
+from collections.abc import Generator
 from pathlib import Path
 
 import pytest
@@ -73,7 +73,7 @@ def app(released: TemplateRepo, tmp_path_factory: pytest.TempPathFactory) -> Pat
 
 
 @contextlib.contextmanager
-def from_github(app: Path, owner: str) -> Iterator[None]:
+def from_github(app: Path, owner: str) -> Generator[None]:
     """The app as a real one is: rendered from ``owner``'s template-core on GitHub, not from a
     directory. dk v0.10.0 files friction in the template-core that `_src_path` names, and refuses
     any other source."""
