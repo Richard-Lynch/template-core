@@ -75,9 +75,9 @@ def test_the_reset_command_resets_database_url(monkeypatch: pytest.MonkeyPatch) 
     not db_reset.DatabaseSettings.model_fields["database_url"].is_required(),
     reason="common/adapters/db.py has a default database_url: docs/template/db.md says why not to",
 )
-def test_the_server_does_not_start_without_database_url(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.usefixtures("no_database_url")
+def test_the_server_does_not_start_without_database_url() -> None:
     """If it starts, ``main.py`` lacks the line docs/template/db.md gives ("DATABASE_URL")."""
-    monkeypatch.delenv("DATABASE_URL")
     uvicorn = Path(sys.executable).with_name("uvicorn")
     app = f"{db_reset.__name__.partition('.')[0]}.main:app"
     server = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] this app's own
