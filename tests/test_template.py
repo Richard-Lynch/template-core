@@ -740,8 +740,13 @@ def test_the_ansible_stack_tests_a_declared_list_of_ansible_core_versions(projec
     empty = make(project.path, "--dry-run", "ansible-sanity", "ANSIBLE_CORE_VERSIONS=", check=False)
     assert "ANSIBLE_CORE_VERSIONS is empty" in empty  # never a gate that tested nothing
     # the one line a repo adds is its project.mk's, read after the stack's default
-    (project.path / "project.mk").write_text("ANSIBLE_CORE_VERSIONS := 2.20 2.21\n")
-    assert "for core in 2.20 2.21; do" in make(project.path, "--dry-run", "ansible-check")
+    project_mk = project.path / "project.mk"
+    seeded = project_mk.read_text()
+    try:
+        project_mk.write_text(seeded + "ANSIBLE_CORE_VERSIONS := 2.20 2.21\n")
+        assert "for core in 2.20 2.21; do" in make(project.path, "--dry-run", "ansible-check")
+    finally:
+        project_mk.write_text(seeded)  # the render is shared with the other tests
     assert_text(
         project.path / "docs" / "template" / "ansible.md", "## Moving to another ansible-core"
     )
