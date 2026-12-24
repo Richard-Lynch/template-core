@@ -10,19 +10,22 @@ import importlib.util
 {% endif %}import io
 import logging
 import pkgutil
+import runpy
 import subprocess
 import sys
+from collections.abc import AsyncGenerator
 
 import anyio
 import procrastinate
 import pytest
 from alembic import command
 from alembic.config import Config
+from procrastinate.jobs import Job
 from procrastinate.testing import InMemoryConnector
 from sqlalchemy import make_url
 
 import {{ package_name }}.modules
-from {{ package_name }} import worker
+from {{ package_name }} import observability, worker
 {%- if 'cli' in interfaces %}
 from {{ package_name }}.module import run_command
 {%- endif %}
@@ -56,10 +59,11 @@ import {{ package_name }}.worker
 
 
 def test_every_modules_tasks_are_registered_under_its_name() -> None:
+    modules = {{ package_name }}.modules
     with_tasks = {
         module.name
-        for module in pkgutil.iter_modules({{ package_name }}.modules.__path__)
-        if importlib.util.find_spec(f"{{ package_name }}.modules.{module.name}.adapters.tasks")
+        for module in pkgutil.iter_modules(modules.__path__)
+        if importlib.util.find_spec(f"{modules.__name__}.{module.name}.adapters.tasks")
     }
     namespaces = {name.split(":")[0] for name in app.tasks if ":" in name}
     assert namespaces - {"builtin"} == with_tasks  # builtin: procrastinate's own
@@ -141,6 +145,33 @@ async def test_the_queue_is_migrated_only_at_procrastinates_head(empty_database:
             assert await queue_is_migrated()
 
 
+@contextlib.asynccontextmanager
+async def working(probe: procrastinate.App) -> AsyncGenerator[None]:
+    """``probe``'s worker, stopped after the block; nothing of it is left, even if it hangs."""
+    others = asyncio.all_tasks()
+    run_worker = asyncio.create_task(
+        probe.run_worker_async(
+            concurrency=4,
+            fetch_job_polling_interval=0.1,
+            shutdown_graceful_timeout=0.1,
+            install_signal_handlers=False,
+        )
+    )
+    try:
+        yield
+    finally:
+        run_worker.cancel()
+        stopped, _ = await asyncio.wait([run_worker], timeout=30)
+        async with asyncio.timeout(30):
+            while left := asyncio.all_tasks() - others:  # it hangs, or left its own tasks
+                for task in left:
+                    task.cancel()
+                await asyncio.wait(left, timeout=1)
+        assert stopped, "the worker did not stop"
+        with contextlib.suppress(asyncio.CancelledError):
+            run_worker.result()  # raises what else ended it
+
+
 @pytest.mark.integration
 @pytest.mark.anyio
 async def test_no_log_line_has_a_jobs_arguments(
@@ -153,6 +184,9 @@ async def test_no_log_line_has_a_jobs_arguments(
     connector = procrastinate.PsycopgConnector(conninfo=conninfo, min_size=0, max_size=4)
     probe = procrastinate.App(connector=connector)
     failed, hanging, ticked = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+    def logged() -> set[object]:
+        return {vars(r).get("action") for r in caplog.records}
 
     @probe.task(name="succeeds")
     async def succeeds(value: str) -> None:
@@ -184,27 +218,17 @@ async def test_no_log_line_has_a_jobs_arguments(
                     task.name: await task.defer_async(value="made-up-value")
                     for task in (succeeds, fails, hangs)
                 }
-            working = asyncio.create_task(
-                probe.run_worker_async(
-                    concurrency=4,
-                    fetch_job_polling_interval=0.1,
-                    shutdown_graceful_timeout=0.1,
-                    install_signal_handlers=False,
-                )
-            )
-            try:
-                async with asyncio.timeout(30):
-                    for reached in (failed, hanging, ticked):
-                        await reached.wait()
-            finally:
-                working.cancel()
-                stopped, _ = await asyncio.wait([working], timeout=30)
-                assert stopped, "the worker did not stop"
-                with contextlib.suppress(asyncio.CancelledError):
-                    working.result()  # raises what else ended it
+            async with working(probe), asyncio.timeout(30):
+                for reached in (failed, hanging, ticked):
+                    await reached.wait()
+                # ruff: ignore[async-busy-wait] a job can run just before its deferral is logged
+                while "periodic_task_deferred" not in logged():
+                    await asyncio.sleep(0.01)
 
     assert [r for r in caplog.records if "made-up-value" in f"{r.getMessage()} {vars(r)}"] == []
-    # What the lines are for is still there.
+    # What the lines are for is still there: deferring, a periodic deferral and the shutdown,
+    assert {"jobs_deferred", "periodic_task_deferred", "ending_job"} <= logged()
+    # and how each job ended.
     ended = {
         (vars(r)["action"], vars(r)["job"]["task_name"], vars(r)["job"]["id"]): r
         for r in caplog.records
@@ -220,6 +244,15 @@ async def test_no_log_line_has_a_jobs_arguments(
         assert f"{name}[{ids[name]}]" in record.getMessage()
         assert vars(record)["duration"] >= 0
         assert bool(record.exc_info) == (action != "job_success")
+    errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert errors == [ended["job_error", "fails", ids["fails"]]]  # procrastinate logs its own too
+
+
+def test_loading_observability_again_replaces_nothing_again() -> None:
+    periodic = logging.getLogger("procrastinate.periodic")
+    before = dict(vars(Job)), list(periodic.filters)
+    runpy.run_path(observability.__file__, run_name=observability.__name__)
+    assert (dict(vars(Job)), periodic.filters) == before
 
 
 def test_a_formatter_that_names_a_periodic_tasks_options_keeps_its_line() -> None:
@@ -278,7 +311,7 @@ def test_the_ping_command_fails_without_a_worker(monkeypatch: pytest.MonkeyPatch
     async def nobody_ran_it() -> str:
         return "failed"
 
-    monkeypatch.setattr("{{ package_name }}.worker.ping_a_worker", nobody_ran_it)
+    monkeypatch.setattr(worker, "ping_a_worker", nobody_ran_it)
     assert main(["ping"]) == 1
 
 

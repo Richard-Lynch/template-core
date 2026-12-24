@@ -54,6 +54,16 @@ def test_image_tool_pins_match_the_lock() -> None:
         assert pinned == locked[package], f"{arg}={pinned} but uv.lock has {locked[package]}"
 
 
+def test_the_hooks_typos_and_ruff_skip_the_same_archive() -> None:
+    """None can read another's list. https://github.com/Richard-Lynch/template-core/issues/335"""
+    hooks = yaml.safe_load((TEMPLATE / ".pre-commit-config.yaml").read_text())
+    archive = {hooks["exclude"].removeprefix("^")}
+    typos = tomllib.loads((TEMPLATE / "_typos.toml").read_text())
+    ruff = tomllib.loads((TEMPLATE / "pyproject.toml").read_text())["tool"]["ruff"]
+    assert set(typos["files"]["extend-exclude"]) - {"uv.lock"} == archive
+    assert set(ruff["extend-exclude"]) - {"template"} == archive
+
+
 # pytest where two stats of one file never agree on its inode number. Run with `-P`, so only the
 # config's `pythonpath` puts the root on sys.path, as when `pytest` itself is run.
 UNSTABLE_INODES = """
