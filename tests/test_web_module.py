@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 from copier import run_copy
 
-from tests.kit.gate import make, web_setup
+from tests.kit.gate import devcontainer_env, make, web_setup
 from tests.kit.render import TEMPLATE, commit, git, render
 
 SCAFFOLD = TEMPLATE / "template" / "web" / "scaffold" / "feature"
@@ -44,6 +44,51 @@ def clean(web: Path) -> Path:
     return web
 
 
+# https://github.com/Richard-Lynch/template-core/issues/109: by default Vitest gives a test 5 s and
+# Testing Library a wait 1 s, which a slow machine reaches.
+SLOW = """\
+import { render, screen } from '@testing-library/react';
+import { useEffect, useState } from 'react';
+import { expect, test } from 'vitest';
+
+function Late() {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setReady(true);
+    }, 1500);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, []);
+  return ready ? <p>ready</p> : null;
+}
+
+test('a slow machine has time', async ({ task }) => {
+  expect(task.timeout).toBe(30_000);
+  render(<Late />);
+  expect(await screen.findByText('ready')).toBeVisible();
+});
+"""
+# A project's own limits, in the files it owns, and a test that hangs.
+OWN_LIMITS = "test: { testTimeout: 1234, setupFiles: ['src/test/own.ts'] }"
+OWN_SETUP = """\
+import { configure } from '@testing-library/react';
+
+configure({ asyncUtilTimeout: 321 });
+"""
+HANGS = """\
+import { getConfig } from '@testing-library/react';
+import { expect, test } from 'vitest';
+
+test('waits as long as the project says', () => {
+  expect(getConfig().asyncUtilTimeout).toBe(321);
+});
+
+test('hangs', () => new Promise(() => undefined));
+"""
+
+
 @pytest.mark.xdist_group("web-module")
 def test_a_module_has_the_hex_layers_and_passes_the_gate(clean: Path) -> None:
     module = add_module(clean, "probe_notes", "DESCRIPTION=Notes, probed.")
@@ -53,10 +98,25 @@ def test_a_module_has_the_hex_layers_and_passes_the_gate(clean: Path) -> None:
     assert "'/api/probe_notes/echo'" in (module / "adapters" / "httpProbeNotesApi.ts").read_text()
     assert "title: 'Probe Notes'," in (module / "module.tsx").read_text()
     assert "// Notes, probed." in (module / "module.tsx").read_text()
+    (clean / "web" / "src" / "slow.test.tsx").write_text(SLOW)
     git(clean, "add", "-A")
     make(clean, "web-check")  # App.tsx shows it with no registration; coverage holds
     make(clean, "module-remove", "NAME=probe_notes")
     assert not module.exists()
+
+
+@pytest.mark.xdist_group("web-module")
+def test_a_project_sets_its_own_limits_and_a_hanging_test_fails(clean: Path) -> None:
+    config = clean / "web" / "vite.config.ts"
+    shipped = config.read_text()
+    assert "defineConfig({})" in shipped
+    config.write_text(shipped.replace("defineConfig({})", f"defineConfig({{ {OWN_LIMITS} }})"))
+    (clean / "web" / "src" / "test" / "own.ts").write_text(OWN_SETUP)
+    (clean / "web" / "src" / "hangs.test.ts").write_text(HANGS)
+    env = devcontainer_env(clean) | {"NO_COLOR": "1"}
+    output = make(clean, "web-test", "ARGS=src/hangs.test.ts", check=False, env=env)
+    assert "Test timed out in 1234ms" in output, output
+    assert "1 failed | 1 passed" in output, output
 
 
 def test_make_module_renders_both_halves_in_a_python_app(tmp_path: Path) -> None:
