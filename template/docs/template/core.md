@@ -151,9 +151,10 @@ endif
 ```
 
 It then runs in a CI job that is already required, and in the same `make` target on the host. In a repo
-with a python app that is `make smoke`, after the app's own check. Any other repo has no smoke job, so
-it runs in `make check-core`, and so in `make check`. If it fails, the job fails. It can't replace the
-template's own check, and a name that isn't a target is an error. The template's jobs pass on no secrets.
+with a python app that is `make smoke`, after the app's own check (beside it with `make -j`). Any other
+repo has no smoke job, so it runs in `make check-core`, and so in `make check`. If it fails, the job
+fails. It runs beside the template's own check, not instead of it, and a name that isn't a target is an
+error. The template's jobs pass on no secrets.
 
 ### Stopping a command
 

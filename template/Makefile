@@ -31,9 +31,13 @@ check-core: lint-core $(LAYER_CHECK_CORE) ## the core's gate (CI's core job, ful
 
 # This project's own end-to-end checks (`SMOKE_CHECKS += e2e` in project.mk) run in a required CI job:
 # the app's smoke job (`make smoke`), after its own check, or the core's job in a repo without an app.
-# .PHONY only for a name that is a path as well, so that make still stops at a misspelt one.
-.PHONY: $(wildcard $(SMOKE_CHECKS))
-$(if $(SMOKE_JOB),smoke,check-core): $(SMOKE_CHECKS)
+# make itself stops at a name without a rule, unless a file or directory has that name: that one is
+# .PHONY, so that its recipe always runs, and a dry run first shows that there is one.
+SMOKE_PATHS := $(wildcard $(SMOKE_CHECKS))
+.PHONY: $(SMOKE_PATHS) $(SMOKE_PATHS:%=has-recipe-%)
+$(if $(SMOKE_JOB),smoke,check-core): $(SMOKE_PATHS:%=has-recipe-%) $(SMOKE_CHECKS)
+$(SMOKE_PATHS:%=has-recipe-%): has-recipe-%:
+	@[ -n "$$($(MAKE) -sn $*)" ] || { echo "SMOKE_CHECKS names $*, a path here but no target with a recipe" >&2; exit 2; }
 
 lint: $(LAYER_LINT) ## every prek hook over every file git doesn't ignore (each layer's too), then each layer's lint
 	@:

@@ -118,3 +118,15 @@ def test_a_check_that_is_no_target_fails(app: Path) -> None:
     status, _, output = run(app, "smoke")
     assert status != 0
     assert "No rule to make target 'e2ee', needed by 'smoke'" in output
+
+
+@pytest.mark.parametrize("name", ["src", "tools/dev.py"])
+@pytest.mark.parametrize("shape", ["app", "core"])
+def test_a_path_that_is_no_target_fails(tmp_path: Path, shape: str, name: str) -> None:
+    """make takes a file or directory without a rule as done, so nothing would run."""
+    out = render(tmp_path / "demo-proj", SHAPES[shape])
+    (out / "src").mkdir()
+    (out / "project.mk").write_text(f"SMOKE_CHECKS += {name}\n")
+    status, _, output = run(out, ci_target(out))
+    assert status != 0, output
+    assert f"SMOKE_CHECKS names {name}, a path here but no target" in output
