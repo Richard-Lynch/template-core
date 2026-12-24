@@ -194,6 +194,14 @@ With `ARGS` typed after a test target (`python-test`, `test-on`, `test`), whatev
 coverage floor isn't applied, and the last line of a green run says so. Without `ARGS` it is, and in
 `make check` always.
 
+Coverage's data files last only as long as the run. For a report to browse, add
+`ARGS="--cov-report=html"`: it is written to `python/htmlcov/`. To add up several runs, give each of
+them `--cov-append`, the first too: they share `/tmp/.coverage`, which stays until you delete it.
+
+A test that measures coverage in a process it starts with a trimmed environment has to pass
+`COVERAGE_FILE` on, or the data ends up in that process's working directory and not in the report.
+pytest run without make isn't covered either: its files stay if it is stopped early.
+
 `--count=N` (pytest-repeat) makes N tests of each one picked, spread over the workers. Each gets
 fresh function-scoped fixtures; module- and session-scoped ones are shared as usual, the db stack's
 test database among them (each test's writes are rolled back). With `-x` the tests already running
