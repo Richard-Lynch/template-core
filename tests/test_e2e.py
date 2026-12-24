@@ -408,6 +408,21 @@ def test_host_commits_and_worktrees_run_their_own_checkouts_hooks(workspace: Pat
     host(workspace, "git", *IDENTITY, "commit", "--quiet", "-m", "commit <paths>", str(scratch))
     assert_no_diff(workspace)
 
+    # A type error passes the commit; the push ends by naming the step, with a command that works
+    # as printed (https://github.com/Richard-Lynch/template-core/issues/275).
+    remote = workspace.parent / "e2e-app.git"
+    git(workspace, "init", "--quiet", "--bare", str(remote))
+    scratch.write_text(CLEAN + 'Z: int = "three"\n')
+    host(workspace, "git", *IDENTITY, "commit", "--quiet", "-am", "type error")
+    push = ("git", "push", "--quiet", str(remote), "HEAD:refs/heads/main")
+    *_, command, refused = host(workspace, *push, ok=False).splitlines()
+    assert command == "  make hook NAME=python:pyrefly"
+    assert refused.startswith("error: failed to push some refs")
+    assert "is not assignable to `int`" in host(workspace, *command.split(), ok=False)
+    scratch.write_text(CLEAN)
+    host(workspace, "git", *IDENTITY, "commit", "--quiet", "-am", "typed")
+    assert "make hook" not in host(workspace, *push)
+
     # Each worktree gets its own devcontainer, with working git and its own hooks.
     worktree = workspace.parent / "e2e-app-worktree"
     git(workspace, "worktree", "add", "--quiet", "-b", "feature", str(worktree))

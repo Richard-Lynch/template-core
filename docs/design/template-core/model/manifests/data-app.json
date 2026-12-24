@@ -86,6 +86,7 @@
     "check",
     "check-core",
     "lint",
+    "hook",
     "fix",
     "test",
     "audit",

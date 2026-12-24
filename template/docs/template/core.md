@@ -28,6 +28,7 @@ them, so the same command works in every repo.
 | `make setup` | every layer's dependencies and the git hooks (the devcontainer runs it) |
 | `make check` | the gate: everything CI checks |
 | `make lint`, `make test`, `make fix` | each part of the gate, or the autofixes, over every layer |
+| `make hook` | one step of a commit or push alone, over every file (`NAME=python:pyrefly`) |
 | `make audit`, `make upgrade` | known vulnerabilities; dependency upgrades inside the cooldown |
 | `make up`, `make down`, `make clean`, `make urls` | this checkout's containers, and the dev servers' addresses |
 | `make update`, `make drift`, `make regenerate` | take a template release; are we behind; re-apply the answers |
@@ -45,6 +46,11 @@ doesn't see it: list them in `.gitignore`. Two checks look at staged files only,
 they first run at the commit: its size, and gitleaks' search for secrets. The git hooks take the
 files being committed or pushed. A hook that reads the whole tree (typos, the import rules, the type
 checkers) sees new files as well.
+
+A push runs every step of a commit again on the files being pushed, and each layer's type checker,
+which a commit leaves out. When it fails, its last lines (on stderr) name each step that failed,
+with the end of its output and the `make hook` command that repeats that step alone. The full report
+is above them, on stdout.
 
 The first `make` with a new dev image pin needs the network: `tools/dev.py` checks that the pinned
 devkit-core commit is its release tag's, and stops if it isn't. It remembers a proven pin in

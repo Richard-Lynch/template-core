@@ -35,7 +35,7 @@ test-plan: ## host: what this branch's changes have to run under the testing pol
 	@python3 tools/select_tests.py --base "$(BASE)" $(ARGS)
 
 ifeq ($(IN_DEVCONTAINER),1)
-.PHONY: setup check check-full fix lint types test test-selected test-full e2e audit dogfood model render upgrade fragment fragments
+.PHONY: setup check check-full fix lint hook types test test-selected test-full e2e audit dogfood model render upgrade fragment fragments
 
 setup: ## install dependencies and the git hooks (the devcontainer's postCreateCommand)
 	uv sync --all-groups
@@ -60,6 +60,11 @@ lint: ## prek hooks over every file git doesn't ignore, gitleaks over every comm
 	gitleaks git --redact --no-banner
 	uv run python tools/lint_jinja.py
 	uv run ast-grep test --skip-snapshot-tests
+
+hook: ## one step of a commit or push alone, over every file, as a failed push names it: NAME=.:pyrefly
+	$(if $(value NAME),,$(error NAME is required, e.g. make hook NAME=.:pyrefly))
+	python3 make/prek_lint.py --stage pre-push "$$HOOK_NAME"
+hook: export HOOK_NAME := $(value NAME)
 
 types: ## pyrefly
 	uv run pyrefly check
