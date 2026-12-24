@@ -207,6 +207,7 @@ def test_a_stopped_target_with_a_secret_stops_all_it_started(bridge: Bridge) -> 
     bridge.program("op", FAKE_OP)
     bridge.env.pop("CI", None)
     process, servers = bridge.serve("make", "long")
+    assert " send\n" in (bridge.bin / "log").read_text()  # handed over, by `docker exec`
     os.kill(process.pid, signal.SIGTERM)
     assert process.wait(DEADLINE_S) == -signal.SIGTERM
     assert alive(servers) == set()

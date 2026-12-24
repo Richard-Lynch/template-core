@@ -52,7 +52,7 @@ for arg; do
 done
 """
 # Or it really runs, here, in a session of its own as in the container; signals to the CLI don't
-# reach it.
+# reach it. It has this host's environment, but for the variables that HOST_ONLY names.
 RUNNING_CLI = f"""#!{sys.executable}
 import os, signal, subprocess, sys
 from pathlib import Path
@@ -60,6 +60,8 @@ signal.signal(signal.SIGINT, signal.SIG_DFL)
 Path(__file__).with_name("cli.pid").write_text(str(os.getpid()))
 args = sys.argv[sys.argv.index("--workspace-folder") + 2 :]
 env = os.environ | {{"IN_DEVCONTAINER": "1"}}
+for name in env.pop("HOST_ONLY", "").split():
+    env.pop(name, None)
 while args[0].startswith("--remote-env="):
     name, _, value = args.pop(0).removeprefix("--remote-env=").partition("=")
     env[name] = value

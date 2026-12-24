@@ -87,7 +87,7 @@ def run(host: Host, *argv: str, **env: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         ["make", *argv],
         cwd=host.out,
-        env=host.env | env,
+        env=host.env | env | {"HOST_ONLY": " ".join(env)},
         capture_output=True,
         text=True,
         check=False,
@@ -137,18 +137,12 @@ def test_a_declared_setting_arrives_as_it_was_set(host: Host, value: str) -> Non
 
 
 def test_only_what_is_declared_and_set_arrives(host: Host) -> None:
-    """Not a word about the rest: RUNNING_CLI's commands inherit it, so look at what is asked."""
+    """Without a word about the rest."""
     done = run(host, "plain", EXAMPLE="x", UNDECLARED="y")
     assert done.stderr == ""
-    (line,) = (ln for ln in dry(host, EXAMPLE="x", UNDECLARED="y") if "DEV_RUN_STATUS" in ln)
-    assert re.findall(r"--remote-env=(\w+)", line) == ["EXAMPLE", "DEV_RUN_STATUS"]
-
-
-def dry(host: Host, **env: str) -> list[str]:
-    """What the devcontainer CLI is given, from a stand-in that logs its arguments."""
-    host.program("devcontainer", '#!/bin/sh\necho "$*" >> "$(dirname "$0")/cli.log"\nexit 1\n')
-    run(host, "plain", **env)
-    return (host.bin / "cli.log").read_text().splitlines()
+    env = environment(done)
+    assert env["EXAMPLE"] == "x"
+    assert env.keys().isdisjoint({"UNDECLARED", "E2E_PORT"})
 
 
 def test_a_projects_own_make_variable_reaches_its_target(host: Host) -> None:
@@ -352,4 +346,4 @@ def test_the_documented_example_works(host: Host) -> None:
     targets = "ifeq ($(IN_DEVCONTAINER),1)\n.PHONY: sync\nsync:\n\t@probe\nendif\n"
     (host.out / "project.mk").write_text("".join(examples) + targets)
     env = environment(run(host, "sync", EXAMPLE_TOKENS='["a"]'))
-    assert (env["EXAMPLE_TOKENS"], env["GMAIL_REFRESH_TOKEN"]) == ('["a"]', SECRET)
+    assert (env["EXAMPLE_TOKENS"], env["EXAMPLE_API_KEY"]) == ('["a"]', SECRET)
