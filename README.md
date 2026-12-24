@@ -37,9 +37,8 @@ cd my-service && make bootstrap   # [ARGS=--public] [ARGS=--local: no GitHub]
 `make setup`, which installs the hooks and writes `python/uv.lock`), the first commit with the hooks
 running, `gh repo create` (private unless `--public`) and push, `make repo-apply` (rulesets, merge
 settings, environments, Pages, as admin) and waits for every CI run on that commit. A step already done is
-skipped, so after a failure run it again. With `--public` it first checks the email addresses that
-would become public, and stops at any that isn't a GitHub noreply address; to publish one on
-purpose, add `--publish-email`. Claude Code's `new-repo` skill
+skipped, so after a failure run it again. It stops before it would make public an
+email address that isn't a GitHub noreply one; to publish one on purpose, add `--publish-email`. Claude Code's `new-repo` skill
 ([cc-marketplace](https://github.com/Richard-Lynch/cc-marketplace)) asks the questions and runs both.
 
 Questions (asked once, stored in `.copier-answers.yml`; each layer's live in its directory):

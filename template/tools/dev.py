@@ -100,7 +100,8 @@ CI_WARN_ONLY = {
 # its own as the committer of a merge made on github.com: safe in a public history.
 # https://docs.github.com/en/account-and-profile/reference/email-addresses-reference
 NOREPLY = re.compile(
-    r"(?:(?:\d+\+)?[a-z\d_-]+(?:\[bot\])?@users\.noreply\.|noreply@)github\.com", re.IGNORECASE
+    r"(?:(?:\d+\+)?[a-z\d_-]+(?:\[bot\])?@users\.noreply\.|noreply@)github\.com",
+    re.IGNORECASE | re.ASCII,  # ASCII: no look-alike letters
 )
 # Git's per-invocation environment, set for hooks: `commit -a` / `commit <paths>` stage into
 # index.lock or a temporary index (GIT_INDEX_FILE), and a worktree's GIT_DIR is in the main
@@ -388,11 +389,16 @@ def host_dk(args: list[str]) -> None:
     os.execvp("uvx", ["uvx", "--from", source, "--python", "3.14", "dk", *args])
 
 
-def step(what: str, *argv: str) -> None:
-    """A bootstrap step on the host: say it, run it, stop on failure."""
+def bootstrap_command(options: Sequence[str]) -> str:
+    return "make bootstrap" + (f' ARGS="{" ".join(options)}"' if options else "")
+
+
+def step(options: Sequence[str], what: str, *argv: str) -> None:
+    """A step of `bootstrap` with ``options``, on the host: say it, run it, stop on failure."""
     print(f"bootstrap: {what}", file=sys.stderr)
     if subprocess.run(argv, check=False, cwd=ROOT).returncode != 0:
-        msg = f"{what} failed: fix it and run `make bootstrap` again (done steps are skipped)"
+        again = bootstrap_command(options)
+        msg = f"{what} failed: fix it and run `{again}` again (done steps are skipped)"
         raise DevError(msg)
 
 
@@ -791,41 +797,61 @@ def noreply_address() -> str:
     return found if NOREPLY.fullmatch(found) else "ID+USERNAME@users.noreply.github.com"
 
 
-def check_public_emails() -> None:
-    """Stop if a public push would publish an address that is not a GitHub noreply one.
+def origin_is_public(options: Sequence[str]) -> bool:
+    """Whether a push to origin is public. Stop if `gh` can't say: later steps need it too."""
+    seen = ""
+    with contextlib.suppress(DevError, OSError):
+        url = capture("git", "remote", "get-url", "--push", "origin")
+        seen = capture("gh", "repo", "view", url, "--json", "visibility", "--jq", ".visibility")
+    if not seen:
+        anyway = bootstrap_command([*options, "--publish-email"])
+        msg = (
+            "a commit has an email address that isn't a GitHub noreply one, and `gh repo view`"
+            " can't say if origin is public: check `gh auth status` and the remote's URL, or push"
+            f" it anyway with `{anyway}`"
+        )
+        raise DevError(msg)
+    return seen == "PUBLIC"
+
+
+def check_public_emails(options: Sequence[str]) -> None:
+    """Stop if bootstrap would publish an address that is not a GitHub noreply one.
 
     Before the first commit: the author and committer git would use (`git var` reads the
-    environment and every config file, as `git commit` does). After it: those of each commit
-    origin does not have yet. Only the terminal is told the address.
+    environment and every config file, as `git commit` does). After it: those of every commit in
+    HEAD's history, already pushed or not. Only the terminal is told the address.
     """
+    if "--publish-email" in options:
+        return
     committed = succeeds("git", "rev-parse", "--verify", "--quiet", "HEAD")
     if committed:
-        log = ("git", "rev-list", "--no-commit-header", "--format=%ae%n%ce", "HEAD")
-        emails = capture(*log, "--not", "--remotes=origin").splitlines()
+        log = capture("git", "rev-list", "--no-commit-header", "--format=%ae%x09%ce", "HEAD")
+        commits = [line.split("\t") for line in log.splitlines()]  # HEAD's first
     else:
         idents = [capture("git", "var", f"GIT_{who}_IDENT") for who in ("AUTHOR", "COMMITTER")]
-        emails = [ident.rpartition("<")[2].partition(">")[0] for ident in idents]
-    exposed = sorted({email for email in emails if email and not NOREPLY.fullmatch(email)})
-    if not exposed:
+        commits = [[ident.rpartition("<")[2].partition(">")[0] for ident in idents]]
+    exposed = [{e for e in emails if e and not NOREPLY.fullmatch(e)} for emails in commits]
+    if not any(exposed) or ("--public" not in options and not origin_is_public(options)):
         return
-    # What outranks user.email has to go, or be set instead, for the noreply address to be used.
-    overrides = [v for v in ("GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL") if v in os.environ]
-    keys = [k for k in ("author.email", "committer.email") if succeeds("git", "config", k)]
-    noreply = noreply_address()
-    fix = [f"unset {' '.join(overrides)}"] if overrides else []
-    fix += [f"git config {key} {noreply}" for key in ("user.email", *keys)]
-    if committed:
-        fix.append("git commit --amend --no-edit --reset-author")
-    amend = " (and amend each commit that has the other)" if committed else ""
-    lines = [
-        f"--public would put this in the public history for good: {', '.join(exposed)}",
-        f"To use your noreply address (https://github.com/settings/emails) in this repo{amend}:",
-        *(f"    {line}" for line in fix),
-        "    make bootstrap ARGS=--public",
-        "To publish it on purpose:",
-        '    make bootstrap ARGS="--public --publish-email"',
-    ]
-    msg = "\n".join(lines)
+    again = bootstrap_command(options)
+    addresses = ", ".join(sorted(set().union(*exposed)))
+    if any(exposed[1:]):
+        advice = f"""\
+Commits that have it: {sum(map(bool, exposed))}. Changing git's config doesn't change them: rewrite
+the history without it first, then run `{again}`."""
+    else:
+        amend = "    git commit --amend --no-edit --reset-author\n" if committed else ""
+        advice = f"""\
+To use your noreply address (https://github.com/settings/emails) in this repo:
+    git config user.email {noreply_address()}
+{amend}    {again}
+(author.email, committer.email, GIT_AUTHOR_EMAIL and GIT_COMMITTER_EMAIL outrank it: change any
+that is set.)"""
+    msg = f"""\
+this would be in the public history for good: {addresses}
+{advice}
+To publish it on purpose:
+    {bootstrap_command([*options, "--publish-email"])}"""
     raise DevError(msg)
 
 
@@ -834,34 +860,39 @@ def bootstrap(args: list[str]) -> None:
 
     git init, `make up` (postCreate `make setup` installs the hooks and writes python/uv.lock), the
     first commit (the hooks run in the devcontainer), then unless --local: `gh repo create` (private
-    unless --public) and push, `make repo-apply`, and wait for every CI run on that commit. A step
-    already done is skipped, so after a failure `make bootstrap` again resumes. --public stops first
-    if a commit would publish an email address that isn't a GitHub noreply one (--publish-email
-    allows it).
+    unless --public), push, `make repo-apply`, and wait for every CI run on that commit. A step
+    already done is skipped, so after a failure `make bootstrap` again resumes. Before the first
+    commit of a --public one, and before any push to a public repo, it stops if that would publish
+    an email address that isn't a GitHub noreply one (--publish-email allows it).
     """
     if unknown := set(args) - {"--local", "--public", "--publish-email"}:
         msg = f"unknown option(s) {sorted(unknown)}: --local (no GitHub), --public, --publish-email"
         raise DevError(msg)
     if not (ROOT / ".git").exists():
-        step("git init", "git", "init", "--quiet", "--initial-branch=main")
-    if "--public" in args and "--publish-email" not in args:
-        check_public_emails()
+        step(args, "git init", "git", "init", "--quiet", "--initial-branch=main")
+    if "--public" in args:
+        check_public_emails(args)
     up()
     if not succeeds("git", "rev-parse", "--verify", "--quiet", "HEAD"):
-        step("stage the copy", "git", "add", "--all")
+        step(args, "stage the copy", "git", "add", "--all")
         message = "chore: generate from template-core"
-        step("first commit (the hooks run)", "git", "commit", "--quiet", "--message", message)
+        step(args, "first commit (the hooks run)", "git", "commit", "--quiet", "--message", message)
     if "--local" in args:
-        print("bootstrap: done; `make bootstrap` again publishes to GitHub", file=sys.stderr)
+        publish = bootstrap_command([a for a in args if a != "--local"])
+        print(f"bootstrap: done; `{publish}` publishes to GitHub", file=sys.stderr)
         return
-    if succeeds("git", "remote", "get-url", "origin"):
-        step("push", "git", "push", "--quiet", "--set-upstream", "origin", "HEAD")
-    else:
+    created = succeeds("git", "remote", "get-url", "origin")
+    if created or "--public" in args:
+        check_public_emails(args)  # again: setup and the hooks have run, and origin may be public
+    if not created:
         visibility = "--public" if "--public" in args else "--private"
         create = ("gh", "repo", "create", answer("project_name"), visibility, "--source", ".")
-        step("create the GitHub repo and push", *create, "--push")
+        step(args, "create the GitHub repo", *create)
+    # Not the owner's push.followTags: a tag carries its tagger's address, which nothing checked.
+    push = ("git", "push", "--quiet", "--no-follow-tags", "--set-upstream", "origin", "HEAD")
+    step(args, "push", *push)
     myself = str(Path(__file__).resolve())
-    step("apply the repo settings", sys.executable, myself, "dk", "repo", "apply")
+    step(args, "apply the repo settings", sys.executable, myself, "dk", "repo", "apply")
     wait_for_ci(capture("git", "rev-parse", "HEAD"))
 
 

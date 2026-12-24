@@ -544,11 +544,15 @@ class FakeHost:
         self.real = subprocess.run
         self.ci = FakeCI({7: [ci_run(7, "core")]})
         self.signed_in = True
+        self.visibility = ""  # origin's, once `gh repo create` made it
+        self.refuse_push = False
 
     def __call__(self, argv: Sequence[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
         argv = list(argv)
         assert all(isinstance(a, str) for a in argv), f"argv must be strings: {argv}"
         self.calls.append(argv)
+        if argv[:2] == ["git", "push"] and self.refuse_push:
+            return subprocess.CompletedProcess(argv, 1, "", "")
         if argv[0] == "git":
             cwd = str(kwargs["cwd"])  # dev.py reads only git's returncode and its captured text
             return self.real(argv, cwd=cwd, capture_output=True, text=True, check=False)
@@ -556,7 +560,7 @@ class FakeHost:
             cwd = str(kwargs["cwd"])
             self.real(["git", "init", "--quiet", "--bare", str(self.origin)], check=True)
             self.real(["git", "remote", "add", "origin", str(self.origin)], cwd=cwd, check=True)
-            self.real(["git", "push", "--quiet", "origin", "HEAD"], cwd=cwd, check=True)
+            self.visibility = "PUBLIC" if "--public" in argv else "PRIVATE"
         code, stdout = 0, ""
         if argv[:3] == ["gh", "run", "list"]:
             limit = int(argv[argv.index("--limit") + 1]) if "--limit" in argv else 20
@@ -570,6 +574,9 @@ class FakeHost:
             code = self.ci.rerun(argv[3])
         elif argv[:3] == ["gh", "api", "user"]:
             code, stdout = (0, NOREPLY) if self.signed_in else (4, "")
+        elif argv[:3] == ["gh", "repo", "view"]:
+            assert argv[3] == str(self.origin)
+            code, stdout = (0, self.visibility) if self.signed_in else (4, "")
         return subprocess.CompletedProcess(argv, code, stdout, "")
 
     def ran(self) -> list[list[str]]:
@@ -615,17 +622,18 @@ def test_bootstrap_takes_a_fresh_copy_to_green_ci(
     dev_py = str((TEMPLATE / "template" / "tools" / "dev.py").resolve())
     sha = git(root, "rev-parse", "HEAD").strip()
     acted = host.ran()
-    assert acted[:5] == [
+    assert acted[:6] == [
         ["git", "init", "--quiet", "--initial-branch=main"],
         ["git", "add", "--all"],
         ["git", "commit", "--quiet", "--message", "chore: generate from template-core"],
-        ["gh", "repo", "create", "my-svc", "--private", "--source", ".", "--push"],
+        ["gh", "repo", "create", "my-svc", "--private", "--source", "."],
+        ["git", "push", "--quiet", "--no-follow-tags", "--set-upstream", "origin", "HEAD"],
         [sys.executable, dev_py, "dk", "repo", "apply"],
     ]
     listing = ["gh", "run", "list", "--commit", sha, "--json"]
     view = ["gh", "run", "view", "7", "--json"]
-    assert acted[5][:6] == listing
-    ci = [c for c in acted[5:] if c[0] == "gh"]
+    assert acted[6][:6] == listing
+    ci = [c for c in acted[6:] if c[0] == "gh"]
     assert all(c[:6] == listing or c[:5] == view for c in ci), ci
     assert any(c[:5] == view for c in acted)
     assert git(root, "status", "--porcelain") == ""
@@ -644,7 +652,7 @@ def test_bootstrap_skips_the_steps_already_done(
     acted = [c[:3] for c in host.ran()]
     assert ["git", "init", "--quiet"] not in acted
     assert ["git", "commit", "--quiet"] not in acted
-    assert ["gh", "repo", "create", "my-svc", "--public", "--source", ".", "--push"] in host.ran()
+    assert ["gh", "repo", "create", "my-svc", "--public", "--source", "."] in host.ran()
     host.calls.clear()
     assert dev.main(["bootstrap"]) == 0  # all done: push (a no-op), apply, CI
     assert not any(c[:3] == ["gh", "repo", "create"] for c in host.calls)
@@ -673,9 +681,8 @@ def test_a_public_bootstrap_stops_before_it_publishes_an_email(
         dev.main(["bootstrap", "--public"])
     message = str(stopped.value)
     assert "public history for good: me@example.com\n" in message
-    assert f"    git config user.email {NOREPLY}\n" in message
-    assert "    unset GIT_AUTHOR_EMAIL GIT_COMMITTER_EMAIL\n" in message  # they outrank config
-    assert 'ARGS="--public --publish-email"' in message
+    assert f'    git config user.email {NOREPLY}\n    make bootstrap ARGS="--public"\n' in message
+    assert 'make bootstrap ARGS="--public --publish-email"' in message
     assert [c[:2] for c in host.ran()] == [["git", "init"], ["gh", "api"]]
     # What the message says to do, then again.
     monkeypatch.setattr(dev, "up", lambda: None)
@@ -689,8 +696,8 @@ def test_a_public_bootstrap_stops_before_it_publishes_an_email(
 def test_a_public_bootstrap_reads_the_config_git_reads(
     dev: ModuleType, fresh_copy: tuple[Path, FakeHost], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An included file's author.email outranks the repo's user.email; without gh's answer the
-    message gives the address's form."""
+    """An included file's author.email outranks user.email; without gh's answer the message gives
+    the noreply address's form."""
     root, host = fresh_copy
     host.signed_in = False
     monkeypatch.delenv("GIT_AUTHOR_EMAIL")
@@ -702,25 +709,99 @@ def test_a_public_bootstrap_reads_the_config_git_reads(
     with pytest.raises(dev.DevError, match=r"for good: me@example\.com") as stopped:
         dev.main(["bootstrap", "--public"])
     form = "ID+USERNAME@users.noreply.github.com"
-    assert f"    git config author.email {form}\n" in str(stopped.value)
-    assert "unset" not in str(stopped.value)
+    assert f"    git config user.email {form}\n" in str(stopped.value)
+    assert "(author.email, " in str(stopped.value)
 
 
 def test_a_public_bootstrap_checks_the_commits_it_would_push(
     dev: ModuleType, fresh_copy: tuple[Path, FakeHost], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A commit made before (--local) counts, whatever git would use now; a pushed one doesn't."""
+    """A commit made before (--local) counts, whatever git would use now. Amending mends it only
+    while it is the last one."""
     root, host = fresh_copy
     assert dev.main(["bootstrap", "--local"]) == 0
     commit_as(monkeypatch, NOREPLY, NOREPLY)
     host.calls.clear()
     with pytest.raises(dev.DevError, match=r"for good: t@example\.com") as stopped:
         dev.main(["bootstrap", "--public"])
-    assert "git commit --amend --no-edit --reset-author" in str(stopped.value)
+    assert "    git commit --amend --no-edit --reset-author\n" in str(stopped.value)
     assert [c[:2] for c in host.ran()] == [["gh", "api"]]
+    commit_as(monkeypatch, "t@example.com", NOREPLY)
+    git(root, "commit", "--quiet", "--allow-empty", "-m", "second")
+    commit_as(monkeypatch, NOREPLY, NOREPLY)
+    git(root, "commit", "--quiet", "--allow-empty", "-m", "third")
+    with pytest.raises(dev.DevError, match="\nCommits that have it: 2") as stopped:
+        dev.main(["bootstrap", "--public"])
+    assert "    git c" not in str(stopped.value)  # no command that wouldn't solve it
     assert dev.main(["bootstrap", "--public", "--publish-email"]) == 0
-    git(root, "fetch", "--quiet", "origin")
+
+
+def test_a_public_bootstrap_does_not_trust_origins_refs(
+    dev: ModuleType, fresh_copy: tuple[Path, FakeHost], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """origin/main can be from a private repo that origin named before."""
+    root, _ = fresh_copy
+    assert dev.main(["bootstrap", "--local"]) == 0
+    commit_as(monkeypatch, NOREPLY, NOREPLY)
+    git(root, "update-ref", "refs/remotes/origin/main", "HEAD")
+    with pytest.raises(dev.DevError, match=r"for good: t@example\.com"):
+        dev.main(["bootstrap", "--public"])
+
+
+def test_a_public_bootstrap_checks_again_after_setup_and_the_hooks(
+    dev: ModuleType, fresh_copy: tuple[Path, FakeHost], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What `make up` or a hook changed after the first check is seen before GitHub is touched."""
+    _, host = fresh_copy
+    commit_as(monkeypatch, NOREPLY, NOREPLY)
+    monkeypatch.setattr(dev, "up", lambda: commit_as(monkeypatch, NOREPLY, "hook@example.com"))
+    with pytest.raises(dev.DevError, match=r"for good: hook@example\.com"):
+        dev.main(["bootstrap", "--public"])
+    assert not any(c[:2] in (["gh", "repo"], ["git", "push"]) for c in host.calls)
+
+
+def test_a_bare_rerun_checks_what_it_pushes_to_a_public_repo(
+    dev: ModuleType, fresh_copy: tuple[Path, FakeHost], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The push failed after the repo was created: the message names the same command, and a re-run
+    without --public is checked all the same, unless origin is private."""
+    root, host = fresh_copy
+    commit_as(monkeypatch, NOREPLY, NOREPLY)
+    host.refuse_push = True
+    with pytest.raises(
+        dev.DevError, match=r'push failed: .* `make bootstrap ARGS="--public"` again'
+    ):
+        dev.main(["bootstrap", "--public"])
+    host.refuse_push = False
+    commit_as(monkeypatch, "me@example.com", NOREPLY)
+    git(root, "commit", "--quiet", "--allow-empty", "-m", "a fix")
+    host.calls.clear()
+    with pytest.raises(dev.DevError, match=r"for good: me@example\.com") as stopped:
+        dev.main(["bootstrap"])
+    assert "\n    make bootstrap\n" in str(stopped.value)
+    assert '\n    make bootstrap ARGS="--publish-email"' in str(stopped.value)
+    host.signed_in = False
+    with pytest.raises(dev.DevError, match="can't say if origin is public"):
+        dev.main(["bootstrap"])
+    assert not any(c[:2] == ["git", "push"] for c in host.calls)
+    host.signed_in, host.visibility = True, "PRIVATE"
+    assert dev.main(["bootstrap"]) == 0  # the repo exists: it is pushed to, not created again
+    assert git(root, "rev-parse", "origin/main") == git(root, "rev-parse", "HEAD")
+    assert not any(c[:3] == ["gh", "repo", "create"] for c in host.calls)
+
+
+def test_bootstrap_pushes_no_tags(
+    dev: ModuleType, fresh_copy: tuple[Path, FakeHost], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """push.followTags would send annotated tags, each with its tagger's address."""
+    root, host = fresh_copy
+    commit_as(monkeypatch, NOREPLY, NOREPLY)
+    assert dev.main(["bootstrap", "--local", "--public"]) == 0
+    git(root, "config", "push.followTags", "true")
+    commit_as(monkeypatch, "me@example.com", "me@example.com")
+    git(root, "tag", "--annotate", "v0", "-m", "v0")
     assert dev.main(["bootstrap", "--public"]) == 0
+    assert git(host.origin, "for-each-ref", "--format=%(refname)").split() == ["refs/heads/main"]
 
 
 def test_only_a_public_bootstrap_checks_the_email(
@@ -728,7 +809,8 @@ def test_only_a_public_bootstrap_checks_the_email(
 ) -> None:
     _, host = fresh_copy
     assert dev.main(["bootstrap"]) == 0
-    assert not any(c[:2] in (["git", "var"], ["git", "rev-list"]) for c in host.calls)
+    asks = (["git", "var"], ["git", "rev-list"], ["gh", "repo", "view"])
+    assert not any(c[: len(ask)] == ask for c in host.calls for ask in asks)
 
 
 @pytest.mark.parametrize(
@@ -743,6 +825,7 @@ def test_only_a_public_bootstrap_checks_the_email(
         ("ID+USERNAME@users.noreply.github.com", False),  # the form, pasted as it is
         ("me@users.noreply.github.com.example.com", False),
         ("me@example.com@users.noreply.github.com", False),
+        ("octo-cat@users.noreply.g\N{LATIN SMALL LETTER DOTLESS I}thub.com", False),
     ],
 )
 def test_only_githubs_noreply_addresses_are_safe(dev: ModuleType, email: str, safe: bool) -> None:
