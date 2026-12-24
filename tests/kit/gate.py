@@ -15,8 +15,16 @@ from tests.kit.render import git
 # Names the directory this test run's processes share (tests/conftest.py makes and removes it).
 SHARED_DIR = "TEMPLATE_TESTS_SHARED_DIR"
 WEB_LINT = "web-lint-"  # one file there per distinct web/ linted (claim_web_lint)
+# What `make test ARGS=...` hands every process under it, and a make started there would obey.
+OUTER_MAKE = {"ARGS", "GNUMAKEFLAGS", "MAKEFLAGS", "MAKELEVEL", "MAKEOVERRIDES", "MFLAGS"}
 # A green gate is a quiet one: any tool's warning line fails (D37).
 WARNING = re.compile(r"^.*\b(warn|warning|deprecat\w*)\b.*$", re.IGNORECASE | re.MULTILINE)
+
+
+def clean_env() -> dict[str, str]:
+    """This process's environment without the make that started the tests: a test that starts make
+    uses this, or `devcontainer_env` or docker.py's `host_env`, which build on it."""
+    return {k: v for k, v in os.environ.items() if k not in OUTER_MAKE}
 
 
 def devcontainer_env(out: Path) -> dict[str, str]:
@@ -25,9 +33,7 @@ def devcontainer_env(out: Path) -> dict[str, str]:
     `uv lock --check` is skipped: there is no lock offline (the e2e checks it). The package is
     importable from its source, as the project's own venv installs it (import-linter needs it).
     """
-    # Not the outer `make test ARGS=...`'s variables: they would reach the project's own make.
-    outer = {"MAKEFLAGS", "MFLAGS", "MAKELEVEL", "ARGS"}
-    env = {k: v for k, v in os.environ.items() if k not in outer} | {
+    env = clean_env() | {
         "IN_DEVCONTAINER": "1",
         "UV_NO_SYNC": "1",
         "UV_PROJECT_ENVIRONMENT": sys.prefix,

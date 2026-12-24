@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.kit.gate import make
+from tests.kit.gate import clean_env, make
 from tests.kit.render import TemplateRepo, commit, git, render
 
 PACKAGE = "demo_proj"
@@ -43,7 +43,7 @@ def fake_uvx(tmp_path: Path) -> dict[str, str]:
     uvx = bin_dir / "uvx"
     uvx.write_text('#!/bin/sh\nwhile [ "$1" != dk ]; do shift; done\nshift\nexec dk "$@"\n')
     uvx.chmod(uvx.stat().st_mode | stat.S_IEXEC)
-    return os.environ | {
+    return clean_env() | {
         "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
         "IN_DEVCONTAINER": "1",
     }

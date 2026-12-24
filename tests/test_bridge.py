@@ -4,12 +4,12 @@ Friction #17's regression test: quoted ARGS (and any variable) reach the devcont
 """
 
 import json
-import os
 import subprocess
 from pathlib import Path
 
 import pytest
 
+from tests.kit.docker import host_env
 from tests.kit.render import render
 
 STUB = """import json, sys
@@ -26,9 +26,8 @@ def host_checkout(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 def on_host(out: Path, *argv: str) -> list[str]:
-    env = {k: v for k, v in os.environ.items() if k != "IN_DEVCONTAINER"}
     result = subprocess.run(
-        ["make", *argv], cwd=out, env=env, capture_output=True, text=True, check=True
+        ["make", *argv], cwd=out, env=host_env(), capture_output=True, text=True, check=True
     )
     forwarded = json.loads(result.stdout)
     assert isinstance(forwarded, list)
@@ -59,6 +58,23 @@ def test_host_targets_run_on_the_host(host_checkout: Path) -> None:
     assert on_host(host_checkout) == ["run", "make", "help"]  # `make` alone
 
 
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("ARGS", "tests/test_bridge.py -n 0"),
+        ("MAKEFLAGS", r" -- ARGS=tests/test_bridge.py\ -n\ 0"),
+        ("GNUMAKEFLAGS", "--dry-run"),
+    ],
+)
+def test_the_make_running_these_tests_is_not_seen(
+    host_checkout: Path, monkeypatch: pytest.MonkeyPatch, name: str, value: str
+) -> None:
+    """`make test ARGS=...` leaves these to its children; each alone would change the answer
+    (https://github.com/Richard-Lynch/template-core/issues/296)."""
+    monkeypatch.setenv(name, value)
+    assert on_host(host_checkout, "module", "NAME=x") == ["run", "make", "module", "NAME=x"]
+
+
 PROJECT_MK = """\
 HOST_TARGETS += hello
 .PHONY: hello
@@ -86,8 +102,7 @@ def test_project_mk_on_the_host_is_warning_free(tmp_path: Path) -> None:
     out = render(tmp_path / "demo-proj")
     (out / "tools" / "dev.py").write_text(STUB)
     (out / "project.mk").write_text(PROJECT_MK)
-    env = {k: v for k, v in os.environ.items() if k != "IN_DEVCONTAINER"}
     result = subprocess.run(
-        ["make", "seed"], cwd=out, env=env, capture_output=True, text=True, check=True
+        ["make", "seed"], cwd=out, env=host_env(), capture_output=True, text=True, check=True
     )
     assert "warning" not in result.stderr.lower(), result.stderr
