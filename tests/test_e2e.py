@@ -183,8 +183,8 @@ def check_mcp_bridge(workspace: Path) -> None:
     assert result["structuredContent"]["text"] == "Ada"
 
 
-def check_subset(dc: Devcontainer) -> None:
-    """D172: tests picked with ARGS pass without the coverage floor, also many times over the
+def check_args(dc: Devcontainer) -> None:
+    """D172: tests run with ARGS pass without the coverage floor, also many times over the
     workers, each time in its own rolled-back transaction. ARGS not typed keeps the floor."""
     tests = "tests/modules/hello/test_db.py"
     repeated = dc.exec("make", "python-test", f"ARGS={tests} --count=10 -x")
@@ -201,7 +201,7 @@ def test_app(workspace: Path) -> None:
     dc = Devcontainer(workspace)
     gate(dc)
 
-    check_subset(dc)
+    check_args(dc)
 
     # The compose worker (from dev's venv, after `make setup`) runs a deferred job.
     try:

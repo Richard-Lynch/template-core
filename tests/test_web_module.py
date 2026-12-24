@@ -137,8 +137,8 @@ test('flaky', () => {
 
 
 @pytest.mark.xdist_group("web-module")
-def test_some_tests_alone_pass_without_the_coverage_floor(clean: Path) -> None:
-    """D172. The floor holds for anything but a typed subset, and a name no test has fails."""
+def test_with_args_vitest_runs_without_the_coverage_floor(clean: Path) -> None:
+    """D172. ARGS from the environment keeps the floor, and a name no test has fails."""
     env = devcontainer_env(clean) | {"NO_COLOR": "1"}
     (clean / "web" / "src" / "flaky.test.ts").write_text(FLAKY)
 
@@ -146,7 +146,7 @@ def test_some_tests_alone_pass_without_the_coverage_floor(clean: Path) -> None:
         return make(clean, "web-test", f"ARGS={args}", check=False, env=env)
 
     subset = make(clean, "web-test", "ARGS=src/App.test.tsx", env=env)
-    assert subset.rstrip().splitlines()[-1].startswith("some tests only"), subset
+    assert subset.rstrip().splitlines()[-1].startswith("ARGS was given"), subset
     held = make(clean, "web-test", check=False, env=env | {"ARGS": "src/App.test.tsx"})
     assert "does not meet global threshold" in held, held
     unmatched = web_test("src/App.test.tsx -t nosuchtest")

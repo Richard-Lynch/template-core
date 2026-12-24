@@ -343,38 +343,35 @@ def test_every_layer_feeds_the_same_composites(project: Project) -> None:
     assert not list(project.path.glob("*/stack.mk"))
 
 
-SUBSET_NOTE = "the coverage floor was not applied"
+FLOOR_NOTE = "the coverage floor was not applied"
 PYTHON_FLOOR_OFF = "--cov-fail-under=0"
 WEB_FLOOR_OFF = "--coverage.thresholds=false"
 
 
-def test_only_a_typed_subset_of_the_tests_drops_the_coverage_floor(tmp_path: Path) -> None:
-    """D172: ARGS typed after a test target, with a word that picks tests. Everything else keeps
-    the floor, above all the gate, whatever ARGS says and wherever it comes from."""
+def test_only_args_typed_after_a_test_target_drop_the_coverage_floor(tmp_path: Path) -> None:
+    """D172: whatever ARGS says. Everything else keeps the floor, above all the gate."""
     out = render(tmp_path / "p", stacks=["python", "web"], kind="app")
 
     def floors_off(*argv: str, **env: str) -> set[str]:
         output = make(out, "--dry-run", *argv, env=devcontainer_env(out) | env)
         off = {flag for flag in (PYTHON_FLOOR_OFF, WEB_FLOOR_OFF) if flag in output}
-        assert output.count(SUBSET_NOTE) == len(off), output  # and it says so
+        assert output.count(FLOOR_NOTE) == len(off), output  # and it says so
         return off
 
-    for args in ("tests/test_app.py", "-k hello -x", "-x tests/a.py::b --count=9", "-m 'not slow'"):
+    both = {PYTHON_FLOOR_OFF, WEB_FLOOR_OFF}
+    for args in ("tests/", "'tests/a.py::b[c d]'", "-k hello -x", "-x", "--count=2"):
         assert floors_off("python-test", f"ARGS={args}") == {PYTHON_FLOOR_OFF}, args
         assert floors_off("test-on", "PYTHON=3.13", f"ARGS={args}") == {PYTHON_FLOOR_OFF}, args
-        assert floors_off("test", f"ARGS={args}") == {PYTHON_FLOOR_OFF}, args
-    for args in ("src/App.test.tsx", "-t 'a name'", "src/App.test.tsx --repeats=9"):
         assert floors_off("web-test", f"ARGS={args}") == {WEB_FLOOR_OFF}, args
-
-    for args in ("", "-x", "-v", "-n 0", "--maxWorkers=1", "--count=2", "--randomly-seed=1"):
-        assert floors_off("python-test", "web-test", f"ARGS={args}") == set(), args
-    picks = "tests/test_app.py src/App.test.tsx -k a -t a -m a"
-    for gate in ("check", "python-check", "web-check"):
-        assert floors_off(gate, f"ARGS={picks}") == set(), gate
-        assert floors_off(gate, "test", f"ARGS={picks}") == set(), gate
-    assert floors_off("test", "python-test", "web-test", ARGS=picks) == set()
-    (out / "project.mk").write_text(f"ARGS := {picks}\n")
-    assert floors_off("test", "python-test", "web-test") == set()
+        assert floors_off("test", f"ARGS={args}") == both, args
+        for gate in ("check", "python-check", "web-check"):
+            assert floors_off(gate, f"ARGS={args}") == set(), gate
+            assert floors_off(gate, "test", f"ARGS={args}") == set(), gate
+    for args in ("", " "):
+        assert floors_off("python-test", "web-test", f"ARGS={args}") == set()
+    assert floors_off("python-test", "web-test", ARGS="-x") == set()
+    (out / "project.mk").write_text("ARGS := -x\n")
+    assert floors_off("python-test", "web-test") == set()
 
 
 def test_a_binding_s_make_file_joins_the_composites(tmp_path: Path) -> None:

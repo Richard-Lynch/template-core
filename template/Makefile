@@ -35,7 +35,7 @@ lint: $(LAYER_LINT) ## every prek hook over every file git doesn't ignore (each 
 fix: $(LAYER_FIX) ## format + autofix every layer
 	@:
 
-test: $(LAYER_TEST) ## every layer's tests; for some of them, use the layer's own target (python-test, web-test) with ARGS
+test: $(LAYER_TEST) ## every layer's tests; with ARGS, use one layer's own target (python-test, web-test)
 	@:
 
 audit: $(LAYER_AUDIT) ## known vulnerabilities in every layer's locked dependencies

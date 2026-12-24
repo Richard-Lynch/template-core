@@ -8,13 +8,11 @@ LAYER_CHECK += check-core
 
 .PHONY: setup-core lint-core docs-index drift update regenerate template-why add-stack remove-stack
 
-# Whether ARGS picks some of a layer's tests, which can't reach the coverage floor:
-# $(call subset,<the layer's test targets>,<words that pick tests>). Only if ARGS was typed on the
-# command line, has one of those words, and every goal is `test` or one of those targets. Whatever
-# else keeps the floor: `make check`, CI, `ARGS=-x`, ARGS from the environment or project.mk (on the
-# host the bridge passes those on as if typed, so there `make python-test` takes them for a subset).
-subset = $(and $(filter command,$(origin ARGS)),$(filter $(2),$(ARGS)),$(if $(filter-out test $(1),$(MAKECMDGOALS)),,yes))
-SUBSET_NOTE = @echo "some tests only (ARGS): the coverage floor was not applied; \`make check\` applies it"
+# With ARGS typed after a test target, and only test targets as goals, the coverage floor is not
+# applied. Everything else keeps it: no ARGS, `make check`, and ARGS from the environment or
+# project.mk (but the host's bridge passes those on as if typed).
+FLOOR_OFF = $(and $(filter command,$(origin ARGS)),$(strip $(ARGS)),$(if $(filter-out test test-on $(LAYER_TEST),$(MAKECMDGOALS)),,yes))
+FLOOR_NOTE = $(if $(FLOOR_OFF),@echo "ARGS was given: the coverage floor was not applied; \`make check\` applies it")
 
 setup-core:
 	git config core.hooksPath .githooks

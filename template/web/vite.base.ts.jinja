@@ -12,12 +12,12 @@ const failIfNoTestRan: Plugin = {
   name: 'fail-if-no-test-ran',
   configureVitest({ vitest }) {
     const name = vitest.config.testNamePattern;
-    if (!name) return;
+    if (!name || vitest.config.watch) return;
     vitest.config.reporters.push({
       onTestRunEnd(modules) {
         const tests = modules.flatMap((module) => [...module.children.allTests()]);
         if (tests.some((test) => test.result().state !== 'skipped')) return;
-        console.error(`No test ran: -t ${String(name)} matches none that isn't skipped`);
+        console.error(`No test ran: -t ${String(name)} matches no test, or only skipped ones`);
         process.exitCode = 1;
       },
     });
