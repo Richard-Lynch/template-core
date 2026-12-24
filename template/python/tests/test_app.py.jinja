@@ -119,6 +119,25 @@ def test_observability_filters_below_the_level(capsys: pytest.CaptureFixture[str
     out = capsys.readouterr().out
     assert "shown" in out
     assert "hidden" not in out
+
+
+@pytest.mark.parametrize("as_json", [True, False])
+def test_a_logged_error_has_its_traceback_but_no_local_variables(
+    capsys: pytest.CaptureFixture[str], *, as_json: bool
+) -> None:
+    def fails_holding_a_value() -> None:
+        held = "made-up-value".upper()  # upper: a traceback quotes this line
+        raise ValueError(len(held))
+
+    observability.configure(service="test", json=as_json)
+    try:
+        fails_holding_a_value()
+    except ValueError:
+        structlog.get_logger().exception("failed")
+    out = capsys.readouterr().out
+    assert "fails_holding_a_value" in out
+    assert "ValueError" in out
+    assert "MADE-UP-VALUE" not in out
 {%- if 'mcp' in interfaces %}
 
 

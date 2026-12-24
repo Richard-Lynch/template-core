@@ -3,6 +3,8 @@
 Seeded by template-core: yours.
 """
 
+import sys
+
 import pytest
 import structlog
 import typer
@@ -46,6 +48,25 @@ def test_serve_runs_uvicorn_with_the_options(monkeypatch: pytest.MonkeyPatch) ->
     ]
 
 
+def fails_holding_a_value(*_args: object, **_kwargs: object) -> None:
+    held = "made-up-value".upper()  # upper: a traceback quotes this line
+    raise ValueError(len(held))
+
+
+def test_a_crash_shows_its_traceback_but_no_local_variables(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("uvicorn.run", fails_holding_a_value)
+    monkeypatch.setattr(sys, "excepthook", sys.excepthook)  # app() sets Typer's: put it back
+    with pytest.raises(ValueError, match="13") as crash:
+        app(["serve"])
+    sys.excepthook(crash.type, crash.value, crash.tb)
+    err = capsys.readouterr().err
+    assert "fails_holding_a_value" in err
+    assert "ValueError" in err
+    assert "MADE-UP-VALUE" not in err
+
+
 def test_every_module_is_mounted_under_its_name() -> None:
     """`<app> <module> <command>`: each registered module's commands, from ``build_modules()``."""
     commands = typer.main.get_group(app).commands
@@ -61,6 +82,10 @@ def test_module_commands_log_to_stderr_and_print_only_their_result() -> None:
     @commands.command()
     def emit() -> None:
         structlog.get_logger().info("emitted")
+        try:
+            fails_holding_a_value()
+        except ValueError:
+            structlog.get_logger().exception("failed")
         typer.echo('{"ok": true}')
 
     cli = typer.Typer()
@@ -80,3 +105,5 @@ def test_module_commands_log_to_stderr_and_print_only_their_result() -> None:
     assert result.exit_code == 0, result.output
     assert result.stdout == '{"ok": true}\n'
     assert "emitted" in result.stderr
+    assert "fails_holding_a_value" in result.stderr
+    assert "MADE-UP-VALUE" not in result.stderr  # a logged error's local variables stay out

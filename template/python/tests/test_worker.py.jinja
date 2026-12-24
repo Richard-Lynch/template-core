@@ -9,6 +9,7 @@ import pkgutil
 import anyio
 import procrastinate
 import pytest
+import structlog
 from alembic import command
 from alembic.config import Config
 from procrastinate.testing import InMemoryConnector
@@ -150,6 +151,28 @@ def test_the_ping_command_fails_without_a_worker(monkeypatch: pytest.MonkeyPatch
 
     monkeypatch.setattr("{{ package_name }}.worker.ping_a_worker", nobody_ran_it)
     assert main(["ping"]) == 1
+
+
+def test_an_error_a_job_logs_has_no_local_variables(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def fails_holding_a_value() -> None:
+        held = "made-up-value".upper()  # upper: a traceback quotes this line
+        raise ValueError(len(held))
+
+    async def a_job_logs_it(*, check: bool) -> int:
+        try:
+            fails_holding_a_value()
+        except ValueError:
+            structlog.get_logger().exception("failed")
+        return int(check)
+
+    structlog.configure(processors=[structlog.dev.ConsoleRenderer()])  # as in a new process
+    monkeypatch.setattr(worker, "run", a_job_logs_it)
+    assert main([]) == 0
+    out = capsys.readouterr().out
+    assert "fails_holding_a_value" in out
+    assert "MADE-UP-VALUE" not in out
 
 
 @pytest.mark.anyio
