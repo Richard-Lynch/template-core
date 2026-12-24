@@ -118,6 +118,46 @@ def test_a_project_sets_its_own_limits_and_a_hanging_test_fails(clean: Path) -> 
     assert "1 failed | 1 passed" in output, output
 
 
+FLAKY = """\
+import { beforeEach, expect, test } from 'vitest';
+
+let runs = 0;
+let fresh = 0;
+beforeEach(() => {
+  fresh = 0;
+});
+
+test('flaky', () => {
+  runs += 1;
+  fresh += 1;
+  expect(fresh).toBe(1);
+  expect(runs).toBeLessThan(5);
+});
+"""
+
+
+@pytest.mark.xdist_group("web-module")
+def test_some_tests_alone_pass_without_the_coverage_floor(clean: Path) -> None:
+    """D172. The floor holds for anything but a typed subset, and a name no test has fails."""
+    env = devcontainer_env(clean) | {"NO_COLOR": "1"}
+    (clean / "web" / "src" / "flaky.test.ts").write_text(FLAKY)
+
+    def web_test(args: str) -> str:
+        return make(clean, "web-test", f"ARGS={args}", check=False, env=env)
+
+    subset = make(clean, "web-test", "ARGS=src/App.test.tsx", env=env)
+    assert subset.rstrip().splitlines()[-1].startswith("some tests only"), subset
+    held = make(clean, "web-test", check=False, env=env | {"ARGS": "src/App.test.tsx"})
+    assert "does not meet global threshold" in held, held
+    unmatched = web_test("src/App.test.tsx -t nosuchtest")
+    assert "No test ran: -t /nosuchtest/" in unmatched, unmatched
+    assert "Error 1" in unmatched, unmatched
+    make(clean, "web-test", "ARGS=src/flaky.test.ts --repeats=3", env=env)
+    repeated = web_test("src/flaky.test.ts --repeats=4")  # the fifth run fails
+    assert "1 failed" in repeated, repeated
+    assert "expected 5 to be less than 5" in repeated, repeated
+
+
 def test_make_module_renders_both_halves_in_a_python_app(tmp_path: Path) -> None:
     """A full-stack feature: python's half (registered) and web's, which calls its route."""
     out = render(tmp_path / "demo-proj", stacks=["python", "web"], kind="app")

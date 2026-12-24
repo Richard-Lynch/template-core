@@ -57,8 +57,13 @@ python-lint: ## python: its prek hooks (ruff, import rules, ...) over python/, a
 python-types: ## python: pyrefly
 	$(UV) run pyrefly check
 
-python-test: ## python: pytest + coverage; extra pytest args: ARGS="-k hello -x"
-	$(UV) run pytest $(ARGS)
+# A subset of the tests is measured, but not held to the floor (`subset`: make/layer.mk).
+PYTHON_SUBSET = $(call subset,python-test test-on,tests/% -k -m)
+PYTEST = pytest $(if $(PYTHON_SUBSET),--cov-fail-under=0) $(ARGS)
+
+python-test: ## python: pytest + coverage; some tests, without the coverage floor: ARGS="-k hello -x"; each 20 times: ARGS="-k hello --count=20"
+	$(UV) run $(PYTEST)
+	$(if $(PYTHON_SUBSET),$(SUBSET_NOTE))
 
 test-live: ## python: only the live tests (real services, credentials from the environment): [ARGS=...]
 	$(UV) run pytest -m live --no-cov $(ARGS) || test $$? -eq 5 # 5: no live tests (yet)
@@ -79,7 +84,8 @@ python-add: ## python: add dependencies inside the cooldown: ARGS="httpx2" or AR
 
 test-on: ## python: tests on another interpreter in its own venv: PYTHON=3.13 [ARGS=...]
 	$(if $(PYTHON),,$(error PYTHON is required, e.g. make test-on PYTHON=3.13))
-	UV_PROJECT_ENVIRONMENT=/tmp/venv-$(PYTHON) $(UV) run --locked --all-groups --python $(PYTHON) pytest $(ARGS)
+	UV_PROJECT_ENVIRONMENT=/tmp/venv-$(PYTHON) $(UV) run --locked --all-groups --python $(PYTHON) $(PYTEST)
+	$(if $(PYTHON_SUBSET),$(SUBSET_NOTE))
 {%- if kind == 'app' %}
 
 .PHONY: serve smoke module module-remove deps deps-sync example-off{% if 'worker' in interfaces %} worker-ping{% endif %}

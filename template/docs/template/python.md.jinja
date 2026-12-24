@@ -173,8 +173,26 @@ Ruff's `classmethod-decorators` lists only `pydantic.field_validator` (#7): a
 environment (tests can't read `os.environ`):
 
 ```bash
-make test ARGS="--hypothesis-profile=thorough"
+make python-test ARGS="--hypothesis-profile=thorough"
 ```
+
+## Some tests, or one test many times
+
+```bash
+make python-test ARGS="tests/test_app.py -x"                      # a file; stop at the first failure
+make python-test ARGS="tests/test_app.py::test_it --count=50 -x"  # one test, 50 times
+make python-test ARGS="-m 'not slow and not live'"                # by marker; -k is by name
+```
+
+A subset can't reach the coverage floor, so it isn't held to it, and the last line of a green one
+says so. A subset is `ARGS` typed after `make python-test` (or `test`, `test-on`) with a path under
+`tests/`, `-k` or `-m` as a word of its own. Anything else keeps the floor: other arguments (`-x`,
+`-n 0`), another target beside it, and `make check`, always.
+
+`--count=N` (pytest-repeat) makes N tests of each one picked, spread over the workers. Each gets
+fresh function-scoped fixtures; module- and session-scoped ones are shared as usual, the db stack's
+test database among them (each test's writes are rolled back). With `-x` the tests already running
+on other workers still finish. Add `-n 0` to run them one after another in one process.
 
 ## When `make test` fails
 

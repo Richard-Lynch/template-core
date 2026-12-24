@@ -27,8 +27,11 @@ web-lint: ## web: its prek hooks (Prettier, ESLint with the module layers, the l
 web-types: ## web: tsc
 	$(PNPM) exec tsc
 
-web-test: ## web: Vitest + coverage; extra Vitest args: ARGS="src/App.test.tsx"
-	$(PNPM) exec vitest run --coverage $(ARGS)
+# A subset of the tests is measured, but not held to the floor (`subset`: make/layer.mk).
+WEB_SUBSET = $(call subset,web-test,src/% -t)
+web-test: ## web: Vitest + coverage; some tests, without the coverage floor: ARGS="src/App.test.tsx"; each 20 times more: ARGS="src/App.test.tsx --repeats=20"
+	$(PNPM) exec vitest run --coverage $(if $(WEB_SUBSET),--coverage.thresholds=false) $(ARGS)
+	$(if $(WEB_SUBSET),$(SUBSET_NOTE))
 
 web-build: ## web: the production bundle into web/dist/
 	$(PNPM) exec vite build

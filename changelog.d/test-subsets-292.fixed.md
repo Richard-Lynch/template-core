@@ -1,0 +1,1 @@
+**A subset of the tests no longer fails on the coverage floor.** `make python-test ARGS="tests/test_app.py"` and `make web-test ARGS="src/App.test.tsx"` (also `-k`, `-m` and `-t`) pass when the picked tests pass, and the last line says that the floor was not applied. Every other run keeps it, `make check` and CI always. `make web-test` with a `-t` that matches no test now fails.
