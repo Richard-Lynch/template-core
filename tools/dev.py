@@ -441,10 +441,11 @@ def devkit_tag(tag: str) -> str | None:
     Run outside the checkout, whose own git config could send the URL elsewhere.
     """
     ref = f"refs/tags/{tag}"
+    peeled = ref + "^{}"  # an annotated tag's commit; a lightweight tag is one itself
     print(f"dev.py: checking devkit-core {tag} at {DEVKIT_CORE} (once per pin)", file=sys.stderr)
     try:
         with subprocess.Popen(
-            ["git", "-c", "credential.helper=", "ls-remote", DEVKIT_CORE, ref, f"{ref}^{{}}"],
+            ["git", "-c", "credential.helper=", "ls-remote", DEVKIT_CORE, ref, peeled],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -460,8 +461,7 @@ def devkit_tag(tag: str) -> str | None:
                 raise
         if process.returncode == 0:
             commits = {name: sha for sha, name in map(str.split, stdout.splitlines())}
-            # an annotated tag's commit, else the tag's own
-            return commits.get(f"{ref}^{{}}") or commits.get(ref)
+            return commits.get(peeled) or commits.get(ref)
         why = f"git exited {process.returncode}: {' '.join(stderr.split())}"
     except subprocess.TimeoutExpired:
         why = f"no answer in {DEVKIT_TIMEOUT_S}s"
