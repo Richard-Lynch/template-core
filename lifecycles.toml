@@ -30,7 +30,7 @@ runs = "generated"
 targets = ["bootstrap"]
 verifies = "one commit, pushed to a new GitHub repo, settings applied, every CI run on the first commit green (a library's first release only warned until PyPI is set up)"
 skill = "cc-marketplace:new-repo"
-how = "`uvx copier copy gh:Richard-Lynch/template-core <dir>` (the one raw command, OD-8), then `make bootstrap` in it (private; `ARGS=--public` stops before the first commit if your git email isn't a GitHub noreply address, unless you add `--publish-email`)"
+how = "`uvx copier copy gh:Richard-Lynch/template-core <dir>` (the one raw command, OD-8), then `make bootstrap` in it (private; `ARGS=--public` stops before it publishes a git email that isn't a GitHub noreply address, unless you add `--publish-email`)"
 tests = [
   "tests/test_tools.py::test_bootstrap_takes_a_fresh_copy_to_green_ci",
   "tests/test_tools.py::test_bootstrap_skips_the_steps_already_done",

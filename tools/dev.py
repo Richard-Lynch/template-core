@@ -103,6 +103,14 @@ NOREPLY = re.compile(
     r"(?:(?:\d+\+)?[a-z\d_-]+(?:\[bot\])?@users\.noreply\.|noreply@)github\.com",
     re.IGNORECASE | re.ASCII,  # ASCII: no look-alike letters
 )
+# `git -c` options that push over https with gh's login, as `gh repo create --push` does: for this
+# command, git asks gh and nothing else (the empty value drops the owner's helpers, which would also
+# be told to store gh's token). git runs the helper itself, so the token is never in our hands.
+# https://github.com/cli/cli/blob/v2.107.0/git/client.go#L136
+GH_LOGIN = (
+    *("-c", "credential.https://github.com.helper="),
+    *("-c", "credential.https://github.com.helper=!gh auth git-credential"),
+)
 # Git's per-invocation environment, set for hooks: `commit -a` / `commit <paths>` stage into
 # index.lock or a temporary index (GIT_INDEX_FILE), and a worktree's GIT_DIR is in the main
 # checkout. Forwarded so a hook run in the devcontainer sees the same repository state; the paths
@@ -839,7 +847,8 @@ def check_public_emails(options: Sequence[str]) -> None:
     if any(exposed[1:]):
         advice = f"""\
 Commits that have it: {sum(map(bool, exposed))}. Changing git's config doesn't change them: rewrite
-the history without it first, then run `{again}`."""
+the history without it first, then run `{again}`.
+How: https://git-scm.com/book/en/v2/Git-Tools-Rewriting-History#_changing_email_addresses_globally"""
     else:
         amend = "    git commit --amend --no-edit --reset-author\n" if committed else ""
         advice = f"""\
@@ -890,8 +899,8 @@ def bootstrap(args: list[str]) -> None:
         create = ("gh", "repo", "create", answer("project_name"), visibility, "--source", ".")
         step(args, "create the GitHub repo", *create)
     # Not the owner's push.followTags: a tag carries its tagger's address, which nothing checked.
-    push = ("git", "push", "--quiet", "--no-follow-tags", "--set-upstream", "origin", "HEAD")
-    step(args, "push", *push)
+    push = ("push", "--quiet", "--no-follow-tags", "--set-upstream", "origin", "HEAD")
+    step(args, "push", "git", *GH_LOGIN, *push)
     myself = str(Path(__file__).resolve())
     step(args, "apply the repo settings", sys.executable, myself, "dk", "repo", "apply")
     wait_for_ci(capture("git", "rev-parse", "HEAD"))

@@ -551,7 +551,7 @@ class FakeHost:
         argv = list(argv)
         assert all(isinstance(a, str) for a in argv), f"argv must be strings: {argv}"
         self.calls.append(argv)
-        if argv[:2] == ["git", "push"] and self.refuse_push:
+        if argv[0] == "git" and "push" in argv and self.refuse_push:
             return subprocess.CompletedProcess(argv, 1, "", "")
         if argv[0] == "git":
             cwd = str(kwargs["cwd"])  # dev.py reads only git's returncode and its captured text
@@ -627,7 +627,12 @@ def test_bootstrap_takes_a_fresh_copy_to_green_ci(
         ["git", "add", "--all"],
         ["git", "commit", "--quiet", "--message", "chore: generate from template-core"],
         ["gh", "repo", "create", "my-svc", "--private", "--source", "."],
-        ["git", "push", "--quiet", "--no-follow-tags", "--set-upstream", "origin", "HEAD"],
+        [
+            "git",
+            *("-c", "credential.https://github.com.helper="),
+            *("-c", "credential.https://github.com.helper=!gh auth git-credential"),
+            *("push", "--quiet", "--no-follow-tags", "--set-upstream", "origin", "HEAD"),
+        ],
         [sys.executable, dev_py, "dk", "repo", "apply"],
     ]
     listing = ["gh", "run", "list", "--commit", sha, "--json"]
@@ -733,6 +738,7 @@ def test_a_public_bootstrap_checks_the_commits_it_would_push(
     with pytest.raises(dev.DevError, match="\nCommits that have it: 2") as stopped:
         dev.main(["bootstrap", "--public"])
     assert "    git c" not in str(stopped.value)  # no command that wouldn't solve it
+    assert "https://git-scm.com/book/en/v2/Git-Tools-Rewriting-History" in str(stopped.value)
     assert dev.main(["bootstrap", "--public", "--publish-email"]) == 0
 
 
@@ -757,7 +763,7 @@ def test_a_public_bootstrap_checks_again_after_setup_and_the_hooks(
     monkeypatch.setattr(dev, "up", lambda: commit_as(monkeypatch, NOREPLY, "hook@example.com"))
     with pytest.raises(dev.DevError, match=r"for good: hook@example\.com"):
         dev.main(["bootstrap", "--public"])
-    assert not any(c[:2] in (["gh", "repo"], ["git", "push"]) for c in host.calls)
+    assert not any(c[:2] == ["gh", "repo"] or "push" in c for c in host.calls)
 
 
 def test_a_bare_rerun_checks_what_it_pushes_to_a_public_repo(
@@ -783,7 +789,7 @@ def test_a_bare_rerun_checks_what_it_pushes_to_a_public_repo(
     host.signed_in = False
     with pytest.raises(dev.DevError, match="can't say if origin is public"):
         dev.main(["bootstrap"])
-    assert not any(c[:2] == ["git", "push"] for c in host.calls)
+    assert not any("push" in c for c in host.calls)
     host.signed_in, host.visibility = True, "PRIVATE"
     assert dev.main(["bootstrap"]) == 0  # the repo exists: it is pushed to, not created again
     assert git(root, "rev-parse", "origin/main") == git(root, "rev-parse", "HEAD")
@@ -792,6 +798,46 @@ def test_a_bare_rerun_checks_what_it_pushes_to_a_public_repo(
         git(root, "remote", "set-url", "--add", "--push", "origin", str(url))
     with pytest.raises(dev.DevError, match=r"for good: me@example\.com"):
         dev.main(["bootstrap"])
+
+
+def test_bootstrap_pushes_with_ghs_login(
+    dev: ModuleType, fresh_copy: tuple[Path, FakeHost], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An https remote needs no credential helper of the owner's, and one they have is neither asked
+    nor given gh's token. Real git, with the push's own options, and a stand-in for gh."""
+    root, host = fresh_copy
+    assert dev.main(["bootstrap"]) == 0
+    push = next(c for c in host.calls if "push" in c)
+    config = (root / ".git" / "config").read_text()
+    assert "credential" not in config
+    gh = root.parent / "bin" / "gh"
+    gh.parent.mkdir()
+    gh.write_text(
+        '#!/bin/sh\n[ "$*" = "auth git-credential get" ] || exit 0\n'
+        "echo username=octo-cat\necho password=made-up-token\n"
+    )
+    gh.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{gh.parent}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("GIT_TERMINAL_PROMPT", "0")
+
+    def credential(action: str, asked: str) -> str:
+        argv = [*push[: push.index("push")], "credential", action]
+        done = host.real(argv, cwd=root, input=asked, capture_output=True, text=True, check=True)
+        return done.stdout
+
+    github = "protocol=https\nhost=github.com\n\n"
+    assert "password=made-up-token\n" in credential("fill", github)
+    stored = root.parent / "credentials"
+    owners = "https://me:mine@github.com\nhttps://me:mine@git.example.com\n"
+    stored.write_text(owners)
+    git(root, "config", "credential.helper", f"store --file={stored}")
+    filled = credential("fill", github)
+    assert "password=made-up-token\n" in filled
+    credential("approve", filled)  # what git does after a push that worked
+    assert stored.read_text() == owners
+    other = credential("fill", "protocol=https\nhost=git.example.com\n\n")
+    assert "password=mine\n" in other
+    assert not any("made-up-token" in arg for call in host.calls for arg in call)
 
 
 def test_bootstrap_pushes_no_tags(
