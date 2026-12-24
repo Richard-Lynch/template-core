@@ -1,7 +1,7 @@
 """The db plumbing: URLs, the shared session factory, and a transaction against Postgres."""
 
-{% if 'worker' in interfaces %}import re
-{% endif %}import subprocess
+import re
+import subprocess
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -26,6 +26,7 @@ from {{ package_name }}.modules.common.adapters.db import (
 PACKAGE = "{{ package_name }}"
 # What every entry point says without DATABASE_URL, before it knows of any database to reach.
 MISSING = r"for DatabaseSettings\nDATABASE_URL\n  Field required"
+UNUSABLE = "DATABASE_URL is not an address this app can use"
 PRIVATE = "made-up"
 # An adapters/db.py from before the setting was required is yours to change: these tests then wait.
 required = pytest.mark.skipif(
@@ -44,6 +45,24 @@ def run(*command: str) -> subprocess.CompletedProcess[str]:
 
 def test_the_url_names_psycopg() -> None:
     assert database_url("postgresql://u:p@h:5432/d") == "postgresql+psycopg://u:p@h:5432/d"
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "u:p%40%2F%25%23@h/d",
+        "me%40corp%2C%23:12#p@[::1]:5432/d%40x",
+        "u:p@localhost/d?host=/var/run/postgresql",
+        "u:p@h/d?sslmode=require&connect_timeout=5&application_name=a@b&options=-csearch_path%3Dx",
+        "u:p@h1,h2/d",
+        "u:p@localhost/d?host=h1,h2&port=1,2",
+        "u:p@localhost/d?host=h1:1&host=h2:2",
+    ],
+)
+def test_a_usable_address_is_only_renamed(monkeypatch: pytest.MonkeyPatch, address: str) -> None:
+    for scheme in ("postgresql", "postgresql+psycopg"):
+        monkeypatch.setenv("DATABASE_URL", f"{scheme}://{address}")
+        assert DatabaseSettings().sqlalchemy_url == f"postgresql+psycopg://{address}"
 
 
 def test_settings_read_database_url(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -92,11 +111,14 @@ SESSION = f"from {PACKAGE}.modules.common.adapters import db; make = db.sessions
 @pytest.mark.parametrize(
     ("url", "error"),
     [
-        (f"postgres://u:{PRIVATE}@a/d", "is not an address SQLAlchemy can use"),
-        (f"postgresql://u:{PRIVATE}@a:1,u:{PRIVATE}@b:2/d", "is not an address SQLAlchemy can use"),
+        (f"postgres://u:{PRIVATE}@a/d", UNUSABLE),
+        (f"postgresql://u:{PRIVATE}@a:1,u:{PRIVATE}@b:2/d", UNUSABLE),
+        (f"postgresql://u:{PRIVATE}%xx@a/d", UNUSABLE),
+        (f"postgresql://u:{PRIVATE}%00@a/d", UNUSABLE),
+        (f"postgresql://u:{PRIVATE}@a/d?port=x", UNUSABLE),
         (f"postgresql://u:{PRIVATE}@a:port/d", "Input should be a valid URL"),
     ],
-    ids=["scheme", "two-hosts", "port"],
+    ids=["scheme", "two-hosts", "percent", "zero-byte", "query", "port"],
 )
 def test_an_unusable_database_url_is_named_and_not_shown(
     monkeypatch: pytest.MonkeyPatch, url: str, error: str
@@ -115,6 +137,26 @@ def test_an_unusable_database_url_is_named_and_not_shown(
         assert "DATABASE_URL" in started.stderr
         assert error in started.stderr
         assert PRIVATE not in started.stdout + started.stderr
+
+
+@required
+@pytest.mark.parametrize("start", ["/", "?", "#", ",", "1/", "1#@"])
+def test_a_password_read_as_another_field_is_refused(
+    monkeypatch: pytest.MonkeyPatch, start: str
+) -> None:
+    """Not percent-encoded, it would be a host, user or database name, which errors do show."""
+    monkeypatch.setenv("DATABASE_URL", f"postgresql://u:{start}{PRIVATE}@a/d")
+    with pytest.raises(ValueError, match=UNUSABLE) as refused:
+        _ = DatabaseSettings().sqlalchemy_url
+    assert PRIVATE not in str(refused.value)
+    assert refused.value.__context__ is None
+
+
+@pytest.mark.slow
+def test_a_missing_driver_is_not_a_bad_address() -> None:
+    opened = run("python", "-c", f"import sys; sys.modules['psycopg'] = None; {SESSION}")
+    assert re.search("ModuleNotFoundError: .*psycopg", opened.stderr)
+    assert UNUSABLE not in opened.stderr
 
 
 @required

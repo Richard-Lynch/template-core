@@ -5,11 +5,13 @@ factory; ``sessions()`` is the process-wide one. Alembic autogenerates from ``Ba
 """
 
 import functools
+import re
 from collections.abc import AsyncGenerator, Mapping
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime
 from typing import ClassVar
 
+from psycopg.conninfo import conninfo_to_dict
 from pydantic import Field, PostgresDsn
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import DateTime, MetaData
@@ -70,14 +72,21 @@ def database_url(libpq_url: str) -> str:
         The SQLAlchemy URL.
 
     Raises:
-        ValueError: no engine can be made for it. The address and the reason stay out of the error,
-            since the reason can quote the password.
+        ValueError: SQLAlchemy or libpq (the job queue's reader) can't read it, or takes part of a
+            password that isn't percent-encoded for another field. The address and the reason stay
+            out of the error, since the reason can quote the password.
     """
     url = libpq_url.replace("postgresql://", "postgresql+psycopg://", 1)
-    with suppress(Exception):
-        make_engine(url)  # connects to nothing
-        return url
-    msg = "DATABASE_URL is not an address SQLAlchemy can use: postgresql://user:password@host/name"
+    with suppress(Exception):  # reads it as each will, and connects to nothing
+        make_engine(url)
+        conninfo_to_dict(url.replace("+psycopg", "", 1))
+        # Part of a password that isn't percent-encoded can read as the user, host or database.
+        if re.fullmatch(r"[^/]+//([^:/?#,@]*(:[^/@]*)?@)?[^/?@]*(/[^?@]*(\?.*)?|\?[^@]*)?", url):
+            return url
+    msg = (
+        "DATABASE_URL is not an address this app can use: write "
+        "postgresql://user:password@host/name, with the password percent-encoded"
+    )
     raise ValueError(msg)
 
 
