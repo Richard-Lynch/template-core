@@ -317,23 +317,32 @@ def test_web(workspace: Path) -> None:
     check_stop(workspace, "dev", "web")
 
 
-# Runs in the dev container: orphan a process, wait for it to exit, and see that it was reaped.
+# Runs in the dev container: orphan a process, see that process 1 has it, let it exit, and see that
+# it was reaped. The orphan waits for this script to close its pipe, so it is always seen first.
 ORPHAN = """
-import subprocess, time
+import os, subprocess, time
 from pathlib import Path
 
+def stat():
+    try:
+        return (orphan / "stat").read_text()
+    except (FileNotFoundError, ProcessLookupError):  # reaped, before the read or during it
+        return None
+
 print("process 1:", Path("/proc/1/comm").read_text().strip())
-start = ["sh", "-c", "sleep 3 > /dev/null & echo $!"]
-orphan = Path("/proc", subprocess.check_output(start, text=True).strip())
-print("parent:", (orphan / "stat").read_text().rpartition(")")[2].split()[1])
+wait, release = os.pipe()
+start = ["sh", "-c", "exec 3<&0; cat <&3 > /dev/null & echo $!"]
+orphan = Path("/proc", subprocess.check_output(start, stdin=wait, text=True).strip())
+print("parent:", stat().rpartition(")")[2].split()[1])
+os.close(release)
 deadline = time.monotonic() + 60
-while orphan.exists() and time.monotonic() < deadline:
+while stat() and time.monotonic() < deadline:
     time.sleep(0.2)
-print("orphan:", (orphan / "stat").read_text() if orphan.exists() else "reaped")
+print("orphan:", stat() or "reaped")
 """
-# Docker kills a container that ignores its stop signal after 10 seconds. Stopping takes 1 to 3; the
-# limit is wide, for a slow runner, and still under that.
-STOP_LIMIT_S = 9
+# Docker kills a container that ignores its stop signal for 10 seconds, and it then exits with this.
+# No service sets a longer wait (tests/test_template.py), so this says it whatever the machine's
+# speed; a limit on the time `docker compose stop` takes would fail on a slow one.
 KILLED = "137"
 
 
@@ -350,14 +359,11 @@ def check_stop(workspace: Path, *services: str) -> None:
     project = f"label=com.docker.compose.project={project_name(workspace)}"
     name_and_exit = '{{index .Config.Labels "com.docker.compose.service"}} {{.State.ExitCode}}'
     ids = docker("ps", "--quiet", "--filter", project)  # the running ones
-    begin = time.monotonic()
     host(workspace, "docker", "compose", "stop")
-    took = time.monotonic() - begin
     found = docker("inspect", "--format", name_and_exit, *ids)
     codes = dict(zip(found[::2], found[1::2], strict=True))
     assert codes.keys() == set(services)
     assert KILLED not in codes.values(), codes
-    assert took < STOP_LIMIT_S, f"stopping took {took:.1f}s: {codes}"
     if "db" in codes:
         assert codes["db"] == "0"
         last = service_logs(workspace, "db", tail=1)

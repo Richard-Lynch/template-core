@@ -71,5 +71,10 @@ another module, of a fake outside a test, or of React in domain, ports or adapte
   send(e)}`, and a handler that only calls a setter gets braces.
 - **Tests** live next to the code (`*.test.ts(x)`), query by role or label (Testing Library), and
   give the page the module's fake; the http adapter's test gives `createHttpClient` a stub `fetch`.
+- **Time limits.** A test may take 30 s, and `findBy*`, `waitFor` and `expect.poll` wait up to 6 s
+  (`vite.base.ts`, `src/test/setup.ts`): enough for a very busy machine, so a test that reaches one
+  is stuck. Yours win: `test: { testTimeout: 60_000 }` in `vite.config.ts`, a third argument to one
+  slow `test(...)`, or `configure({ asyncUtilTimeout })` in a setup file of your own (add it to
+  `test.setupFiles` there; it runs after the template's).
 - **Audit.** `make web-audit` covers every locked dependency. An accepted advisory goes in
   `pnpm-workspace.yaml`'s `auditConfig.ignoreGhsas` (the template's), with why and a revisit date.
