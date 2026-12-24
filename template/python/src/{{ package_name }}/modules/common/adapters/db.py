@@ -6,7 +6,7 @@ factory; ``sessions()`` is the process-wide one. Alembic autogenerates from ``Ba
 
 import functools
 from collections.abc import AsyncGenerator, Mapping
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from datetime import datetime
 from typing import ClassVar
 
@@ -74,12 +74,11 @@ def database_url(libpq_url: str) -> str:
             since the reason can quote the password.
     """
     url = libpq_url.replace("postgresql://", "postgresql+psycopg://", 1)
-    try:
+    with suppress(Exception):
         make_engine(url)  # connects to nothing
-    except Exception:  # ruff: ignore[catch-exception-or-base-exception] may quote the password
-        msg = "DATABASE_URL is not an address SQLAlchemy can use: postgresql://user:password@host/name"
-        raise ValueError(msg) from None
-    return url
+        return url
+    msg = "DATABASE_URL is not an address SQLAlchemy can use: postgresql://user:password@host/name"
+    raise ValueError(msg)
 
 
 def make_engine(url: str) -> AsyncEngine:

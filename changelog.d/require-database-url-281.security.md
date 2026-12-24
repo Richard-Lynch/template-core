@@ -7,8 +7,8 @@ worker and the migrations stop when they start, with an error that names the var
 don't show it, since it holds the password. **In an existing repo, change yours by hand:** `db.py`
 and `main.py` are yours, and the update changes nothing until you do. First check that every
 deployment sets `DATABASE_URL`. Then, in `modules/common/adapters/db.py`, import `Field` from
-pydantic, change these two lines of `DatabaseSettings`, and replace `database_url()` and
-`sessions()`:
+pydantic and `suppress` from contextlib, change these two lines of `DatabaseSettings`, and replace
+`database_url()` and `sessions()`:
 
 ```python
     model_config = SettingsConfigDict(frozen=True, extra="ignore", hide_input_in_errors=True)
@@ -17,12 +17,11 @@ pydantic, change these two lines of `DatabaseSettings`, and replace `database_ur
 
 def database_url(libpq_url: str) -> str:
     url = libpq_url.replace("postgresql://", "postgresql+psycopg://", 1)
-    try:
+    with suppress(Exception):  # its text may hold the password
         make_engine(url)
-    except Exception:  # ruff: ignore[catch-exception-or-base-exception] may quote the password
-        msg = "DATABASE_URL is not an address SQLAlchemy can use"
-        raise ValueError(msg) from None
-    return url
+        return url
+    msg = "DATABASE_URL is not an address SQLAlchemy can use"
+    raise ValueError(msg)
 
 
 class AppSessions(async_sessionmaker[AsyncSession]):
