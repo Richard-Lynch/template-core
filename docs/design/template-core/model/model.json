@@ -588,6 +588,13 @@
           "excludes": []
         },
         {
+          "path": "make/prek_lint.py",
+          "ownership": "owned",
+          "purpose": "the prek hooks over every file git doesn't ignore",
+          "when": [],
+          "excludes": []
+        },
+        {
           "path": "make/PURPOSE.md",
           "ownership": "owned",
           "purpose": "",
@@ -2876,7 +2883,7 @@
     {
       "id": "lint",
       "title": "lint",
-      "summary": "Every prek hook over every file, then each layer's lint.",
+      "summary": "Every prek hook over every file git doesn't ignore, then each layer's lint.",
       "status": "supported",
       "since": null,
       "issue": null,

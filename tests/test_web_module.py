@@ -99,7 +99,6 @@ def test_a_module_has_the_hex_layers_and_passes_the_gate(clean: Path) -> None:
     assert "title: 'Probe Notes'," in (module / "module.tsx").read_text()
     assert "// Notes, probed." in (module / "module.tsx").read_text()
     (clean / "web" / "src" / "slow.test.tsx").write_text(SLOW)
-    git(clean, "add", "-A")
     make(clean, "web-check")  # App.tsx shows it with no registration; coverage holds
     make(clean, "module-remove", "NAME=probe_notes")
     assert not module.exists()
@@ -173,6 +172,8 @@ def test_lint_holds_a_module_to_its_layers(clean: Path) -> None:
     """Near misses: an inner layer reaching out, the UI past its port, a fake outside a test,
     another module's internals, React in the domain.
 
+    None is added to git: the gate lints new files too (D171).
+
     One lint finds them all: each run loads the whole typed program (~450 MB).
     """
     add_module(clean, "other")
@@ -183,7 +184,6 @@ def test_lint_holds_a_module_to_its_layers(clean: Path) -> None:
         text = target.read_text() + line + "\n"
         target.write_text(text)
         want.append((path, len(text.splitlines()), rule))
-    git(clean, "add", "-A")
     output = make(clean, "web-lint", check=False)
     found = eslint_errors(output)
     for path, line, rule in want:

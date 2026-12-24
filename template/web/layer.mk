@@ -22,7 +22,7 @@ web-setup: ## web: install dependencies (creates/refreshes web/pnpm-lock.yaml; C
 web-check: web-lint web-types web-test web-build ## web: the stack's gate (CI's web jobs, one each)
 
 web-lint: ## web: its prek hooks (Prettier, ESLint with the module layers, the lockfile) over web/
-	prek run --all-files web/
+	python3 make/prek_lint.py web/
 
 web-types: ## web: tsc
 	$(PNPM) exec tsc

@@ -91,6 +91,7 @@ def test_expected_files(project: Project) -> None:
         "Makefile": True,
         "make/bridge.mk": True,
         "make/layer.mk": True,  # the core's verbs, a layer like any other (#140)
+        "make/prek_lint.py": True,  # the hooks take new files too (D171)
         "project.mk": True,
         "compose.yaml": True,
         ".devcontainer/Dockerfile": True,
@@ -295,18 +296,18 @@ def test_make_is_the_one_entrypoint(project: Project) -> None:
     """`make help` lists the targets; the gate runs every stack's checks (D63)."""
     assert_targets(project.path, expected_targets(project))
     dry_run = make(project.path, "--dry-run", "check")
-    assert "prek run --all-files" in dry_run
+    assert "python3 make/prek_lint.py" in dry_run
     assert "dk docs check" in dry_run
     assert "gitleaks git" in dry_run  # the whole history, not only what is being committed
-    assert ("prek run --all-files --skip python/" in dry_run) is project.python
-    assert ("prek run --all-files python/" in dry_run) is project.python
+    assert ("prek_lint.py --skip python/" in dry_run) is project.python
+    assert ("prek_lint.py python/" in dry_run) is project.python
     for command, wanted in (
         ("pyrefly check", project.python),
         ("pytest", project.python),
         ("deptry src", project.python),
         ("zensical build", project.docs),
         ("dk python api-check", project.library),
-        ("prek run --all-files web/", project.web),
+        ("prek_lint.py web/", project.web),
         ("exec tsc", project.web),
         ("exec vitest run", project.web),
         ("exec vite build", project.web),

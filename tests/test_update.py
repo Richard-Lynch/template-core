@@ -20,7 +20,7 @@ from tests.kit.files import (
     assert_line,
     assert_text,
 )
-from tests.kit.gate import assert_lint_clean, assert_warning_free, make
+from tests.kit.gate import assert_lint_clean, assert_warning_free, make, web_setup
 from tests.kit.render import TEMPLATE, TemplateRepo, commit, git, render, update
 
 # Not in the local `make check`: slow, and few changes reach them (D156). CI runs them on every PR.
@@ -287,6 +287,30 @@ def test_add_stack_then_remove_stack(
     assert_docs_check(out)
     commit(out, f"remove {stack}")
     assert sorted(git(out, "ls-files").split()) == core_only
+
+
+def test_a_stack_just_added_is_linted_before_any_git_add(
+    template_repo: TemplateRepo, tmp_path: Path
+) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/249: all of web/ is new to git after
+    `make add-stack`, and `make lint`, part of its acceptance check (L3), took none of it."""
+    out = released_project(template_repo, tmp_path / "p", stacks=[])
+    make(out, "add-stack", "STACK=web")
+    web_setup(out)  # as the rebuilt devcontainer's `make setup` does
+    status = git(out, "status", "--porcelain")
+    assert "?? web/" in status
+
+    output = make(out, "lint")
+
+    assert_warning_free(output)
+    assert "(no files to check)Skipped" not in output.partition("prek_lint.py web/")[2], output
+    bad = out / "web" / "src" / "bad.ts"
+    bad.write_text("export const probe: any = 1;\n")
+    output = make(out, "lint", check=False)
+    assert "/web/src/bad.ts" in output
+    assert "no-explicit-any" in output
+    assert "web-lint] Error 1" in output
+    assert git(out, "status", "--porcelain") == status
 
 
 def test_the_web_example_turned_off_never_returns(

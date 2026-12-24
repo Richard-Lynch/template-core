@@ -46,6 +46,7 @@ SHARED = (
     ".github/rulesets/tags.json",
     ".hadolint.yaml",
     "make/bridge.mk",
+    "make/prek_lint.py",
     "tools/dev.py",
     "typos.base.toml",
     "zizmor.yml",
