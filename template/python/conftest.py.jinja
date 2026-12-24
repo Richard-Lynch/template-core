@@ -45,7 +45,7 @@ def scratch_database(name: str) -> Iterator[str]:
         Its SQLAlchemy URL.
     """
     server = make_url(DatabaseSettings().sqlalchemy_url)
-    admin = create_engine(server, isolation_level="AUTOCOMMIT")
+    admin = create_engine(server, isolation_level="AUTOCOMMIT", hide_parameters=True)
     drop = text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
     try:
         with admin.connect() as connection:

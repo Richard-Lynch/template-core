@@ -526,3 +526,17 @@ def test_bootstrap_waits_for_every_workflow_a_push_starts(project: Project) -> N
             want[workflow.get("name", f".github/workflows/{path.name}")] += 1
     assert dev.push_workflows(files) == want
     assert "core" in want
+
+
+def test_every_engine_hides_the_statements_values() -> None:
+    """SQLAlchemy's errors quote a statement's values unless its engine is told not to."""
+    call = re.compile(r"\bcreate_(?:async_)?engine\((?:[^()]|\([^()]*\))*\)")
+    sources = [p for p in (TEMPLATE / "template").rglob("*") if p.is_file()]
+    calls = [
+        (path.relative_to(TEMPLATE).as_posix(), found)
+        for path in sources
+        if path.suffix in {".py", ".jinja", ".tmpl"}
+        for found in call.findall(path.read_text())
+    ]
+    assert calls, "the template makes no engine: has the call changed?"
+    assert [c for c in calls if "hide_parameters=True" not in c[1]] == []

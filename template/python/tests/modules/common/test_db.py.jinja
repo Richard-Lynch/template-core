@@ -2,6 +2,7 @@
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from {{ package_name }}.modules.common.adapters.db import (
@@ -46,3 +47,15 @@ async def test_a_failed_transaction_rolls_back(
         await create_then_fail()
     async with db_sessions() as session:
         assert await session.scalar(text("select to_regclass('scratch')")) is None
+
+
+@pytest.mark.anyio
+@pytest.mark.integration
+async def test_an_error_hides_the_statements_values(
+    db_sessions: async_sessionmaker[AsyncSession],
+) -> None:
+    value = "made-up-private-value"
+    async with db_sessions() as session:
+        with pytest.raises(ProgrammingError, match="no_such_table") as caught:
+            await session.execute(text("select :value from no_such_table"), {"value": value})
+    assert value not in str(caught.value)

@@ -71,10 +71,13 @@ def database_url(libpq_url: str) -> str:
 def make_engine(url: str) -> AsyncEngine:
     """An async engine for ``url`` (a SQLAlchemy URL); connections are checked before use.
 
+    ``hide_parameters`` keeps a statement's values out of SQLAlchemy's errors and logs. Postgres's
+    own message can still quote one (docs/template/db.md).
+
     Returns:
         The engine; it connects on first use.
     """
-    return create_async_engine(url, pool_pre_ping=True)
+    return create_async_engine(url, pool_pre_ping=True, hide_parameters=True)
 
 
 def make_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
