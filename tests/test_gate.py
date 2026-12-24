@@ -10,7 +10,6 @@ in a GitHub job is what picks its tests. Two guards notice tests lost by acciden
   a gate that never starts pytest can't fail itself.
 """
 
-import os
 import re
 import subprocess
 import sys
@@ -22,6 +21,7 @@ import pytest
 
 from tests.conftest import COMBOS, JOB, params, pytest_itemcollected
 from tests.kit.combinations import COMBINATION, RENDERED, Combinations
+from tests.kit.gate import clean_env
 from tests.kit.github_job import in_github_job
 from tests.kit.render import TEMPLATE
 from tools import ci_ran
@@ -34,8 +34,8 @@ PR = [combo for combo in COMBOS if "pr" in combo.tiers]
 
 def environment(**env: str) -> dict[str, str]:
     """This process's, without what says it is a CI or a test run, plus ``env``."""
-    drop = {"CI", "MAKEFLAGS", "MFLAGS", "MAKELEVEL", "ARGS", "PYTEST_ADDOPTS"}
-    kept = {k: v for k, v in os.environ.items() if k not in drop and not k.startswith("GITHUB_")}
+    drop = {"CI", "PYTEST_ADDOPTS"}
+    kept = {k: v for k, v in clean_env().items() if k not in drop and not k.startswith("GITHUB_")}
     return kept | {"IN_DEVCONTAINER": "1"} | env
 
 
