@@ -24,6 +24,9 @@ below are generated: `make docs-index` rewrites them, and `make lint` fails whil
 
 **Directories**
 
+{% if 'ansible' in stacks -%}
+- [`ansible/`](ansible/PURPOSE.md): The ansible stack - an Ansible collection, its checks, its make targets and its release to Galaxy.
+{% endif -%}
 - [`data/`](data/PURPOSE.md): Local datasets, exports and large fixtures for this checkout.
 {%- if 'db' in stacks %}
 - [`db/`](db/PURPOSE.md): The db stack - Postgres for this checkout's devcontainer, and how the app reaches it.
@@ -57,6 +60,9 @@ below are generated: `make docs-index` rewrites them, and `make lint` fails whil
 
 | Required check | Ruleset | Workflow | Run locally |
 | --- | --- | --- | --- |
+{%- if 'ansible' in stacks %}
+| `ansible / make ansible-check (devcontainer)` | `ci-ansible` | [`ansible.yml`](.github/workflows/ansible.yml) | `make ansible-check` |
+{%- endif %}
 {%- if 'python' in stacks %}
 | `python / make python-check (devcontainer)` | `ci-python` | [`python.yml`](.github/workflows/python.yml) | `make python-check` |
 | `python / make python-audit (devcontainer)` | `ci-python` | [`python.yml`](.github/workflows/python.yml) | `make python-audit` |

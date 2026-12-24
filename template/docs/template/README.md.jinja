@@ -10,6 +10,9 @@ its target and skill.
 | Layer | What it is |
 | --- | --- |
 | [core](core.md) | What every repo has - the Makefile and its composite targets, the devcontainer, CI, the template's updates and the self-describing docs. |
+{%- if 'ansible' in stacks %}
+| [ansible](ansible.md) | The ansible stack - an Ansible collection, its checks, its make targets and its release to Galaxy. |
+{%- endif %}
 {%- if 'db' in stacks %}
 | [db](db.md) | The db stack - Postgres for this checkout's devcontainer, and how the app reaches it. |
 {%- endif %}
