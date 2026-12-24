@@ -29,6 +29,7 @@ EXPECTED = {
     "test_host_commits_and_worktrees_run_their_own_checkouts_hooks": {"python", "db"},
     "test_library": {"python"},
     "test_db_alone": {"db"},
+    "test_ansible": {"ansible"},
 }
 PACKAGE = "{{ package_name }}"
 

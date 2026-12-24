@@ -334,7 +334,7 @@ def test_every_layer_feeds_the_same_composites(project: Project) -> None:
     (the core's in make/) has a layer.mk feeding its gate to LAYER_CHECK; no stack.mk is left."""
     composites = (TEMPLATE / "template" / "Makefile").read_text()
     assert (project.path / "Makefile").read_text() == composites
-    present = {"make", *(s for s in ("python", "web") if getattr(project, s))}
+    present = {"make", *(s for s in ("ansible", "python", "web") if getattr(project, s))}
     have = {path.parent.name: path.read_text() for path in project.path.glob("*/layer.mk")}
     assert set(have) == present
     for layer, text in have.items():
@@ -649,6 +649,55 @@ def test_a_library_releases_from_changelog_fragments(project: Project) -> None:
     assert 'dk release fragment "$FRAGMENT_TYPE" "$FRAGMENT_TEXT"' in fragment
     missing = make(project.path, "--dry-run", "fragment", "TYPE=fixed", check=False)
     assert "TEXT is required" in missing
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
+def test_the_ansible_stack_is_a_collection_with_its_gate_and_release(project: Project) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/45: the ansible stack is a collection
+    in ansible/ whose gate is one required check, and whose release publishes galaxy.yml's version
+    once: from the `galaxy` environment, in a job with no repository code, and only when the repo
+    turned publishing on. Beside a python library it keeps its own tag. Nothing of it reaches a
+    repo without the stack."""
+    workflows = project.path / ".github" / "workflows"
+    ruleset = project.path / ".github" / "rulesets" / "ci-ansible.json"
+    settings_json = read_json5(project.path / ".github" / "repo-settings.json")
+    environments = settings_json["environments"]
+    assert isinstance(environments, dict)
+    for path in (project.path / "ansible", workflows / "ansible.yml", ruleset):
+        assert path.exists() is project.ansible, path
+    assert (workflows / "ansible-release.yml").exists() is project.ansible
+    assert ("galaxy" in environments) is project.ansible
+    if not project.ansible:
+        return
+    galaxy = load(project.path / "ansible" / "galaxy.yml")
+    assert isinstance(galaxy, dict)
+    assert (galaxy["namespace"], galaxy["name"]) == ("richard_lynch", "demo_proj")
+    assert environments["galaxy"] == {"branches": ["main"]}
+    # the stack's own tooling is never in the tarball
+    assert {"collection.py", "layer.mk", "pyproject.toml", "uv.lock"} <= set(galaxy["build_ignore"])
+    gate = make(project.path, "--dry-run", "ansible-check")
+    for action in ("lint", "sanity", "units", "build"):
+        assert f"collection.py {project.path / 'ansible'} {action}" in gate, action
+    assert "collection.py" in make(project.path, "--dry-run", "check")  # in the repo's gate
+    # a collection that keeps galaxy.yml at the repo's root says so in project.mk
+    rooted = make(project.path, "--dry-run", "ansible-build", "ANSIBLE_COLLECTION=.")
+    assert f"collection.py {project.path} build" in rooted
+    checks = load(ruleset)["rules"][0]["parameters"]["required_status_checks"]
+    assert [check["context"] for check in checks] == ["ansible / make ansible-check (devcontainer)"]
+    release = load(workflows / "ansible-release.yml")
+    assert isinstance(release, dict)
+    jobs = release["jobs"]
+    publish = jobs["publish"]
+    assert publish["environment"] == "galaxy"
+    assert publish["permissions"] == {}
+    assert "vars.GALAXY_PUBLISH == 'true'" in publish["if"]
+    assert "needs.build.outputs.released == 'false'" in publish["if"]
+    assert not any("checkout" in str(step.get("uses", "")) for step in publish["steps"])
+    secret_jobs = [name for name, job in jobs.items() if "secrets." in json.dumps(job)]
+    assert secret_jobs == ["publish"]
+    assert jobs["github-release"]["needs"] == ["build", "publish"]  # no tag before Galaxy has it
+    prefix = "ansible-v" if project.library else "v"
+    assert f"ANSIBLE_TAG_PREFIX={prefix} " in json.dumps(jobs["build"])
 
 
 @pytest.mark.parametrize("project", ALL, indirect=True)

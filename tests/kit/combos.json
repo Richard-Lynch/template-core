@@ -21,6 +21,26 @@
     ]
   },
   {
+    "id": "stacks=[ansible,python]",
+    "answers": {
+      "stacks": [
+        "ansible",
+        "python"
+      ],
+      "kind": "app",
+      "interfaces": [
+        "rest",
+        "mcp"
+      ],
+      "features": [],
+      "has_docs": false,
+      "python_example": true
+    },
+    "tiers": [
+      "single"
+    ]
+  },
+  {
     "id": "stacks=[python,db]",
     "answers": {
       "stacks": [
@@ -203,9 +223,10 @@
     ]
   },
   {
-    "id": "stacks=[python,db,web] interfaces=[rest,mcp,cli,worker] features=[data] has_docs=true web_example=true",
+    "id": "stacks=[ansible,python,db,web] interfaces=[rest,mcp,cli,worker] features=[data] has_docs=true web_example=true",
     "answers": {
       "stacks": [
+        "ansible",
         "python",
         "db",
         "web"
@@ -231,9 +252,36 @@
     ]
   },
   {
-    "id": "stacks=[db,web] web_example=true",
+    "id": "stacks=[python,db,web] interfaces=[rest,mcp,cli,worker] features=[data] has_docs=true web_example=true",
     "answers": {
       "stacks": [
+        "python",
+        "db",
+        "web"
+      ],
+      "kind": "app",
+      "interfaces": [
+        "rest",
+        "mcp",
+        "cli",
+        "worker"
+      ],
+      "features": [
+        "data"
+      ],
+      "has_docs": true,
+      "python_example": true,
+      "web_example": true
+    },
+    "tiers": [
+      "all-but-one"
+    ]
+  },
+  {
+    "id": "stacks=[ansible,db,web] web_example=true",
+    "answers": {
+      "stacks": [
+        "ansible",
         "db",
         "web"
       ],
@@ -245,9 +293,10 @@
     ]
   },
   {
-    "id": "stacks=[python,db] interfaces=[rest,mcp,cli,worker] features=[data] has_docs=true",
+    "id": "stacks=[ansible,python,db] interfaces=[rest,mcp,cli,worker] features=[data] has_docs=true",
     "answers": {
       "stacks": [
+        "ansible",
         "python",
         "db"
       ],
@@ -265,13 +314,15 @@
       "python_example": true
     },
     "tiers": [
-      "all-but-one"
+      "all-but-one",
+      "pairwise"
     ]
   },
   {
-    "id": "stacks=[python,db,web] kind=library features=[data] has_docs=true web_example=true",
+    "id": "stacks=[ansible,python,db,web] kind=library features=[data] has_docs=true web_example=true",
     "answers": {
       "stacks": [
+        "ansible",
         "python",
         "db",
         "web"
@@ -288,9 +339,10 @@
     ]
   },
   {
-    "id": "stacks=[python,db,web] interfaces=[mcp,cli,worker] features=[data] has_docs=true web_example=true",
+    "id": "stacks=[ansible,python,db,web] interfaces=[mcp,cli,worker] features=[data] has_docs=true web_example=true",
     "answers": {
       "stacks": [
+        "ansible",
         "python",
         "db",
         "web"
@@ -313,9 +365,10 @@
     ]
   },
   {
-    "id": "stacks=[python,db,web] interfaces=[rest,cli,worker] features=[data] has_docs=true web_example=true",
+    "id": "stacks=[ansible,python,db,web] interfaces=[rest,cli,worker] features=[data] has_docs=true web_example=true",
     "answers": {
       "stacks": [
+        "ansible",
         "python",
         "db",
         "web"
@@ -338,9 +391,10 @@
     ]
   },
   {
-    "id": "stacks=[python,db,web] interfaces=[rest,mcp,worker] features=[data] has_docs=true web_example=true",
+    "id": "stacks=[ansible,python,db,web] interfaces=[rest,mcp,worker] features=[data] has_docs=true web_example=true",
     "answers": {
       "stacks": [
+        "ansible",
         "python",
         "db",
         "web"
@@ -363,9 +417,10 @@
     ]
   },
   {
-    "id": "stacks=[python,db,web] interfaces=[rest,mcp,cli] features=[data] has_docs=true web_example=true",
+    "id": "stacks=[ansible,python,db,web] interfaces=[rest,mcp,cli] features=[data] has_docs=true web_example=true",
     "answers": {
       "stacks": [
+        "ansible",
         "python",
         "db",
         "web"
@@ -388,9 +443,10 @@
     ]
   },
   {
-    "id": "stacks=[python,db,web] interfaces=[rest,mcp,cli,worker] has_docs=true web_example=true",
+    "id": "stacks=[ansible,python,db,web] interfaces=[rest,mcp,cli,worker] has_docs=true web_example=true",
     "answers": {
       "stacks": [
+        "ansible",
         "python",
         "db",
         "web"
@@ -412,9 +468,10 @@
     ]
   },
   {
-    "id": "stacks=[python,db,web] interfaces=[rest,mcp,cli,worker] features=[data] web_example=true",
+    "id": "stacks=[ansible,python,db,web] interfaces=[rest,mcp,cli,worker] features=[data] web_example=true",
     "answers": {
       "stacks": [
+        "ansible",
         "python",
         "db",
         "web"
@@ -438,9 +495,10 @@
     ]
   },
   {
-    "id": "stacks=[python,db,web] interfaces=[rest,mcp,cli,worker] features=[data] has_docs=true python_example=false web_example=true",
+    "id": "stacks=[ansible,python,db,web] interfaces=[rest,mcp,cli,worker] features=[data] has_docs=true python_example=false web_example=true",
     "answers": {
       "stacks": [
+        "ansible",
         "python",
         "db",
         "web"
@@ -464,9 +522,10 @@
     ]
   },
   {
-    "id": "stacks=[python,db,web] interfaces=[rest,mcp,cli,worker] features=[data] has_docs=true web_example=false",
+    "id": "stacks=[ansible,python,db,web] interfaces=[rest,mcp,cli,worker] features=[data] has_docs=true web_example=false",
     "answers": {
       "stacks": [
+        "ansible",
         "python",
         "db",
         "web"
@@ -510,17 +569,17 @@
     ]
   },
   {
-    "id": "stacks=[python,db] interfaces=[mcp,cli,worker] python_example=false",
+    "id": "stacks=[ansible,python,db] interfaces=[mcp,cli] python_example=false",
     "answers": {
       "stacks": [
+        "ansible",
         "python",
         "db"
       ],
       "kind": "app",
       "interfaces": [
         "mcp",
-        "cli",
-        "worker"
+        "cli"
       ],
       "features": [],
       "has_docs": false,
@@ -531,7 +590,7 @@
     ]
   },
   {
-    "id": "stacks=[python,web] interfaces=[mcp] features=[data] has_docs=true web_example=false",
+    "id": "stacks=[python,web] interfaces=[mcp] features=[data] has_docs=true web_example=true",
     "answers": {
       "stacks": [
         "python",
@@ -546,14 +605,14 @@
       ],
       "has_docs": true,
       "python_example": true,
-      "web_example": false
+      "web_example": true
     },
     "tiers": [
       "pairwise"
     ]
   },
   {
-    "id": "stacks=[python,db] interfaces=[rest,cli] features=[data] has_docs=true",
+    "id": "stacks=[python,db] interfaces=[rest,worker] features=[data] has_docs=true python_example=false",
     "answers": {
       "stacks": [
         "python",
@@ -562,62 +621,23 @@
       "kind": "app",
       "interfaces": [
         "rest",
-        "cli"
-      ],
-      "features": [
-        "data"
-      ],
-      "has_docs": true,
-      "python_example": true
-    },
-    "tiers": [
-      "pairwise"
-    ]
-  },
-  {
-    "id": "stacks=[python,db,web] interfaces=[rest,worker] features=[data] python_example=false web_example=true",
-    "answers": {
-      "stacks": [
-        "python",
-        "db",
-        "web"
-      ],
-      "kind": "app",
-      "interfaces": [
-        "rest",
         "worker"
       ],
       "features": [
         "data"
       ],
-      "has_docs": false,
-      "python_example": false,
-      "web_example": true
-    },
-    "tiers": [
-      "pairwise"
-    ]
-  },
-  {
-    "id": "stacks=[python,web] kind=library has_docs=true web_example=true",
-    "answers": {
-      "stacks": [
-        "python",
-        "web"
-      ],
-      "kind": "library",
-      "features": [],
       "has_docs": true,
-      "web_example": true
+      "python_example": false
     },
     "tiers": [
       "pairwise"
     ]
   },
   {
-    "id": "stacks=[python,db,web] interfaces=[rest,mcp,cli,worker] web_example=false",
+    "id": "stacks=[ansible,python,db,web] interfaces=[rest,cli,worker] features=[data] web_example=false",
     "answers": {
       "stacks": [
+        "ansible",
         "python",
         "db",
         "web"
@@ -625,11 +645,12 @@
       "kind": "app",
       "interfaces": [
         "rest",
-        "mcp",
         "cli",
         "worker"
       ],
-      "features": [],
+      "features": [
+        "data"
+      ],
       "has_docs": false,
       "python_example": true,
       "web_example": false
@@ -639,7 +660,47 @@
     ]
   },
   {
-    "id": "stacks=[python,db,web] kind=library features=[data] web_example=false",
+    "id": "stacks=[ansible,python,web] kind=library has_docs=true web_example=true",
+    "answers": {
+      "stacks": [
+        "ansible",
+        "python",
+        "web"
+      ],
+      "kind": "library",
+      "features": [],
+      "has_docs": true,
+      "web_example": true
+    },
+    "tiers": [
+      "pairwise"
+    ]
+  },
+  {
+    "id": "stacks=[ansible,python,db,web] interfaces=[mcp,worker] has_docs=true web_example=false",
+    "answers": {
+      "stacks": [
+        "ansible",
+        "python",
+        "db",
+        "web"
+      ],
+      "kind": "app",
+      "interfaces": [
+        "mcp",
+        "worker"
+      ],
+      "features": [],
+      "has_docs": true,
+      "python_example": true,
+      "web_example": false
+    },
+    "tiers": [
+      "pairwise"
+    ]
+  },
+  {
+    "id": "stacks=[python,db,web] kind=library features=[data] web_example=true",
     "answers": {
       "stacks": [
         "python",
@@ -651,14 +712,14 @@
         "data"
       ],
       "has_docs": false,
-      "web_example": false
+      "web_example": true
     },
     "tiers": [
       "pairwise"
     ]
   },
   {
-    "id": "stacks=[python,web] interfaces=[mcp,cli] features=[data] has_docs=true python_example=false web_example=true",
+    "id": "stacks=[python,web] interfaces=[rest,cli] features=[data] has_docs=true python_example=false web_example=true",
     "answers": {
       "stacks": [
         "python",
@@ -666,7 +727,7 @@
       ],
       "kind": "app",
       "interfaces": [
-        "mcp",
+        "rest",
         "cli"
       ],
       "features": [
@@ -681,32 +742,30 @@
     ]
   },
   {
-    "id": "stacks=[python,db] interfaces=[rest,mcp,worker] features=[data] has_docs=true",
+    "id": "stacks=[ansible,python,db,web] kind=library features=[data] has_docs=true web_example=false",
     "answers": {
       "stacks": [
+        "ansible",
         "python",
-        "db"
+        "db",
+        "web"
       ],
-      "kind": "app",
-      "interfaces": [
-        "rest",
-        "mcp",
-        "worker"
-      ],
+      "kind": "library",
       "features": [
         "data"
       ],
       "has_docs": true,
-      "python_example": true
+      "web_example": false
     },
     "tiers": [
       "pairwise"
     ]
   },
   {
-    "id": "stacks=[python,db] kind=library features=[data] has_docs=true",
+    "id": "stacks=[ansible,python,db] kind=library features=[data] has_docs=true",
     "answers": {
       "stacks": [
+        "ansible",
         "python",
         "db"
       ],
@@ -721,9 +780,10 @@
     ]
   },
   {
-    "id": "stacks=[db,web] web_example=false",
+    "id": "stacks=[ansible,db,web] web_example=false",
     "answers": {
       "stacks": [
+        "ansible",
         "db",
         "web"
       ],
