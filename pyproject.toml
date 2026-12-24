@@ -95,8 +95,8 @@ addopts = [
 ]
 markers = [
   "e2e: renders a project and runs its gate in its devcontainer (host only: docker + node)",
-  "ci_contract: how CI's gate is wired; both required jobs check it, so neither can lose it alone",
   "matrix: an option combination other than `all`: `make test-full` and CI only (D153)",
+  "update: a template update over released versions: `make test-full` and CI only (D156)",
 ]
 filterwarnings = [
   "error",

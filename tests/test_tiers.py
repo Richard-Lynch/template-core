@@ -56,7 +56,7 @@ def test_every_tier_is_generated_once_per_combination() -> None:
     chosen = combos()
     assert len({c.id for c in chosen}) == len(chosen), "each combination is rendered once"
     tiers = set().union(*(c.tiers for c in chosen))
-    assert tiers == {"default", "single", "all-but-one", "pairwise", "all"}
+    assert tiers == {"default", "single", "all-but-one", "pairwise", "all", "pr"}
     assert sum(1 for c in chosen if "all" in c.tiers) == 1
     assert len(chosen) <= 40, "the fast suite renders every combination"
 

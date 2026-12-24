@@ -3,7 +3,8 @@
 - **single:** one axis at a time away from the defaults;
 - **all-but-one:** everything on, then one flag or choice turned off at a time;
 - **pairwise:** a greedy covering array: every pair of axis values two questions can take together;
-- **all:** everything on.
+- **all:** everything on;
+- **pr:** the fixed set every PR runs (`PR_SET` in tools/select_tests.py, D152).
 
 A combination is the answers a render gets. Questions a combination doesn't ask (copier's `when`)
 are dropped and combinations that come out equal are merged, so each is rendered once. Answers a
@@ -18,6 +19,7 @@ import functools
 import itertools
 import json
 import tomllib
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -25,9 +27,10 @@ import yaml
 from jinja2 import Environment, StrictUndefined
 
 from tests.kit.render import DEFAULTS, TEMPLATE
+from tools.select_tests import ALL_ON, PR_SET
 
 COMBOS_FILE = Path(__file__).with_name("combos.json")
-TIERS = ("default", "single", "all-but-one", "pairwise", "all")
+TIERS = ("default", "single", "all-but-one", "pairwise", "all", "pr")
 # copier renders with these filters (regex_search among them); they ship with copier, a dev
 # dependency, and are copier's own set, not a `_jinja_extensions` (D23).
 COPIER_FILTERS = "jinja2_ansible_filters.AnsibleCoreFiltersExtension"
@@ -62,6 +65,12 @@ class Combo:
     def full_lint(self) -> bool:
         """Pairwise rows get the fast checks only (S8)."""
         return bool(self.tiers - {"pairwise"})
+
+
+# The long name checks that the template's code stays formatted for any package name.
+LONG = Combo(
+    "long-package-name", {"package_name": "a_quite_long_package_name_for_wrapping"}, {"single"}
+)
 
 
 def layers() -> dict[str, dict[str, object]]:
@@ -181,6 +190,27 @@ class Model:
             f: (True if f.flag or f.values == (True, False) else f.values[0]) for f in self.factors
         }
 
+    def assignment(self, answers: Mapping[str, object]) -> Assignment:
+        """``answers`` (a PR_SET entry) as what each factor of their questions is set to."""
+        found: Assignment = {}
+        for question, value in answers.items():
+            factors = [f for f in self.factors if f.question == question]
+            assert factors, f"no layer.toml has the axis {question}"
+            for factor in factors:
+                if factor.flag is None:
+                    assert isinstance(value, (str, bool)), value
+                    found[factor] = value
+                else:
+                    assert isinstance(value, list), value
+                    found[factor] = factor.flag in value
+        return found
+
+    def pr_set(self) -> list[Assignment]:
+        return [
+            self.fullest() if name == ALL_ON else self.assignment(answers)
+            for name, answers in PR_SET.items()
+        ]
+
     def offs(self, factor: Factor) -> list[str | bool]:
         return [False] if factor.flag or factor.values == (True, False) else list(factor.values[1:])
 
@@ -218,6 +248,19 @@ def reachable() -> tuple[Model, list[tuple[Assignment, dict[str, Value | None]]]
     return model, [(a, e) for a in space if (e := model.effective(a)) is not None]
 
 
+def covering(
+    model: Model, candidates: list[tuple[Assignment, dict[str, Value | None]]]
+) -> Iterator[Assignment]:
+    """Pairwise: greedily pick from every valid combination until each reachable pair is covered."""
+    uncovered = set().union(*(pairs(e, model.factors) for _, e in candidates))
+    while uncovered:
+        assignment, best = max(
+            candidates, key=lambda c: len(pairs(c[1], model.factors) & uncovered)
+        )
+        uncovered -= pairs(best, model.factors)
+        yield assignment
+
+
 @functools.cache
 def generate() -> list[Combo]:
     """Choose the combinations: the whole search. Tests that render them read `combos()`."""
@@ -250,15 +293,10 @@ def generate() -> list[Combo]:
     for factor in model.factors:
         for off in model.offs(factor):
             add({**fullest, factor: off}, "all-but-one")
-    # Pairwise: greedily pick from every valid combination until each reachable pair is covered.
-    uncovered = set().union(*(pairs(e, model.factors) for _, e in candidates))
-    while uncovered:
-        assignment, best = max(
-            candidates, key=lambda c: len(pairs(c[1], model.factors) & uncovered)
-        )
-        uncovered -= pairs(best, model.factors)
-        add(assignment, "pairwise")
-    return list(combos.values())
+    covers = [(assignment, "pairwise") for assignment in covering(model, candidates)]
+    for assignment, tier in [*covers, *((wanted, "pr") for wanted in model.pr_set())]:
+        add(assignment, tier)
+    return [*combos.values(), LONG]
 
 
 def dumps() -> str:

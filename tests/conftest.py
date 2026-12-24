@@ -1,28 +1,29 @@
 """Fixtures shared by the template tests: every tier combination, rendered once per run.
 
 `make test` (the local gate) runs only the `all` combination: `params()` marks every other one
-`matrix`, which it deselects. `make test-full`, which CI's gate runs, takes them all (D153).
+`matrix`, which it deselects (D153). `make test-full` takes them all. CI's gate runs those
+tools/select_tests.py chooses for the commit, the six of the PR set or all of them (D156).
 """
 
 import os
 import shutil
 import tempfile
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 from _pytest.mark import ParameterSet
 
-from tests.kit.combinations import COMBINATION, RENDERED, Combinations
+from tests.kit.combinations import COMBINATION, DESELECTED, RENDERED, Combinations
 from tests.kit.gate import SHARED_DIR
 from tests.kit.github_job import in_github_job
 from tests.kit.render import TEMPLATE, TemplateRepo, git, render
 from tests.kit.tiers import Combo, combos, questions
+from tools import select_tests
 
-# The long name checks that the template's code stays formatted for any package name.
-LONG = Combo("long-package-name", {"package_name": "a_quite_long_package_name_for_wrapping"})
-LONG.tiers.add("single")
-COMBOS = [*combos(), LONG]
+COMBOS = combos()
+CHOSEN = "TEMPLATE_TESTS_COMBINATIONS"  # `pr` or `all`: the controller's choice, for its workers
 DEFAULT_ANSWERS = {
     name: spec.get("default")
     for name, spec in questions().items()
@@ -119,6 +120,11 @@ def params(*, full_lint: bool = False) -> list[ParameterSet]:
 
 def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption("--not-the-gate", metavar="WHAT", help="what this run is, if not CI's gate")
+    parser.addoption(
+        "--combinations",
+        choices=["selected", "all"],
+        help="run every combination, or those tools/select_tests.py chooses for this commit",
+    )
 
 
 def pytest_itemcollected(item: pytest.Item) -> None:
@@ -135,8 +141,43 @@ def pytest_configure(config: pytest.Config) -> None:
         return
     os.environ[SHARED_DIR] = tempfile.mkdtemp(prefix="template-core-run-")
     config.add_cleanup(lambda: shutil.rmtree(os.environ.pop(SHARED_DIR), ignore_errors=True))
-    gate = in_github_job() and not config.getoption("--not-the-gate")
-    config.pluginmanager.register(Combinations(COMBOS, gate=gate))
+    choice, in_job = config.getoption("--combinations"), in_github_job()
+    gate = in_job and not config.getoption("--not-the-gate")
+    # CI's gate must run what was chosen for the commit, whatever its command line says.
+    wanted = "all"
+    if choice != "all" and (choice or gate) and not select_tests.ci_plan().everything:
+        wanted = "pr"
+    os.environ[CHOSEN] = wanted if choice else "all"  # without a choice, nothing is left out here
+    chosen = [combo for combo in COMBOS if wanted == "all" or "pr" in combo.tiers]
+    plugin = Combinations(COMBOS, chosen, gate=gate, record=in_job)
+    config.pluginmanager.register(plugin, DESELECTED)
+
+
+def outside_the_choice(item: pytest.Item) -> bool:
+    left_out = {combo.id for combo in COMBOS if "pr" not in combo.tiers}
+    combination = dict(item.user_properties).get(COMBINATION)
+    return os.environ[CHOSEN] != "all" and combination in left_out
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    dropped = [item for item in items if outside_the_choice(item)]
+    config.hook.pytest_deselected(items=dropped)
+    items[:] = [item for item in items if item not in dropped]
+
+
+def pytest_deselected(items: Sequence[pytest.Item]) -> None:
+    """Name the tests of this run that something but the policy left out, which fails a run in CI.
+    Not of this run: an end-to-end test in the gate, or any other test in `make e2e`."""
+    for item in items:
+        config = item.config
+        gate = not config.getoption("--not-the-gate")
+        if (item.get_closest_marker("e2e") is None) is not gate or outside_the_choice(item):
+            continue
+        plugin = config.pluginmanager.get_plugin(DESELECTED)
+        if isinstance(plugin, Combinations):
+            plugin.deselected.add(item.nodeid)
+        else:  # an xdist worker: sent to the controller when it ends
+            getattr(config, "workeroutput", {}).setdefault(DESELECTED, []).append(item.nodeid)
 
 
 @pytest.fixture(scope="session")

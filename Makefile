@@ -1,7 +1,7 @@
 # template-core's own targets. Same entrypoint as every generated repo (D63): `make` lists them,
 # `make check` is the gate, and on the host every target runs in this repo's devcontainer.
 # Host-only, like bridge.mk's: they act on GitHub as you (tags, issues) through git and gh.
-HOST_TARGETS += release release-pr friction-triage fleet-status fleet-pins fleet-clean
+HOST_TARGETS += release release-pr full-run friction-triage fleet-status fleet-pins fleet-clean
 # Also a host target, but only because it needs no devcontainer: standard-library Python and git.
 HOST_TARGETS += test-plan
 include make/bridge.mk
@@ -10,8 +10,12 @@ include make/bridge.mk
 release-pr: ## host: open or update the one release PR (release/next, rebuilt from origin/main) from changelog.d/ (L8): [ARGS=--dry-run]
 	@python3 tools/dev.py dk release pr --layout flat --lock "uv lock" $(ARGS)
 
-release: ## host: tag a green main and push the tag; comments the friction it fixes (L8, `dk release tag`): VERSION=vX.Y.Z [ARGS=--dry-run]
+full-run: ## host: start CI's full run on main's newest commit, and run every failed run on it again; `make release` needs them green (D156)
+	@python3 -m tools.full_run start
+
+release: ## host: tag a main whose full run is green and push the tag; comments the friction it fixes (L8, `dk release tag`): VERSION=vX.Y.Z [ARGS=--dry-run]
 	$(if $(VERSION),,$(error VERSION is required, e.g. make release VERSION=v2.0.0))
+	@python3 -m tools.full_run require
 	@python3 tools/dev.py dk release tag $(VERSION) $(ARGS)
 
 fleet-status: ## host: every fleet repo (fleet.toml): main's CI, open Renovate PRs, template version vs the newest tag (F2, F7): [ARGS=--strict]
@@ -31,16 +35,21 @@ test-plan: ## host: what this branch's changes have to run under the testing pol
 	@python3 tools/select_tests.py --base "$(BASE)" $(ARGS)
 
 ifeq ($(IN_DEVCONTAINER),1)
-.PHONY: setup check fix lint types test test-full e2e audit dogfood model render upgrade fragment fragments
+.PHONY: setup check check-full fix lint types test test-selected test-full e2e audit dogfood model render upgrade fragment fragments
 
 setup: ## install dependencies and the git hooks (the devcontainer's postCreateCommand)
 	uv sync --all-groups
 	git config core.hooksPath .githooks
 
 # CI's gate job runs this same `make check` (its name is a required check), so being in a GitHub job
-# picks every combination there. `CI` doesn't: it can be set in anyone's devcontainer.
+# picks `make test-selected` there. `CI` doesn't: it can be set in anyone's devcontainer.
 IN_GITHUB_JOB := $(shell python3 tests/kit/github_job.py)
-check: lint fragments types $(if $(IN_GITHUB_JOB),test-full,test) ## the gate: lint, the changelog fragments, types, `make test` (in CI `make test-full`); no docker
+STARTED := $(shell date +%s)
+check: lint fragments types $(if $(IN_GITHUB_JOB),test-selected,test) ## the gate: lint, the changelog fragments, types, `make test` (in CI `make test-selected`); no docker
+	@python3 -m tools.ci_ran done check $(STARTED)
+
+check-full: lint fragments types test-full ## the gate with `make test-full`: CI's nightly and pre-release run (heavy)
+	@python3 -m tools.ci_ran done check $(STARTED)
 
 fix: ## format + autofix this repo's Python
 	uv run ruff format
@@ -56,18 +65,22 @@ types: ## pyrefly
 	uv run pyrefly check
 
 test: ## fast tests on one option combination, everything on: render, lint, contracts; ARGS="-k ..."
-	uv run pytest -m 'not e2e and not matrix' $(ARGS)
+	uv run pytest -m 'not e2e and not matrix and not update' $(ARGS)
 
-test-full: ## the fast tests on every tier's combinations, as CI's gate runs them (heavy); ARGS="-k ..."
-	uv run pytest -m 'not e2e' $(ARGS)
+test-selected: ## the fast tests on the combinations this commit needs, and the update tests, as CI's gate runs them (D156)
+	uv run pytest -m 'not e2e' --combinations=selected $(ARGS)
+
+test-full: ## the fast tests on every tier's combinations, and the update tests (heavy); ARGS="-k ..." or ARGS=tests/test_update.py
+	uv run pytest -m 'not e2e' --combinations=all $(ARGS)
 
 # One test at a time: each runs up to four containers. CI runs the same tests as parallel jobs, each
 # on its own runner (.github/workflows/ci.yml, D154); without ARGS this is the serial way to run all.
 e2e: ## render an app and a library and run their gates in their own devcontainers, as CI does: [ARGS=tests/test_e2e.py::test_web]
-	uv run pytest --not-the-gate=e2e -m 'e2e or ci_contract' -n 0 --basetemp=.e2e --durations=0 --durations-min=1 $(ARGS)
+	uv run pytest --not-the-gate=e2e -m e2e -n 0 --basetemp=.e2e --durations=0 --durations-min=1 $(ARGS)
 
 audit: ## known vulnerabilities in the locked dependencies (the reusable workflow's audit job)
 	uv audit
+	@python3 -m tools.ci_ran done audit $(STARTED)
 
 dogfood: ## copy the files shared with generated repos from a fresh render; regenerate hello and the lifecycle docs
 	uv run python -m tools.dogfood

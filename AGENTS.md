@@ -11,17 +11,23 @@ Rules for any agent working in template-core. Read [README.md](README.md) and
   that is not exercised by a rendered-project test is not done: add the assertion to the fast tests
   (`tests/test_template.py`, `tests/test_contracts.py`, `tests/test_update.py`) or the e2e. Build
   assertions from `tests/kit/` rather than by hand.
-- **What to test, and when** (D152): the agreed policy is that wide testing runs nightly and before
-  a release, and every PR runs the same small set of combinations (docs-only PRs too), plus the
-  end-to-end tests its change can affect.
-  - Enforced now: `make check` runs one combination here, everything on; in CI it still runs every
-    combination, on every PR and on main, as `make test-full` does (D153). `make e2e` runs
-    everything in both. The narrower runs, the nightly run and the release check follow in
-    https://github.com/Richard-Lynch/template-core/issues/305 (step 2).
-  - Don't run `make test-full` here in full: it is heavy and CI runs it. Narrow it to what you
-    touched (`ARGS="-k library"`).
-  - `make test-plan` says what your branch needs under the policy, what that skips and why. It is
-    advice until step 2: never use it to skip a required check.
+- **What to test, and when** (D152, D156). `tools/select_tests.py` decides, and CI fails if anything
+  it chose did not run, or if a filter or a skip left in dropped a single test (a new reason to skip in
+  CI goes in `MAY_SKIP`, `tests/kit/combinations.py`):
+  - **Here:** `make check` runs one combination, everything on, and not the template-update tests.
+    Target: under 2 minutes. `make e2e` runs every end-to-end test.
+  - **On a PR and on main:** the six combinations of the PR set (docs-only PRs too), the update tests
+    and the end-to-end tests the change can affect. Target: under 5 minutes. A change to the
+    selection, `copier.yml`, a `layer.toml`, a template file every repo gets (outside the stacks'
+    own) or an unknown file runs everything.
+  - **Every night and before a release:** a full run, with everything. `make release` refuses a
+    commit without one that passed; `make full-run` starts it. When the nightly run is red, every
+    PR's checks and `make fleet-status` say so: fix it before anything else.
+  - **By hand, before you push:** `make test-full ARGS=tests/test_update.py` when you change
+    `copier.yml`, a `copier.*.yml`, what is seeded or owned, `make update`, `add-stack`,
+    `remove-stack` or `example-off`. `make test-full ARGS="-k <combination>"` for a combination your
+    change is about. Not `make test-full` in full: it is heavy.
+  - `make test-plan` says what your branch will run in CI, what that skips and why.
   - A new top-level path needs a rule in `tools/select_tests.py` (`RULES`), and an end-to-end test
     names its projects with the `workspace` parameter and its stacks in `EXPECTED`
     (`tests/test_select_tests.py`, which fails otherwise). When unsure what a path affects, choose

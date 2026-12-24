@@ -22,6 +22,9 @@ from tests.kit.files import (
 from tests.kit.gate import assert_lint_clean, assert_warning_free, make
 from tests.kit.render import TemplateRepo, commit, git, render, update
 
+# Not in the local `make check`: slow, and few changes reach them (D156). CI runs them on every PR.
+pytestmark = pytest.mark.update
+
 HELLO = ("python/src/demo_proj/modules/hello", "python/tests/modules/hello")
 HELLO_MODELS = "python/src/{{ package_name }}/modules/hello/domain/models.py"
 # The python layer's files outside python/ (template/python/layer.toml `shared`), plus the answers.

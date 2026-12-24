@@ -3,8 +3,9 @@
 Usage, on the host (`gh` as you, `git` and `docker` on this machine):
 
 - `make fleet-status [ARGS=--strict]`: per repo, main's latest CI run, open Renovate PRs, and for
-  a generated repo whether its `.copier-answers.yml` is on the newest template-core tag.
-  `--strict` exits 1 if a main is red, a repo is behind, or `gh` failed for one.
+  a generated repo whether its `.copier-answers.yml` is on the newest template-core tag; for
+  template-core, its latest nightly run (D156). `--strict` exits 1 if a main or the nightly run is
+  red, a repo is behind, or `gh` failed for one.
 - `make fleet-pins`: every `uses: Richard-Lynch/<repo>@<ref>` in a fleet workflow whose ref is not
   an exact vX.Y.Z or a commit SHA; exits 1 if any.
 - `make fleet-clean [ARGS=--apply]`: in each fleet checkout under ~/code (`--root`), the branches
@@ -151,17 +152,21 @@ class Status:
     ci: str = ""
     renovate: int = 0
     template: str = ""
+    nightly: str = ""
     error: str = ""
 
     @property
     def bad(self) -> bool:
-        return bool(self.error) or self.ci == "red" or self.template.startswith("behind")
+        red = "red" in {self.ci, self.nightly}
+        return bool(self.error) or red or self.template.startswith("behind")
 
     def line(self, width: int) -> str:
         head = f"{self.repo.name:<{width}}  {self.repo.role:<9}"
         if self.error:
             return f"{head}  error: {self.error}"
         parts = [f"main {self.ci}", f"renovate {self.renovate}"]
+        if self.nightly:
+            parts.append(f"nightly {self.nightly}")
         if self.template:
             parts.append(self.template)
         return f"{head}  " + "  ".join(parts)
@@ -174,6 +179,9 @@ def repo_status(repo: Repo, latest: str | None) -> Status:
         argv = ["gh", "run", "list", "-R", repo.slug, "--branch", "main", "--limit", "1"]
         runs = json.loads(out([*argv, "--json", fields]) or "[]")
         status.ci = ci_state(runs)
+        if repo.role == "template":
+            nightly = [*argv, "--event", "schedule", "--json", fields]
+            status.nightly = ci_state(json.loads(out(nightly) or "[]"))
         argv = ["gh", "pr", "list", "-R", repo.slug, "--author", "app/renovate"]
         status.renovate = len(json.loads(out([*argv, "--json", "number,title"]) or "[]"))
         if repo.role == "generated":

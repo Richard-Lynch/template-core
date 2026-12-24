@@ -3,9 +3,15 @@
 Usage: `make test-plan [BASE=origin/main] [ARGS=--json]`, on the host or in the devcontainer. The
 script itself also takes the changed paths instead of a base (both names of a renamed file).
 
+CI uses the same answer (D156), worked out from the commit it tests: `--ci`, where a run started by
+the nightly schedule or by hand is a full one. Each end-to-end job asks which of its own tests to
+run (`--ci --among "<tests>"`), `make check` which combinations (tests/conftest.py), and the last
+job checks that they ran (tools/ci_ran.py).
+
 Lint, types, the fast tests and every combination of the fixed PR set run on every PR. This selects
-the end-to-end tests by what the change can affect. When that is unclear, the answer is everything:
-all the combinations of tests/kit/tiers.py and all the end-to-end tests.
+the end-to-end tests by what the change can affect. When that is unclear, or the changed file is
+rendered in every repo, the answer is everything: all the combinations of tests/kit/tiers.py and all
+the end-to-end tests.
 
 What a file under template/ affects is derived, not listed: copier.yml's `_exclude` says which
 stacks a path needs, and tests/test_e2e.py says which stacks each end-to-end test renders. RULES
@@ -18,11 +24,12 @@ Standard library only, so a CI job can run it before any devcontainer exists.
 import argparse
 import ast
 import json
+import os
 import re
 import subprocess
 import sys
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
 from pathlib import Path, PurePosixPath
@@ -30,8 +37,10 @@ from typing import Literal
 
 ROOT = Path(__file__).resolve().parents[1]
 E2E = "tests/test_e2e.py"
+FULL_RUNS = ("schedule", "workflow_dispatch")  # the GitHub events that run everything
 
 # The fixed PR set (D152), the same on every PR: each combination's answers on top of the defaults.
+# `make dogfood` puts them in tests/kit/combos.json as the `pr` tier.
 # A combination joins it with a reason, such as a bug only the full run found. ALL_ON is the `all`
 # tier of tests/kit/tiers.py, which works out its answers: every layer, every option on.
 ALL_ON = "all"
@@ -75,6 +84,8 @@ RULES = (
     Rule("template/*copier.*.yml", "everything", SELECTION),
     Rule("template/*layer.toml", "everything", SELECTION),
     Rule("tools/select_tests.py", "everything", SELECTION),
+    Rule("tools/ci_ran.py", "everything", SELECTION),
+    Rule("tools/full_run.py", "everything", SELECTION),
     Rule("tests/test_select_tests.py", "everything", SELECTION),
     Rule("tests/test_e2e*", "everything", SELECTION),
     Rule("tests/kit/", "everything", SELECTION),
@@ -244,8 +255,10 @@ def classify(path: str) -> Rule | None:
 def everything(reasons: list[tuple[str, str]]) -> Plan:
     try:
         tests = list(e2e_stacks())
-    except Exception:  # ruff: ignore[blind-except] whatever is wrong with it, the whole file runs
-        tests = [E2E]
+    except Exception:  # ruff: ignore[blind-except] this Python can't read it, say: its tests by name
+        text = (ROOT / E2E).read_text() if (ROOT / E2E).is_file() else ""
+        found = re.findall(r"^def (test_\w+)", text, re.MULTILINE)
+        tests = [f"{E2E}::{name}" for name in found] or [E2E]  # none at all: CI's last job fails
     return Plan(everything=True, e2e=tests, reasons=reasons)
 
 
@@ -268,10 +281,11 @@ def select(paths: Iterable[str]) -> Plan:
             needed = needs(path, gated)
             hit = {name for name, made in tests.items() if any(needed <= s for s in made)}
             label = " + ".join(sorted(needed))
-            why = f"rendered only in repos with {label}" if needed else "rendered in every repo"
-            if hit:
+            if not needed:
+                wide.append((path, "rendered in every repo, so in every combination"))
+            elif hit:
                 chosen |= hit
-                reasons.append((path, why))
+                reasons.append((path, f"rendered only in repos with {label}"))
             else:
                 wide.append((path, f"no end-to-end test covers {label}"))
         else:
@@ -302,21 +316,64 @@ def changed_since(base: str) -> list[str]:
     return [path for path in listed.split("\0") if path]
 
 
+def worked_out(changed: Callable[[], Iterable[str]]) -> Plan:
+    """The plan for the paths ``changed`` finds; everything if it, or the selection, fails."""
+    try:
+        return select(changed())
+    except Exception as exc:  # ruff: ignore[blind-except] any failure means the answer is unknown: run everything
+        detail = str(getattr(exc, "stderr", None) or exc).strip()
+        return everything([("", f"the changes could not be worked out: {detail}")])
+
+
+def changed_by_head() -> list[str]:
+    """Every path the commit under test changes, compared with its first parent.
+
+    In CI that is all of a PR (GitHub's merge commit, whose first parent is the branch it merges
+    into) and all of a merge to main: that is one squashed commit, the only kind main's ruleset lets
+    in (.github/rulesets/main.json), so a push never holds an earlier commit this would miss. Files
+    not committed don't count, so every job gets the same answer.
+    """
+    listed = git("diff", "--name-only", "--no-renames", "-z", "HEAD^", "HEAD")
+    return [path for path in listed.split("\0") if path]
+
+
+def ci_plan() -> Plan:
+    """What CI has to run on the commit it tests."""
+    event = os.environ.get("GITHUB_EVENT_NAME")
+    if event in FULL_RUNS:
+        return everything([("", f"a full run ({event})")])
+    return worked_out(changed_by_head)
+
+
+def among(plan: Plan, tests: list[str]) -> list[str]:
+    """Those of ``tests`` to run: all but the ones the plan names as skipped."""
+    return [test for test in tests if test not in plan.skipped_e2e]
+
+
 def main(argv: list[str] | None = None) -> None:
     """Print the plan: for a person, or with --json for CI (then the explanation is on stderr)."""
     parser = argparse.ArgumentParser(description="What a PR has to run, from the files it changes.")
     parser.add_argument("paths", nargs="*", help="the changed paths, from the repo's root")
     parser.add_argument("--base", help="compare the working tree with where it left this ref")
+    parser.add_argument("--ci", action="store_true", help="the commit CI tests (D156)")
     parser.add_argument("--json", action="store_true", help="one line of JSON on stdout")
+    parser.add_argument(
+        "--among", metavar="TESTS", help="only which of these to run, on one line; `none` for none"
+    )
     args = parser.parse_args(argv)
-    if args.base is not None and args.paths:
-        parser.error("give the changed paths or --base, not both")
-    try:
-        plan = select(args.paths if args.base is None else changed_since(args.base))
-    except Exception as exc:  # ruff: ignore[blind-except] any failure means the answer is unknown: run everything
-        detail = str(getattr(exc, "stderr", None) or exc).strip()
-        plan = everything([("", f"the changes could not be worked out: {detail}")])
-    if args.json:
+    if (args.base is not None) + bool(args.paths) + args.ci > 1:
+        parser.error("give the changed paths, --base or --ci, not two of them")
+    if args.ci:
+        plan = ci_plan()
+    else:
+        plan = worked_out(lambda: args.paths if args.base is None else changed_since(args.base))
+    if args.among is not None:
+        tests = args.among.split()
+        chosen = " ".join(among(plan, tests)) or "none"
+        print(plan.text(), file=sys.stderr)
+        print(f"Of this job's tests ({', '.join(tests)}), run: {chosen}", file=sys.stderr)
+        print(chosen)
+    elif args.json:
         print(plan.text(), file=sys.stderr)
         print(plan.json())
     else:

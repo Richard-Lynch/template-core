@@ -93,6 +93,8 @@ def test_status_says_who_is_behind_the_newest_template(
     lines = {line.split()[0]: line for line in capsys.readouterr().out.splitlines()}
     assert lines["newest"] == "newest template-core: v10.0.0"
     assert "main red" in lines["template-core"]
+    assert "nightly red" in lines["template-core"]
+    assert "nightly" not in lines["app-current"]
     assert "behind: v2.0.0 -> v10.0.0" in lines["app-behind"]
     assert "renovate 2" in lines["app-behind"]
     assert lines["app-current"].endswith("current")

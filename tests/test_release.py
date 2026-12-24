@@ -110,6 +110,16 @@ def dk(work: Path, *argv: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(["dk", *argv], cwd=work, capture_output=True, text=True, check=False)
 
 
+def test_make_release_asks_for_the_full_run_first() -> None:
+    """Before dk, which tags and pushes; tests/test_full_run.py has the refusals."""
+    argv = ["make", "--dry-run", "release", "VERSION=v9.9.9"]
+    printed = subprocess.run(argv, cwd=TEMPLATE, capture_output=True, text=True, check=True).stdout
+    assert printed.splitlines() == [
+        "python3 -m tools.full_run require",
+        "python3 tools/dev.py dk release tag v9.9.9 ",
+    ]
+
+
 def test_the_make_targets_run_dks_fragments_at_the_root() -> None:
     makefile = (TEMPLATE / "Makefile").read_text()
     assert 'dk release fragment --layout flat "$$FRAGMENT_TYPE" "$$FRAGMENT_TEXT"' in makefile
