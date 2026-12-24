@@ -71,13 +71,15 @@ sys.exit(subprocess.Popen(args, env=env, start_new_session=True).wait())
 
 # 1Password's CLI, for tests that name their own with `Host.program`: never the real one. It answers
 # `op read` with the file `op-value` beside it, or as 1Password's does when it can't: exit 1, a line
-# on stderr. With `op-says-nothing` its prompt is never answered.
+# on stderr. With `op-says-nothing` its prompt is never answered; with `op-lingers` a process that
+# it leaves behind keeps its output open.
 FAKE_OP = """#!/bin/sh
 cd "$(dirname "$0")" || exit 99
 echo "op $*" >> op.log
 [ -e op-says-nothing ] && { echo $$ > op.pid; exec sleep 100; }
 [ -e op-leaks ] && { cat op-value; echo "[ERROR] can't print $(cat op-value)" >&2; exit 1; }
 [ -e op-refuses ] && { echo "[ERROR] $(cat op-refuses)" >&2; exit 1; }
+[ -e op-lingers ] && sleep 20 &
 [ -e op-value ] || printf 'made-up'
 [ -e op-value ] && cat op-value
 exit 0

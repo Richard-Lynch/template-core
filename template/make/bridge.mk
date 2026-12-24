@@ -64,7 +64,7 @@ Q := '
 quoted = $(Q)$(subst $(Q),$(Q)\$(Q)$(Q),$(1))$(Q)
 shell-quote = $(call quoted,$(value $(1)))
 $(if $(filter $(FORWARD_VARS) $(FORWARD_ENV),$(SECRET_NAMES)),$(error $(firstword $(filter $(FORWARD_VARS) $(FORWARD_ENV),$(SECRET_NAMES))) is a secret: it can't also be in FORWARD_ENV or be a variable of the template's targets, which others can see))
-FROM_HOST = $(addprefix --env=,$(FORWARD_ENV)) $(foreach n,$(SECRETS_FOR_$@),--secret=$(n)=$(call quoted,$(strip $(SECRET_$(n)))))
+FROM_HOST = $(foreach n,$(FORWARD_ENV),$(call quoted,--env=$(n))) $(foreach n,$(SECRETS_FOR_$@),$(call quoted,--secret=$(n)=$(SECRET_$(n))))
 .PHONY: $(FORWARD)
 $(FORWARD):
 	@python3 tools/dev.py run $(FROM_HOST) make $@ $(foreach v,$(FORWARD_VARS),$(if $(value $(v)),$(v)=$(call shell-quote,$(v))))
@@ -74,13 +74,11 @@ help: ## list targets (`make` alone)
 	@dk help $(MAKEFILE_LIST)
 
 # Nothing here asks 1Password: the host's make has, or CI has set the variable. A target that needs a
-# secret it wasn't given stops, also when another target runs it.
-ifneq ($(SECRET_TARGETS),)
-.PHONY: $(SECRET_TARGETS:%=secrets-for-%)
-$(SECRET_TARGETS:%=secrets-for-%): secrets-for-%:
-	$(foreach n,$(SECRETS_FOR_$*),$(if $(value $(n)),,$(error `make $*` needs the secret $(n): run it on the host, which asks 1Password (a target that runs it needs a SECRETS_FOR_ line too); in CI, set $(n) from a secret of the job)))
-$(foreach t,$(SECRET_TARGETS),$(eval $(t): | secrets-for-$(t)))
-endif
+# secret it wasn't given stops, also when another target runs it. The check is in the target's SHELL,
+# which make expands before each recipe of the target and of what it needs, so before any of them
+# runs. Unlike a prerequisite, it doesn't make a target out of a misspelt name.
+need-secrets = $(foreach n,$(SECRETS_FOR_$(1)),$(if $(value $(n)),,$(error `make $(1)` needs the secret $(n): run it on the host, which asks 1Password (a target that runs it needs a SECRETS_FOR_ line too); in CI, set $(n) from a secret of the job)))
+$(foreach t,$(SECRET_TARGETS),$(eval $(t): SHELL = $$(call need-secrets,$(t))$(SHELL)))
 
 # ARGS is a command line for this recipe's shell, as typed: with $(value) make expands no `$` in it.
 # It isn't passed on, and neither are make's flags: a make that the command starts would obey both.

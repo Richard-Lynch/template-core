@@ -50,6 +50,7 @@ import re
 import shutil
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -462,7 +463,8 @@ def from_host(args: Sequence[str]) -> tuple[FromHost, list[str]]:
     asked, command = FromHost(), list(args)
     while command and command[0].startswith(("--env=", "--secret=")):
         option, name, *reference = command.pop(0).split("=", 2)
-        if not re.fullmatch(r"[A-Za-z_]\w*", name, re.ASCII) or RESERVED.fullmatch(name):
+        is_name = re.fullmatch(r"[A-Za-z_]\w*", name, re.ASCII)
+        if not is_name or RESERVED.fullmatch(name) or (option == "--env" and reference):
             msg = (
                 f"`{name}` can't be passed into the devcontainer: it is no variable's name, or one"
                 " that the devcontainer sets itself (project.mk: FORWARD_ENV, SECRETS_FOR_...)"
@@ -470,8 +472,12 @@ def from_host(args: Sequence[str]) -> tuple[FromHost, list[str]]:
             raise DevError(msg)
         if option == "--env":
             asked.names.append(name)
-        else:
-            asked.references[name] = "".join(reference)
+            continue
+        asked.references[name] = "".join(reference).strip()  # a comment in project.mk leaves some
+        # Not shown, as it may be the value. Too short, too: make has cut it off at a `#`.
+        if not re.fullmatch(r"op://[^/]+/[^/]+/.+", asked.references[name]):
+            msg = f"SECRET_{name} has to be where 1Password keeps it (op://vault/item/field)"
+            raise DevError(msg)
     return asked, command
 
 
@@ -516,13 +522,21 @@ def op_read(name: str, reference: str) -> str:
 
 def resolve(asked: FromHost) -> dict[str, str]:
     """The secrets by name: from the host's environment if set there, else from 1Password."""
+    found = {name: os.environ[name] for name in asked.references if os.environ.get(name)}
+    if found:
+        names = ", ".join(found)
+        print(f"dev.py: {names}: already set here, 1Password isn't asked", file=sys.stderr)
     try:
         with within(OP_LIMIT_S):
-            return {n: os.environ.get(n) or op_read(n, r) for n, r in asked.references.items()}
+            missing = {n: r for n, r in asked.references.items() if n not in found}
+            return found | {n: op_read(n, r) for n, r in missing.items()}
     except TimeoutError as error:
         msg = (
             f"1Password gave no answer in {OP_LIMIT_S}s: is its app unlocked, its prompt approved?"
         )
+        raise DevError(msg) from error
+    except OSError as error:
+        msg = f"can't run 1Password's CLI (`op`): {error.strerror}"
         raise DevError(msg) from error
 
 
@@ -594,9 +608,23 @@ def hand_over(secrets: dict[str, str], this: Call) -> None:
 def meeting_point() -> str:
     """In the devcontainer: where this call's `send` and `receive` meet.
 
-    An abstract socket (unix(7)): no file, and it is gone with the process that opened it.
+    An abstract socket (unix(7)): no file, and it is gone with the process that opened it. Any
+    user in its network can take the name or connect to it, so both ends look at who is there.
     """
     return "\0" + hashlib.sha256(os.environ[STATUS_VAR].encode()).hexdigest()
+
+
+def check_peer(peer: socket.socket) -> None:
+    """Refuse the other end unless it is this container's own, and this user's or root's.
+
+    The kernel says who it is (SO_PEERCRED). The process id is 0 for one that can't be seen from
+    here: in another container, which may have the same users and share the network.
+    """
+    size = struct.calcsize("3i")
+    pid, uid, _ = struct.unpack("3i", peer.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, size))
+    if pid == 0 or uid not in {0, os.getuid()}:
+        msg = "another user's process, or another container's, got in between: nothing passed on"
+        raise DevError(msg)
 
 
 def send() -> None:
@@ -605,15 +633,19 @@ def send() -> None:
     deadline = time.monotonic() + HANDOVER_S
     while True:
         with socket.socket(socket.AF_UNIX) as receiver:
+            receiver.settimeout(HANDOVER_S)
             try:
                 receiver.connect(meeting_point())
+                check_peer(receiver)
+                receiver.sendall(data)
             except ConnectionRefusedError:
                 if time.monotonic() > deadline:
                     msg = f"the command didn't start in {HANDOVER_S}s"
                     raise DevError(msg) from None
                 time.sleep(0.02)
                 continue
-            receiver.sendall(data)
+            except OSError as error:
+                raise DevError(str(error)) from None
             return
 
 
@@ -629,10 +661,11 @@ def receive(command: list[str]) -> None:
             server.settimeout(HANDOVER_S)
             sender, _ = server.accept()
             with sender, sender.makefile("rb") as stream:
+                check_peer(sender)
                 sender.settimeout(HANDOVER_S)
                 secrets = json.loads(stream.read())
     except (OSError, ValueError) as error:  # ValueError: cut short
-        msg = f"{command[0]} wasn't started: its secrets didn't arrive ({type(error).__name__})"
+        msg = f"{command[0]} wasn't started: its secrets didn't arrive ({error})"
         raise DevError(msg) from None
     try:
         os.execvpe(command[0], command, os.environ | secrets)

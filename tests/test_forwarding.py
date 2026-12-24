@@ -8,7 +8,11 @@ tests/test_e2e.py's.
 """
 
 import json
+import os
 import re
+import runpy
+import socket
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -24,7 +28,7 @@ pytestmark = pytest.mark.skipif(
 )
 # ruff: ignore[hardcoded-password-string] made up, with all that a shell or make could change
 SECRET = "made-up $(id) $HOME 'q' \"d\" `b` é\nsecond line=\\"
-REFERENCE = "op://My Vault/it's api/key?attribute=x"
+REFERENCE = "op://My  Vault/it's api/key?attribute=x"
 PROJECT_MK = f"""\
 FORWARD_ENV += E2E_PORT EXAMPLE
 SECRET_API_KEY := {REFERENCE} # in the project's vault
@@ -185,6 +189,12 @@ def test_the_devcontainers_own_variables_cannot_be_replaced(host: Host) -> None:
     assert asked(host) == []
 
 
+def test_a_name_is_never_run_by_the_shell(host: Host) -> None:
+    refused(host, run(host, "plain", FORWARD_ENV="A;ls>ran;"), "`A;ls>ran;` can't be passed")
+    assert not (host.out / "ran").exists()
+    refused(host, run(host, "plain", FORWARD_ENV="A=B"), "`A` can't be passed")
+
+
 # --- secrets --------------------------------------------------------------------------------------
 
 
@@ -253,7 +263,9 @@ def test_make_run_can_have_one_too(host: Host) -> None:
 def test_a_variable_that_is_set_is_used_instead(host: Host) -> None:
     """So that CI, which has its own secrets, never needs `op`. An empty one is not a value."""
     (host.bin / "op").unlink()
-    found = seen(run(host, "sync", API_KEY=SECRET, CI="true"))
+    done = run(host, "sync", API_KEY=SECRET, CI="true")
+    assert done.stderr == "dev.py: API_KEY: already set here, 1Password isn't asked\n"
+    found = seen(done)
     assert isinstance(found["env"], dict)
     assert found["env"]["API_KEY"] == SECRET
     assert found["arguments"] == []
@@ -276,8 +288,14 @@ def test_a_secret_that_cannot_be_had_stops_the_target(host: Host) -> None:
     refused(host, run(host, "sync"), "is empty in 1Password")
 
     host.limit("OP_LIMIT_S", 1)
-    (host.bin / "op-says-nothing").touch()
-    refused(host, run(host, "sync"), "1Password gave no answer in 1s")
+    for silent in ("op-lingers", "op-says-nothing"):
+        (host.bin / silent).touch()
+        refused(host, run(host, "sync"), "1Password gave no answer in 1s")
+
+
+def test_an_op_that_cannot_be_started_is_an_error(host: Host) -> None:
+    host.program("op", "#!/gone\n")  # found, as when it vanishes right after
+    refused(host, run(host, "sync"), "can't run 1Password's CLI (`op`): No such file")
 
 
 def test_where_nobody_can_be_asked_nothing_is_started(host: Host) -> None:
@@ -302,6 +320,100 @@ def test_a_secret_that_does_not_arrive_stops_the_target(host: Host) -> None:
     refused(host, run(host, "sync"), "the secrets didn't reach the devcontainer: no exec")
 
 
+# Another user's process in the devcontainer, at the socket where a call hands over its secrets: it
+# takes the name first and shows what it gets, or connects first and sends a false environment.
+STRANGER = """
+import hashlib, os, socket, sys, time
+_, uid, does, status = sys.argv
+os.setuid(int(uid))
+name = "\\0" + hashlib.sha256(status.encode()).hexdigest()
+end = socket.socket(socket.AF_UNIX)
+end.settimeout(30)
+if does == "listen":
+    end.bind(name)
+    end.listen()
+    print("ready", flush=True)
+    print(end.accept()[0].makefile("rb").read(), flush=True)
+else:
+    while end.connect_ex(name):
+        time.sleep(0.01)
+    try:
+        end.sendall(b'{"API_KEY": "false"}')
+    except BrokenPipeError:
+        pass  # refused already
+"""
+
+
+def stranger(uid: int, does: str, status: str) -> subprocess.Popen[str]:
+    argv = ["sudo", "-n", sys.executable, "-c", STRANGER, str(uid), does, status]
+    return subprocess.Popen(argv, stdout=subprocess.PIPE, text=True)
+
+
+def end(host: Host, status: str, *argv: str, given: str = "") -> subprocess.CompletedProcess[str]:
+    """One end of the hand-over, in the devcontainer."""
+    return subprocess.run(
+        [sys.executable, "tools/dev.py", *argv],
+        cwd=host.out,
+        env=host.env | {"IN_DEVCONTAINER": "1", "DEV_RUN_STATUS": status},
+        input=given,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=20,  # well under its own limit
+    )
+
+
+def test_another_user_who_takes_the_name_gets_no_secret(host: Host, tmp_path: Path) -> None:
+    status = str(tmp_path / "status")
+    with stranger(65534, "listen", status) as other:
+        assert other.stdout is not None
+        assert other.stdout.readline() == "ready\n"
+        refused(host, end(host, status, "receive", "probe"), "its secrets didn't arrive")
+        sent = end(host, status, "send", given=json.dumps({"API_KEY": SECRET}))
+        refused(host, sent, "another user's process")
+        assert other.stdout.read() == "b''\n"
+
+
+def test_another_user_who_connects_first_gives_the_target_nothing(
+    host: Host, tmp_path: Path
+) -> None:
+    """Root may: it can change the target anyway, and it shows that the user is what's refused."""
+    for uid in (65534, 0):
+        status = str(tmp_path / str(uid))
+        with stranger(uid, "connect", status):
+            done = end(host, status, "receive", "probe")
+        if uid:
+            refused(host, done, "another user's process")
+        else:
+            assert environment(done)["API_KEY"] == "false"
+
+
+def test_the_same_user_in_another_container_is_refused(
+    host: Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One that shares the network: the kernel gives no process id for it here."""
+    dev = runpy.run_path(str(host.out / "tools" / "dev.py"))
+    ours, theirs = socket.socketpair()
+    with ours, theirs:
+        dev["check_peer"](ours)
+        there = struct.pack("3i", 0, os.getuid(), os.getgid())
+        monkeypatch.setattr(socket.socket, "getsockopt", lambda *_: there, raising=False)
+        with pytest.raises(dev["DevError"], match="another container's"):
+            dev["check_peer"](ours)
+
+
+def test_a_misspelt_target_stays_an_error(host: Host) -> None:
+    """A line for a target that doesn't exist doesn't make it one."""
+    (host.out / "project.mk").write_text(PROJECT_MK + "SECRETS_FOR_synk := API_KEY\n")
+    refused(host, run(host, "synk"), "No rule to make target 'synk'")
+
+
+def test_a_missing_secret_stops_what_its_target_needs_too(host: Host) -> None:
+    before = "ifeq ($(IN_DEVCONTAINER),1)\nsync: before\nbefore:\n\t@echo ran\nendif\n"
+    (host.out / "project.mk").write_text(PROJECT_MK + before)
+    refused(host, run(host, "sync", IN_DEVCONTAINER="1"), "`make sync` needs the secret API_KEY")
+
+
 def test_in_the_devcontainer_a_missing_secret_stops_its_target(host: Host) -> None:
     """Also when another target runs it: the host's make only knows the one that was typed."""
     inside = {"IN_DEVCONTAINER": "1"}
@@ -317,6 +429,7 @@ def test_in_the_devcontainer_a_missing_secret_stops_its_target(host: Host) -> No
     [
         ("SECRET_K := made-up\nSECRETS_FOR_sync := K\n", "SECRET_K has to be where 1Password"),
         ("SECRETS_FOR_sync := K\n", "SECRET_K has to be where 1Password"),
+        ("SECRET_K := op://a/b#c/d\nSECRETS_FOR_sync := K\n", "SECRET_K has to be where 1Password"),
         ("SECRET_K := op://a/b/c\nSECRETS_FOR_urls := K\n", "host target gets no secrets"),
         (
             "SECRET_K := op://a/b/c\nSECRETS_FOR_sync := K\nFORWARD_ENV += K\n",
@@ -324,11 +437,21 @@ def test_in_the_devcontainer_a_missing_secret_stops_its_target(host: Host) -> No
         ),
         ("SECRET_TEXT := op://a/b/c\nSECRETS_FOR_sync := TEXT\n", "TEXT is a secret"),
     ],
-    ids=["a value", "no reference", "a host target", "a setting too", "a template variable"],
+    ids=["a value", "no reference", "cut off", "a host target", "a setting too", "the template's"],
 )
 def test_a_wrong_declaration_is_an_error(host: Host, project_mk: str, why: str) -> None:
     (host.out / "project.mk").write_text(project_mk)
     refused(host, run(host, "sync"), why)
+    assert asked(host) == []
+
+
+def test_dev_py_takes_only_a_reference_too(host: Host) -> None:
+    for option in ("--secret=K", "--secret=K=", "--secret=K=made-up", "--secret=K=-op://a/b/c"):
+        argv = [sys.executable, "tools/dev.py", "run", option, "probe"]
+        done = subprocess.run(
+            argv, cwd=host.out, env=host.env, capture_output=True, text=True, check=False
+        )
+        refused(host, done, "SECRET_K has to be where 1Password")
     assert asked(host) == []
 
 
