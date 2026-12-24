@@ -20,6 +20,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.kit.answers import answers
 from tests.kit.docker import (
     CI_ENV,
     Devcontainer,
@@ -237,12 +238,29 @@ def check_args(dc: Devcontainer) -> None:
     assert dc.stdout("sh", "-c", f"{list_data} || echo none").split() == ["none"]
 
 
+def check_telemetry(dc: Devcontainer) -> None:
+    """D179: a test run sends nothing, however pytest is started and with everything asking it to;
+    without python/conftest.py the same tests send."""
+    probe = dc.workspace / "logs" / "telemetry_probe.py"  # ignored by git
+    probe.write_text((Path(__file__).parent / "kit" / "telemetry_probe.py").read_text())
+    package = str(answers(dc.workspace)["package_name"])
+    command = f"cd python && uv run python ../logs/{probe.name} {package}"
+    runs = json.loads(dc.stdout("sh", "-c", command))
+    probe.unlink()
+    assert {name for name, run in runs.items() if run["status"] != 0} == set(), runs
+    sent = {name: "/v1/traces" in run["sent"] for name, run in runs.items()}
+    assert sent == {name: name.startswith("control: ") for name in runs}, runs
+    assert all(run["sent"] == [] for name, run in runs.items() if not sent[name]), runs
+    assert "--logfire: off, tests never send telemetry" in runs["with a worker"]["output"]
+
+
 @pytest.mark.parametrize("workspace", ["app"], indirect=True)
 def test_app(workspace: Path) -> None:
     dc = Devcontainer(workspace)
     gate(dc)
 
     check_args(dc)
+    check_telemetry(dc)
 
     # The compose worker (from dev's venv, after `make setup`) runs a deferred job.
     try:

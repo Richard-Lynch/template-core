@@ -506,6 +506,13 @@
       "excludes": []
     },
     {
+      "path": "python/conftest.py",
+      "ownership": "owned",
+      "owner": "python.app",
+      "purpose": "no telemetry from a test run; the database fixtures",
+      "excludes": []
+    },
+    {
       "path": "python/importlinter.base.ini",
       "ownership": "owned",
       "owner": "python.app",

@@ -152,6 +152,7 @@ def test_expected_files(project: Project) -> None:
         "python/tests/outbound.py": app,
         "python/tests/test_outbound.py": app,
         "python/tests/test_telemetry.py": app,
+        "python/conftest.py": app,  # no telemetry from a test run (D179); the db fixtures
         "python/scaffold/integration/copier.yml": app,
         "python/scaffold/cli/copier.yml": app,  # refused without the cli interface (D131)
         f"{pkg}/modules/hello/MODULE.md": project.example,
@@ -176,7 +177,6 @@ def test_expected_files(project: Project) -> None:
         "db/PURPOSE.md": project.db,
         "db/.env.example": project.db,
         "docs/template/db.md": project.db,
-        "python/conftest.py": project.app_db,
         "python/tests/test_migrations.py": project.app_db,
         f"{pkg}/migrations/env.py": project.app_db,
         f"{pkg}/migrations/script.py.mako": project.app_db,
