@@ -2,7 +2,7 @@
 
 managed by template-core.
 
-    python3 tools/dev.py env               write .env; recreate a stale dev container (initialize)
+    python3 tools/dev.py env               check the dk pin; write .env; recreate a stale container
     python3 tools/dev.py run <command...>  run a command in the devcontainer (started if needed)
     python3 tools/dev.py up                build/start this checkout's devcontainer
     python3 tools/dev.py down              stop and remove its containers (volumes are kept)
@@ -22,7 +22,8 @@ Each checkout, git worktrees included, is its own compose project (compose.yaml)
 container is built from; the running container carries it as a label, and when it differs (a
 template update, an added stack) `env` takes the project down so the next `devcontainer up`
 rebuilds it. The devcontainer CLI runs `env` first (initializeCommand) from the CLI, the editor and
-CI alike. Stdlib only; needs docker (with compose) and the devcontainer CLI (or npx) on the host.
+CI alike, so it is also where the image's devkit-core pin is proven before a build. Stdlib only;
+needs docker (with compose), git and the devcontainer CLI (or npx) on the host.
 """
 
 import collections
@@ -33,6 +34,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -59,9 +61,18 @@ SHARED_VOLUMES = ("uv-cache", "pnpm-store")
 # `dev.py mcp`: the app's dev server, started in the devcontainer if it is not answering.
 APP_URL = "http://127.0.0.1:8000"
 # `dk` on the host (`make repo-check|apply`: an admin gh token never enters the container, OD-9),
-# at the commit the dev image installs: the pin has one home, .devcontainer/Dockerfile.
+# at the commit the dev image installs: the pin has one home, .devcontainer/Dockerfile, with its
+# release tag in the renovate comment on the line above.
 DEVKIT_CORE = "https://github.com/Richard-Lynch/devkit-core"
-DEVKIT_PIN = re.compile(r"^ARG DEVKIT_CORE_REF=([0-9a-f]{40})$", re.MULTILINE)
+DEVKIT_PIN = re.compile(
+    r"^# +renovate: .*\bversion=(\S+)\nARG DEVKIT_CORE_REF=([0-9a-f]{40})$", re.MULTILINE
+)
+# The pins proven so far, in the home directory: shared by every checkout and worktree, never part
+# of a repo's content, and not mounted in the devcontainer (the git dir is).
+DEVKIT_VERIFIED = Path(".cache", "template-core", "devkit-verified")
+DEVKIT_TIMEOUT_S = 20
+# Git may ask nobody for a login: no terminal, no askpass program (an editor sets one), no ssh one.
+GIT_NO_PROMPT = {"GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "", "SSH_ASKPASS_REQUIRE": "never"}
 # Claude Code waits 30 s for an MCP server (MCP_TIMEOUT); leave room for the bridge itself.
 MCP_START_TIMEOUT_S = 25
 # `bootstrap`: how long every first CI run may take to appear after the push, and to finish; how
@@ -264,6 +275,7 @@ def container_id() -> str | None:
 
 def up() -> None:
     """Start the devcontainer if it is not running. Progress goes to stderr: stdout stays clean."""
+    devkit_ref()  # before any docker call
     env()
     if container_id():
         return
@@ -381,12 +393,82 @@ def mcp() -> None:
 
 
 def devkit_ref() -> str:
-    """The devkit-core commit the dev image installs."""
-    found = DEVKIT_PIN.search((ROOT / ".devcontainer" / "Dockerfile").read_text())
-    if found is None:
-        msg = ".devcontainer/Dockerfile has no `ARG DEVKIT_CORE_REF=<sha>`"
+    """The devkit-core commit the dev image installs, proven to be its release tag's.
+
+    GitHub serves a fork's commits through the upstream URL, so a commit alone proves nothing; a
+    tag is devkit-core's own. Everything that runs devkit-core calls this first. It fails closed:
+    a pin is trusted only once devkit-core has confirmed it, which is then remembered.
+    """
+    text = (ROOT / ".devcontainer" / "Dockerfile").read_text()
+    found = DEVKIT_PIN.search(text)
+    if found is None or text.count("DEVKIT_CORE_REF=") != 1:
+        msg = (
+            ".devcontainer/Dockerfile needs one `ARG DEVKIT_CORE_REF=<commit>`, right below its"
+            " renovate comment with `version=<tag>`: undo the change to it"
+        )
         raise DevError(msg)
-    return found.group(1)
+    tag, sha = found.groups()
+    entry, cache = f"{DEVKIT_CORE} {tag} {sha}", devkit_cache()
+    with contextlib.suppress(OSError):  # no cache yet, or unreadable: ask
+        if cache and entry in cache.read_text(errors="replace").splitlines():
+            return sha
+    actual = devkit_tag(tag)
+    if actual != sha:
+        msg = (
+            f".devcontainer/Dockerfile pins devkit-core {tag} at {sha}, but {DEVKIT_CORE} has"
+            f" {f'that tag at {actual}' if actual else 'no such tag'}: undo the change to the pin"
+        )
+        raise DevError(msg)
+    with contextlib.suppress(OSError):  # can't be remembered: asked again next time
+        if cache:
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            with cache.open("a") as file:
+                file.write(f"{entry}\n")
+    return sha
+
+
+def devkit_cache() -> Path | None:
+    """Where proven pins are remembered; None when that would be in the checkout (or no home)."""
+    with contextlib.suppress(RuntimeError):
+        path = (Path.home() / DEVKIT_VERIFIED).resolve()
+        return None if path.is_relative_to(ROOT.resolve()) else path
+    return None
+
+
+def devkit_tag(tag: str) -> str | None:
+    """The commit ``tag`` points to in devkit-core itself, or None if it has no such tag.
+
+    Run outside the checkout, whose own git config could send the URL elsewhere.
+    """
+    ref = f"refs/tags/{tag}"
+    print(f"dev.py: checking devkit-core {tag} at {DEVKIT_CORE} (once per pin)", file=sys.stderr)
+    try:
+        with subprocess.Popen(
+            ["git", "-c", "credential.helper=", "ls-remote", DEVKIT_CORE, ref, f"{ref}^{{}}"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            cwd=ROOT.anchor,
+            env={k: v for k, v in os.environ.items() if k not in GIT_ENV} | GIT_NO_PROMPT,
+            start_new_session=True,  # no terminal for ssh to ask on
+        ) as process:
+            try:
+                stdout, stderr = process.communicate(timeout=DEVKIT_TIMEOUT_S)
+            except BaseException:  # a timeout or Ctrl-C: git's http helper would outlive git
+                os.killpg(process.pid, signal.SIGKILL)
+                raise
+        if process.returncode == 0:
+            commits = {name: sha for sha, name in map(str.split, stdout.splitlines())}
+            # an annotated tag's commit, else the tag's own
+            return commits.get(f"{ref}^{{}}") or commits.get(ref)
+        why = f"git exited {process.returncode}: {' '.join(stderr.split())}"
+    except subprocess.TimeoutExpired:
+        why = f"no answer in {DEVKIT_TIMEOUT_S}s"
+    except OSError as error:
+        why = str(error)
+    msg = f"cannot verify devkit-core {tag} at {DEVKIT_CORE}: {why}; run once online"
+    raise DevError(msg)
 
 
 def host_dk(args: list[str]) -> None:
@@ -912,6 +994,7 @@ def bootstrap(args: list[str]) -> None:
 def main(argv: list[str]) -> int:
     match argv:
         case ["env"]:
+            devkit_ref()  # the devcontainer CLI, the editor and CI build the image next
             env()
         case ["run", *command]:
             return run(command)

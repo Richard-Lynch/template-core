@@ -19,7 +19,8 @@ Renovate PR, and that repo's CI decides whether it merges. (It was `template-pyt
 Behaviour is [`devkit-core`](https://github.com/Richard-Lynch/devkit-core)'s `dk` (pinned by
 commit in the dev image): `make help`, `docs-index` and the docs check in `lint`, `deps`, `module`,
 `smoke`, `api-check`, `add-stack`/`remove-stack`, `repo-check`/`repo-apply` (on the host, through
-uvx at the same pin). A generated repo copies only `make/bridge.mk` and `tools/dev.py`. Related repos: [`workflows-python`](https://github.com/Richard-Lynch/workflows-python) (reusable
+uvx at the same pin). Before either runs it, `tools/dev.py` asks devkit-core once per pin that the
+commit is the release tag's, so a fork's commit can't pass for it (D167). A generated repo copies only `make/bridge.mk` and `tools/dev.py`. Related repos: [`workflows-python`](https://github.com/Richard-Lynch/workflows-python) (reusable
 workflows and the `devcontainer-run` action, called by exact tag) and
 [`config-renovate`](https://github.com/Richard-Lynch/config-renovate) (Renovate presets).
 
