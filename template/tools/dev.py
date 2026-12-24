@@ -1943,9 +1943,9 @@ def main(argv: list[str]) -> int:
     with_args = {"run": run, "dk": host_dk, "bootstrap": bootstrap}
     if in_devcontainer():  # what `stop`, `hand_over` and `Mcp.attach` call there
         alone |= {"send": send, "relay": relay}
-        with_args["receive"] = receive
+        with_args |= {"receive": receive}
         if args[1:] and not args[2:]:
-            with_args["stop"] = lambda told: stop_here(told[0], int(told[1]))
+            with_args |= {"stop": lambda told: stop_here(told[0], int(told[1]))}
     if name in with_args:
         return with_args[name](args) or 0
     if name not in alone or args:
