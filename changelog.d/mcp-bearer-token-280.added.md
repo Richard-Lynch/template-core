@@ -1,0 +1,1 @@
+The MCP bridge can send your app a Bearer token: name it in `project.mk` (`SECRET_DEV_MCP_TOKEN := op://...` and `SECRETS_FOR_mcp := DEV_MCP_TOKEN`). 1Password is asked when a session first uses the app, or never if the variable is set. See docs/template/python.md.

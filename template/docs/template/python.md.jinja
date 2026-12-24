@@ -37,12 +37,36 @@ but Pyrefly only at the push. Before you hand on a commit without pushing it, ru
 `make check`: it type-checks every stack (`make python-types` is Pyrefly alone).
 {%- if kind == 'app' and 'mcp' in interfaces %}
 
-**MCP.** Claude Code picks up this checkout's MCP server from `.mcp.json`: a stdio bridge that
-starts the devcontainer and dev server if needed. No URL or port to configure, in any worktree. A
-server it started runs on when Claude Code ends (`make down` stops it); a start that fails leaves
-nothing running, and `/tmp/serve.log` in the devcontainer says why. The endpoint has no
-authentication: do not expose it beyond development. The server it starts gets no setting or secret
-from your shell; if `make serve` needs one, start that on the host first, and the bridge uses it.
+**MCP.** Claude Code picks up this checkout's MCP server from `.mcp.json`: a stdio bridge to the app
+in the devcontainer. No URL or port to configure, in any worktree. If the app is up when a session
+opens, its tools are there at once. If not, opening the session starts nothing: the server has one
+tool, `connect_app`, which starts the devcontainer and `make serve`, and then the app's own tools
+appear in the same session (its prompts and resources, if it has any, after Reconnect in `/mcp`).
+
+- **It never waits in silence.** If connecting takes over 25 seconds, the answer names the step it is at
+  (Docker, 1Password, an image build, the server); that goes on, and a call a minute later finds it
+  done. A start that fails says why and leaves no server running; the next call tries again.
+- **What it started stays up** when the session ends, as somebody else may use it by then: `make down`
+  stops it. The server gets no setting or secret from your shell; if `make serve` needs one, start that
+  on the host first, and the bridge uses it.
+- **When it doesn't connect,** call `connect_app` and read its answer; `make run ARGS="cat
+  /tmp/serve.log"` shows the server's log. If Claude Code's `/mcp` says that the server failed, choose
+  Reconnect there; `claude --debug=mcp` logs what the bridge wrote to stderr.
+
+**An app that wants a Bearer token.** As shipped the endpoint has no authentication: do not expose it
+beyond development. If yours checks a token, name it in `project.mk`, with where 1Password keeps it
+([how](core.md#passing-a-setting-or-a-secret)):
+
+```make
+SECRET_DEV_MCP_TOKEN := op://Private/example/mcp-token
+SECRETS_FOR_mcp := DEV_MCP_TOKEN
+```
+
+The bridge then sends it with each request, to this checkout's app alone. 1Password is asked at the
+first `connect_app` of a session, so its prompt appears then; approve it within a minute, or call again.
+If `DEV_MCP_TOKEN` is set where Claude Code was started, that is used and 1Password isn't asked. A token
+that the app refuses is an error that names the variable. After you change it, or `project.mk`, choose
+Reconnect in `/mcp`.
 
 **MCP errors.** A client sees only that a tool, resource or prompt failed: the error's text is in
 the server's log. To tell the client something, raise `ToolError`, `ResourceError` or `PromptError`

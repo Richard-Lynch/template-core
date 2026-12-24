@@ -12,7 +12,7 @@ SHELL := /bin/bash
 .SHELLFLAGS := -euo pipefail -c
 MAKEFLAGS += --no-builtin-rules --no-print-directory
 .DEFAULT_GOAL := help
-HOST_TARGETS += bootstrap up down clean urls repo-check repo-apply friction
+HOST_TARGETS += bootstrap up down clean urls repo-check repo-apply friction mcp-options
 
 .PHONY: $(HOST_TARGETS)
 bootstrap: ## host: a fresh copy to a GitHub repo with green CI (resumable): [ARGS=--local|--public]
@@ -64,7 +64,11 @@ Q := '
 quoted = $(Q)$(subst $(Q),$(Q)\$(Q)$(Q),$(1))$(Q)
 shell-quote = $(call quoted,$(value $(1)))
 $(if $(filter $(FORWARD_VARS) $(FORWARD_ENV),$(SECRET_NAMES)),$(error $(firstword $(filter $(FORWARD_VARS) $(FORWARD_ENV),$(SECRET_NAMES))) is a secret: it can't also be in FORWARD_ENV or be a variable of the template's targets, which others can see))
-FROM_HOST = $(foreach n,$(FORWARD_ENV),$(call quoted,--env=$(n))) $(foreach n,$(SECRETS_FOR_$@),$(call quoted,--secret=$(n)=$(SECRET_$(n))))
+secret-options = $(foreach n,$(SECRETS_FOR_$(1)),$(call quoted,--secret=$(n)=$(SECRET_$(n))))
+FROM_HOST = $(foreach n,$(FORWARD_ENV),$(call quoted,--env=$(n))) $(call secret-options,$@)
+# Not for you: what `tools/dev.py mcp` (.mcp.json) asks, as SECRETS_FOR_mcp names the app's token.
+mcp-options:
+	@printf '%s\n' $(call secret-options,mcp)
 .PHONY: $(FORWARD)
 $(FORWARD):
 	@python3 tools/dev.py run $(FROM_HOST) make $@ $(foreach v,$(FORWARD_VARS),$(if $(value $(v)),$(v)=$(call shell-quote,$(v))))
