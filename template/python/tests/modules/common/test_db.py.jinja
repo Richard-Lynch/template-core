@@ -1,16 +1,44 @@
 """The db plumbing: URLs, the shared session factory, and a transaction against Postgres."""
 
+{% if 'cli' in interfaces or 'worker' in interfaces -%}
+{% if 'worker' in interfaces %}import re
+{% endif %}import subprocess
+import sys
+from pathlib import Path
+
+{% endif -%}
 import pytest
+from alembic import command
+from alembic.config import Config
+from pydantic import ValidationError
 from sqlalchemy import text
 from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from {{ package_name }}.migrations import reset as db_reset
 from {{ package_name }}.modules.common.adapters.db import (
+    AppSessions,
     DatabaseSettings,
     database_url,
     sessions,
     transaction,
 )
+
+{% if 'cli' in interfaces and 'worker' in interfaces -%}
+PACKAGE = "{{ package_name }}"
+{% endif -%}
+# What every entry point says without DATABASE_URL, before it knows of any database to reach.
+MISSING = r"for DatabaseSettings\nDATABASE_URL\n  Field required"
+{%- if 'cli' in interfaces or 'worker' in interfaces %}
+
+
+def run(*command: str) -> subprocess.CompletedProcess[str]:
+    """One of the venv's commands in a new process, as a deployment starts it."""
+    script = str(Path(sys.executable).with_name(command[0]))
+    return subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] this app's own
+        [script, *command[1:]], capture_output=True, text=True, timeout=60, check=False
+    )
+{%- endif %}
 
 
 def test_the_url_names_psycopg() -> None:
@@ -24,6 +52,60 @@ def test_settings_read_database_url(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_one_session_factory_per_process() -> None:
     assert sessions() is sessions()
+
+
+@pytest.mark.anyio
+async def test_the_first_session_needs_database_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    factory = AppSessions()
+    monkeypatch.delenv("DATABASE_URL")
+    with pytest.raises(ValidationError, match=MISSING):
+        factory()
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@elsewhere:5432/d")
+    async with factory() as one, factory() as two:
+        assert one.bind is two.bind  # one engine
+
+
+def test_migrations_need_database_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("DATABASE_URL")
+    with pytest.raises(ValidationError, match=MISSING):
+        command.current(Config(toml_file="pyproject.toml"))
+    monkeypatch.setattr(db_reset, "reset", lambda *_args: pytest.fail("it had a database"))
+    with pytest.raises(ValidationError, match=MISSING):
+        db_reset.main()
+{%- if 'worker' in interfaces %}
+
+
+@pytest.mark.slow
+def test_the_worker_needs_database_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("DATABASE_URL")
+    worker = run("{{ project_name }}-worker")
+    assert worker.returncode == 1
+    assert re.search(MISSING, worker.stderr)
+{%- endif %}
+{%- if 'cli' in interfaces %}
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("argument", ["--help", "version"])
+def test_the_command_line_starts_without_database_url(
+    monkeypatch: pytest.MonkeyPatch, argument: str
+) -> None:
+    monkeypatch.delenv("DATABASE_URL")
+    started = run("{{ project_name }}", argument)
+    assert started.returncode == 0, started.stderr
+{%- if 'worker' in interfaces %}
+
+
+@pytest.mark.slow
+def test_a_command_needs_database_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``run_command`` opens the job queue, so it stops before the use case starts."""
+    monkeypatch.delenv("DATABASE_URL")
+    code = f"import asyncio, {PACKAGE}.module as m; m.run_command(asyncio.sleep(0))"
+    started = run("python", "-c", code)
+    assert started.returncode == 1
+    assert re.search(MISSING, started.stderr)
+{%- endif %}
+{%- endif %}
 
 
 @pytest.mark.anyio

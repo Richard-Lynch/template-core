@@ -17,6 +17,15 @@ The db stack runs Postgres 18 as the `db` service of this checkout's compose pro
 | Test databases and sessions           | `python/conftest.py` (`db_sessions`)               | template |
 | The migrations' round trip            | `python/tests/test_migrations.py`                  | template |
 
+- **`DATABASE_URL`:** required. It has no default, so without it the server, the worker and the
+  migrations stop when they start, with an error that names it, and connect to nothing. The
+  devcontainer, the tests, CI and `make smoke` get it from `compose.yaml`; a deployment sets its own.
+  - The server's check is a line in your `main.py`. If you added this stack to an existing app, add
+    `DatabaseSettings()` (from `common/adapters/db.py`) as the first line of `lifespan`;
+    `tests/test_migrations.py` fails until you do.
+  - `sessions()` reads it when the first session opens, so `<app> --help` and `<app> version` work
+    without it. A command that opens a session needs it; with the `worker` interface every module's
+    command does, since `run_command` opens the job queue.
 - **The rule for agents:** a module reaches Postgres only through a repository port
   (`ports/outbound.py`) implemented in `adapters/db.py`; `make module NAME=x DB=1` makes one. After
   changing rows, `make db-revision MSG="..."` writes the migration (never by hand from scratch,

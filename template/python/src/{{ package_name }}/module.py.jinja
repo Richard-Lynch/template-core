@@ -11,8 +11,6 @@ managed by template-core.
 {% if 'cli' in interfaces %}import typer
 {% endif %}{% if 'rest' in interfaces %}from fastapi import APIRouter
 {% endif %}{% if 'mcp' in interfaces %}from fastmcp import FastMCP
-{% endif %}{% if 'cli' in interfaces and 'worker' in interfaces %}
-from {{ package_name }}.worker import app as jobs
 {% endif %}
 NAME = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*")
 
@@ -65,13 +63,16 @@ def run_command[T](use_case: Coroutine[object, object, T]) -> T:
 
     A command (``adapters/cli.py``) is sync and its use case async: this runs it, in a new loop.
 {%- if 'worker' in interfaces %}
-    The job queue is open while it runs, as ``main.py``'s lifespan keeps it open while serving.
+    The job queue is open while it runs, as ``main.py``'s lifespan keeps it open while serving, so
+    a command needs ``DATABASE_URL``; ``--help`` does not.
 {%- endif %}
 
     Returns:
         The use case's result.
     """
 {%- if 'worker' in interfaces %}
+    # ruff: ignore[import-outside-top-level] the worker reads DATABASE_URL on import
+    from {{ package_name }}.worker import app as jobs
 
     async def with_the_queue_open() -> T:
         async with jobs.open_async():

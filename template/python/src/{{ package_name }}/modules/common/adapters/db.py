@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import ClassVar
 
-from pydantic import PostgresDsn
+from pydantic import Field, PostgresDsn
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import DateTime, MetaData
 from sqlalchemy.ext.asyncio import (
@@ -47,11 +47,14 @@ class Base(MappedAsDataclass, DeclarativeBase):
 
 
 class DatabaseSettings(BaseSettings):
-    """Where Postgres is: ``DATABASE_URL`` (compose.yaml sets it; db/.env.example says how)."""
+    """Where Postgres is: ``DATABASE_URL`` (compose.yaml sets it; db/.env.example says how).
+
+    It has no default, so nothing connects to a database nobody named.
+    """
 
     model_config = SettingsConfigDict(frozen=True, extra="ignore")
 
-    database_url: PostgresDsn = PostgresDsn("postgresql://app:app@db:5432/app")
+    database_url: PostgresDsn = Field(validation_alias="DATABASE_URL")  # the name errors show
 
     @property
     def sqlalchemy_url(self) -> str:
@@ -80,23 +83,28 @@ def make_engine(url: str) -> AsyncEngine:
     return create_async_engine(url, pool_pre_ping=True, hide_parameters=True)
 
 
-def make_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
-    """Sessions on ``engine`` that keep their loaded attributes after a commit.
+class AppSessions(async_sessionmaker[AsyncSession]):
+    """Sessions on one engine, built from ``DATABASE_URL`` when the first session opens.
 
-    Returns:
-        The session factory.
+    Wiring the modules therefore needs no database (a command's ``--help``). The server doesn't
+    wait for a session: ``main.py`` reads ``DatabaseSettings`` when it starts.
     """
-    return async_sessionmaker(engine, expire_on_commit=False)
+
+    def __call__(self, **options: object) -> AsyncSession:
+        """A new session."""
+        if self.kw["bind"] is None:
+            self.configure(bind=make_engine(DatabaseSettings().sqlalchemy_url))
+        return super().__call__(**options)
 
 
 @functools.cache
 def sessions() -> async_sessionmaker[AsyncSession]:
-    """The process-wide session factory, on one engine built from ``DATABASE_URL`` on first use.
+    """The process-wide session factory; its sessions keep their attributes after a commit.
 
     Returns:
         The session factory every repository of the running app shares.
     """
-    return make_session_factory(make_engine(DatabaseSettings().sqlalchemy_url))
+    return AppSessions(expire_on_commit=False)
 
 
 @asynccontextmanager
