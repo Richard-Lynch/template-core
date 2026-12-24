@@ -382,3 +382,5 @@ the add/remove-db test.
 - `make module` renders web's half through devkit-core v0.6.0 (74dc969, pinned here): full-stack
   kinds, web kinds, web-only repos, `module remove` of the web dir. tests/test_web_module.py and
   the e2e `test_web` run it. `make check` (966) and `make e2e` (6) green.
+
+Proof only.
