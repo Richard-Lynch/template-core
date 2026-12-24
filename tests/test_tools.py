@@ -152,6 +152,16 @@ def test_cli_prefers_an_installed_devcontainer_cli(
     assert dev.cli()[: len(expected)] == expected
 
 
+def test_a_headless_caller_does_not_download_the_cli(
+    dev: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(dev.shutil, "which", lambda name: name if name == "npx" else None)
+    monkeypatch.delenv("IS_HEADLESS_HOOK", raising=False)
+    assert "--offline" not in dev.cli()
+    monkeypatch.setenv("IS_HEADLESS_HOOK", "1")
+    assert dev.cli()[:3] == ["npx", "--yes", "--offline"]
+
+
 def test_cli_without_node_says_what_is_missing(
     dev: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -311,6 +321,9 @@ def test_a_bridged_command_whose_status_never_arrives_fails(
         dev.run(["prek"])
     monkeypatch.setenv("FAKE_CLI_MODE", "fail")
     assert dev.run(["prek"]) == 1  # the CLI's own failure stands
+    monkeypatch.setenv("IS_HEADLESS_HOOK", "1")  # npx with no copy of the CLI, and offline
+    with pytest.raises(dev.DevError, match=r"CLI failed \(1\); .*run `make help`"):
+        dev.run(["prek"])
     assert not [p for p in tmp_path.iterdir() if p.name.startswith("dev-run-")]  # cleaned up
 
 

@@ -6,8 +6,8 @@ Friction #17's regression test: quoted ARGS (and any variable) reach the devcont
 import importlib.util
 import json
 import os
+import signal
 import subprocess
-import time
 from pathlib import Path
 
 import pytest
@@ -124,16 +124,19 @@ def test_project_mk_on_the_host_is_warning_free(tmp_path: Path) -> None:
 
 # --- IS_HEADLESS_HOOK (https://github.com/Richard-Lynch/template-core/issues/206) -----------------
 
-# Docker as files next to the script: `all` and `running` are what `ps` lists, `inspect` the dev
-# container; `down` and `slow` are a daemon that isn't there or doesn't answer. Both fakes log.
+# Docker as files next to the script: `all`, `running` and `listed` (paused ones too) are what `ps`
+# lists, `inspect` the dev container; with `down`, `slow` or `sluggish` the daemon isn't there,
+# doesn't answer, or takes 2 seconds a call. Both fakes log.
 FAKE_DOCKER = """#!/bin/sh
 cd "$(dirname "$0")" || exit 99
 echo "docker $*" >> log
 [ -e down ] && { echo "Cannot connect to the Docker daemon." >&2; exit 1; }
 [ -e slow ] && exec sleep 60
+[ -e sluggish ] && sleep 2
 case "$*" in
   "ps --all"*) cat all ;;
-  ps*) cat running ;;
+  *status=running*) cat running ;;
+  ps*) cat listed ;;
   inspect*) cat inspect ;;
 esac
 """
@@ -173,8 +176,8 @@ class Host:
         self.container("running")
 
     def container(self, state: str) -> None:
-        """The dev container is `running`, `stopped`, `absent`, `stale` or `foreign`; or Docker
-        itself is `down` or `slow`."""
+        """The dev container is `running`, `paused`, `stopped`, `absent`, `stale` or `foreign`; or
+        it is running and Docker itself is `down`, `slow` or `sluggish`."""
         labels = {"config_hash": self.config_hash, "devcontainer.local_folder": str(self.out)}
         if state == "stale":
             labels["config_hash"] = "old"
@@ -182,19 +185,30 @@ class Host:
             del labels["devcontainer.local_folder"]
         (self.bin / "inspect").write_text(json.dumps([{"Config": {"Labels": labels}}]))
         (self.bin / "all").write_text("" if state == "absent" else "c1\n")
-        (self.bin / "running").write_text("" if state in {"absent", "stopped"} else "c1\n")
-        if state in {"down", "slow"}:
+        gone = state in {"absent", "stopped"}
+        (self.bin / "listed").write_text("" if gone else "c1\n")
+        (self.bin / "running").write_text("" if gone or state == "paused" else "c1\n")
+        if state in {"down", "slow", "sluggish"}:
             (self.bin / state).touch()
 
     def run(self, *argv: str, headless: bool = True) -> tuple[int, str, list[str]]:
-        """Run ``argv``: its exit code, its stderr, and what it asked of Docker and the CLI."""
+        """Run ``argv``: its exit code, its stderr, and what it asked of Docker and the CLI.
+
+        A run that waits for `slow` (60 seconds a call) is killed, its children too, and fails.
+        """
         log = self.bin / "log"
         log.write_text("")
         env = self.env | ({"IS_HEADLESS_HOOK": "1"} if headless else {})
-        done = subprocess.run(
-            argv, cwd=self.out, env=env, capture_output=True, text=True, check=False
-        )
-        return done.returncode, done.stderr, log.read_text().splitlines()
+        pipe = subprocess.PIPE
+        with subprocess.Popen(
+            argv, cwd=self.out, env=env, stdout=pipe, stderr=pipe, text=True, start_new_session=True
+        ) as process:
+            try:
+                _, stderr = process.communicate(timeout=45)
+            except subprocess.TimeoutExpired:
+                os.killpg(process.pid, signal.SIGKILL)
+                raise
+        return process.returncode, stderr, log.read_text().splitlines()
 
 
 @pytest.fixture
@@ -202,13 +216,13 @@ def fake_host(tmp_path: Path) -> Host:
     return Host(tmp_path)
 
 
-def assert_refused(result: tuple[int, str, list[str]], why: str) -> None:
+def assert_refused(result: tuple[int, str, list[str]], why: str, fix: str = "make up") -> None:
     """One line with the reason and the command to run, and Docker was only asked."""
     code, stderr, asked = result
     assert code != 0
     (line,) = (ln for ln in stderr.splitlines() if ln.startswith("dev.py: "))
     assert why in line
-    assert "run `make up`" in line
+    assert f"run `{fix}`" in line
     assert "Traceback" not in stderr
     assert [a for a in asked if not a.startswith(("docker ps ", "docker inspect "))] == []
 
@@ -230,10 +244,21 @@ def test_a_headless_caller_never_waits_for_a_container(
     """Any bridged target, and `make up` itself, fail at once and leave everything as it was."""
     fake_host.container(state)
     for target in ("fix", "a-target-of-the-project", "up"):
-        started = time.monotonic()
         assert_refused(fake_host.run("make", target), why)
-        assert time.monotonic() - started < 30  # `slow` sleeps for 60; a busy runner is slow too
     assert not (fake_host.out / ".env").exists()
+
+
+def test_the_three_seconds_are_for_all_the_docker_calls_together(fake_host: Host) -> None:
+    """Each call is within the limit, two of them are not: a slower machine changes neither."""
+    fake_host.container("sluggish")
+    assert_refused(fake_host.run("make", "fix"), "no answer in 3s")
+
+
+def test_a_paused_container_is_not_ready(fake_host: Host) -> None:
+    """Nothing can run in it, and `make up` alone would leave it paused."""
+    fake_host.container("paused")
+    for target in ("fix", "up"):
+        assert_refused(fake_host.run("make", target), "is paused or restarting", "make down up")
 
 
 def test_a_headless_caller_uses_a_ready_container(fake_host: Host) -> None:

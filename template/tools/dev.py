@@ -26,7 +26,8 @@ CI alike, so it is also where the image's devkit-core pin is proven before a bui
 needs docker (with compose), git and the devcontainer CLI (or npx) on the host.
 
 With IS_HEADLESS_HOOK=1 (a caller that can't wait, such as a Claude Code hook) `run` and `up` build,
-pull, create and start nothing: a dev container that isn't up and current is an error, at once.
+pull, create and start nothing: a dev container that isn't up and current is an error, at once. That
+isn't promised for `env` and `bootstrap`, which set a checkout up: they may write first.
 """
 
 import collections
@@ -165,17 +166,18 @@ def headless() -> bool:
     return os.environ.get("IS_HEADLESS_HOOK") == "1"
 
 
-def not_ready(why: str) -> DevError:
+def not_ready(why: str, fix: str = "make up") -> DevError:
     """The one line a headless caller gets instead of a wait."""
-    return DevError(f"{why}; IS_HEADLESS_HOOK=1 doesn't wait for that: run `make up` yourself")
+    return DevError(f"{why}; IS_HEADLESS_HOOK=1 doesn't wait for that: run `{fix}` yourself")
 
 
 def cli() -> list[str]:
-    """The devcontainer CLI: on PATH, else the pinned version through npx."""
+    """The devcontainer CLI: on PATH, else the pinned version through npx (headless: if cached)."""
     if shutil.which("devcontainer"):
         return ["devcontainer"]
     if shutil.which("npx"):
-        return ["npx", "--yes", f"@devcontainers/cli@{DEVCONTAINER_CLI_VERSION}"]
+        offline = ["--offline"] if headless() else []
+        return ["npx", "--yes", *offline, f"@devcontainers/cli@{DEVCONTAINER_CLI_VERSION}"]
     msg = "needs the devcontainer CLI or npx (node) on the host"
     raise DevError(msg)
 
@@ -288,10 +290,10 @@ def env() -> None:
         compose_down("--remove-orphans", quiet=True)
 
 
-def container_id() -> str | None:
-    """This checkout's running devcontainer, if any."""
+def container_id(*only: str) -> str | None:
+    """This checkout's running devcontainer, if any. Paused ones count, unless ``only`` says not."""
     label = f"label=devcontainer.local_folder={ROOT}"
-    ids = capture("docker", "ps", "--quiet", "--filter", label)
+    ids = capture("docker", "ps", "--quiet", "--filter", label, *only)
     return ids.splitlines()[0] if ids else None
 
 
@@ -306,7 +308,8 @@ def require_ready() -> None:
     signal.alarm(HEADLESS_TIMEOUT_S)
     try:
         why = outdated()
-        running = container_id()
+        running = container_id("--filter", "status=running")
+        stuck = not running and container_id()
     except (DevError, OSError) as error:  # OSError: too late, or no docker at all
         msg = f"can't ask Docker for the devcontainer ({' '.join(str(error).split())})"
         raise not_ready(msg) from error
@@ -315,6 +318,9 @@ def require_ready() -> None:
     if why:
         msg = f"the devcontainer has to be recreated ({why})"
         raise not_ready(msg)
+    if stuck:  # `make up` alone takes it for a running one
+        msg = "the devcontainer is paused or restarting"
+        raise not_ready(msg, "make down up")
     if not running:
         msg = "the devcontainer isn't running"
         raise not_ready(msg)
@@ -352,6 +358,9 @@ def run(command: list[str]) -> int:
         returncode = subprocess.run(argv, check=False).returncode
         if status.is_file():
             return int(status.read_text())
+    if returncode != 0 and headless():  # most likely npx has no copy; `make up` wouldn't fetch one
+        msg = f"the devcontainer CLI failed ({returncode})"
+        raise not_ready(msg, "make help")
     if returncode != 0:
         return returncode  # the CLI's own failure: no container, no such command
     msg = f"{command[0]} never reported its exit status: the devcontainer's output was cut short"

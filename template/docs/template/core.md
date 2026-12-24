@@ -58,11 +58,13 @@ missing or out of date, which can take minutes. A caller that can't wait, such a
 sets `IS_HEADLESS_HOOK=1` in the environment. Every target that runs in the devcontainer, and
 `make up`, then fails within a few seconds unless the devcontainer is up and current. It builds,
 pulls, creates and starts nothing, a stopped container included, and prints one line with the reason
-and the command for you to run (`make up`). When the devcontainer is ready, the target runs as
-always, however long it takes, so give the hook a timeout too.
+and the command for you to run (usually `make up`). When the devcontainer is ready, the target runs
+as always, however long it takes, so give the hook a timeout too. `make bootstrap`, which sets a new
+repo up, isn't covered: it can write before it stops.
 
 The git hooks are gates: with the variable set and no devcontainer ready, a commit or push is
-refused, never let through unchecked.
+refused, never let through unchecked. A push that only deletes branches or tags has nothing to
+check, so it goes through, as it does without the variable.
 
 The template ships no Claude Code hook that formats before a commit: git's pre-commit hook already
 runs the formatters, on what is being committed. If you want one for yourself, put this in
