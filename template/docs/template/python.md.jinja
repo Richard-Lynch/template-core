@@ -81,10 +81,8 @@ creates the GitHub release.
 {%- endif %}
 {%- if python_example %}
   Remove the `hello` example with `make example-off` (never by hand, never by `make update`): it
-  turns `python_example` off and drops hello's registry lines and index entry.
-{%- if 'web' in stacks %} Web's half goes with
-  it (`web_example`); `make web-example-off` removes that half alone.
-{%- endif %}
+  turns `python_example` off and drops hello's registry lines and index entry. With the web stack it
+  turns `web_example` off too; `make web-example-off` turns off that one alone.
 {%- endif %}
 - **Integrations:** talking to another system is an integration module (`make module
   KIND=integration NAME=<system>`): a port, its errors, an httpx2 adapter and a contract suite that
