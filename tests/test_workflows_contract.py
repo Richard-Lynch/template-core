@@ -123,9 +123,6 @@ def test_a_download_is_the_whole_file_or_an_error(
             if short:
                 done.wait(20)  # the rest never comes
 
-        def log_message(self, *args: object) -> None:
-            pass
-
     monkeypatch.setattr(kept_workflows, "TIMEOUT", 3)
     with ThreadingHTTPServer(("127.0.0.1", 0), GitHub) as server:
         threading.Thread(target=server.serve_forever).start()
