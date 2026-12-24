@@ -3,15 +3,18 @@
 import json
 import os
 import re
+import shutil
 import subprocess
+import sys
 import time
 import tomllib
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import pytest
 import yaml
 
+from tests.conftest import shared_or_unusable_names
 from tests.kit.render import TEMPLATE, render
 from tools import docs_index
 from tools.dogfood import (
@@ -49,6 +52,68 @@ def test_image_tool_pins_match_the_lock() -> None:
     for arg, package in (("PREK_VERSION", "prek"), ("COPIER_VERSION", "copier")):
         (pinned,) = re.findall(rf"^ARG {arg}=(\S+)$", dockerfile, flags=re.MULTILINE)
         assert pinned == locked[package], f"{arg}={pinned} but uv.lock has {locked[package]}"
+
+
+# pytest where two stats of one file never agree on its inode number. Run with `-P`, so only the
+# config's `pythonpath` puts the root on sys.path, as when `pytest` itself is run.
+UNSTABLE_INODES = """
+import os, sys
+import pytest
+
+os.path.samefile = lambda *paths: False
+sys.exit(pytest.main(["-n", "0", "--collect-only", "-q"]))
+"""
+
+
+def test_collection_does_not_need_stable_inode_numbers(tmp_path: Path) -> None:
+    """D161, https://github.com/Richard-Lynch/template-core/issues/295: no mismatch error with
+    this repo's pytest config, and the tests still import from the root and from `tests`."""
+    shutil.copy(TEMPLATE / "pyproject.toml", tmp_path)
+    (tmp_path / "at_root.py").touch()
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "__init__.py").touch()
+    (tmp_path / "tests" / "conftest.py").write_text("NOW = 1\n")
+    (tmp_path / "tests" / "test_one.py").write_text(
+        "import at_root\nfrom tests.conftest import NOW\n\ndef test_one(): pass\n"
+    )
+    argv = [sys.executable, "-P", "-c", UNSTABLE_INODES]
+    done = subprocess.run(argv, cwd=tmp_path, capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "tests/test_one.py::test_one" in done.stdout
+
+
+HYPHENS = "a-b/__init__.py a-b/pkg/__init__.py a-b/pkg/test_x.py "
+HYPHENS += "c-d/__init__.py c-d/pkg/__init__.py c-d/pkg/test_x.py"
+
+
+@pytest.mark.parametrize(
+    ("files", "refused"),
+    [
+        ("a/__init__.py a/test_x.py b/__init__.py b/test_x.py", ""),
+        (HYPHENS, HYPHENS),
+        ("test_a.test_b.py test_a/__init__.py test_a/test_b.py", "test_a.test_b.py"),
+        ("a/test_x.py", "a/test_x.py"),
+        ("test_repo.py test_repo/__init__.py test_repo/test_more.py", "test_repo.py"),
+    ],
+    ids=["packages", "directory-name", "dotted-file", "no-package", "module-and-package"],
+)
+def test_a_layout_that_shares_module_names_is_refused(files: str, refused: str) -> None:
+    layout = {PurePosixPath("tests", name) for name in ["__init__.py", *files.split()]}
+    assert shared_or_unusable_names(layout) == [f"tests/{name}" for name in refused.split()]
+
+
+def test_a_package_that_would_hide_this_file_stops_the_run(tmp_path: Path) -> None:
+    """tests/conftest.py checks before it collects, so no layout can hide the check."""
+    for path in TEMPLATE.iterdir():
+        if path.name not in {"tests", ".git"}:
+            (tmp_path / path.name).symlink_to(path)
+    shutil.copytree(TEMPLATE / "tests", tmp_path / "tests")
+    (tmp_path / "tests" / "test_repo").mkdir()
+    (tmp_path / "tests" / "test_repo" / "__init__.py").touch()
+    argv = [sys.executable, "-m", "pytest", "--collect-only", "-q", "tests/test_gate.py"]
+    done = subprocess.run(argv, cwd=tmp_path, capture_output=True, text=True, check=False)
+    assert done.returncode == pytest.ExitCode.USAGE_ERROR, done.stdout + done.stderr
+    assert "tests/test_repo.py" in done.stderr
 
 
 def test_uv_floor_is_the_generated_repos(library: Path) -> None:

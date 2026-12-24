@@ -8,9 +8,10 @@ tools/select_tests.py chooses for the commit, the six of the PR set or all of th
 import os
 import shutil
 import tempfile
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pytest
 from _pytest.mark import ParameterSet
@@ -139,11 +140,30 @@ def pytest_itemcollected(item: pytest.Item) -> None:
         item.user_properties.append((COMBINATION, combo.id))
 
 
+def shared_or_unusable_names(files: set[PurePosixPath]) -> list[str]:
+    """The files pytest can't give a module name of their own: part of the path is no identifier, a
+    directory is no package, or a package has the module's name (`a.py`, `a/__init__.py`)."""
+    names = Counter(f.parent if f.name == "__init__.py" else f.with_suffix("") for f in files)
+    return sorted(
+        str(f)
+        for f in files
+        if not all(part.isidentifier() for part in f.with_suffix("").parts)
+        or any(folder / "__init__.py" not in files for folder in f.parents if folder.name)
+        or names[f.with_suffix("")] > 1
+    )
+
+
 def pytest_configure(config: pytest.Config) -> None:
     """A directory every worker of this run shares (their environment is the controller's), and the
     record of the combinations it runs, which fails CI's gate if any is left out."""
     if hasattr(config, "workerinput"):
         return
+    # D161: with `--import-mode=importlib`, of two test files with one module name the second's
+    # tests are lost without a word. Here, not in a test, which such a pair could hide.
+    found = [p for root in config.getini("testpaths") for p in (TEMPLATE / root).rglob("*.py")]
+    if bad := shared_or_unusable_names({PurePosixPath(p.relative_to(TEMPLATE)) for p in found}):
+        msg = f"no module name of their own, so tests could be lost (D161): {', '.join(bad)}"
+        raise pytest.UsageError(msg)
     os.environ[SHARED_DIR] = tempfile.mkdtemp(prefix="template-core-run-")
     config.add_cleanup(lambda: shutil.rmtree(os.environ.pop(SHARED_DIR), ignore_errors=True))
     choice, in_job = config.getoption("--combinations"), in_github_job()
