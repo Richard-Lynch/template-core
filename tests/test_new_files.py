@@ -7,8 +7,10 @@ real hooks here; the web stack's are in tests/test_web_module.py, and a stack th
 in tests/test_update.py.
 """
 
+import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 from pathlib import Path
@@ -91,6 +93,99 @@ def test_a_hook_that_rewrites_a_new_file_fails_naming_it(project: Path) -> None:
     assert probe.read_text() == CLEAN
     assert git(project, "status", "--porcelain") == "?? python/src/demo_proj/probe.py\n"
     assert_warning_free(make(project, "python-lint"))  # as fixed, it passes
+
+
+# What git would record of a new file, changed by a hook that then reports success.
+CHANGES = {
+    "made executable": "chmod +x own/probe",
+    "link retargeted to the same content": "ln -sfn same-b own/link",
+    "link replaced by its content": "rm own/link && cp own/same-a own/link",
+    "deleted": "rm own/probe",
+    "made unreadable": "chmod 000 own/probe",
+    "replaced by a FIFO": "rm own/probe && mkfifo own/probe",
+}
+
+
+def own_hook(project: Path, script: str, **keys: object) -> Path:
+    """A directory of the project's own whose one hook runs ``script`` from the root."""
+    own = project / "own"
+    own.mkdir()
+    argv = shlex.join(["sh", "-c", f"cd .. && {script}", "own"])
+    hook = {"id": "own", "name": "own", "entry": argv, "language": "system", "verbose": True}
+    config = {"repos": [{"repo": "local", "hooks": [{**hook, **keys}]}]}
+    (own / ".pre-commit-config.yaml").write_text(json.dumps(config))
+    return own
+
+
+def lint_own(project: Path) -> subprocess.CompletedProcess[str]:
+    """The script on own/ alone; a run that blocks fails the test."""
+    return subprocess.run(
+        ["python3", "make/prek_lint.py", "own/"],
+        cwd=project,
+        env=devcontainer_env(project),
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+
+
+@pytest.mark.parametrize("change", CHANGES)
+def test_a_hook_that_changes_what_git_would_record_fails(project: Path, change: str) -> None:
+    own = own_hook(project, CHANGES[change], pass_filenames=False)
+    for name in ("probe", "same-a", "same-b"):
+        (own / name).write_text("text\n")
+    (own / "link").symlink_to("same-a")
+    done = lint_own(project)
+    touched = "link" if "link" in change else "probe"
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert done.stdout.endswith(f"then run it again:\n  own/{touched}\n"), done.stdout
+
+
+# A FIFO put in the file's place after it was looked at, just before it is opened.
+SWAP = """
+import os, sys
+sys.path.insert(0, "make")
+import prek_lint
+real = os.open
+def swap(path, flags):
+    os.unlink(path)
+    os.mkfifo(path)
+    return real(path, flags)
+os.open = swap
+print(prek_lint.snapshot(b"probe")[0])
+"""
+
+
+def test_a_fifo_swapped_in_does_not_block(project: Path) -> None:
+    (project / "probe").write_text("text\n")
+    argv = ["python3", "-c", SWAP]
+    done = subprocess.run(
+        argv, cwd=project, capture_output=True, text=True, check=False, timeout=30
+    )
+    assert done.stdout == "special\n", done.stderr
+
+
+def test_symlinks_are_linted_without_being_followed(project: Path) -> None:
+    """Followed, the first two never end. prek stops at a loop, so that one is named instead."""
+    own = own_hook(project, 'printf "own:%s\\n" "$@"', types=["symlink"])
+    os.mkfifo(own / "fifo")
+    targets = {"to-fifo": "fifo", "to-zero": "/dev/zero", "to-directory": "../docs"}
+    for name, target in (targets | {"loop": "loop", "nowhere": "gone"}).items():
+        (own / name).symlink_to(target)
+    done = lint_own(project)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert set(re.findall(r"own:(\S+)", done.stdout)) == set(targets)
+    assert done.stdout.endswith("lead nowhere:\n  own/loop\n  own/nowhere\n"), done.stdout
+
+
+def test_a_new_file_that_cannot_be_read_fails_naming_it(project: Path) -> None:
+    own = own_hook(project, "true")
+    (own / "shut").write_text("text\n")
+    (own / "shut").chmod(0)
+    done = lint_own(project)
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert done.stdout.endswith("so no hook checked them:\n  own/shut\n"), done.stdout
 
 
 def test_a_new_hook_directory_is_found_at_once(project: Path) -> None:

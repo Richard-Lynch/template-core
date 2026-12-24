@@ -9,10 +9,13 @@ the commit hook. Here prek gets the tracked files as before (`--directory .`) an
 name, on stdin. Nothing writes to git's index. Standard library only.
 
 prek sees that a hook rewrote a file through `git diff`, which leaves new files out, so a formatter
-would fix one and pass. This compares them itself, and fails naming those that changed.
+would fix one and pass. This compares what git would record of each, before and after, and fails
+naming those that changed, and any it can't read. A new file that a hook makes is not looked at.
 """
 
 import hashlib
+import os
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -20,29 +23,67 @@ from pathlib import Path
 NEW_FILES = ["git", "ls-files", "-z", "--others", "--exclude-standard"]
 # --refresh: otherwise prek remembers for an hour which directories have hooks, missing a new one.
 PREK = ["prek", "run", "--refresh", "--directory", ".", "--files0-from", "-"]
+UNREADABLE = "unreadable"
+Snapshot = tuple[object, ...] | None  # None: no such file
 
 
-def digest(name: bytes) -> bytes | None:
+def snapshot(name: bytes) -> Snapshot:
+    """What git would record: a file's content and executable bit, a symlink's target."""
+    path = Path(os.fsdecode(name))
     try:
-        with Path(name.decode(errors="surrogateescape")).open("rb") as file:
-            return hashlib.file_digest(file, "sha256").digest()
-    except OSError:
-        return None
+        mode = path.lstat().st_mode
+        if stat.S_ISLNK(mode):
+            # ruff: ignore[os-readlink] a Path would drop a `./` that git records
+            return "symlink", os.readlink(path)
+        if stat.S_ISREG(mode):
+            # O_NONBLOCK and the second look: a hook may put a FIFO here meanwhile.
+            with os.fdopen(
+                os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb"
+            ) as file:
+                mode = os.fstat(file.fileno()).st_mode
+                if stat.S_ISREG(mode):
+                    return "file", mode & stat.S_IXUSR, hashlib.file_digest(file, "sha256").digest()
+    except OSError as error:
+        gone = isinstance(error, FileNotFoundError | NotADirectoryError)
+        return None if gone else (UNREADABLE, error.strerror)
+    return "special", stat.S_IFMT(mode)  # a FIFO, socket or device: never read
+
+
+def takes(name: bytes, seen: Snapshot) -> bool:
+    """Whether prek can be given it: it stops at a symlink loop, and waits on a FIFO."""
+    return seen is not None and (
+        seen[0] == "file" or (seen[0] == "symlink" and Path(os.fsdecode(name)).exists())
+    )
+
+
+def report(problem: str, names: list[bytes]) -> bool:
+    if names:
+        print(problem, *(f"  {name.decode(errors='backslashreplace')}" for name in names), sep="\n")
+    return bool(names)
 
 
 def main(args: list[str]) -> int:
     listed = subprocess.run(NEW_FILES, stdout=subprocess.PIPE, check=False)
     if listed.returncode:  # git said why
         return listed.returncode
-    # A nested repository or another worktree is listed as one directory: not this checkout's files.
-    before = {name: seen for name in listed.stdout.split(b"\0") if name and (seen := digest(name))}
-    code = subprocess.run([*PREK, *args], input=b"\0".join(before), check=False).returncode
-    changed = [name for name, seen in before.items() if digest(name) != seen]
-    if changed:
-        print("Hooks changed these new files (not yet added to git); look, then run it again:")
-        for name in changed:
-            print(f"  {name.decode(errors='backslashreplace')}")
-    return code or int(bool(changed))
+    # Only a nested repository or another worktree ends in a slash: not this checkout's files.
+    names = [name for name in listed.stdout.split(b"\0") if name and not name.endswith(b"/")]
+    before = {name: snapshot(name) for name in names}
+    given = b"\0".join(name for name, seen in before.items() if takes(name, seen))
+    code = subprocess.run([*PREK, *args], input=given, check=False).returncode
+    report(
+        "Not given to the hooks, new symlinks that lead nowhere:",
+        [n for n, seen in before.items() if seen and seen[0] == "symlink" and not takes(n, seen)],
+    )
+    unreadable = report(
+        "Can't read these new files, so no hook checked them:",
+        [name for name, seen in before.items() if seen and seen[0] == UNREADABLE],
+    )
+    changed = report(
+        "Hooks changed these new files (not yet added to git); look, then run it again:",
+        [name for name, seen in before.items() if snapshot(name) != seen],
+    )
+    return code or int(unreadable or changed)
 
 
 if __name__ == "__main__":
