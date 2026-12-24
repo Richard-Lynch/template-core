@@ -45,8 +45,8 @@ RELY = timedelta(days=1)  # what isn't in the repo changes too: vulnerabilities,
 IMAGE = (".devcontainer/", "compose.yaml")  # a merge that changes these has to cache a new image
 NIGHTLY = timedelta(days=2)  # one night may be missed or late
 TRIES, WAIT = 8, 8  # a finished job's log can take a moment to appear
-# An advisory's id, in whatever setting or flag of pnpm or uv accepts it, and what its line ends in.
-ADVISORY = "(GHSA|CVE|PYSEC|OSV|MAL)-[0-9a-z]"
+# An advisory's id before any `#`, so not in a comment, and what a line that accepts one ends in.
+ADVISORY = "^[^#]*(GHSA|CVE|PYSEC|OSV|MAL)-[0-9a-z]"
 NOT_CONFIG = (":!*.md*", ":!docs", ":!tests")  # these only write about advisories
 REVISIT = re.compile(r"# revisit (\d{4}-\d\d-\d\d): \S")
 GRACE = timedelta(days=7)  # of warnings only, before a full run fails

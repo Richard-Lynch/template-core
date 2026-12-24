@@ -2,8 +2,9 @@
 
 import json
 from collections.abc import Callable
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, tzinfo
 from pathlib import Path
+from typing import Self
 from urllib.error import URLError
 
 import pytest
@@ -20,6 +21,14 @@ DOCS_PLAN = select(["README.md"])
 FULL_PLAN = select(["copier.yml"])
 # Not records, in any job's log: they neither count nor stop the check.
 EXAMPLES = ("{}", "{example}", '{"tree": 1}', '{"tree": "x", "tests": [["a"]]}')
+
+
+class Clock(datetime):
+    """Stands still, a second before midnight UTC, so that no test depends on when it runs."""
+
+    @classmethod
+    def now(cls, tz: tzinfo | None = None) -> Self:
+        return cls.fromisoformat("2026-12-24T23:59:59+00:00").astimezone(tz)
 
 
 def ran(plan: Plan) -> dict[str, dict[str, object]]:
@@ -61,7 +70,8 @@ def github(monkeypatch: pytest.MonkeyPatch) -> Github:
         }
         assert facts.keys() <= fact.keys()
         fact |= facts
-        now = datetime.now(UTC)
+        now = Clock.now(UTC)
+        monkeypatch.setattr(ci_ran, "datetime", Clock)
         names = list(jobs)
 
         def log(_repo: str, job: object) -> str:
@@ -301,7 +311,7 @@ def test_an_accepted_advisory_past_its_date_warns_then_fails_the_full_run(
 ) -> None:
     """D169: a date never fails a PR or a merge, and a full run only after a week of warnings."""
     github(PR_PLAN, ran(PR_PLAN), event=event)
-    day = datetime.now(UTC).date() - timedelta(days=days)
+    day = Clock.now(UTC).date() - timedelta(days=days)
     monkeypatch.setattr(ci_ran, "exceptions", lambda: {"web.yaml:3:GHSA-1": day})
     assert ci_ran.verify() == int(event in full_run.FULL_RUNS and days > 7)
     warned = "::warning title=Accepted advisory to revisit::web.yaml:3:GHSA-1"
@@ -324,6 +334,9 @@ def test_accepted_advisories_are_found_wherever_they_are_set(
         "Makefile": "\tuv audit --ignore ghsa-b # revisit 2026-02-30: no such day",
         "a.yaml": "- GHSA-c # revisit 2026-12-08",
         "README.md": "GHSA-d",
+        "off.yaml": "    # - GHSA-e # revisit 2026-01-01: commented out",
+        "note.mk": "# CVE-2026-2 was fixed in 3.2.1",
+        "after.yaml": "saveExact: true # not for GHSA-f",
     }
     for path, line in lines.items():
         (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
@@ -332,7 +345,7 @@ def test_accepted_advisories_are_found_wherever_they_are_set(
     monkeypatch.setattr(ci_ran, "ROOT", tmp_path)
     assert ci_ran.exceptions() == {}, "nothing is tracked yet"
     git(tmp_path, "add", "-A")
-    web, python, own, make, no_reason, _ = (f"{path}:1:{line}" for path, line in lines.items())
+    web, python, own, make, no_reason, *_ = (f"{path}:1:{line}" for path, line in lines.items())
     assert ci_ran.exceptions() == {
         web: date(2026, 12, 8),
         python: date(2027, 1, 31),
