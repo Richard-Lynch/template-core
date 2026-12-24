@@ -8,6 +8,7 @@ import json
 import os
 import subprocess
 import sys
+import traceback
 from collections.abc import Callable, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -18,7 +19,7 @@ import logfire
 import pytest
 import structlog
 from opentelemetry._logs import get_logger
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 from {{ package_name }} import observability
 
@@ -94,10 +95,17 @@ def way(
     credentials = PROJECT | {"token": "made-up", "logfire_api_url": receiver.url}
     (tmp_path / "logfire_credentials.json").write_text(json.dumps(credentials))
     # ruff: ignore[banned-api] whatever this machine has set must not decide the test
-    set_here = [name for name in os.environ if name.upper().startswith(("LOGFIRE_", "OTEL_"))]
-    for name in {*set_here, *observability.LOCAL_ONLY, VARIABLE, "PYTEST_VERSION"}:
+    set_here = [
+        name
+        for name in os.environ
+        if name.upper().startswith(("LOGFIRE_", "OTEL_"))
+        or name.upper().endswith("_PROXY")
+        or name.upper() == VARIABLE
+    ]
+    for name in {*set_here, *observability.LOCAL_ONLY, "PYTEST_VERSION"}:
         monkeypatch.setenv(name, "")  # so that undo() also removes what the app sets
         monkeypatch.delenv(name)
+    monkeypatch.setenv("NO_PROXY", "*")  # the system's proxy settings too
     monkeypatch.setenv("LOGFIRE_BASE_URL", receiver.url)
     monkeypatch.setenv("LOGFIRE_CREDENTIALS_DIR", str(tmp_path / "none"))
 
@@ -180,11 +188,44 @@ def test_the_code_decides_and_the_variable_wins(
     assert bool(receiver.received) is sent
 
 
-@pytest.mark.parametrize("typo", ["nope", "local", ""])
-def test_a_typo_stops_the_start(typo: str, monkeypatch: pytest.MonkeyPatch) -> None:
+SPELLINGS = ["true", "1", "yes", "y", "on", "t", "false", "0", "no", "n", "off", "f"]
+
+
+@pytest.mark.parametrize("name", [VARIABLE, VARIABLE.lower()])
+@pytest.mark.parametrize("spelling", [*SPELLINGS, "True", "OFF"])
+@pytest.mark.usefixtures("way")
+def test_the_variable_is_read_as_the_other_settings_are(
+    name: str, spelling: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(name, spelling)
+    assert observability.may_export() is TypeAdapter(bool).validate_python(spelling)
+
+
+@pytest.mark.parametrize("typo", ["made-up-value", "2", "null", " true", ""])
+def test_a_typo_stops_the_start_and_is_not_shown(
+    typo: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with pytest.raises(ValidationError):
+        TypeAdapter(bool).validate_python(typo)
     monkeypatch.setenv(VARIABLE, typo)
-    with pytest.raises(ValidationError, match="export_telemetry"):
+    with pytest.raises(ValueError, match=f"{VARIABLE} must be one of true, 1, ") as error:
         observability.configure(service="test")
+    assert "made-up-value" not in "".join(traceback.format_exception(error.value))
+
+
+# The package's own __init__.py is the project's, and may import what it likes.
+IMPORTS = """
+import sys, {{ package_name }}
+before = "pydantic_settings" in sys.modules
+import {{ package_name }}.observability
+assert ("pydantic_settings" in sys.modules) is before
+"""
+
+
+def test_the_switch_adds_no_import() -> None:
+    """pydantic-settings would start Logfire's pydantic plugin, whose own settings can fail."""
+    # ruff: ignore[subprocess-without-shell-equals-true] this interpreter, on the script above
+    subprocess.run([sys.executable, "-c", IMPORTS], check=True)
 
 
 # A new process that never calls observability.configure(), as a command and the worker don't.

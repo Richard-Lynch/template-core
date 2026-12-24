@@ -17,7 +17,6 @@ import structlog
 from procrastinate.jobs import Job
 from procrastinate.types import JSONDict
 {%- endif %}
-from pydantic_settings import BaseSettings, SettingsConfigDict
 from structlog import dev
 from structlog.typing import Processor
 
@@ -30,30 +29,29 @@ LOCAL_ONLY = {
     "OTEL_METRICS_EXPORTER": "none",
     "OTEL_LOGS_EXPORTER": "none",
 }
-
-
-class TelemetrySettings(BaseSettings):
-    """Whether telemetry may leave this machine, for one environment.
-
-    ``{{ package_name | upper }}_EXPORT_TELEMETRY``: true or false.
-    """
-
-    model_config = SettingsConfigDict(
-        env_prefix="{{ package_name | upper }}_",
-        frozen=True,
-        extra="ignore",
-    )
-
-    export_telemetry: bool | None = None  # unset: what configure() was told
+VARIABLE = "{{ package_name | upper }}_EXPORT_TELEMETRY"
+# What the app's other settings accept, in any case. Read here without pydantic-settings: importing
+# that also starts Logfire's pydantic plugin, with settings and errors of its own.
+SPELLINGS = dict.fromkeys(("true", "1", "yes", "y", "on", "t"), True) | dict.fromkeys(
+    ("false", "0", "no", "n", "off", "f"), False
+)
 
 
 def may_export(*, in_code: bool = True) -> bool:
     """Whether telemetry may leave this machine; if not, turn off every way Logfire has to send it.
 
-    The variable wins over ``in_code``.
+    The variable wins over ``in_code``. Once off, sending stays off in this process and the ones it
+    starts.
+
+    Raises:
+        ValueError: the variable is neither true nor false. It doesn't show the value.
     """
-    variable = TelemetrySettings().export_telemetry
-    export = in_code if variable is None else variable
+    # ruff: ignore[banned-api] read here for the reason above; its name in any case, as in Settings
+    value = {name.lower(): value for name, value in os.environ.items()}.get(VARIABLE.lower())
+    export = in_code if value is None else SPELLINGS.get(value.lower())
+    if export is None:
+        msg = f"{VARIABLE} must be one of {', '.join(SPELLINGS)}, or unset"
+        raise ValueError(msg)
     if not export:
         os.environ.update(LOCAL_ONLY)  # ruff: ignore[banned-api] written for logfire, not read
     return export
