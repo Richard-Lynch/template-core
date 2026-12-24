@@ -82,5 +82,7 @@ another module, of a fake outside a test, or of React in domain, ports or adapte
   `test.setupFiles` there; it runs after the template's).
   `Failed to start forks worker` is Vitest's own 60 s limit, on a machine busier still: `make
   web-test ARGS=--maxWorkers=1` needs a third of the CPU at once.
-- **Audit.** `make web-audit` covers every locked dependency. An accepted advisory goes in
-  `pnpm-workspace.yaml`'s `auditConfig.ignoreGhsas` (the template's), with why and a revisit date.
+- **Audit.** `make web-audit` covers every locked dependency. If it names one a newer version fixes,
+  `make web-upgrade` takes the fix once it is past the cooldown. An advisory the template accepts is
+  in `pnpm-workspace.yaml`'s `audit.ignore`, with why and a revisit date; template-core's CI watches
+  the date, yours never fails on it.

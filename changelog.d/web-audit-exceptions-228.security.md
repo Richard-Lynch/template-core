@@ -1,0 +1,1 @@
+**`make web-audit` accepts no advisory any more** (https://github.com/Richard-Lynch/template-core/issues/228): the four exceptions for cross-spawn and minimatch are gone, since the fixed versions are past the cooldown. If `make web-audit` names either package after the update, your `web/pnpm-lock.yaml` still holds an old version: run `make web-upgrade` and commit the lockfile.

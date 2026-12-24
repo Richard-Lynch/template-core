@@ -2,11 +2,14 @@
 
 import json
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, tzinfo
+from pathlib import Path
+from typing import Self
 from urllib.error import URLError
 
 import pytest
 
+from tests.kit.render import git
 from tools import ci_ran, full_run
 from tools.select_tests import E2E, Plan, select
 
@@ -18,6 +21,14 @@ DOCS_PLAN = select(["README.md"])
 FULL_PLAN = select(["copier.yml"])
 # Not records, in any job's log: they neither count nor stop the check.
 EXAMPLES = ("{}", "{example}", '{"tree": 1}', '{"tree": "x", "tests": [["a"]]}')
+
+
+class Clock(datetime):
+    """Stands still, a second before midnight UTC, so that no test depends on when it runs."""
+
+    @classmethod
+    def now(cls, tz: tzinfo | None = None) -> Self:
+        return cls.fromisoformat("2026-12-24T23:59:59+00:00").astimezone(tz)
 
 
 def ran(plan: Plan) -> dict[str, dict[str, object]]:
@@ -59,7 +70,8 @@ def github(monkeypatch: pytest.MonkeyPatch) -> Github:
         }
         assert facts.keys() <= fact.keys()
         fact |= facts
-        now = datetime.now(UTC)
+        now = Clock.now(UTC)
+        monkeypatch.setattr(ci_ran, "datetime", Clock)
         names = list(jobs)
 
         def log(_repo: str, job: object) -> str:
@@ -103,6 +115,7 @@ def github(monkeypatch: pytest.MonkeyPatch) -> Github:
         monkeypatch.setattr(full_run, "gh", gh)
         monkeypatch.setattr(ci_ran, "ci_plan", lambda: plan)
         monkeypatch.setattr(ci_ran, "tree", lambda: HEAD)
+        monkeypatch.setattr(ci_ran, "exceptions", dict)  # not the repo's: a date must fail no test
         monkeypatch.setattr(ci_ran, "changed_by_head", lambda: [fact["changed"]])
         monkeypatch.setattr(ci_ran.time, "sleep", lambda _: None)
         monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
@@ -285,6 +298,61 @@ def test_a_warning_shows_on_the_pr_and_fails_nothing(
     github(PR_PLAN, ran(PR_PLAN), event="schedule", **facts)
     assert ci_ran.verify() == 0
     assert "::warning" not in capsys.readouterr().out, "a full run has no time limit"
+
+
+@pytest.mark.parametrize("event", ["pull_request", "push", *full_run.FULL_RUNS])
+@pytest.mark.parametrize("days", [0, 1, 7, 8])
+def test_an_accepted_advisory_past_its_date_warns_then_fails_the_full_run(
+    github: Github,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    event: str,
+    days: int,
+) -> None:
+    """D169: a date never fails a PR or a merge, and a full run only after a week of warnings."""
+    github(PR_PLAN, ran(PR_PLAN), event=event)
+    day = Clock.now(UTC).date() - timedelta(days=days)
+    monkeypatch.setattr(ci_ran, "exceptions", lambda: {"web.yaml:3:GHSA-1": day})
+    assert ci_ran.verify() == int(event in full_run.FULL_RUNS and days > 7)
+    warned = "::warning title=Accepted advisory to revisit::web.yaml:3:GHSA-1"
+    assert (warned in capsys.readouterr().out) is (days > 0)
+
+
+def test_every_accepted_advisory_has_a_revisit_date() -> None:
+    """Here and in the template, for pnpm and uv alike (D169). Not whether it has passed."""
+    undated = [line for line, day in ci_ran.exceptions().items() if day is None]
+    assert not undated, "end each line with `# revisit YYYY-MM-DD: why`:\n" + "\n".join(undated)
+
+
+def test_accepted_advisories_are_found_wherever_they_are_set(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lines = {
+        "template/web/pnpm-workspace.yaml.jinja": "    - GHSA-a # revisit 2026-12-08: no fix yet",
+        "template/python/pyproject.toml.jinja": 'ignore = ["PYSEC-1"] # revisit 2027-01-31: why',
+        "pyproject.toml": 'ignore-until-fixed = ["CVE-2026-1"]',
+        "Makefile": "\tuv audit --ignore ghsa-b # revisit 2026-02-30: no such day",
+        "a.yaml": "- GHSA-c # revisit 2026-12-08",
+        "README.md": "GHSA-d",
+        "off.yaml": "    # - GHSA-e # revisit 2026-01-01: commented out",
+        "note.mk": "# CVE-2026-2 was fixed in 3.2.1",
+        "after.yaml": "saveExact: true # not for GHSA-f",
+    }
+    for path, line in lines.items():
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text(f"{line}\n")
+    git(tmp_path, "init", "--quiet")
+    monkeypatch.setattr(ci_ran, "ROOT", tmp_path)
+    assert ci_ran.exceptions() == {}, "nothing is tracked yet"
+    git(tmp_path, "add", "-A")
+    web, python, own, make, no_reason, *_ = (f"{path}:1:{line}" for path, line in lines.items())
+    assert ci_ran.exceptions() == {
+        web: date(2026, 12, 8),
+        python: date(2027, 1, 31),
+        own: None,
+        make: None,
+        no_reason: None,
+    }
 
 
 def test_a_local_check_over_its_target_says_so(
