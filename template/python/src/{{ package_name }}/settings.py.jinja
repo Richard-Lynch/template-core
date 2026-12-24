@@ -16,6 +16,8 @@ class Settings(BaseSettings):
         env_prefix="{{ package_name | upper }}_",
         frozen=True,
         extra="ignore",
+        # An error would print what was read, a SecretStr's text included.
+        hide_input_in_errors=True,
     )
 
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
