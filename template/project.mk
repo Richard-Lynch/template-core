@@ -18,6 +18,10 @@
 # SECRET_API_KEY := op://vault/item/field
 # SECRETS_FOR_seed := API_KEY
 
+# A check of your own that a PR has to pass in CI, beside the template's (docs/template/core.md, "An
+# end-to-end check of your own"):
+# SMOKE_CHECKS += e2e
+
 ifeq ($(IN_DEVCONTAINER),1)
 # .PHONY: seed
 # seed: ## load example data
