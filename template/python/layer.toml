@@ -2,7 +2,6 @@
 # Owned, seeded and example files come from copier.yml; targets from `make help`. The tests
 # (tests/kit/tiers.py) combine `axes` into the single, all-but-one, pairwise and all tiers.
 name = "python"
-owner = "@Richard-Lynch"
 requires = []
 # Paths outside python/ this layer may write (contract-tested: nothing else outside python/ changes
 # when the layer is switched on).

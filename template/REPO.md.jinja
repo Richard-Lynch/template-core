@@ -2,7 +2,7 @@
 # Seeded by template-core: yours. Validated frontmatter (a flat YAML subset, one key per line).
 name: {{ project_name }}
 summary: {{ description | tojson }}
-owner: "@{{ github_owner }}"
+owner: "{{ codeowners }}"
 stacks: [{{ stacks | join(', ') }}]
 entrypoints: [make{% if 'python' in stacks and kind == 'app' %}, python/src/{{ package_name }}/main.py{% if 'cli' in interfaces %}, python/src/{{ package_name }}/cli.py{% endif %}{% endif %}{% if 'web' in stacks %}, web/src/main.tsx{% endif %}]
 ---

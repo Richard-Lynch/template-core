@@ -1,7 +1,7 @@
 // managed by template-core
 {
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
-  extends: ["github>{{ github_owner }}/{{ renovate_repo }}:project.json5"],
+  extends: ["github>{{ shared_owner }}/{{ renovate_repo }}:project.json5"],
   minimumReleaseAge: "{{ cooldown_days }} days", // equals python/pyproject.toml [tool.uv] exclude-newer (D2)
 {%- if 'python' in stacks and kind == 'library' %}
   // Renovate writes no changelog fragment, so its PRs carry the label the fragments check

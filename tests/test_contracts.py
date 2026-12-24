@@ -218,11 +218,11 @@ def test_a_layer_touches_only_its_directory_and_shared(tmp_path: Path, layer: st
 @pytest.mark.parametrize("project", ALL, indirect=True)
 def test_codeowners_has_a_line_per_layer(project: Project) -> None:
     lines = (project.path / ".github" / "CODEOWNERS").read_text().splitlines()
-    assert "* @Richard-Lynch" in lines
+    assert "* @Richard-Lynch" in lines  # the default `codeowners`
     stacks = answers(project.path)["stacks"]
     assert isinstance(stacks, list)
-    for name, declared in layers().items():
-        assert (f"/{name}/ {declared['owner']}" in lines) is (name in stacks), name
+    for name in layers():
+        assert (f"/{name}/ @Richard-Lynch" in lines) is (name in stacks), name
 
 
 @pytest.mark.parametrize("project", ALL, indirect=True)

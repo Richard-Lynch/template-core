@@ -3,7 +3,7 @@ name: ci
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, v2] # v2: the maintenance branch v2.x releases are tagged on
 permissions:
   contents: read
 concurrency:
@@ -39,3 +39,25 @@ jobs:
         with:
           run: make e2e
           env: GH_TOKEN=${{ github.token }}
+
+  record:
+    # The commit status `full run`, which GitHub requires of a commit that gets a `v*` tag
+    # (the ruleset release-tags on main, D178 there). On this branch every run is a full one: the
+    # gate renders every combination and `make e2e` runs every end-to-end test. Only a push to the
+    # maintenance branch records it, so a pull request's commit can't be tagged. Runs no code of
+    # the repo.
+    name: record the full run
+    needs: [gate, e2e]
+    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/v2' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    steps:
+      - run: >-
+          gh api --silent "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA"
+          -f "context=full run" -f "state=$STATE"
+          -f "target_url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+        env:
+          STATE: ${{ needs.gate.result == 'success' && needs.e2e.result == 'success' && 'success' || 'failure' }}
+          GH_TOKEN: ${{ github.token }}

@@ -54,6 +54,15 @@ Questions (asked once, stored in `.copier-answers.yml`; each layer's live in its
 | Q10 | `python_example` | python | `true`                    | apps: the `hello` module, owned while on; `make example-off` removes it (and its registry lines)  |
 | Q11 | (stack) `db`      | db     | off                       | Postgres in `db/services.yaml`; with an app: SQLAlchemy + Alembic, `make db-*`, hello's repository (D106–D108) |
 
+Two more core questions say whose the repo is: `repo_owner` (default `github_owner`), the account it
+lives under, and `codeowners` (default `@<github_owner>`, or `@<repo_owner>/maintainers` when the
+repo lives elsewhere), an `@user` or `@org/team` for CODEOWNERS and REPO.md. Where the shared
+workflows and the Renovate presets come from follows from `repo_owner` too, with no second answer:
+a repo in the organisation `org_owner` (`code-is-magic`) calls the organisation's copies at their
+own tags (`org_workflows_ref`, `org_workflows_web_ref`), extends its Renovate preset and trusts its
+tags in `zizmor.yml`; every other repo calls `github_owner`'s. A repo that moves there runs
+`make update ARGS="-d repo_owner=code-is-magic -d codeowners=@code-is-magic/maintainers"` once.
+
 Fleet-wide constants (`when: false`: never stored, so a change reaches every repo on its next
 update, D22): `cooldown_days` (7), `library_pythons` (3.13–3.15), `library_dev_python` (3.14),
 `coverage_floor` (95), `github_owner`, `workflows_repo` + `workflows_ref` (an exact tag,

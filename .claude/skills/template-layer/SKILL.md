@@ -14,7 +14,7 @@ allowed-tools:
 
 A layer is a plain directory in `template/` that mirrors where it lands in a generated repo.
 
-1. `template/<layer>/` holds `layer.toml` (name, owner, requires, axes, shared, root_owned),
+1. `template/<layer>/` holds `layer.toml` (name, requires, axes, shared, root_owned),
    `copier.<layer>.yml` (its questions, `when: "{{ '<layer>' in stacks }}"`), `PURPOSE.md`,
    `stack.mk` (feeding `STACK_*` aggregates; internal targets `<layer>-*`), `services.yaml` if it
    runs a service, and `lifecycles.toml` for any lifecycle it adds (the root `lifecycles.toml`

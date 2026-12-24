@@ -33,6 +33,43 @@ description:
   type: str
   help: One-line description
   default: "{{ project_name }}"
+# Where this repo lives and who owns its code. `github_owner` above is the fleet's home account,
+# which is not always this repo's (https://github.com/Richard-Lynch/IaaC/issues/934). Where the
+# shared workflows and the Renovate presets come from follows from this one answer: see
+# `shared_owner` below.
+repo_owner:
+  type: str
+  help: GitHub account this repo lives under (a user or an organisation)
+  default: "{{ github_owner }}"
+  validator: "{% if not (repo_owner | regex_search('^[A-Za-z0-9][A-Za-z0-9-]*$')) %}a GitHub user or organisation name{% endif %}"
+codeowners:
+  type: str
+  help: The repo's code owner (CODEOWNERS, REPO.md) as @user or @org/team; an organisation alone can't own code, so a repo outside the fleet owner's account defaults to its team `maintainers` (create it with write access, or answer another owner)
+  default: "@{{ repo_owner }}{% if repo_owner | lower != github_owner | lower %}/maintainers{% endif %}"
+  validator: "{% if not (codeowners | regex_search('^@[A-Za-z0-9][A-Za-z0-9-]*(/[A-Za-z0-9._-]+)?$')) %}@user or @org/team{% endif %}"
+# --- derived from `repo_owner`: never asked, never stored ---
+# The organisation `org_owner` keeps its own copies of the shared workflows (workflows-python,
+# workflows-web) and of the Renovate presets (config-renovate), released at their own tags. A repo
+# that lives there calls those; every other repo calls `github_owner`'s. One answer, `repo_owner`,
+# decides it: the caller workflows, their tags, the Renovate preset and the zizmor policy follow
+# (https://github.com/Richard-Lynch/template-core/issues/364). devkit-core and
+# template-core itself have no copy and stay at `github_owner`.
+org_owner:
+  type: str
+  default: code-is-magic
+  when: false
+org_workflows_ref:
+  type: str
+  default: v4.0.1 # renovate: datasource=github-tags depName=code-is-magic/workflows-python
+  when: false
+shared_owner:
+  type: str
+  default: "{{ org_owner if repo_owner | lower == org_owner | lower else github_owner }}"
+  when: false
+shared_workflows_ref:
+  type: str
+  default: "{{ org_workflows_ref if shared_owner == org_owner else workflows_ref }}"
+  when: false
 stacks:
   type: str
   help: Stacks on top of the core, each in its own directory (add one later with `make add-stack`)
