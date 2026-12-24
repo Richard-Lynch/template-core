@@ -364,7 +364,15 @@ def test_web(workspace: Path) -> None:
     serving the app and proxying /api to the python app's dev server, a full-stack `make module`,
     then the example off."""
     dc = Devcontainer(workspace)
+    # Scratch scripts in logs/, which the gate leaves alone whatever is in them, with the packages
+    # of each stack, run from the host and in the devcontainer (core.md, "Running a command").
+    (workspace / "logs" / "x.py").write_text("import e2e_web\nn:int  =  'one'\nprint('py', n)\n")
+    (workspace / "logs" / "x.mjs").write_text("import {z} from 'zod'\nconsole.log('js',typeof z)\n")
     gate(dc)
+    in_web = "cd web && node --input-type=module < ../logs/x.mjs"
+    for args, said in {"python logs/x.py": "py one\n", in_web: "js object\n"}.items():
+        assert host(workspace, "make", "run", f"ARGS={args}") == said
+        assert dc.stdout("make", "run", f"ARGS={args}") == said
     for target in ("web-lint", "web-types", "web-test", "web-build", "web-audit"):
         dc.exec("make", target)  # workflows-web's jobs, one target each
     assert_no_diff(workspace)

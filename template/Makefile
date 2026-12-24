@@ -23,7 +23,7 @@ ifeq ($(IN_DEVCONTAINER),1)
 setup: $(LAYER_SETUP) ## install every layer's dependencies and the git hooks (postCreate)
 	@:
 
-check: $(LAYER_CHECK) ## the gate: everything CI checks (the core's and each layer's)
+check: $(LAYER_CHECK) ## the gate: everything CI checks (the core's and each layer's); `make fix` first: a file that needs formatting fails it
 	@:
 
 check-core: lint-core $(LAYER_CHECK_CORE) ## the core's gate (CI's core job, full history): its lint, the layers' history checks, then gitleaks over every commit

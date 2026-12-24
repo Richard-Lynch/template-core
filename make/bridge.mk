@@ -23,7 +23,7 @@ down: ## host: stop this checkout's containers (volumes are kept)
 	@python3 tools/dev.py down
 clean: ## host: remove all this checkout made in Docker (containers, volumes, images)
 	@python3 tools/dev.py clean
-urls: ## host: where the dev servers' Docker-assigned ports are
+urls: ## host: where the dev servers' Docker-assigned ports are (starts nothing: `make up` first)
 	@python3 tools/dev.py urls
 repo-check: ## host: compare GitHub settings with .github/ (needs admin gh)
 	@python3 tools/dev.py dk repo check
@@ -32,6 +32,12 @@ repo-apply: ## host: apply .github/ rulesets, settings, environments, Pages (nee
 friction: ## host: report a template problem on template-core from a draft (deduped): FILE=logs/friction-x.md [ARGS=--dry-run]
 	$(if $(FILE),,$(error FILE is required: a draft, e.g. make friction FILE=logs/friction-x.md))
 	@python3 tools/dev.py dk friction $(FILE) $(ARGS)
+
+# For `make run`, on the host and inside: make expands the `$` in a variable that it exports, and one
+# given on its command line is exported by default.
+ifneq ($(filter run,$(MAKECMDGOALS)),)
+unexport ARGS
+endif
 
 ifneq ($(IN_DEVCONTAINER),1)
 # On the host: anything else (and `make` alone) runs in the devcontainer, variables passed along
@@ -51,4 +57,16 @@ else
 .PHONY: help
 help: ## list targets (`make` alone)
 	@dk help $(MAKEFILE_LIST)
+
+# ARGS is a command line for this recipe's shell, as typed: with $(value) make expands no `$` in it.
+# It isn't passed on, and neither are make's flags: a make that the command starts would obey both.
+# A project's own `run` wins without a warning: the recipe is a pattern's, which make takes only for a
+# target that has none. It skips patterns for a .PHONY target, so FORCE does that job here.
+run: ## run a command line in the devcontainer, from the repo's root: ARGS="python logs/x.py"
+ifneq ($(filter run,$(MAKECMDGOALS)),)
+.PHONY: FORCE
+r%n: FORCE
+	$(if $(value ARGS),,$(error ARGS is required, e.g. make run ARGS="python logs/x.py"))
+	@unset MAKEFLAGS MFLAGS; $(value ARGS)
+endif
 endif
