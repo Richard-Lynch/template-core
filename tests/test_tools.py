@@ -554,9 +554,8 @@ STARTS_DEVKIT = [
     ["env"],
     ["up"],
     ["run", "make", "check"],
-    ["mcp"],
     ["bootstrap", "--local"],
-]
+]  # and `mcp`, which answers a client: tests/test_mcp_bridge.py
 
 
 @pytest.mark.parametrize("command", STARTS_DEVKIT, ids=lambda c: c[0])
@@ -572,7 +571,7 @@ def test_a_forks_commit_never_runs(
         assert part in str(error.value)
     assert "\n" not in str(error.value)
     assert [argv for argv in pinned.ran if argv[0] != "git"] == []  # bootstrap's own `git init`
-    assert capsys.readouterr().out == ""  # stdout is the command's (`mcp`: the protocol's)
+    assert capsys.readouterr().out == ""  # stdout is the command's
     with pytest.raises(dev.DevError):  # never remembered as proven
         dev.main(command)
 

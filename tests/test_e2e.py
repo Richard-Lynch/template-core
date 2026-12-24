@@ -15,8 +15,9 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -119,12 +120,13 @@ def assert_hooks_rejected(output: str) -> None:
     assert "index.lock" not in output
 
 
-def mcp_session(
-    workspace: Path, argv: list[str], *messages: Mapping[str, object], last_id: int
-) -> dict[int, dict[str, object]]:
-    """Speak MCP over the stdio command as Claude Code does; replies by id, until ``last_id``."""
+def mcp_session(workspace: Path, *requests: tuple[str, dict[str, object]]) -> list[dict[str, Any]]:
+    """Speak MCP with the command in `.mcp.json`, as Claude Code does: a result per request. One
+    that isn't done yet, as its answer says, is sent again."""
+    command = json.loads((workspace / ".mcp.json").read_text())["mcpServers"]["e2e-app"]
+    results: list[dict[str, Any]] = []
     with subprocess.Popen(
-        argv,
+        [command["command"], *command["args"]],
         cwd=workspace,
         env=host_env(),
         stdin=subprocess.PIPE,
@@ -137,53 +139,45 @@ def mcp_session(
         killer = threading.Timer(180, os.killpg, (proc.pid, signal.SIGKILL))
         killer.start()
         try:
-            proc.stdin.write("".join(json.dumps(m) + "\n" for m in messages))
-            proc.stdin.flush()
-            replies: dict[int, dict[str, object]] = {}
-            while last_id not in replies:
-                line = proc.stdout.readline()
-                assert line, f"the bridge closed stdout early; replies so far: {replies}"
-                reply = json.loads(line)  # anything that isn't JSON-RPC on stdout fails here
-                if isinstance(reply.get("id"), int):
-                    replies[reply["id"]] = reply
+            while len(results) < len(requests):
+                method, params = requests[len(results)]
+                message = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
+                proc.stdin.write(json.dumps(message) + "\n")
+                proc.stdin.flush()
+                reply: dict[str, Any] = {}
+                while "id" not in reply:
+                    line = proc.stdout.readline()
+                    assert line, f"the bridge closed stdout early; results so far: {results}"
+                    reply = json.loads(line)  # anything that isn't JSON-RPC on stdout fails here
+                if "Not yet: " not in json.dumps(reply):
+                    results.append(reply["result"])
         finally:
             killer.cancel()
             proc.stdin.close()
-            os.killpg(proc.pid, signal.SIGTERM)
-    return replies
+            proc.wait(60)
+    return results
 
 
 def check_mcp_bridge(workspace: Path) -> None:
-    """Claude Code's view (O16): `.mcp.json` starts this checkout's server and proxies stdio."""
-    initialize = {
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "initialize",
-        "params": {
-            "protocolVersion": "2025-06-18",
-            "capabilities": {},
-            "clientInfo": {"name": "e2e", "version": "0"},
-        },
-    }
-    call = {
-        "jsonrpc": "2.0",
-        "id": 2,
-        "method": "tools/call",
-        "params": {"name": "hello_echo", "arguments": {"text": "Ada"}},
-    }
-    initialized = {"jsonrpc": "2.0", "method": "notifications/initialized"}
-    command = json.loads((workspace / ".mcp.json").read_text())["mcpServers"]["e2e-app"]
-    argv = [command["command"], *command["args"]]
+    """Claude Code's view (O16): `.mcp.json` connects to this checkout's app, and starts it when a
+    session first uses it. The next session finds it up."""
+    client = {"name": "e2e", "version": "0"}
+    params = {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": client}
+    listing: tuple[str, dict[str, object]] = ("tools/list", {})
+    echo = ("tools/call", {"name": "hello_echo", "arguments": {"text": "Ada"}})
+    connect = ("tools/call", {"name": "connect_app"})
     with STEPS.step(f"{workspace.name}, host: MCP over stdio (starts the dev server)"):
-        replies = mcp_session(workspace, argv, initialize, initialized, call, last_id=2)
-    server = replies[1]["result"]
-    assert isinstance(server, dict)
-    # serverInfo is the stdio proxy's (`fastmcp run`); the app's own name and version are checked by
-    # the project's test_app.py over /mcp.
-    assert "- hello_*: " in server["instructions"]  # the app's module list, through the proxy
-    result = replies[2]["result"]
-    assert isinstance(result, dict)
-    assert result["structuredContent"]["text"] == "Ada"
+        first = mcp_session(workspace, ("initialize", params), listing, connect, listing, echo)
+    opened, before, connected, after, echoed = first
+    assert "call `connect_app`" in opened["instructions"]
+    assert [tool["name"] for tool in before["tools"]] == ["connect_app"]
+    assert "- hello_*: " in connected["content"][0]["text"], connected  # the app's module list
+    assert "hello_echo" in [tool["name"] for tool in after["tools"]]
+    assert echoed["structuredContent"]["text"] == "Ada"
+    with STEPS.step(f"{workspace.name}, host: MCP over stdio, the app is up"):
+        opened, echoed = mcp_session(workspace, ("initialize", params), echo)
+    assert opened["serverInfo"]["name"] == "e2e-app"  # the app's own answer
+    assert echoed["structuredContent"]["text"] == "Ada"
 
 
 def check_interrupt(dc: Devcontainer) -> None:
