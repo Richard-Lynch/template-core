@@ -26,6 +26,7 @@ from hypothesis import strategies as st
 from tests.conftest import DEFAULT_ANSWERS, Project, params
 from tests.kit.answers import answers, assert_no_conflicts, assert_one_answers_file
 from tests.kit.combinations import LINTED
+from tests.kit.docker import host_env
 from tests.kit.docs import assert_docs_check, assert_links_resolve
 from tests.kit.files import assert_text, load
 from tests.kit.gate import assert_lint_clean, assert_targets, devcontainer_env, make
@@ -91,6 +92,7 @@ def test_expected_files(project: Project) -> None:
         "Makefile": True,
         "make/bridge.mk": True,
         "make/layer.mk": True,  # the core's verbs, a layer like any other (#140)
+        "make/prek_lint.py": True,  # the hooks take new files too (D171)
         "project.mk": True,
         "compose.yaml": True,
         ".devcontainer/Dockerfile": True,
@@ -209,6 +211,9 @@ def test_pyproject(project: Project) -> None:
         DB_DEPS if project.app_db else set(),
     )
     assert deps == expected
+    pytest_toml = tomllib.loads((project.path / "python" / "pytest.toml").read_text())
+    # Only with Logfire: its pytest plugin defines the option (D179).
+    assert ("--no-logfire" in pytest_toml["pytest"]["addopts"]) is ("logfire" in deps)
     assert cfg["project"]["dependencies"] == sorted(cfg["project"]["dependencies"])
     scripts = cfg["project"].get("scripts", {})
     want_scripts = {}
@@ -295,18 +300,18 @@ def test_make_is_the_one_entrypoint(project: Project) -> None:
     """`make help` lists the targets; the gate runs every stack's checks (D63)."""
     assert_targets(project.path, expected_targets(project))
     dry_run = make(project.path, "--dry-run", "check")
-    assert "prek run --all-files" in dry_run
+    assert "python3 make/prek_lint.py" in dry_run
     assert "dk docs check" in dry_run
     assert "gitleaks git" in dry_run  # the whole history, not only what is being committed
-    assert ("prek run --all-files --skip python/" in dry_run) is project.python
-    assert ("prek run --all-files python/" in dry_run) is project.python
+    assert ("prek_lint.py --skip python/" in dry_run) is project.python
+    assert ("prek_lint.py python/" in dry_run) is project.python
     for command, wanted in (
         ("pyrefly check", project.python),
         ("pytest", project.python),
         ("deptry src", project.python),
         ("zensical build", project.docs),
         ("dk python api-check", project.library),
-        ("prek run --all-files web/", project.web),
+        ("prek_lint.py web/", project.web),
         ("exec tsc", project.web),
         ("exec vitest run", project.web),
         ("exec vite build", project.web),
@@ -340,6 +345,127 @@ def test_every_layer_feeds_the_same_composites(project: Project) -> None:
         assert f"LAYER_CHECK += {gate}\n" in text, layer
         assert "STACK_" not in text, layer
     assert not list(project.path.glob("*/stack.mk"))
+
+
+FLOOR_NOTE = "the coverage floor was not applied"
+PYTHON_FLOOR_OFF = "--cov-fail-under=0"
+WEB_FLOOR_OFF = "--coverage.thresholds=false"
+
+
+def test_only_args_typed_after_a_test_target_drop_the_coverage_floor(tmp_path: Path) -> None:
+    """D172: whatever ARGS says. Everything else keeps the floor, above all the gate."""
+    out = render(tmp_path / "p", stacks=["python", "web"], kind="app")
+
+    def floors_off(*argv: str, **env: str) -> set[str]:
+        output = make(out, "--dry-run", *argv, env=devcontainer_env(out) | env)
+        off = {flag for flag in (PYTHON_FLOOR_OFF, WEB_FLOOR_OFF) if flag in output}
+        assert output.count(FLOOR_NOTE) == len(off), output  # and it says so
+        return off
+
+    both = {PYTHON_FLOOR_OFF, WEB_FLOOR_OFF}
+    for args in ("tests/", "'tests/a.py::b[c d]'", "-k hello -x", "-x", "--count=2"):
+        assert floors_off("python-test", f"ARGS={args}") == {PYTHON_FLOOR_OFF}, args
+        assert floors_off("test-on", "PYTHON=3.13", f"ARGS={args}") == {PYTHON_FLOOR_OFF}, args
+        assert floors_off("web-test", f"ARGS={args}") == {WEB_FLOOR_OFF}, args
+        assert floors_off("test", f"ARGS={args}") == both, args
+        for gate in ("check", "python-check", "web-check"):
+            assert floors_off(gate, f"ARGS={args}") == set(), gate
+            assert floors_off(gate, "test", f"ARGS={args}") == set(), gate
+    for args in ("", " "):
+        assert floors_off("python-test", "web-test", f"ARGS={args}") == set()
+    assert floors_off("python-test", "web-test", ARGS="-x") == set()
+    (out / "project.mk").write_text("ARGS := -x\n")
+    assert floors_off("python-test", "web-test") == set()
+
+
+# uv in place of a test run that is stopped early: it leaves a killed subprocess's data file behind.
+UV_LEAVES_COVERAGE_DATA = """#!/bin/sh
+touch "$COVERAGE_FILE" "$COVERAGE_FILE.host.pid7.Xkilledx"
+echo "wrote $COVERAGE_FILE: $(ls -A "$(dirname "$COVERAGE_FILE")" | wc -l)"
+exit "$UV_STATUS"
+"""
+
+
+@pytest.mark.parametrize("target", ["python-test", "test-on"])
+def test_a_run_s_coverage_data_is_its_own_and_goes_with_it(tmp_path: Path, target: str) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/214: no run finds another's data
+    files, passed or failed, and what a make target ran leaves none. The e2e has the real ones."""
+    out = render(tmp_path / "p", stacks=["python"], kind="library")
+    stub = tmp_path / "bin"
+    stub.mkdir()
+    # rm works and still says it failed: the tests' exit status has to stand
+    rm = f'#!/bin/sh\n{shutil.which("rm")} "$@"\nexit 19\n'
+    for name, script in {"uv": UV_LEAVES_COVERAGE_DATA, "rm": rm}.items():
+        (stub / name).write_text(script)
+        (stub / name).chmod(0o755)
+    shared = tmp_path / ".coverage"  # the image names one for every run
+    env = devcontainer_env(out) | {"COVERAGE_FILE": str(shared), "TMPDIR": "."}
+    env["PATH"] = f"{stub}{os.pathsep}{env['PATH']}"
+
+    def run(status: int, args: str = "") -> tuple[Path, int]:
+        argv = (target, "PYTHON=3.13", f"ARGS={args}")
+        output = make(out, *argv, check=False, env=env | {"UV_STATUS": str(status)})
+        failed = re.findall(r"Error (\d+)", output)
+        assert failed == ([str(status)] if status else []), output
+        wrote = re.search(r"^wrote (.+): +(\d+)$", output, re.MULTILINE)
+        assert wrote, output
+        return Path(wrote[1]), int(wrote[2])
+
+    used = set()
+    for status in (0, 0, 1, 5):
+        data, files = run(status)
+        assert files == 2  # it started empty
+        assert data.is_absolute()  # whatever TMPDIR is
+        assert not data.parent.exists()
+        used.add(data)
+    assert len(used) == 4
+    assert not shared.exists()
+
+    assert run(0, "-k a --cov-append")[0] == shared  # it adds to the last run's data, so that stays
+    assert shared.exists()
+
+
+# tools/dev.py's `run`, with a dry run in place of the devcontainer (no host variable reaches it).
+RUN_IN_DEVCONTAINER = """\
+import os, sys
+env = {"PATH": os.environ["PATH"], "IN_DEVCONTAINER": "1"}
+os.execvpe("make", ["make", "--dry-run", *sys.argv[3:]], env)
+"""
+PROJECT_TARGETS = """\
+HOST_TARGETS += on-host
+on-host: ; @$(MAKE) python-test
+verify: ; @$(MAKE) python-test
+"""
+
+
+def test_the_goals_typed_decide_about_the_coverage_floor(tmp_path: Path) -> None:
+    """D172: also through the host's bridge, which runs each goal by itself, and in a make that
+    another make runs."""
+    out = render(tmp_path / "p", stacks=["python"], kind="app")
+    (out / "project.mk").write_text(PROJECT_TARGETS)
+    (out / "tools" / "dev.py").write_text(RUN_IN_DEVCONTAINER)
+
+    def floor_off(*argv: str, env: dict[str, str]) -> bool:
+        output = make(out, *argv, "ARGS=-x", env=env)
+        assert re.search(r"run pytest .*-x", output), output
+        return PYTHON_FLOOR_OFF in output
+
+    assert floor_off("python-test", env=host_env())
+    assert floor_off("test", "python-test", env=host_env())
+    for goals in (
+        ["python-test", "python-types"],
+        ["python-types", "test"],
+        ["on-host"],
+        ["verify"],
+    ):
+        assert not floor_off(*goals, env=host_env()), goals
+    inside = devcontainer_env(out)
+    assert floor_off("--dry-run", "python-test", env=inside)
+    assert not floor_off("--dry-run", "verify", env=inside)
+    # Left over in a shell: a value can only keep the floor
+    for stale in ({"MAKELEVEL": "1"}, {"TYPED_GOALS": "lint"}):
+        assert not floor_off("--dry-run", "python-test", env=inside | stale), stale
+    assert not floor_off("--dry-run", "check", env=inside | {"TYPED_GOALS": "python-test"})
 
 
 def test_a_binding_s_make_file_joins_the_composites(tmp_path: Path) -> None:
@@ -803,6 +929,23 @@ def test_typos_skips_revision_ids_but_not_the_words_around_them(tmp_path: Path) 
     assert found.count("should be") == found.count(f"`{wrong}` should be") == 2, found
 
 
+def test_typos_accepts_unparented_and_still_finds_misspellings(tmp_path: Path) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/265"""
+    out = render(tmp_path / "p", stacks=[])
+    wrong = "receive".replace("ei", "ie")
+    (out / "words.md").write_text(f"unparented Unparented issue-unparented is_unparented {wrong}\n")
+
+    def typos(option: str) -> list[str]:
+        argv = ["typos", option, "--format=brief", "words.md"]
+        done = subprocess.run(argv, cwd=out, capture_output=True, text=True, check=False)
+        assert done.returncode == 2, done.stderr  # misspellings found
+        return re.findall(r"`(\w+)` should be", done.stdout)
+
+    words = ["unparented", "Unparented", "unparented", "unparented", wrong]
+    assert typos("--isolated") == words
+    assert typos("--config=typos.base.toml") == [wrong]
+
+
 GH_STUB = """#!/bin/sh
 # gh as the gate's token sees it: every `gh api .../pulls` answers with the one open PR.
 cat "$GH_STUB_PULLS"
@@ -818,6 +961,16 @@ def test_the_fragments_gate_finds_ci_s_pull_request_through_gh(tmp_path: Path) -
     git(out, "remote", "add", "origin", "https://github.com/o/demo-proj.git")
     git(out, "update-ref", "refs/remotes/origin/main", "HEAD")
     base = git(out, "rev-parse", "HEAD").strip()
+    git(out, "switch", "--quiet", "--detach")
+    local = devcontainer_env(out)  # an untouched checkout of main: GitHub isn't asked
+    local.pop("CI", None)
+    on_main = "nothing here that isn't on origin/main"
+    assert on_main in make(out, "python-fragments", env=local)
+    git(out, "config", "status.showUntrackedFiles", "no")  # a new file counts all the same
+    new = out / "python" / "src" / "demo_proj" / "new.py"
+    new.touch()
+    assert on_main not in make(out, "python-fragments", check=False, env=local)
+    new.unlink()
     git(out, "switch", "--quiet", "-c", "feat/faster")
     module = out / "python" / "src" / "demo_proj" / "__init__.py"
     module.write_text(module.read_text() + "\n# faster\n")

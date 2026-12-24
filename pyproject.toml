@@ -63,13 +63,14 @@ ban-relative-imports = "all"
 # Standalone stdlib scripts, as in template/: fixed argv, print is output, asserts narrow JSON.
 "tools/**" = ["INP001", "S101", "S603", "S606", "S607", "T20", "TID251"]
 ".githooks/*" = ["INP001", "S606"]
+"make/**" = ["INP001", "S603", "T20"]
 
 [tool.ruff.format]
 docstring-code-format = true
 
 [tool.pyrefly]
 search-path = ["."]
-project-includes = ["tests", "tools"]
+project-includes = ["tests", "tools", "make"]
 
 [tool.pyrefly.errors]
 deprecated = "error" # warnings do not fail a check, so promote the ones that matter

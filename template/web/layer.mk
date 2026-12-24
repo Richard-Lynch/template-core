@@ -22,13 +22,15 @@ web-setup: ## web: install dependencies (creates/refreshes web/pnpm-lock.yaml; C
 web-check: web-lint web-types web-test web-build ## web: the stack's gate (CI's web jobs, one each)
 
 web-lint: ## web: its prek hooks (Prettier, ESLint with the module layers, the lockfile) over web/
-	prek run --all-files web/
+	python3 make/prek_lint.py web/
 
 web-types: ## web: tsc
 	$(PNPM) exec tsc
 
-web-test: ## web: Vitest + coverage; extra Vitest args: ARGS="src/App.test.tsx"
-	$(PNPM) exec vitest run --coverage $(ARGS)
+# With ARGS, coverage is measured but not held to the floor (FLOOR_OFF: make/layer.mk).
+web-test: ## web: Vitest + coverage; with Vitest's arguments, no coverage floor: ARGS="src/App.test.tsx"; 50 times more: ARGS="src/App.test.tsx --repeats=50"
+	$(PNPM) exec vitest run --coverage $(if $(FLOOR_OFF),--coverage.thresholds=false) $(ARGS)
+	$(FLOOR_NOTE)
 
 web-build: ## web: the production bundle into web/dist/
 	$(PNPM) exec vite build

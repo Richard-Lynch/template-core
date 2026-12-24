@@ -1,0 +1,1 @@
+**Running some of the tests no longer fails on the coverage floor.** With `ARGS`, `make python-test ARGS="-k <name>"` and `make web-test ARGS="src/App.test.tsx"` pass when the tests they run pass, and the last line says that the floor was not applied. Without `ARGS` it is, and in `make check` always. `make web-test` with a `-t` that matches no test now fails.

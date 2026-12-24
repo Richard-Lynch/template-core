@@ -12,6 +12,7 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from collections.abc import Iterator, Mapping
@@ -183,10 +184,65 @@ def check_mcp_bridge(workspace: Path) -> None:
     assert result["structuredContent"]["text"] == "Ada"
 
 
+def check_interrupt(dc: Devcontainer) -> None:
+    """Stopping `make serve` on the host ends the server in the devcontainer: once make returns, the
+    port is free (https://github.com/Richard-Lynch/template-core/issues/282)."""
+    url = "http://127.0.0.1:8000/healthz"
+    uvicorn = "grep -lz 'uvicor[n]' /proc/[0-9]*/cmdline 2>/dev/null || true"  # not itself
+    with (
+        STEPS.step(f"{dc.workspace.name}, host: make serve, stopped"),
+        tempfile.TemporaryFile("w+") as log,
+        subprocess.Popen(
+            ["make", "serve"],
+            cwd=dc.workspace,
+            env=host_env(),
+            stdin=subprocess.DEVNULL,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        ) as serve,
+    ):
+        try:
+            assert json.loads(get(dc, url, limit_s=180)) == {"status": "ok"}
+            assert "/proc/" in dc.exec("sh", "-c", uvicorn, limit_s=60)
+            serve.terminate()  # make alone gets it
+            code = serve.wait(60)
+        finally:  # leaving the block waits for it; a server that it leaves goes with `workspace`
+            if serve.poll() is None:
+                os.killpg(serve.pid, signal.SIGKILL)
+        log.seek(0)
+        said = log.read()
+    assert code == -signal.SIGTERM, said
+    assert "Application shutdown complete" in said  # asked, not killed
+    assert "/proc/" not in dc.exec("sh", "-c", uvicorn, limit_s=60)
+    closed = f"curl --silent --max-time 10 {url} || echo closed"
+    assert "closed" in dc.exec("sh", "-c", closed, limit_s=60)
+
+
+def check_args(dc: Devcontainer) -> None:
+    """D172: tests run with ARGS pass without the coverage floor, also many times over the
+    workers, each time in its own rolled-back transaction. ARGS not typed keeps the floor."""
+    tests = "tests/modules/hello/test_db.py"
+    repeated = dc.exec("make", "python-test", f"ARGS={tests} --count=10 -x")
+    assert "20 passed" in repeated
+    assert "the coverage floor was not applied" in repeated
+    with pytest.raises(pytest.fail.Exception, match=r"Required test coverage of \S+ not reached"):
+        dc.exec("env", f"ARGS={tests}", "make", "python-test")
+    with pytest.raises(pytest.fail.Exception, match="no tests ran"):
+        dc.exec("make", "python-test", "ARGS=-k nosuchtest")
+    # https://github.com/Richard-Lynch/template-core/issues/214: none of these runs, nor the gate's,
+    # left a coverage data file where pytest-cov would (COVERAGE_FILE in the image, or python/), or
+    # its own directory (/tmp/coverage.*)
+    list_data = 'ls -A "$(dirname "$COVERAGE_FILE")" python | grep -E "^[.]?coverage([.]|$)"'
+    assert dc.stdout("sh", "-c", f"{list_data} || echo none").split() == ["none"]
+
+
 @pytest.mark.parametrize("workspace", ["app"], indirect=True)
 def test_app(workspace: Path) -> None:
     dc = Devcontainer(workspace)
     gate(dc)
+
+    check_args(dc)
 
     # The compose worker (from dev's venv, after `make setup`) runs a deferred job.
     try:
@@ -200,6 +256,7 @@ def test_app(workspace: Path) -> None:
     assert "healthz: healthy" in smoke
     assert "mcp: {" in smoke
 
+    check_interrupt(dc)
     check_mcp_bridge(workspace)
 
     # The cli interface (#69): the app's command line mounts each module's commands by discovery,
@@ -267,7 +324,7 @@ def test_app(workspace: Path) -> None:
     gate(dc)
 
 
-def get(dc: Devcontainer, url: str) -> str:
+def get(dc: Devcontainer, url: str, limit_s: float | None = None) -> str:
     """GET ``url`` from inside the dev container, retrying while the server starts."""
     return dc.exec(
         "curl",
@@ -279,6 +336,7 @@ def get(dc: Devcontainer, url: str) -> str:
         "1",
         "--retry-all-errors",
         url,
+        limit_s=limit_s,
     )
 
 
@@ -392,6 +450,27 @@ def test_a_changed_config_rebuilds_the_dev_container(workspace: Path) -> None:
     check_stop(workspace, "dev", "worker", "db")
 
 
+def check_pushes(workspace: Path, scratch: Path) -> None:
+    """A type error passes the commit; the push is refused and names the step that failed
+    (https://github.com/Richard-Lynch/template-core/issues/275)."""
+    remote = workspace.parent / "e2e-app.git"
+    git(workspace, "init", "--quiet", "--bare", str(remote))
+    scratch.write_text(CLEAN + 'Z: int = "three"\n')
+    host(workspace, "git", *IDENTITY, "commit", "--quiet", "-am", "type error")
+    push = ("git", "push", "--quiet", str(remote), "HEAD:refs/heads/main")
+    output = host(workspace, *push, ok=False)
+    assert re.findall(r"- hook id: (.+)", output) == ["pyrefly"]
+    assert "is not assignable to `int`" in output
+    *_, closing, refused = output.splitlines()
+    assert closing.startswith("pre-push: refused: see what failed above")
+    assert refused.startswith("error: failed to push some refs")
+    assert git(remote, "branch") == ""
+    scratch.write_text(CLEAN + "Z = 3\n")  # not as it was: a worktree commits CLEAN later
+    host(workspace, "git", *IDENTITY, "commit", "--quiet", "-am", "typed")
+    assert "refused" not in host(workspace, *push)
+    assert "main" in git(remote, "branch").split()
+
+
 @pytest.mark.parametrize("workspace", ["app"], indirect=True)
 def test_host_commits_and_worktrees_run_their_own_checkouts_hooks(workspace: Path) -> None:
     # A commit on the host runs the hooks in the devcontainer against what is being committed: the
@@ -407,6 +486,8 @@ def test_host_commits_and_worktrees_run_their_own_checkouts_hooks(workspace: Pat
     scratch.write_text(CLEAN + "Y = 3\n")
     host(workspace, "git", *IDENTITY, "commit", "--quiet", "-m", "commit <paths>", str(scratch))
     assert_no_diff(workspace)
+
+    check_pushes(workspace, scratch)
 
     # Each worktree gets its own devcontainer, with working git and its own hooks.
     worktree = workspace.parent / "e2e-app-worktree"

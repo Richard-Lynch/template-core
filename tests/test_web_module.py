@@ -99,7 +99,6 @@ def test_a_module_has_the_hex_layers_and_passes_the_gate(clean: Path) -> None:
     assert "title: 'Probe Notes'," in (module / "module.tsx").read_text()
     assert "// Notes, probed." in (module / "module.tsx").read_text()
     (clean / "web" / "src" / "slow.test.tsx").write_text(SLOW)
-    git(clean, "add", "-A")
     make(clean, "web-check")  # App.tsx shows it with no registration; coverage holds
     make(clean, "module-remove", "NAME=probe_notes")
     assert not module.exists()
@@ -117,6 +116,46 @@ def test_a_project_sets_its_own_limits_and_a_hanging_test_fails(clean: Path) -> 
     output = make(clean, "web-test", "ARGS=src/hangs.test.ts", check=False, env=env)
     assert "Test timed out in 1234ms" in output, output
     assert "1 failed | 1 passed" in output, output
+
+
+FLAKY = """\
+import { beforeEach, expect, test } from 'vitest';
+
+let runs = 0;
+let fresh = 0;
+beforeEach(() => {
+  fresh = 0;
+});
+
+test('flaky', () => {
+  runs += 1;
+  fresh += 1;
+  expect(fresh).toBe(1);
+  expect(runs).toBeLessThan(5);
+});
+"""
+
+
+@pytest.mark.xdist_group("web-module")
+def test_with_args_vitest_runs_without_the_coverage_floor(clean: Path) -> None:
+    """D172. ARGS from the environment keeps the floor, and a name no test has fails."""
+    env = devcontainer_env(clean) | {"NO_COLOR": "1"}
+    (clean / "web" / "src" / "flaky.test.ts").write_text(FLAKY)
+
+    def web_test(args: str) -> str:
+        return make(clean, "web-test", f"ARGS={args}", check=False, env=env)
+
+    subset = make(clean, "web-test", "ARGS=src/App.test.tsx", env=env)
+    assert subset.rstrip().splitlines()[-1].startswith("ARGS was given"), subset
+    held = make(clean, "web-test", check=False, env=env | {"ARGS": "src/App.test.tsx"})
+    assert "does not meet global threshold" in held, held
+    unmatched = web_test("src/App.test.tsx -t nosuchtest")
+    assert "No test ran: -t /nosuchtest/" in unmatched, unmatched
+    assert "Error 1" in unmatched, unmatched
+    make(clean, "web-test", "ARGS=src/flaky.test.ts --repeats=3", env=env)
+    repeated = web_test("src/flaky.test.ts --repeats=4")  # the fifth run fails
+    assert "1 failed" in repeated, repeated
+    assert "expected 5 to be less than 5" in repeated, repeated
 
 
 def test_make_module_renders_both_halves_in_a_python_app(tmp_path: Path) -> None:
@@ -173,6 +212,8 @@ def test_lint_holds_a_module_to_its_layers(clean: Path) -> None:
     """Near misses: an inner layer reaching out, the UI past its port, a fake outside a test,
     another module's internals, React in the domain.
 
+    None is added to git: the gate lints new files too (D171).
+
     One lint finds them all: each run loads the whole typed program (~450 MB).
     """
     add_module(clean, "other")
@@ -183,7 +224,6 @@ def test_lint_holds_a_module_to_its_layers(clean: Path) -> None:
         text = target.read_text() + line + "\n"
         target.write_text(text)
         want.append((path, len(text.splitlines()), rule))
-    git(clean, "add", "-A")
     output = make(clean, "web-lint", check=False)
     found = eslint_errors(output)
     for path, line, rule in want:

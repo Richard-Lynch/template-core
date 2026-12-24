@@ -20,7 +20,8 @@ Behaviour is [`devkit-core`](https://github.com/Richard-Lynch/devkit-core)'s `dk
 commit in the dev image): `make help`, `docs-index` and the docs check in `lint`, `deps`, `module`,
 `smoke`, `api-check`, `add-stack`/`remove-stack`, `repo-check`/`repo-apply` (on the host, through
 uvx at the same pin). Before either runs it, `tools/dev.py` asks devkit-core once per pin that the
-commit is the release tag's, so a fork's commit can't pass for it (D167). A generated repo copies only `make/bridge.mk` and `tools/dev.py`. Related repos: [`workflows-python`](https://github.com/Richard-Lynch/workflows-python) (reusable
+commit is the release tag's, so a fork's commit can't pass for it (D167). A generated repo copies only `make/bridge.mk`,
+`make/prek_lint.py` (the hooks over new files too, D171) and `tools/dev.py`. Related repos: [`workflows-python`](https://github.com/Richard-Lynch/workflows-python) (reusable
 workflows and the `devcontainer-run` action, called by exact tag) and
 [`config-renovate`](https://github.com/Richard-Lynch/config-renovate) (Renovate presets).
 
@@ -242,8 +243,9 @@ template/             the generated repo as Jinja sources, core at the root
   python/             the python layer: layer.toml, copier.python.yml, and what lands in python/
 tests/kit/            the test kit (render, files, gate, answers, docs, docker, tiers)
 tests/                test_template (every combination), test_contracts, test_update, test_module,
-                      test_tools (dev.py), test_bridge, test_repo (dogfood), test_tiers, test_gate
-                      (what `make check` runs here and in CI), test_e2e
+                      test_tools (dev.py), test_bridge, test_stop (a stopped command), test_repo
+                      (dogfood), test_tiers, test_gate (what `make check` runs here and in CI),
+                      test_e2e
 lifecycles.toml       every lifecycle L1-L12 (a layer adds rows in template/<layer>/lifecycles.toml)
 tools/                dev.py (shared with generated repos), render.py, lint_jinja.py, dogfood.py,
                       lifecycles.py (the lifecycle docs), triage.py (`make friction-triage`),

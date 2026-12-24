@@ -24,10 +24,20 @@ template update, an added stack) `env` takes the project down so the next `devco
 rebuilds it. The devcontainer CLI runs `env` first (initializeCommand) from the CLI, the editor and
 CI alike, so it is also where the image's devkit-core pin is proven before a build. Stdlib only;
 needs docker (with compose), git and the devcontainer CLI (or npx) on the host.
+
+A `run` that is stopped (Ctrl-C, `kill`, `timeout`, a closed terminal) stops its command in the
+devcontainer too, with all that command started (except a program that both detaches itself and
+clears its environment), and returns when that has ended. SIGKILL can't be caught: `make down`
+stops what it leaves behind.
+
+With IS_HEADLESS_HOOK=1 (a caller that can't wait, such as a Claude Code hook) `run` and `up` build,
+pull, create and start nothing: a dev container that isn't up and current is an error, at once. That
+isn't promised for `env` and `bootstrap`, which set a checkout up: they may write first.
 """
 
 import collections
 import contextlib
+import dataclasses
 import fnmatch
 import hashlib
 import json
@@ -39,7 +49,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Sequence
+from collections.abc import Generator, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -75,6 +85,8 @@ DEVKIT_VERIFIED = Path(".cache", "template-core", "devkit-verified")
 DEVKIT_TIMEOUT_S = 20
 # Git may ask nobody for a login: no terminal, no askpass program (an editor sets one), no ssh one.
 GIT_NO_PROMPT = {"GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "", "SSH_ASKPASS_REQUIRE": "never"}
+# With IS_HEADLESS_HOOK=1, how long Docker has to say whether the dev container is ready.
+HEADLESS_TIMEOUT_S = 3
 # Claude Code waits 30 s for an MCP server (MCP_TIMEOUT); leave room for the bridge itself.
 MCP_START_TIMEOUT_S = 25
 # `bootstrap`: how long every first CI run may take to appear after the push, and to finish; how
@@ -145,23 +157,59 @@ GIT_ENV = (
 # (mounted at its host path; never tracked). Under docker-outside-of-docker's socat proxy the CLI's
 # stream can be cut early and `devcontainer exec` still exits 0, with the command unfinished; a
 # missing status is that, never a pass (a hook must not pass a check that never ran).
-EXIT_STATUS = ["sh", "-c", '"$@"; echo "$?" > "$DEV_RUN_STATUS"', "sh"]
+#
+# That file's path, unique to the call, is in the environment of everything the command starts, so
+# it is also how `stop` finds those processes. The wrapper outlives a signal sent to all of them
+# (`trap :`, which its command doesn't inherit), so the output stays connected until the command
+# has ended. Without the file's directory the call was stopped before its command began: the
+# wrapper starts nothing.
+STATUS_VAR = "DEV_RUN_STATUS"
+WRAPPER = (
+    'trap : INT TERM HUP QUIT; [ -d "${DEV_RUN_STATUS%/*}" ] || exit 1; '
+    '"$@"; { echo "$?" > "$DEV_RUN_STATUS"; } 2>/dev/null'
+)
+EXIT_STATUS = ["sh", "-c", WRAPPER, "sh"]
+# The signals that end a host command (Ctrl-C, `kill` or `timeout`, a closed terminal, Ctrl-\). No
+# client passes them on: Docker ends an exec's client alone, and its command runs on.
+STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
+STOP_GRACE_S = 10  # to end by itself, as `docker stop` gives; then it is killed
+STOP_KILL_S = 2
+STOP_LIMIT_S = 20  # for all of it, a Docker that doesn't answer included
+STOP_CLI_S = 2  # for the CLI to show the last output, once its command has ended
 
 
 class DevError(Exception):
     """A host-side step failed."""
 
 
+class Interrupted(BaseException):
+    """One of STOP_SIGNALS arrived. Not an Exception: nothing may take it for a failure."""
+
+    def __init__(self, signum: int) -> None:
+        super().__init__(signum)
+        self.signum = signum
+
+
 def in_devcontainer() -> bool:
     return os.environ.get("IN_DEVCONTAINER") == "1"
 
 
+def headless() -> bool:
+    return os.environ.get("IS_HEADLESS_HOOK") == "1"
+
+
+def not_ready(why: str, fix: str = "make up") -> DevError:
+    """The one line a headless caller gets instead of a wait."""
+    return DevError(f"{why}; IS_HEADLESS_HOOK=1 doesn't wait for that: run `{fix}` yourself")
+
+
 def cli() -> list[str]:
-    """The devcontainer CLI: on PATH, else the pinned version through npx."""
+    """The devcontainer CLI: on PATH, else the pinned version through npx (headless: if cached)."""
     if shutil.which("devcontainer"):
         return ["devcontainer"]
     if shutil.which("npx"):
-        return ["npx", "--yes", f"@devcontainers/cli@{DEVCONTAINER_CLI_VERSION}"]
+        offline = ["--offline"] if headless() else []
+        return ["npx", "--yes", *offline, f"@devcontainers/cli@{DEVCONTAINER_CLI_VERSION}"]
     msg = "needs the devcontainer CLI or npx (node) on the host"
     raise DevError(msg)
 
@@ -248,6 +296,19 @@ def dev_container() -> dict[str, str] | None:
     return labels or {}
 
 
+def outdated() -> str | None:
+    """Why this project's dev container has to be recreated; None if it needn't, or none exists."""
+    labels = dev_container()
+    if labels is None:
+        return None
+    if labels.get("config_hash") != config_hash():
+        return "its config changed"
+    # Started by `docker compose up` rather than the devcontainer CLI: `exec` can't find it (S1).
+    if "devcontainer.local_folder" not in labels:
+        return "it was not started by the devcontainer CLI"
+    return None
+
+
 def env() -> None:
     """Write .env, make the shared volumes, and drop a stale dev container so it is rebuilt."""
     path = ROOT / ".env"
@@ -256,28 +317,61 @@ def env() -> None:
         path.write_text(body)
     for volume in SHARED_VOLUMES:
         capture("docker", "volume", "create", volume)
-    labels = dev_container()
-    if labels is None:
-        return
-    stale = labels.get("config_hash") != config_hash()
-    # Started by `docker compose up` rather than the devcontainer CLI: `exec` can't find it (S1).
-    foreign = "devcontainer.local_folder" not in labels
-    if stale or foreign:
-        why = "its config changed" if stale else "it was not started by the devcontainer CLI"
+    if why := outdated():
         print(f"dev.py: recreating the dev container ({why})", file=sys.stderr)
         compose_down("--remove-orphans", quiet=True)
 
 
-def container_id() -> str | None:
-    """This checkout's running devcontainer, if any."""
+def container_id(*only: str) -> str | None:
+    """This checkout's running devcontainer, if any. Paused ones count, unless ``only`` says not."""
     label = f"label=devcontainer.local_folder={ROOT}"
-    ids = capture("docker", "ps", "--quiet", "--filter", label)
+    ids = capture("docker", "ps", "--quiet", "--filter", label, *only)
     return ids.splitlines()[0] if ids else None
+
+
+@contextlib.contextmanager
+def within(seconds: int) -> Generator[None]:
+    """One limit for all the calls in the block together: a TimeoutError (an OSError) after it."""
+
+    def late(*_: object) -> None:
+        msg = f"no answer in {seconds}s"
+        raise TimeoutError(msg)
+
+    signal.signal(signal.SIGALRM, late)
+    signal.alarm(seconds)
+    try:
+        yield
+    finally:
+        signal.alarm(0)
+
+
+def require_ready() -> None:
+    """Fail unless the dev container is up and current. Only asks Docker, for a few seconds."""
+    try:
+        with within(HEADLESS_TIMEOUT_S):
+            why = outdated()
+            running = container_id("--filter", "status=running")
+            stuck = not running and container_id()
+    except (DevError, OSError) as error:  # OSError: too late, or no docker at all
+        msg = f"can't ask Docker for the devcontainer ({' '.join(str(error).split())})"
+        raise not_ready(msg) from error
+    if why:
+        msg = f"the devcontainer has to be recreated ({why})"
+        raise not_ready(msg)
+    if stuck:  # `make up` alone takes it for a running one
+        msg = "the devcontainer is paused or restarting"
+        raise not_ready(msg, "make down up")
+    if not running:
+        msg = "the devcontainer isn't running"
+        raise not_ready(msg)
 
 
 def up() -> None:
     """Start the devcontainer if it is not running. Progress goes to stderr: stdout stays clean."""
     devkit_ref()  # before any docker call
+    if headless():
+        require_ready()
+        return
     env()
     if container_id():
         return
@@ -288,6 +382,151 @@ def up() -> None:
         raise DevError(msg)
 
 
+def interrupted(signum: int, _: object) -> None:
+    """Raise the first of STOP_SIGNALS where it arrived; the others are the same request.
+
+    `timeout` and make each send it again, to the process or to its group, and so does a second
+    Ctrl-C: out of that group, none of them can stop the stopping.
+    """
+    for number in STOP_SIGNALS:
+        signal.signal(number, signal.SIG_IGN)
+    with contextlib.suppress(PermissionError):  # a session's leader has a group of its own
+        os.setpgrp()
+    raise Interrupted(signum)
+
+
+@dataclasses.dataclass
+class Call:
+    """One call into the devcontainer: its status file, and the CLI that runs its command."""
+
+    status: Path
+    client: subprocess.Popen[bytes] | None = None
+
+
+@contextlib.contextmanager
+def call() -> Generator[Call]:
+    """A new call. One of STOP_SIGNALS or an error, anywhere in the block, ends what it started."""
+    # Those the caller ignores stay ignored: nohup, a shell's background job.
+    heard = [n for n in STOP_SIGNALS if signal.getsignal(n) != signal.SIG_IGN]
+    before = {number: signal.signal(number, interrupted) for number in heard}
+    with tempfile.TemporaryDirectory(prefix="dev-run-", dir=git_common_dir()) as scratch:
+        this = Call(Path(scratch) / "status")
+        try:
+            try:
+                yield this
+            except Exception:
+                stop(this.status, signal.SIGTERM)
+                raise
+        except Interrupted as stopped:  # no second one comes: `interrupted` ignores the others
+            stop(this.status, stopped.signum)
+            if this.client:
+                try:
+                    this.client.wait(STOP_CLI_S)
+                except subprocess.TimeoutExpired:
+                    this.client.kill()
+            raise
+    for number, handler in before.items():
+        signal.signal(number, handler)
+
+
+def execute(command: Sequence[str], this: Call, *, quiet: bool = False) -> int:
+    """Run ``command`` in the devcontainer as part of ``this`` call: the CLI's exit code.
+
+    ``quiet``: no stdin, all output on stderr.
+    """
+    env = [f"--remote-env={name}={os.environ[name]}" for name in GIT_ENV if name in os.environ]
+    env.append(f"--remote-env={STATUS_VAR}={this.status}")
+    argv = [*cli(), "exec", "--workspace-folder", str(ROOT), *env, *EXIT_STATUS, *command]
+    stdin, stdout = (subprocess.DEVNULL, sys.stderr) if quiet else (None, None)
+    this.client = subprocess.Popen(argv, stdin=stdin, stdout=stdout)
+    return this.client.wait()
+
+
+def stop(status: Path, signum: int) -> None:
+    """End what the call ``status`` still runs in the devcontainer, or say that it may run on."""
+    ask = ["python3", str(ROOT / "tools" / "dev.py"), "stop", str(status), str(int(signum))]
+    try:
+        with within(STOP_LIMIT_S):
+            container = container_id()
+            if container is None:
+                return
+            capture("docker", "exec", container, *ask)
+    except (DevError, OSError) as error:
+        why = " ".join(str(error).split())
+        with contextlib.suppress(OSError):  # the terminal is gone
+            print(
+                f"dev.py: the command may still run in the devcontainer ({why}):"
+                " `make down` stops it",
+                file=sys.stderr,
+            )
+
+
+def stat(pid: int) -> tuple[str, int, int]:
+    """In the devcontainer: a process's state, its parent and the time it started."""
+    fields = Path(f"/proc/{pid}/stat").read_text(errors="replace").rpartition(")")[2].split()
+    return fields[0], int(fields[1]), int(fields[19])  # proc_pid_stat(5), from field 3 on
+
+
+def processes(status: str, known: dict[int, int]) -> dict[int, int]:
+    """In the devcontainer: the call's running processes, by id, with the time each started.
+
+    They are those with its mark in their environment, those ``known`` before (a reused id has
+    another start time) and all their children: a program can overwrite or clear its environment.
+    """
+    mark = f"{STATUS_VAR}={status}".encode()
+    parents: dict[int, int] = {}
+    started: dict[int, int] = {}
+    found: set[int] = set()
+    for entry in Path("/proc").glob("[0-9]*"):
+        pid = int(entry.name)
+        with contextlib.suppress(OSError):  # it has ended, or its environment is another user's
+            state, parent, start = stat(pid)
+            if state == "Z":
+                continue
+            parents[pid], started[pid] = parent, start
+            if known.get(pid) == start or mark in (entry / "environ").read_bytes().split(b"\0"):
+                found.add(pid)
+    while more := {pid for pid, parent in parents.items() if parent in found} - found:
+        found |= more
+    return {pid: started[pid] for pid in found}
+
+
+def stop_here(status: str, signum: int) -> int:
+    """In the devcontainer: ask the call's processes to end with ``signum``, wait, then kill.
+
+    Each signal goes through a pidfd whose start time is checked first: never to a reused id.
+    """
+    with contextlib.suppress(OSError):
+        Path(status).unlink(missing_ok=True)
+        Path(status).parent.rmdir()  # a command that hasn't begun yet never will (EXIT_STATUS)
+
+    def send(number: int, known: dict[int, int]) -> dict[int, int]:
+        targets = processes(status, known)
+        for pid, started in targets.items():
+            with contextlib.suppress(OSError):  # it has ended, or is another user's: still there
+                pidfd = os.pidfd_open(pid)
+                try:
+                    if stat(pid)[2] == started:
+                        signal.pidfd_send_signal(pidfd, number)
+                finally:
+                    os.close(pidfd)
+        return targets
+
+    asked = send(signum, {})
+    deadline = time.monotonic() + STOP_GRACE_S
+    # Only those asked: what they start to clean up is theirs to wait for.
+    while asked.items() & processes(status, asked).items() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    deadline = time.monotonic() + STOP_KILL_S
+    while left := send(signal.SIGKILL, asked):
+        if time.monotonic() > deadline:
+            print(f"processes {sorted(left)} don't end", file=sys.stderr)
+            return 1
+        asked |= left
+        time.sleep(0.05)
+    return 0
+
+
 def run(command: list[str]) -> int:
     """Run ``command`` in the devcontainer and return its exit code."""
     if not command:
@@ -296,14 +535,14 @@ def run(command: list[str]) -> int:
     if in_devcontainer():
         return subprocess.run(command, check=False).returncode
     up()
-    env = [f"--remote-env={name}={os.environ[name]}" for name in GIT_ENV if name in os.environ]
-    with tempfile.TemporaryDirectory(prefix="dev-run-", dir=git_common_dir()) as scratch:
-        status = Path(scratch) / "status"
-        env.append(f"--remote-env=DEV_RUN_STATUS={status}")
-        argv = [*cli(), "exec", "--workspace-folder", str(ROOT), *env, *EXIT_STATUS, *command]
-        returncode = subprocess.run(argv, check=False).returncode
-        if status.is_file():
-            return int(status.read_text())
+    with call() as this:
+        returncode = execute(command, this)
+        if this.status.is_file():
+            return int(this.status.read_text())
+        stop(this.status, signal.SIGTERM)  # the CLI was killed or cut off; its command may run on
+    if returncode != 0 and headless():  # most likely npx has no copy; `make up` wouldn't fetch one
+        msg = f"the devcontainer CLI failed ({returncode})"
+        raise not_ready(msg, "make help")
     if returncode != 0:
         return returncode  # the CLI's own failure: no container, no such command
     msg = f"{command[0]} never reported its exit status: the devcontainer's output was cut short"
@@ -359,28 +598,26 @@ def urls() -> None:
                 print(f"{what}: http://{binding['HostIp'] or '127.0.0.1'}:{binding['HostPort']}")
 
 
-def quietly(*command: str) -> bool:
-    """Run in the devcontainer with all output on stderr; True on success.
+def start_server() -> None:
+    """Start the app's dev server in the devcontainer unless it answers already.
 
-    stdin is /dev/null: it belongs to the MCP client, and a `devcontainer exec` would read it.
+    It is one call, server included: a start that fails or is interrupted stops all it started,
+    and never a server that it found. After one that succeeds the server runs on.
     """
-    argv = [sys.executable, str(Path(__file__).resolve()), "run", *command]
-    result = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=sys.stderr, check=False)
-    return result.returncode == 0
+    with call() as this:
 
+        def quietly(*command: str) -> bool:
+            # stdin and stdout belong to the MCP client.
+            this.status.unlink(missing_ok=True)
+            execute(command, this, quiet=True)
+            return this.status.is_file() and int(this.status.read_text()) == 0
 
-def mcp() -> None:
-    """Bridge stdio to this checkout's MCP server, starting the devcontainer and server if needed.
+        def healthy() -> bool:
+            url = f"{APP_URL}/healthz"
+            return quietly("curl", "--silent", "--fail", "--output", "/dev/null", url)
 
-    The command in `.mcp.json` is the same in every checkout and worktree; no host port is
-    involved, so parallel checkouts never reach each other. stdout carries the MCP protocol only.
-    """
-
-    def healthy() -> bool:
-        return quietly("curl", "--silent", "--fail", "--output", "/dev/null", f"{APP_URL}/healthz")
-
-    up()
-    if not healthy():
+        if healthy():
+            return
         print("starting the dev server (`make serve`) in the devcontainer", file=sys.stderr)
         quietly("bash", "-c", "setsid nohup make serve > /tmp/serve.log 2>&1 < /dev/null &")
         deadline = time.monotonic() + MCP_START_TIMEOUT_S
@@ -389,6 +626,16 @@ def mcp() -> None:
                 msg = f"dev server not healthy after {MCP_START_TIMEOUT_S}s: see /tmp/serve.log"
                 raise DevError(msg)
             time.sleep(1)
+
+
+def mcp() -> None:
+    """Bridge stdio to this checkout's MCP server, starting the devcontainer and server if needed.
+
+    The command in `.mcp.json` is the same in every checkout and worktree; no host port is
+    involved, so parallel checkouts never reach each other. stdout carries the MCP protocol only.
+    """
+    up()
+    start_server()
     bridge = ["uv", "--directory", "python", "run", "fastmcp", "run", f"{APP_URL}/mcp"]
     argv = [*cli(), "exec", "--workspace-folder", str(ROOT), *bridge, "--no-banner"]
     os.execvp(argv[0], argv)
@@ -447,6 +694,9 @@ def devkit_tag(tag: str) -> str | None:
 
     Run outside the checkout, whose own git config could send the URL elsewhere.
     """
+    if headless():  # the network can take DEVKIT_TIMEOUT_S
+        msg = f"devkit-core {tag} isn't verified on this machine yet"
+        raise not_ready(msg)
     ref = f"refs/tags/{tag}"
     peeled = ref + "^{}"  # an annotated tag's commit; a lightweight tag is one itself
     print(f"dev.py: checking devkit-core {tag} at {DEVKIT_CORE} (once per pin)", file=sys.stderr)
@@ -1012,16 +1262,10 @@ def main(argv: list[str]) -> int:
             env()
         case ["run", *command]:
             return run(command)
-        case ["up"]:
-            up()
-        case ["down"]:
-            down()
-        case ["clean"]:
-            clean()
-        case ["urls"]:
-            urls()
-        case ["mcp"]:
-            mcp()
+        case ["stop", status, signum] if in_devcontainer():  # `stop` calls it there
+            return stop_here(status, int(signum))
+        case ["up" | "down" | "clean" | "urls" | "mcp" as name]:
+            {"up": up, "down": down, "clean": clean, "urls": urls, "mcp": mcp}[name]()
         case ["dk", *args]:
             host_dk(args)
         case ["bootstrap", *args]:
@@ -1037,3 +1281,6 @@ if __name__ == "__main__":
         sys.exit(main(sys.argv[1:]))
     except DevError as error:
         sys.exit(f"dev.py: {error}")
+    except Interrupted as stopped:  # end by that signal, as without a handler: make tells by it
+        signal.signal(stopped.signum, signal.SIG_DFL)
+        os.kill(os.getpid(), stopped.signum)

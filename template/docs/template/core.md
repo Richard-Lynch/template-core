@@ -36,10 +36,78 @@ them, so the same command works in every repo.
 | `make docs-index` | refresh REPO.md's index and required-checks table |
 | `make repo-check`, `make repo-apply` | compare or apply `.github/`'s repository settings |
 
+In every layer the template owns, `make lint`, and so `make check`, takes every file git doesn't
+ignore, the ones you have not added yet too: no `git add` first. It never writes to git's index. A
+hook that changes a new file fails and names it. In a layer of your own, lint with
+`python3 make/prek_lint.py <directory>/`; `prek run --all-files` there takes tracked files only, and `make lint` warns while the layer has new
+ones. Files that only your own global gitignore covers count as new, since the devcontainer
+doesn't see it: list them in `.gitignore`. Two checks look at staged files only, so for a new file
+they first run at the commit: its size, and gitleaks' search for secrets. The git hooks take the
+files being committed or pushed. A hook that reads the whole tree (typos, the import rules, the type
+checkers) sees new files as well.
+
+A push runs every step of a commit again on the files being pushed, and each layer's type checker,
+which a commit leaves out. The report is on stderr; look in it for `Failed`, since steps that passed
+can follow. `make check` runs the same checks.
+
 The first `make` with a new dev image pin needs the network: `tools/dev.py` checks that the pinned
 devkit-core commit is its release tag's, and stops if it isn't. It remembers a proven pin in
 `~/.cache/template-core/devkit-verified`, for every checkout on the machine. `make down` and
 `make clean` always work.
+
+### Stopping a command
+
+Ctrl-C, `kill`, `timeout` or a closed terminal ends a `make <target>` on the host and what it runs in
+the devcontainer, with everything that started: a server's reloader and workers, a test run's
+workers. They get the same signal, have 10 seconds to end, and are then killed; `make` returns after
+that. Other commands in the same devcontainer aren't touched. A git hook works the same way, so a
+commit or push you interrupt is refused and its checks stop.
+
+`kill -9` can't be noticed, so it leaves the command running in the devcontainer. A program that both
+detaches itself and clears its environment isn't found either. When Docker doesn't answer, or a
+process can't be ended (one of root's, say), `make` says so. `make down` stops what is left.
+
+### `IS_HEADLESS_HOOK=1`: fail instead of waiting
+
+On the host, `make` starts the devcontainer when it isn't running, and builds its image when that is
+missing or out of date, which can take minutes. A caller that can't wait, such as a Claude Code hook,
+sets `IS_HEADLESS_HOOK=1` in the environment. Every target that runs in the devcontainer, and
+`make up`, then fails within a few seconds unless the devcontainer is up and current. It builds,
+pulls, creates and starts nothing, a stopped container included, and prints one line with the reason
+and the command for you to run (usually `make up`). When the devcontainer is ready, the target runs
+as always, however long it takes, so give the hook a timeout too. `make bootstrap`, which sets a new
+repo up, isn't covered: it can write before it stops.
+
+The git hooks are gates: with the variable set and no devcontainer ready, a commit or push is
+refused, never let through unchecked. A push that only deletes branches or tags has nothing to
+check, so it goes through, as it does without the variable.
+
+The template ships no Claude Code hook that formats before a commit: git's pre-commit hook already
+runs the formatters, on what is being committed. If you want one for yourself, put this in
+`.claude/settings.local.json`:
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Bash(git commit *)",
+            "command": "IS_HEADLESS_HOOK=1 make -C \"$CLAUDE_PROJECT_DIR\" fix >&2 || true",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Keep the `|| true`: a failed `make` exits with 2, which tells Claude Code to block the call. It
+changes files on disk, not what is already staged.
 
 `make` alone lists every target, each layer's included. [lifecycles.md](lifecycles.md) maps each
 lifecycle to its target and skill.

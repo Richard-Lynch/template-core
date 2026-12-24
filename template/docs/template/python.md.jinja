@@ -25,11 +25,17 @@ make build               # sdist + wheel into python/dist/
 make python-docs  # docs with live reload; `make urls` prints the address
 {%- endif %}
 ```
+
+**A commit is not type-checked.** The git hooks run Ruff and the other lint checks at each commit,
+but Pyrefly only at the push. Before you hand on a commit without pushing it, run
+`make check`: it type-checks every stack (`make python-types` is Pyrefly alone).
 {%- if kind == 'app' and 'mcp' in interfaces %}
 
 **MCP.** Claude Code picks up this checkout's MCP server from `.mcp.json`: a stdio bridge that
-starts the devcontainer and dev server if needed. No URL or port to configure, in any worktree. The
-endpoint has no authentication: do not expose it beyond development.
+starts the devcontainer and dev server if needed. No URL or port to configure, in any worktree. A
+server it started runs on when Claude Code ends (`make down` stops it); a start that fails leaves
+nothing running, and `/tmp/serve.log` in the devcontainer says why. The endpoint has no
+authentication: do not expose it beyond development.
 
 **MCP errors.** A client sees only that a tool, resource or prompt failed: the error's text is in
 the server's log. To tell the client something, raise `ToolError`, `ResourceError` or `PromptError`
@@ -173,8 +179,33 @@ Ruff's `classmethod-decorators` lists only `pydantic.field_validator` (#7): a
 environment (tests can't read `os.environ`):
 
 ```bash
-make test ARGS="--hypothesis-profile=thorough"
+make python-test ARGS="--hypothesis-profile=thorough"
 ```
+
+## Some tests, or one test many times
+
+```bash
+make python-test ARGS="-k <name> -x"                           # by name; stop at the first failure
+make python-test ARGS="tests/<file>.py::<test> --count=50 -x"  # one test, 50 times
+make python-test ARGS="-m 'not slow and not live'"             # by marker
+```
+
+With `ARGS` typed after a test target (`python-test`, `test-on`, `test`), whatever it says, the
+coverage floor isn't applied, and the last line of a green run says so. Without `ARGS` it is, and in
+`make check` always.
+
+Coverage's data files last only as long as the run. For a report to browse, add
+`ARGS="--cov-report=html"`: it is written to `python/htmlcov/`. To add up several runs, give each of
+them `--cov-append`, the first too: they share `/tmp/.coverage`, which stays until you delete it.
+
+A test that measures coverage in a process it starts with a trimmed environment has to pass
+`COVERAGE_FILE` on, or the data ends up in that process's working directory and not in the report.
+pytest run without make isn't covered either: its files stay if it is stopped early.
+
+`--count=N` (pytest-repeat) makes N tests of each one picked, spread over the workers. Each gets
+fresh function-scoped fixtures; module- and session-scoped ones are shared as usual, the db stack's
+test database among them (each test's writes are rolled back). With `-x` the tests already running
+on other workers still finish. Add `-n 0` to run them one after another in one process.
 
 ## When `make test` fails
 
@@ -308,16 +339,33 @@ To keep everything on the machine:
   `observability.configure(service=SERVICE, level=settings.log_level, export_telemetry=False)`.
 - **For one environment** (a deployment, CI, your shell): `{{ package_name | upper }}_EXPORT_TELEMETRY=false`.
   The variable wins over the code, so a project can keep everything local and let one deployment
-  send with `true`. Any value but a boolean stops the app at startup.
+  send with `true`. `true`, `1`, `yes`, `y`, `on` and `t` mean yes, `false`, `0`, `no`, `n`, `off` and
+  `f` mean no, in upper or lower case. Any other value stops the app at startup.
 
 Only sending stops: the console and JSON logs, spans and error handling stay as they are.
 Commands and the worker send nothing unless your code calls `observability.configure()` in them:
 pass it `export_telemetry=False` there too.
 
-Tests never send, whatever is set, and Logfire's pytest plugin is off (`pytest.toml`).
+**A test run never sends**, live tests included, whatever the environment, the code or the variable
+says: `observability.py` keeps everything local in a process that pytest runs or that a test starts.
+`pytest --logfire` does nothing, because `pytest.toml` has `--no-logfire`, which wins: Logfire's
+pytest plugin would send a trace of the run. There is no switch to allow it. To check telemetry in a
+test, use an in-memory exporter or Logfire's `capfire` fixture; both work as before. What can still
+send from a test:
 
-If your code calls `logfire.configure()` itself, the variable still holds, and so does
-`export_telemetry=False` once `observability.configure()` has run. What you pass to that call wins,
+- a `logfire.configure()` or an exporter that is told to in code (the last paragraph of this section);
+- telemetry set up before `observability.py` is imported, or without it, such as by running pytest
+  under `opentelemetry-instrument`;
+- a process a test starts with an environment that has a token or an endpoint but not pytest's
+  `PYTEST_VERSION`, and one in a container.
+
+The switch covers what is configured after it is read: the variable when `observability.py` is
+imported, which the server, `cli.py` and `worker.py` do before your modules, and
+`export_telemetry=False` when `observability.configure()` runs. Logfire set up before that (in the
+package's `__init__.py`, say) keeps sending. Changing the switch in a running process isn't
+supported: restart it.
+
+A `logfire.configure()` of your own, after that, obeys the switch too. What you pass to it wins,
 though: `send_to_logfire=True` sends to Logfire, and an exporter you add sends where it says. Logfire's
 managed variables, if you use them, are still fetched with the API key.
 

@@ -361,6 +361,13 @@
       "excludes": []
     },
     {
+      "path": "make/prek_lint.py",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": "the prek hooks over every file git doesn't ignore",
+      "excludes": []
+    },
+    {
       "path": "project.mk",
       "ownership": "seeded",
       "owner": "core",

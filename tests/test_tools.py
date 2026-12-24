@@ -152,6 +152,16 @@ def test_cli_prefers_an_installed_devcontainer_cli(
     assert dev.cli()[: len(expected)] == expected
 
 
+def test_a_headless_caller_does_not_download_the_cli(
+    dev: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(dev.shutil, "which", lambda name: name if name == "npx" else None)
+    monkeypatch.delenv("IS_HEADLESS_HOOK", raising=False)
+    assert "--offline" not in dev.cli()
+    monkeypatch.setenv("IS_HEADLESS_HOOK", "1")
+    assert dev.cli()[:3] == ["npx", "--yes", "--offline"]
+
+
 def test_cli_without_node_says_what_is_missing(
     dev: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -211,15 +221,15 @@ def bridged(dev: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
     monkeypatch.setattr(dev, "git_common_dir", lambda: tmp_path)
     calls: list[list[str]] = []
 
-    def run(argv: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+    def popen(argv: list[str], **_: object) -> MagicMock:
         prefix = "--remote-env=DEV_RUN_STATUS="
         (status,) = (arg.removeprefix(prefix) for arg in argv if arg.startswith(prefix))
         assert Path(status).parent.parent == tmp_path  # in the git dir: mounted, never tracked
         Path(status).write_text("0\n")
         calls.append([f"{prefix}<status>" if arg.startswith(prefix) else arg for arg in argv])
-        return subprocess.CompletedProcess(argv, 0)
+        return MagicMock(wait=lambda: 0)
 
-    monkeypatch.setattr(dev.subprocess, "run", run)
+    monkeypatch.setattr(dev.subprocess, "Popen", popen)
     return calls
 
 
@@ -291,6 +301,7 @@ def fake_cli(dev: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -
     script.write_text(FAKE_CLI)
     monkeypatch.setattr(dev, "up", lambda: None)
     monkeypatch.setattr(dev, "cli", lambda: [sys.executable, str(script)])
+    monkeypatch.setattr(dev, "container_id", lambda: None)  # nothing to stop after a lost status
     monkeypatch.setattr(dev, "git_common_dir", lambda: tmp_path)
 
 
@@ -299,6 +310,16 @@ def test_a_bridged_command_reports_its_own_exit_status(dev: ModuleType) -> None:
     assert dev.run(["sh", "-c", "exit 3"]) == 3
     assert dev.run(["true"]) == 0
     assert dev.run(["no-such-command-here"]) == 127
+
+
+def test_a_call_stopped_before_its_command_began_never_starts_it(
+    dev: ModuleType, tmp_path: Path
+) -> None:
+    """`stop` removes the status file's directory: a client still connecting comes too late."""
+    env = os.environ | {"DEV_RUN_STATUS": str(tmp_path / "gone" / "status")}
+    argv = [*dev.EXIT_STATUS, "touch", str(tmp_path / "ran")]
+    assert subprocess.run(argv, env=env, check=False).returncode == 1
+    assert not (tmp_path / "ran").exists()
 
 
 @pytest.mark.usefixtures("fake_cli")
@@ -311,6 +332,9 @@ def test_a_bridged_command_whose_status_never_arrives_fails(
         dev.run(["prek"])
     monkeypatch.setenv("FAKE_CLI_MODE", "fail")
     assert dev.run(["prek"]) == 1  # the CLI's own failure stands
+    monkeypatch.setenv("IS_HEADLESS_HOOK", "1")  # npx with no copy of the CLI, and offline
+    with pytest.raises(dev.DevError, match=r"CLI failed \(1\); .*run `make help`"):
+        dev.run(["prek"])
     assert not [p for p in tmp_path.iterdir() if p.name.startswith("dev-run-")]  # cleaned up
 
 
@@ -341,7 +365,7 @@ def test_a_hook_bridges_into_the_checkout_git_runs_it_in_not_its_own(
         text=True,
         check=True,
     )
-    ran, *argv = result.stdout.split()
+    ran, *argv = (result.stdout if hook == "pre-commit" else result.stderr).split()
     assert Path(ran) == (worktree / "tools" / "dev.py").resolve()
     assert argv[:2] == ["run", "prek"]
     assert f"--hook-dir={worktree.resolve() / '.githooks'}" in argv
@@ -385,6 +409,7 @@ spec.loader.exec_module(dev)
 dev.ROOT = Path(__file__).resolve().parents[1]
 dev.up = lambda: None
 dev.cli = lambda: [sys.executable, {cli!r}]
+dev.container_id = lambda: None
 dev.git_common_dir = lambda: dev.ROOT
 try:
     sys.exit(dev.main(sys.argv[1:]))
@@ -434,7 +459,8 @@ def test_a_hook_fails_when_its_bridged_status_is_lost(
         assert "never reported its exit status" in result.stderr
     else:
         assert result.returncode == 5, result.stderr
-        assert result.stdout == (refs or "")
+        assert result.stdout == ""
+        assert (refs or "") in result.stderr  # pre-push's report goes there
 
 
 # --- the devkit-core pin (https://github.com/Richard-Lynch/template-core/issues/203) --------------
@@ -666,6 +692,15 @@ def test_no_answer_is_never_a_yes(
     pinned.fails = failure
     assert dev.devkit_ref() == COMMIT
     assert len(pinned.asked) == 2
+
+
+def test_a_headless_caller_does_not_wait_for_an_unproven_pin(
+    dev: ModuleType, monkeypatch: pytest.MonkeyPatch, pinned: Pinned
+) -> None:
+    monkeypatch.setenv("IS_HEADLESS_HOOK", "1")
+    with pytest.raises(dev.DevError, match=r"isn't verified on this machine yet; .*`make up`"):
+        dev.main(["run", "make", "fix"])
+    assert (pinned.asked, pinned.ran) == ([], [])
 
 
 def test_a_server_that_never_answers_is_given_up_on(

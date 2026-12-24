@@ -1,0 +1,1 @@
+A `git push` now prints its checks' report on stderr, beside git's `failed to push some refs`, and a refused one adds a line that points up to it; before, the report was on stdout, and a client that showed only stderr named no step. The python and web docs now say that a commit is not type-checked, only a push is: run `make check` before handing on a commit you have not pushed.

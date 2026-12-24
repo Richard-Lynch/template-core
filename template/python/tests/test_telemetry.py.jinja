@@ -1,4 +1,4 @@
-"""What leaves the machine: nothing with export off, by any way Logfire has to send.
+"""What leaves the machine: nothing with export off or in a test run, by any way there is to send.
 
 managed by template-core. A server on this machine stands in for Logfire and an OTLP collector:
 no test here sends anywhere else, whatever the environment has.
@@ -8,6 +8,7 @@ import json
 import os
 import subprocess
 import sys
+import traceback
 from collections.abc import Callable, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -17,8 +18,9 @@ from threading import enumerate as threads
 import logfire
 import pytest
 import structlog
+from logfire.testing import CaptureLogfire
 from opentelemetry._logs import get_logger
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 from {{ package_name }} import observability
 
@@ -27,6 +29,7 @@ PROJECT = {"project_name": "p", "project_url": "http://127.0.0.1"}
 TRACES, METRICS, LOGS = "/v1/traces", "/v1/metrics", "/v1/logs"
 EVERYTHING = {TRACES, METRICS, LOGS}
 TOKEN = {"LOGFIRE_TOKEN": "made-up"}
+DEADLINE_S = 60.0  # for what should take a second: a stall fails instead of hanging the run
 OTLP = "OTEL_EXPORTER_OTLP"
 # Each way to send: its variables ({url}: the server, {home}: a saved credentials file's directory)
 # and what arrives.
@@ -94,10 +97,17 @@ def way(
     credentials = PROJECT | {"token": "made-up", "logfire_api_url": receiver.url}
     (tmp_path / "logfire_credentials.json").write_text(json.dumps(credentials))
     # ruff: ignore[banned-api] whatever this machine has set must not decide the test
-    set_here = [name for name in os.environ if name.upper().startswith(("LOGFIRE_", "OTEL_"))]
-    for name in {*set_here, *observability.LOCAL_ONLY, VARIABLE, "PYTEST_VERSION"}:
+    set_here = [
+        name
+        for name in os.environ
+        if name.upper().startswith(("LOGFIRE_", "OTEL_"))
+        or name.upper().endswith("_PROXY")
+        or name.upper() == VARIABLE
+    ]
+    for name in {*set_here, *observability.LOCAL_ONLY, "PYTEST_VERSION"}:
         monkeypatch.setenv(name, "")  # so that undo() also removes what the app sets
         monkeypatch.delenv(name)
+    monkeypatch.setenv("NO_PROXY", "*")  # the system's proxy settings too
     monkeypatch.setenv("LOGFIRE_BASE_URL", receiver.url)
     monkeypatch.setenv("LOGFIRE_CREDENTIALS_DIR", str(tmp_path / "none"))
 
@@ -108,13 +118,18 @@ def way(
         return arrives
 
     yield choose
-    for thread in threads():
-        if thread.name == "check_logfire_token":  # it still asks the server, which stops next
-            thread.join()
-    monkeypatch.setenv(VARIABLE, "false")
-    observability.configure(service="test")  # before the environment is this machine's again
-    monkeypatch.undo()
-    structlog.reset_defaults()
+    # Logfire's check of a token still asks the server, which stops next.
+    checks = [thread for thread in threads() if thread.name == "check_logfire_token"]
+    for check in checks:
+        check.join(DEADLINE_S)
+    stalled = [check for check in checks if check.is_alive()]
+    try:
+        monkeypatch.setenv(VARIABLE, "false")
+        observability.configure(service="test")  # before the environment is this machine's again
+    finally:
+        monkeypatch.undo()
+        structlog.reset_defaults()
+    assert not stalled
 
 
 def emit() -> None:
@@ -180,28 +195,44 @@ def test_the_code_decides_and_the_variable_wins(
     assert bool(receiver.received) is sent
 
 
-def test_a_test_never_sends(
-    way: Callable[[str], set[str]], receiver: Receiver, monkeypatch: pytest.MonkeyPatch
+SPELLINGS = ["true", "1", "yes", "y", "on", "t", "false", "0", "no", "n", "off", "f"]
+
+
+@pytest.mark.parametrize("name", [VARIABLE, VARIABLE.lower()])
+@pytest.mark.parametrize("spelling", [*SPELLINGS, "True", "OFF"])
+@pytest.mark.usefixtures("way")
+def test_the_variable_is_read_as_the_other_settings_are(
+    name: str, spelling: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    way("token")
-    way("OTLP")
-    monkeypatch.setenv(VARIABLE, "true")
-    monkeypatch.setenv("PYTEST_VERSION", pytest.__version__)
-    observability.configure(service="test", export_telemetry=True)
-    emit()
-    assert receiver.received == set()
+    monkeypatch.setenv(name, spelling)
+    assert observability.may_export() is TypeAdapter(bool).validate_python(spelling)
 
 
-def test_logfires_own_pytest_plugin_is_off(pytestconfig: pytest.Config) -> None:
-    """In CI it would send a trace of the run whenever there is a token."""
-    assert pytestconfig.getoption("--no-logfire")
-
-
-@pytest.mark.parametrize("typo", ["nope", "local", ""])
-def test_a_typo_stops_the_start(typo: str, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("typo", ["made-up-value", "2", "null", " true", ""])
+def test_a_typo_stops_the_start_and_is_not_shown(
+    typo: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with pytest.raises(ValidationError):
+        TypeAdapter(bool).validate_python(typo)
     monkeypatch.setenv(VARIABLE, typo)
-    with pytest.raises(ValidationError, match="export_telemetry"):
+    with pytest.raises(ValueError, match=f"{VARIABLE} must be one of true, 1, ") as error:
         observability.configure(service="test")
+    assert "made-up-value" not in "".join(traceback.format_exception(error.value))
+
+
+# The package's own __init__.py is the project's, and may import what it likes.
+IMPORTS = """
+import sys, {{ package_name }}
+before = "pydantic_settings" in sys.modules
+import {{ package_name }}.observability
+assert ("pydantic_settings" in sys.modules) is before
+"""
+
+
+def test_the_switch_adds_no_import() -> None:
+    """pydantic-settings would start Logfire's pydantic plugin, whose own settings can fail."""
+    # ruff: ignore[subprocess-without-shell-equals-true] this interpreter, on the script above
+    subprocess.run([sys.executable, "-c", IMPORTS], check=True, timeout=DEADLINE_S)
 
 
 # A new process that never calls observability.configure(), as a command and the worker don't.
@@ -223,5 +254,62 @@ def test_the_variable_holds_without_configure(
         monkeypatch.setenv(VARIABLE, value)
         receiver.received.clear()
         # ruff: ignore[subprocess-without-shell-equals-true] this interpreter, on the script above
-        subprocess.run(script, check=True)
+        subprocess.run(script, check=True, timeout=DEADLINE_S)
         assert bool(receiver.received) is sent
+
+
+# What a project may add: a test of its own, that also starts a process.
+NEW_TESTS = {
+    "only Logfire's pytest plugin": "def test_new(): pass",
+    "the app": """
+import pathlib, subprocess, sys, logfire
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from {{ package_name }} import observability
+
+def test_new():
+    observability.configure(service="test", export_telemetry=True)
+    with TestClient(FastAPI()), logfire.span("work"):
+        logfire.metric_counter("checks").add(1)
+    assert logfire.force_flush()
+    own_call = pathlib.Path(__file__).with_name("own_call.py")
+    subprocess.run([sys.executable, own_call], check=True)
+""",
+}
+
+
+@pytest.mark.parametrize("name", NEW_TESTS)
+def test_a_test_run_never_sends(
+    name: str,
+    way: Callable[[str], set[str]],
+    receiver: Receiver,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    pytestconfig: pytest.Config,
+) -> None:
+    """A run of this project's pytest, in CI, with a worker, and everything asking it to send."""
+    way("token")
+    way("exporter selection")
+    monkeypatch.setenv("LOGFIRE_SEND_TO_LOGFIRE", "true")
+    monkeypatch.setenv("FASTAPI_OTEL_AUTO_CONFIGURE", "true")  # FastAPI's own export
+    monkeypatch.setenv(VARIABLE, "true")
+    monkeypatch.setenv("CI", "true")
+    (tmp_path / "own_call.py").write_text(OWN_CALL)
+    new_test = tmp_path / "test_new.py"
+    new_test.write_text(NEW_TESTS[name])
+    pytest_run = [sys.executable, "-m", "pytest", "-c", str(pytestconfig.inipath), str(new_test)]
+    # ruff: ignore[subprocess-without-shell-equals-true] this interpreter, on the test above
+    run = subprocess.run(
+        [*pytest_run, "--no-cov", "-n", "1", "--logfire"],
+        capture_output=True,
+        text=True,
+        timeout=DEADLINE_S,
+        check=False,
+    )
+    assert "1 passed" in run.stdout, run.stdout + run.stderr
+    assert receiver.received == set()
+
+
+def test_logfires_test_helpers_still_work(capfire: CaptureLogfire) -> None:
+    logfire.info("checked")
+    assert [span["name"] for span in capfire.exporter.exported_spans_as_dict()] == ["checked"]

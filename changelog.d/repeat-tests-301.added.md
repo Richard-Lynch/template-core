@@ -1,0 +1,1 @@
+**One test, many times**, to hunt a flaky one: `make python-test ARGS="<test id> --count=50 -x"`, with the new dev dependency pytest-repeat. `make update` adds it to `python/uv.lock`; on a Renovate PR run `make setup`. Commit the lockfile. Web has it built in: `make web-test ARGS="<file> --repeats=50"`.
