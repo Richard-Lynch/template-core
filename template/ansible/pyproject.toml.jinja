@@ -10,6 +10,7 @@ dependencies = []
 [dependency-groups]
 dev = [
   "ansible-core>=2.19",
+  "ansible-devkit", # `make ansible-gates` and `make ansible-disclose`: its checks, at the release below
   "ansible-lint>=25.1",
 ]
 
@@ -17,3 +18,6 @@ dev = [
 package = false
 required-version = ">=0.13"
 exclude-newer = "{{ cooldown_days }} days" # cooldown; equals renovate minimumReleaseAge (D2)
+
+[tool.uv.sources]
+ansible-devkit = { git = "https://github.com/{{ github_owner }}/ansible-devkit", tag = "{{ ansible_devkit_ref }}" }
