@@ -12,4 +12,6 @@ __pycache__/
 *.orig
 .DS_Store
 .claude/settings.local.json
+# Claude Code's agents work here, each in a git worktree of this repo
+/.claude/worktrees/
 .render/

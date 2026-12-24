@@ -1,0 +1,1 @@
+`make check` and `make lint` now lint files not yet added to git, in every layer, so a new file or a stack just added fails the gate instead of the commit. A new file with an error that passed before now fails; git's index is not touched. If a layer of your own calls `prek run --all-files`, call `python3 make/prek_lint.py <directory>/` instead.

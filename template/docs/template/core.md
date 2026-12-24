@@ -36,6 +36,14 @@ them, so the same command works in every repo.
 | `make docs-index` | refresh REPO.md's index and required-checks table |
 | `make repo-check`, `make repo-apply` | compare or apply `.github/`'s repository settings |
 
+`make lint`, and so `make check`, takes every file git doesn't ignore, the ones you have not added
+yet too: no `git add` first. It never writes to git's index. A hook that rewrites a new file fails
+and names it. Files that only your own global gitignore covers count as new, since the devcontainer
+doesn't see it: list them in `.gitignore`. Two checks look at staged files only, so for a new file
+they first run at the commit: its size, and gitleaks' search for secrets. The git hooks take the
+files being committed or pushed. A hook that reads the whole tree (typos, the import rules, the type
+checkers) sees new files as well.
+
 The first `make` with a new dev image pin needs the network: `tools/dev.py` checks that the pinned
 devkit-core commit is its release tag's, and stops if it isn't. It remembers a proven pin in
 `~/.cache/template-core/devkit-verified`, for every checkout on the machine. `make down` and

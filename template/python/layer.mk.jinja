@@ -50,7 +50,7 @@ python-setup: ## python: install dependencies (creates/refreshes python/uv.lock;
 python-check: python-lint python-types python-test{% if has_docs %} python-docs-build{% endif %}{% if kind == 'library' %} api-check{% endif %} ## python: the stack's gate (CI's python job)
 
 python-lint: ## python: its prek hooks (ruff, import rules, ...) over python/, ast-grep rule tests, deptry
-	prek run --all-files python/
+	python3 make/prek_lint.py python/
 	$(UV) run ast-grep test --skip-snapshot-tests
 	$(UV) run deptry src
 
