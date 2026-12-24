@@ -621,7 +621,10 @@ def test_compose_stack_services(project: Project) -> None:
         assert worker["command"][-1].startswith("until [ -f /opt/venv/.synced ]")
         stack = (project.path / "python" / "layer.mk").read_text()
         assert "SYNCED := $(UV_PROJECT_ENVIRONMENT)/.synced" in stack
-        assert "\trm -f $(SYNCED)\n\t$(UV) sync --all-groups\n\ttouch $(SYNCED)\n" in stack
+        assert (
+            "\trm -f $(SYNCED)\n\t$(UV) sync --all-groups --compile-bytecode\n\ttouch $(SYNCED)\n"
+            in stack
+        )
         assert worker["restart"] == "unless-stopped"
 
 
@@ -640,6 +643,21 @@ def test_an_init_runs_every_service_but_postgres(project: Project) -> None:
     )
     for name, service in services.items():
         assert not {"stop_signal", "stop_grace_period"} & service.keys(), name
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
+def test_only_the_install_compiles_bytecode(project: Project) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/313: `make setup` compiles what it
+    installs in the venv's volume; Python itself writes none, or it would land in the checkout. As
+    a variable, uv would also check every installed file on each `uv run`."""
+    if project.python:
+        setup = (project.path / "python" / "layer.mk").read_text()
+        assert setup.count("$(UV) sync --all-groups --compile-bytecode\n") == 1
+        assert setup.count("$(UV) sync") == 1
+    image = (project.path / ".devcontainer" / "Dockerfile").read_text()
+    assert re.search(r"^ +PYTHONDONTWRITEBYTECODE=1 ", image, re.MULTILINE)
+    for path in (".devcontainer/Dockerfile", "compose.yaml"):
+        assert "UV_COMPILE_BYTECODE" not in (project.path / path).read_text(), path
 
 
 def test_this_repos_own_devcontainer_runs_an_init() -> None:

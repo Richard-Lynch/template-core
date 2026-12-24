@@ -34,7 +34,7 @@ ifeq ($(IN_DEVCONTAINER),1)
 .PHONY: setup check fix lint types test test-full e2e audit dogfood model render upgrade fragment fragments
 
 setup: ## install dependencies and the git hooks (the devcontainer's postCreateCommand)
-	uv sync --all-groups
+	uv sync --all-groups --compile-bytecode # as the template's python-setup
 	git config core.hooksPath .githooks
 
 # CI's gate job runs this same `make check` (its name is a required check), so being in a GitHub job
