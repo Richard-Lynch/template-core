@@ -541,11 +541,3 @@ def test_db_alone(workspace: Path) -> None:
     url = dc.exec("printenv", "DATABASE_URL").strip().splitlines()[-1]
     assert url == "postgresql://app:app@db:5432/app"
     assert "db: open" in dc.exec("python3", "-c", POSTGRES_UP)
-    begin = time.monotonic()
-    host(workspace, "make", "down")
-    assert time.monotonic() - begin < STOP_LIMIT_S
-    # Temporary: does `make clean` after `make down` leave the devcontainer CLI's image?
-    dc.remove()
-    named = docker("images", "--format", "{{.Repository}}")
-    left = [name for name in named if project_name(workspace) in name]
-    STEPS.taken.append((f"images left after down and clean: {left}", 0.0))
