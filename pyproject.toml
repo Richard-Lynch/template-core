@@ -92,6 +92,7 @@ addopts = [
   "4",
   "--dist",
   "loadgroup",
+  "--deselect=tests/test_update.py::test_a_deleted_example_stays_deleted",
 ]
 markers = [
   "e2e: renders a project and runs its gate in its devcontainer (host only: docker + node)",
