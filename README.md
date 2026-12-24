@@ -59,6 +59,11 @@ Questions (asked once, stored in `.copier-answers.yml`; each layer's live in its
 | Q10 | `python_example` | python | `true`                    | apps: the `hello` module, owned while on; `make example-off` removes it (and its registry lines)  |
 | Q11 | (stack) `db`      | db     | off                       | Postgres in `db/services.yaml`; with an app: SQLAlchemy + Alembic, `make db-*`, hello's repository (D106–D108) |
 
+Two more core questions say whose the repo is: `repo_owner` (default `github_owner`), the account it
+lives under, and `codeowners` (default `@<github_owner>`), an `@user` or `@org/team` for CODEOWNERS
+and REPO.md. A repo in an organisation answers both; `github_owner` stays where the shared
+workflows live.
+
 Fleet-wide constants (`when: false`: never stored, so a change reaches every repo on its next
 update, D22): `cooldown_days` (7), `library_pythons` (3.13–3.15), `library_dev_python` (3.14),
 `coverage_floor` (95), `github_owner`, `workflows_repo` + `workflows_ref` (an exact tag,

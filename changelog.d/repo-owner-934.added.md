@@ -1,0 +1,1 @@
+Two questions, `repo_owner` (default `Richard-Lynch`) and `codeowners` (default `@Richard-Lynch`), set the account in the docs' `repo_url` and the owner in CODEOWNERS and REPO.md, so a repo in an organisation names its own; with the defaults a repo renders as before, and the shared workflows stay at `github_owner`.
