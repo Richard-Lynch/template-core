@@ -10,7 +10,7 @@ managed by template-core.
     python3 tools/dev.py urls              host URLs of the dev servers' published ports
     python3 tools/dev.py mcp               MCP over stdio to this checkout's app (`.mcp.json`)
     python3 tools/dev.py dk <args...>      devkit-core's `dk` on the host, at the dev image's pin
-    python3 tools/dev.py bootstrap [--local] [--public]
+    python3 tools/dev.py bootstrap [--local] [--public [--publish-email]]
                                            a fresh copy to a green repo on GitHub (L1, resumable)
 
 On the host, `make <target>` is `dev.py run make <target>` (make/bridge.mk), so a person, Claude
@@ -26,6 +26,7 @@ CI alike. Stdlib only; needs docker (with compose) and the devcontainer CLI (or 
 """
 
 import collections
+import contextlib
 import fnmatch
 import hashlib
 import json
@@ -95,6 +96,22 @@ CI_WARN_ONLY = {
         ),
     ),
 }
+# The addresses GitHub gives an account instead of its real one (`[ID+]USERNAME@`, or a bot's), and
+# its own as the committer of a merge made on github.com: safe in a public history.
+# https://docs.github.com/en/account-and-profile/reference/email-addresses-reference
+NOREPLY = re.compile(
+    r"(?:(?:\d+\+)?[a-z\d_-]+(?:\[bot\])?@users\.noreply\.|noreply@)github\.com",
+    re.IGNORECASE | re.ASCII,  # ASCII: no look-alike letters
+)
+# `git -c` options that push over https with gh's login, for the push right after `gh repo create`,
+# as its --push does. For this command git asks gh and nothing else (the empty value drops the
+# owner's helpers, which would also be told to store gh's token). git runs the helper itself, so the
+# token is never in our hands.
+# https://github.com/cli/cli/blob/v2.107.0/git/client.go#L136
+GH_LOGIN = (
+    *("-c", "credential.https://github.com.helper="),
+    *("-c", "credential.https://github.com.helper=!gh auth git-credential"),
+)
 # Git's per-invocation environment, set for hooks: `commit -a` / `commit <paths>` stage into
 # index.lock or a temporary index (GIT_INDEX_FILE), and a worktree's GIT_DIR is in the main
 # checkout. Forwarded so a hook run in the devcontainer sees the same repository state; the paths
@@ -381,11 +398,16 @@ def host_dk(args: list[str]) -> None:
     os.execvp("uvx", ["uvx", "--from", source, "--python", "3.14", "dk", *args])
 
 
-def step(what: str, *argv: str) -> None:
-    """A bootstrap step on the host: say it, run it, stop on failure."""
+def bootstrap_command(options: Sequence[str]) -> str:
+    return "make bootstrap" + (f' ARGS="{" ".join(options)}"' if options else "")
+
+
+def step(options: Sequence[str], what: str, *argv: str) -> None:
+    """A step of `bootstrap` with ``options``, on the host: say it, run it, stop on failure."""
     print(f"bootstrap: {what}", file=sys.stderr)
     if subprocess.run(argv, check=False, cwd=ROOT).returncode != 0:
-        msg = f"{what} failed: fix it and run `make bootstrap` again (done steps are skipped)"
+        again = bootstrap_command(options)
+        msg = f"{what} failed: fix it and run `{again}` again (done steps are skipped)"
         raise DevError(msg)
 
 
@@ -775,35 +797,115 @@ def succeeds(*argv: str) -> bool:
     return subprocess.run(argv, check=False, capture_output=True, cwd=ROOT).returncode == 0
 
 
+def noreply_address() -> str:
+    """The owner's GitHub noreply address, or its form when `gh` can't say."""
+    query = '"\\(.id)+\\(.login)@users.noreply.github.com"'
+    found = ""
+    with contextlib.suppress(DevError, OSError):  # signed out, offline, or no gh
+        found = capture("gh", "api", "user", "--jq", query)
+    return found if NOREPLY.fullmatch(found) else "ID+USERNAME@users.noreply.github.com"
+
+
+def origin_is_public(options: Sequence[str]) -> bool:
+    """Whether a push to origin is public. Stop if `gh` can't say: later steps need it too."""
+    seen = [""]
+    with contextlib.suppress(DevError, OSError):
+        urls = capture("git", "remote", "get-url", "--push", "--all", "origin").splitlines()
+        view = ("--json", "visibility", "--jq", ".visibility")
+        seen = [capture("gh", "repo", "view", url, *view) for url in urls]
+    if not all(seen):
+        anyway = bootstrap_command([*options, "--publish-email"])
+        msg = (
+            "a commit has an email address that isn't a GitHub noreply one, and `gh repo view`"
+            " can't say if origin is public: check `gh auth status` and the remote's URL, or push"
+            f" it anyway with `{anyway}`"
+        )
+        raise DevError(msg)
+    return "PUBLIC" in seen
+
+
+def check_public_emails(options: Sequence[str]) -> None:
+    """Stop if bootstrap would publish an address that is not a GitHub noreply one.
+
+    Before the first commit: the author and committer git would use (`git var` reads the
+    environment and every config file, as `git commit` does). After it: those of every commit in
+    HEAD's history, already pushed or not. Only the terminal is told the address.
+    """
+    if "--publish-email" in options:
+        return
+    committed = succeeds("git", "rev-parse", "--verify", "--quiet", "HEAD")
+    if committed:
+        log = capture("git", "rev-list", "--no-commit-header", "--format=%ae%x09%ce", "HEAD")
+        commits = [line.split("\t") for line in log.splitlines()]  # HEAD's first
+    else:
+        idents = [capture("git", "var", f"GIT_{who}_IDENT") for who in ("AUTHOR", "COMMITTER")]
+        commits = [[ident.rpartition("<")[2].partition(">")[0] for ident in idents]]
+    exposed = [{e for e in emails if e and not NOREPLY.fullmatch(e)} for emails in commits]
+    if not any(exposed) or ("--public" not in options and not origin_is_public(options)):
+        return
+    again = bootstrap_command(options)
+    addresses = ", ".join(sorted(set().union(*exposed)))
+    if any(exposed[1:]):
+        advice = f"""\
+Commits that have it: {sum(map(bool, exposed))}. Changing git's config doesn't change them: rewrite
+the history without it first, then run `{again}`.
+How: https://git-scm.com/book/en/v2/Git-Tools-Rewriting-History#_changing_email_addresses_globally"""
+    else:
+        amend = "    git commit --amend --no-edit --reset-author\n" if committed else ""
+        advice = f"""\
+To use your noreply address (https://github.com/settings/emails) in this repo:
+    git config user.email {noreply_address()}
+{amend}    {again}
+(author.email, committer.email, GIT_AUTHOR_EMAIL and GIT_COMMITTER_EMAIL outrank it: change any
+that is set.)"""
+    msg = f"""\
+this would be in the public history for good: {addresses}
+{advice}
+To publish it on purpose:
+    {bootstrap_command([*options, "--publish-email"])}"""
+    raise DevError(msg)
+
+
 def bootstrap(args: list[str]) -> None:
     """Lifecycle L1 after `uvx copier copy`: from a fresh copy to a repo on GitHub with green CI.
 
     git init, `make up` (postCreate `make setup` installs the hooks and writes python/uv.lock), the
     first commit (the hooks run in the devcontainer), then unless --local: `gh repo create` (private
-    unless --public) and push, `make repo-apply`, and wait for every CI run on that commit. A step
-    already done is skipped, so after a failure `make bootstrap` again resumes.
+    unless --public), push, `make repo-apply`, and wait for every CI run on that commit. A step
+    already done is skipped, so after a failure `make bootstrap` again resumes. It stops before
+    it publishes an email address that isn't a GitHub noreply one, and with --public before the
+    first commit if the address is known by then (--publish-email allows it).
     """
-    if unknown := set(args) - {"--local", "--public"}:
-        msg = f"unknown option(s) {sorted(unknown)}: --local (no GitHub), --public"
+    if unknown := set(args) - {"--local", "--public", "--publish-email"}:
+        msg = f"unknown option(s) {sorted(unknown)}: --local (no GitHub), --public, --publish-email"
         raise DevError(msg)
     if not (ROOT / ".git").exists():
-        step("git init", "git", "init", "--quiet", "--initial-branch=main")
+        step(args, "git init", "git", "init", "--quiet", "--initial-branch=main")
+    if "--public" in args:
+        check_public_emails(args)
     up()
     if not succeeds("git", "rev-parse", "--verify", "--quiet", "HEAD"):
-        step("stage the copy", "git", "add", "--all")
+        step(args, "stage the copy", "git", "add", "--all")
         message = "chore: generate from template-core"
-        step("first commit (the hooks run)", "git", "commit", "--quiet", "--message", message)
+        step(args, "first commit (the hooks run)", "git", "commit", "--quiet", "--message", message)
     if "--local" in args:
-        print("bootstrap: done; `make bootstrap` again publishes to GitHub", file=sys.stderr)
+        publish = bootstrap_command([a for a in args if a != "--local"])
+        print(f"bootstrap: done; `{publish}` publishes to GitHub", file=sys.stderr)
         return
-    if succeeds("git", "remote", "get-url", "origin"):
-        step("push", "git", "push", "--quiet", "--set-upstream", "origin", "HEAD")
-    else:
+    created = succeeds("git", "remote", "get-url", "origin")
+    if created or "--public" in args:
+        check_public_emails(args)  # again: setup and the hooks have run, and origin may be public
+    login: tuple[str, ...] = ()  # origin was there: the owner's own
+    if not created:
+        login = GH_LOGIN
         visibility = "--public" if "--public" in args else "--private"
         create = ("gh", "repo", "create", answer("project_name"), visibility, "--source", ".")
-        step("create the GitHub repo and push", *create, "--push")
+        step(args, "create the GitHub repo", *create)
+    # Not the owner's push.followTags: a tag carries its tagger's address, which nothing checked.
+    push = ("push", "--quiet", "--no-follow-tags", "--set-upstream", "origin", "HEAD")
+    step(args, "push", "git", *login, *push)
     myself = str(Path(__file__).resolve())
-    step("apply the repo settings", sys.executable, myself, "dk", "repo", "apply")
+    step(args, "apply the repo settings", sys.executable, myself, "dk", "repo", "apply")
     wait_for_ci(capture("git", "rev-parse", "HEAD"))
 
 
