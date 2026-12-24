@@ -1,0 +1,19 @@
+# TEMPORARY (removed before review): https://github.com/Richard-Lynch/template-core/issues/290
+name: probe-290
+on:
+  push:
+    branches: [fix/silent-web-lint-290]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: pipx run copier==9.19.1 copy --defaults --vcs-ref HEAD --data project_name=demo-proj --data 'stacks=["web"]' . "$RUNNER_TEMP/demo"
+      - run: docker build --quiet --tag probe "$RUNNER_TEMP/demo/.devcontainer"
+      - run: python3 tools/probe_290.py "$RUNNER_TEMP/demo"

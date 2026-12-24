@@ -71,7 +71,7 @@ STACK = Stack(
         owned("web/pnpm-workspace.yaml", "pnpm settings and accepted advisories"),
         owned("web/.gitignore"),
         owned("web/.pre-commit-config.yaml"),
-        owned("web/run_hook.py", "runs a hook; names a signal or a silent failure"),
+        owned("web/run_hook.py", "runs a hook; after a failure, its exit status or signal"),
         owned("web/.prettierrc.json"),
         owned("web/.prettierignore"),
         owned("web/eslint.base.js"),

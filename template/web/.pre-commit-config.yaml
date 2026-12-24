@@ -1,7 +1,7 @@
 # managed by template-core: the web stack's hooks. prek (workspace mode) runs them from web/, on the
 # files under it; the tools come from web/node_modules (pnpm-lock.yaml) through `pnpm exec`.
-# Each runs under run_hook.py, which names a signal or a failure with no output: prek reports both as
-# `exit code: 1`.
+# Each runs under run_hook.py, which adds the exit status and the signal after a failure: prek reports
+# a signal as `exit code: 1`.
 repos:
   - repo: local
     hooks:

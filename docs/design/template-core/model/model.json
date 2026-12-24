@@ -1103,7 +1103,7 @@
         {
           "path": "web/run_hook.py",
           "ownership": "owned",
-          "purpose": "runs a hook; names a signal or a silent failure",
+          "purpose": "runs a hook; after a failure, its exit status or signal",
           "when": [],
           "excludes": []
         },
