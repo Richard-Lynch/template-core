@@ -221,13 +221,13 @@ def bridged(dev: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
     monkeypatch.setattr(dev, "git_common_dir", lambda: tmp_path)
     calls: list[list[str]] = []
 
-    def popen(argv: list[str], **_: object) -> contextlib.nullcontext[MagicMock]:
+    def popen(argv: list[str], **_: object) -> MagicMock:
         prefix = "--remote-env=DEV_RUN_STATUS="
         (status,) = (arg.removeprefix(prefix) for arg in argv if arg.startswith(prefix))
         assert Path(status).parent.parent == tmp_path  # in the git dir: mounted, never tracked
         Path(status).write_text("0\n")
         calls.append([f"{prefix}<status>" if arg.startswith(prefix) else arg for arg in argv])
-        return contextlib.nullcontext(MagicMock(wait=lambda: 0))
+        return MagicMock(wait=lambda: 0)
 
     monkeypatch.setattr(dev.subprocess, "Popen", popen)
     return calls
