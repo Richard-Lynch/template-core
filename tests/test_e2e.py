@@ -363,6 +363,35 @@ def check_stop(workspace: Path, *services: str) -> None:
         assert "database system is shut down" in last, last
 
 
+def measure_bytecode(dc: Devcontainer) -> None:
+    """Temporary: what compiled bytecode costs and saves, on one runner."""
+    sync = ["uv", "--directory", "python", "sync", "--all-groups", "--reinstall"]
+    system = ["/opt/uv-python", "/opt/uv-tools"]
+    arms: dict[str, list[list[str]]] = {
+        "1 plain": [sync],
+        "2 dependencies": [[*sync, "--compile-bytecode"]],
+        "3 and the image": [
+            ["sudo", "/usr/local/bin/python3", "-m", "compileall", "-q", "-j0", *system]
+        ],
+        "4 and uv run compiles": [["true"]],
+        "5 plain again": [
+            ["sudo", "find", "/opt/venv", *system, "-name", "*.pyc", "-delete"],
+            sync,
+        ],
+    }
+    for arm, prepare in arms.items():
+        for command in prepare:
+            with STEPS.step(f"[{arm}] prepare"):
+                dc.exec(*command)
+        env = ["env", "UV_COMPILE_BYTECODE=1"] if arm.startswith("4") else ["env"]
+        for command in (["check"], ["check"], ["setup"], ["test-live"], ["docs-index"]):
+            with STEPS.step(f"[{arm}] {command}"):
+                dc.exec(*env, "make", *command)
+        size = "find /opt/venv /opt/uv-python /opt/uv-tools -name '*.pyc' -printf '%H %s\\n'"
+        found = dc.exec("sh", "-c", size + " | awk '{s[$1]+=$2} END {for (d in s) print d, s[d]}'")
+        STEPS.taken.append((f"[{arm}] bytes of bytecode: {found.split()}", 0.0))
+
+
 @pytest.mark.parametrize("workspace", ["app"], indirect=True)
 def test_a_changed_config_rebuilds_the_dev_container(workspace: Path) -> None:
     """The staleness guard (S1b): after an update changes compose.yaml, the next host `make`
@@ -380,6 +409,7 @@ def test_a_changed_config_rebuilds_the_dev_container(workspace: Path) -> None:
     after = dc.label("config_hash")
     assert after != before
     assert after in (workspace / ".env").read_text()
+    measure_bytecode(dc)  # temporary
     check_stop(workspace, "dev", "worker", "db")
 
 
