@@ -152,6 +152,7 @@ def test_expected_files(project: Project) -> None:
         "python/tests/outbound.py": app,
         "python/tests/test_outbound.py": app,
         "python/tests/test_telemetry.py": app,
+        "python/conftest.py": app,  # no telemetry from a test run (D179); the db fixtures
         "python/scaffold/integration/copier.yml": app,
         "python/scaffold/cli/copier.yml": app,  # refused without the cli interface (D131)
         f"{pkg}/modules/hello/MODULE.md": project.example,
@@ -176,7 +177,6 @@ def test_expected_files(project: Project) -> None:
         "db/PURPOSE.md": project.db,
         "db/.env.example": project.db,
         "docs/template/db.md": project.db,
-        "python/conftest.py": project.app_db,
         "python/tests/test_migrations.py": project.app_db,
         f"{pkg}/migrations/env.py": project.app_db,
         f"{pkg}/migrations/script.py.mako": project.app_db,
@@ -265,9 +265,13 @@ def test_renovate_presets_name_their_json5_file(project: Project) -> None:
 
 def expected_targets(project: Project) -> set[str]:
     want = {"bootstrap", "up", "down", "clean", "urls", "repo-check", "repo-apply", "help", "setup"}
-    want |= {"check"}
+    want |= {"check", "run"}
     want |= {"lint", "fix", "test", "audit", "upgrade", "drift", "update", "docs-index"}
     want |= {"add-stack", "remove-stack", "check-core", "template-why", "friction", "regenerate"}
+    if project.ansible:
+        want |= {"ansible-setup", "ansible-check", "ansible-lint", "ansible-sanity", "ansible-test"}
+        want |= {"ansible-build", "ansible-upgrade", "ansible-add"}
+        want |= {"ansible-release-status", "ansible-release-notes"}
     if project.python:
         want |= {"python-check", "python-setup", "python-lint", "python-types", "python-test"}
         want |= {"python-fix"}
@@ -304,7 +308,7 @@ def test_make_is_the_one_entrypoint(project: Project) -> None:
     assert ("prek_lint.py python/" in dry_run) is project.python
     for command, wanted in (
         ("pyrefly check", project.python),
-        ("pytest", project.python),
+        ("run pytest", project.python),  # not "pytest": the ansible stack's commands name the path
         ("deptry src", project.python),
         ("zensical build", project.docs),
         ("dk python api-check", project.library),
@@ -334,7 +338,7 @@ def test_every_layer_feeds_the_same_composites(project: Project) -> None:
     (the core's in make/) has a layer.mk feeding its gate to LAYER_CHECK; no stack.mk is left."""
     composites = (TEMPLATE / "template" / "Makefile").read_text()
     assert (project.path / "Makefile").read_text() == composites
-    present = {"make", *(s for s in ("python", "web") if getattr(project, s))}
+    present = {"make", *(s for s in ("ansible", "python", "web") if getattr(project, s))}
     have = {path.parent.name: path.read_text() for path in project.path.glob("*/layer.mk")}
     assert set(have) == present
     for layer, text in have.items():
@@ -508,7 +512,8 @@ def test_a_ci_caller_and_required_checks_per_stack(project: Project) -> None:
     stacks = answers(project.path)["stacks"]
     assert isinstance(stacks, list)
     checked = [s for s in stacks if s not in SERVICE_STACKS]
-    assert workflows - {"docs", "drift", "release", "runner-guards"} == {"core", *checked}
+    other = {"ansible-release", "docs", "drift", "release", "runner-guards"}
+    assert workflows - other == {"core", *checked}
     assert rulesets == {"main", "tags", *(f"ci-{s}" for s in checked)}
 
     core = caller(project, "core")
@@ -537,7 +542,8 @@ def test_a_ci_caller_and_required_checks_per_stack(project: Project) -> None:
         assert required_checks(project, "ci-python") == want
     environments = read_json5(project.path / ".github" / "repo-settings.json")["environments"]
     publish = {"testpypi": {"branches": ["main"]}, "pypi": {"branches": ["main"]}}
-    assert environments == (publish if project.library else {})
+    galaxy = {"galaxy": {"branches": ["main"]}} if project.ansible else {}
+    assert environments == galaxy | (publish if project.library else {})
 
 
 FULL_SHA = re.compile(r"^[\w./-]+@[0-9a-f]{40}$")
@@ -649,6 +655,55 @@ def test_a_library_releases_from_changelog_fragments(project: Project) -> None:
     assert 'dk release fragment "$FRAGMENT_TYPE" "$FRAGMENT_TEXT"' in fragment
     missing = make(project.path, "--dry-run", "fragment", "TYPE=fixed", check=False)
     assert "TEXT is required" in missing
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
+def test_the_ansible_stack_is_a_collection_with_its_gate_and_release(project: Project) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/45: the ansible stack is a collection
+    in ansible/ whose gate is one required check, and whose release publishes galaxy.yml's version
+    once: from the `galaxy` environment, in a job with no repository code, and only when the repo
+    turned publishing on. Beside a python library it keeps its own tag. Nothing of it reaches a
+    repo without the stack."""
+    workflows = project.path / ".github" / "workflows"
+    ruleset = project.path / ".github" / "rulesets" / "ci-ansible.json"
+    settings_json = read_json5(project.path / ".github" / "repo-settings.json")
+    environments = settings_json["environments"]
+    assert isinstance(environments, dict)
+    for path in (project.path / "ansible", workflows / "ansible.yml", ruleset):
+        assert path.exists() is project.ansible, path
+    assert (workflows / "ansible-release.yml").exists() is project.ansible
+    assert ("galaxy" in environments) is project.ansible
+    if not project.ansible:
+        return
+    galaxy = load(project.path / "ansible" / "galaxy.yml")
+    assert isinstance(galaxy, dict)
+    assert (galaxy["namespace"], galaxy["name"]) == ("richard_lynch", "demo_proj")
+    assert environments["galaxy"] == {"branches": ["main"]}
+    # the stack's own tooling is never in the tarball
+    assert {"collection.py", "layer.mk", "pyproject.toml", "uv.lock"} <= set(galaxy["build_ignore"])
+    gate = make(project.path, "--dry-run", "ansible-check")
+    for action in ("lint", "sanity", "units", "build", "notes"):
+        assert f"collection.py {project.path / 'ansible'} {action}" in gate, action
+    assert "collection.py" in make(project.path, "--dry-run", "check")  # in the repo's gate
+    # a collection that keeps galaxy.yml at the repo's root says so in project.mk
+    rooted = make(project.path, "--dry-run", "ansible-build", "ANSIBLE_COLLECTION=.")
+    assert f"collection.py {project.path} build" in rooted
+    assert_text(ruleset, '"context": "ansible / make ansible-check (devcontainer)"')
+    assert ruleset.read_text().count('"context"') == 1
+    release = load(workflows / "ansible-release.yml")
+    assert isinstance(release, dict)
+    jobs = release["jobs"]
+    publish = jobs["publish"]
+    assert publish["environment"] == "galaxy"
+    assert publish["permissions"] == {}
+    assert "vars.GALAXY_PUBLISH == 'true'" in publish["if"]
+    assert "needs.build.outputs.released == 'false'" in publish["if"]
+    assert not any("checkout" in str(step.get("uses", "")) for step in publish["steps"])
+    secret_jobs = [name for name, job in jobs.items() if "secrets." in json.dumps(job)]
+    assert secret_jobs == ["publish"]
+    assert jobs["github-release"]["needs"] == ["build", "publish"]  # no tag before Galaxy has it
+    prefix = "ansible-v" if project.library else "v"
+    assert f"ANSIBLE_TAG_PREFIX={prefix} " in json.dumps(jobs["build"])
 
 
 @pytest.mark.parametrize("project", ALL, indirect=True)
@@ -1096,3 +1151,30 @@ def test_agents_md_says_how_to_tell_and_report_template_friction(project: Projec
         assert fragment in agents, fragment
     skill = project.path / ".claude" / "skills" / "template-friction" / "SKILL.md"
     assert "Never hand-edit an owned file" in skill.read_text()
+
+
+def test_a_repo_in_another_account_names_its_own_owner(tmp_path: Path) -> None:
+    """https://github.com/Richard-Lynch/IaaC/issues/934: `repo_owner` and `codeowners` say where the
+    repo lives and who owns its code; the shared workflows stay with the fleet's owner."""
+    out = render(
+        tmp_path / "p",
+        stacks=["python"],
+        kind="library",
+        repo_owner="some-org",
+        codeowners="@some-org/maintainers",
+    )
+    assert (out / ".github" / "CODEOWNERS").read_text().splitlines()[1:] == [
+        "* @some-org/maintainers",
+        "/python/ @some-org/maintainers",
+    ]
+    assert 'owner: "@some-org/maintainers"' in (out / "REPO.md").read_text()
+    assert (
+        'repo_url = "https://github.com/some-org/' in (out / "python" / "zensical.toml").read_text()
+    )
+    core = (out / ".github" / "workflows" / "core.yml").read_text()
+    assert f"uses: {const('github_owner')}/{const('workflows_repo')}/" in core
+    # Unanswered, the code owner of a repo outside the fleet owner's account is its team.
+    team = render(tmp_path / "q", stacks=["python"], kind="library", repo_owner="some-org")
+    assert (team / ".github" / "CODEOWNERS").read_text().splitlines()[
+        1
+    ] == "* @some-org/maintainers"

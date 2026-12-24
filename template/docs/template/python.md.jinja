@@ -16,7 +16,7 @@ The package is `python/src/{{ package_name }}/`, its tests `python/tests/`. Its 
 make serve      # dev server (REST /api, OpenAPI /docs, MCP /mcp); `make urls` prints its address
 make module NAME=notes  # add a module: its interfaces, tests and MODULE.md, registered
 make deps       # each module's declared and actual dependencies (`make deps-sync` updates them)
-make smoke      # build the prod image and probe it
+make smoke      # build the prod image and probe it, then your own end-to-end checks (core.md)
 {%- else %}
 make test-on PYTHON=3.13 # tests on another interpreter of the support window
 make build               # sdist + wheel into python/dist/
@@ -25,15 +25,48 @@ make build               # sdist + wheel into python/dist/
 make python-docs  # docs with live reload; `make urls` prints the address
 {%- endif %}
 ```
+{%- if kind == 'app' %}
+
+**A setting or an API key for `make serve`.** `EXAMPLE_KEY=x make serve` on the host doesn't reach the
+server until `project.mk` names the variable: [how](core.md#passing-a-setting-or-a-secret), and how
+to take a secret from 1Password.
+{%- endif %}
 
 **A commit is not type-checked.** The git hooks run Ruff and the other lint checks at each commit,
 but Pyrefly only at the push. Before you hand on a commit without pushing it, run
 `make check`: it type-checks every stack (`make python-types` is Pyrefly alone).
 {%- if kind == 'app' and 'mcp' in interfaces %}
 
-**MCP.** Claude Code picks up this checkout's MCP server from `.mcp.json`: a stdio bridge that
-starts the devcontainer and dev server if needed. No URL or port to configure, in any worktree. The
-endpoint has no authentication: do not expose it beyond development.
+**MCP.** Claude Code picks up this checkout's MCP server from `.mcp.json`: a stdio bridge to the app
+in the devcontainer. No URL or port to configure, in any worktree. If the app is up when a session
+opens, its tools are there at once. If not, opening the session starts nothing: the server has one
+tool, `connect_app`, which starts the devcontainer and `make serve`, and then the app's own tools
+appear in the same session (its prompts and resources, if it has any, after Reconnect in `/mcp`).
+
+- **It never waits in silence.** If connecting takes over 25 seconds, the answer names the step it is at
+  (Docker, 1Password, an image build, the server); that goes on, and a call a minute later finds it
+  done. A start that fails says why and leaves no server running; the next call tries again.
+- **What it started stays up** when the session ends, as somebody else may use it by then: `make down`
+  stops it. The server gets no setting or secret from your shell; if `make serve` needs one, start that
+  on the host first, and the bridge uses it.
+- **When it doesn't connect,** call `connect_app` and read its answer; `make run ARGS="cat
+  /tmp/serve.log"` shows the server's log. If Claude Code's `/mcp` says that the server failed, choose
+  Reconnect there; `claude --debug=mcp` logs what the bridge wrote to stderr.
+
+**An app that wants a Bearer token.** As shipped the endpoint has no authentication: do not expose it
+beyond development. If yours checks a token, name it in `project.mk`, with where 1Password keeps it
+([how](core.md#passing-a-setting-or-a-secret)):
+
+```make
+SECRET_DEV_MCP_TOKEN := op://Private/example/mcp-token
+SECRETS_FOR_mcp := DEV_MCP_TOKEN
+```
+
+The bridge then sends it with each request, to this checkout's app alone. 1Password is asked at the
+first `connect_app` of a session, so its prompt appears then; approve it within a minute, or call again.
+If `DEV_MCP_TOKEN` is set where Claude Code was started, that is used and 1Password isn't asked. A token
+that the app refuses is an error that names the variable. After you change it, or `project.mk`, choose
+Reconnect in `/mcp`.
 
 **MCP errors.** A client sees only that a tool, resource or prompt failed: the error's text is in
 the server's log. To tell the client something, raise `ToolError`, `ResourceError` or `PromptError`
@@ -72,7 +105,8 @@ creates the GitHub release.
 {%- endif %}
 {%- if python_example %}
   Remove the `hello` example with `make example-off` (never by hand, never by `make update`): it
-  turns `python_example` off and drops hello's registry lines and index entry.
+  turns `python_example` off and drops hello's registry lines and index entry. With the web stack it
+  turns `web_example` off too; `make web-example-off` turns off that one alone.
 {%- endif %}
 - **Integrations:** talking to another system is an integration module (`make module
   KIND=integration NAME=<system>`): a port, its errors, an httpx2 adapter and a contract suite that
@@ -277,9 +311,15 @@ KIND=integration NAME=weather`): the port to one other system, and no interface 
   kind of failure (not found, unavailable, rejected) over the template's taxonomy in
   `src/<package>/outbound/errors.py`. Features import only this, so `depends_on` lists it.
 - `adapters/http.py`: the port over httpx2, through the template's `outbound/http.py`
-  (`make_client`: a timeout on every client; `translate`: httpx2's failures and unreadable
-  answers as the port's errors). `settings.py` reads its base URL and credential from
-  `<PACKAGE>_<NAME>_*`.
+  (`make_client`: a timeout on every client; `path_segment`: an id as one segment of a path, or the
+  port's not-found error for one that can't be, such as an empty id or `..`; `translate`: httpx2's
+  failures and unreadable answers as the port's errors, also from a task group inside it).
+  `settings.py` reads its base URL and credential from `<PACKAGE>_<NAME>_*`; a base URL that can't
+  be used stops the app with a message that names the field, not the value (`BaseUrl`). Write an `@`
+  after its host as `%40`. Don't read settings inside a Logfire span: it records the value too.
+- `translate`'s messages have the method, the host, the status or kind of failure and the invalid
+  fields, never the rest of the URL or a value of the answer. httpx2's or pydantic's own error,
+  which can quote both, is in the error's `__context__`; tracebacks, logs and traces leave it out.
 - `registry.py` builds the adapter at startup and passes it to the features that use it: a missing
   credential fails startup. There is no fallback to a fake, in any environment.
 - Tests: `fakes.py` (tests only), `contract.py` (what every implementation must do, a subclass of
@@ -312,7 +352,11 @@ app, a command or the worker), what goes to Logfire, and a command that crashes.
 `observability.py` does it, so the app, `cli.py` and `worker.py` import it before your modules. What
 can still show a value:
 
-- The exception's own message and notes, and what you log yourself.
+- The exception's own message and notes, and what you log yourself. pydantic's message quotes the
+  input, and for a missing setting everything it had read, a `SecretStr`'s text too. So give every
+  settings class `hide_input_in_errors=True` in its `model_config`, as the template's have.
+- A pydantic error's data, which Logfire records in a span and in `logfire.exception()`: it has the
+  input whatever the class says. So read settings at startup, outside a span, as the template does.
 - A value written in the source: the console and a crash quote the lines around the error.
 - FastAPI's debug page (`FastAPI(debug=True)`, which the template never sets).
 - structlog configured by you: your call replaces these defaults, and one made before the import
@@ -344,9 +388,20 @@ Only sending stops: the console and JSON logs, spans and error handling stay as 
 Commands and the worker send nothing unless your code calls `observability.configure()` in them:
 pass it `export_telemetry=False` there too.
 
-A test run sends under the same conditions as the app, and the variable stops that too. In CI with a
-`LOGFIRE_TOKEN`, Logfire's pytest plugin also sends a trace of the run, whatever the variable says:
-leave the token out of that job, or run `make test ARGS=--no-logfire`.
+**A test run never sends**, live tests included, whatever its environment has. `python/conftest.py`,
+which pytest loads before anything else of yours, turns export off for the run, its workers and the
+processes a test starts, and turns Logfire's pytest plugin off, so `pytest --logfire` does nothing.
+There is no switch to allow it. To check telemetry in a test, use an in-memory exporter or Logfire's
+`capfire` fixture. What still sends is what you tell to, in code or on the command line:
+
+- a `logfire.configure()` or an exporter of your own that says so (the last paragraph of this
+  section), or a test that sets the variables above again or starts a process without them;
+- pytest told to leave `python/conftest.py` out (`--noconftest`, `--confcutdir`), given tests outside
+  `python/`, or run under `opentelemetry-instrument`.
+
+One case isn't deliberate: pytest started in the repo's root without a path finds `python/conftest.py`
+only after Logfire's plugin has started, so with `--logfire`, or a `LOGFIRE_TOKEN` in CI, it sends a
+trace of the run. Use `make test`, or give it a path.
 
 The switch covers what is configured after it is read: the variable when `observability.py` is
 imported, which the server, `cli.py` and `worker.py` do before your modules, and
@@ -357,6 +412,10 @@ supported: restart it.
 A `logfire.configure()` of your own, after that, obeys the switch too. What you pass to it wins,
 though: `send_to_logfire=True` sends to Logfire, and an exporter you add sends where it says. Logfire's
 managed variables, if you use them, are still fetched with the API key.
+
+Two things that you can turn on record the URL of every request to another system, so also a token
+or personal data in it: standard logging at `INFO` (`httpx2` logs it whole, with a password), and
+`logfire.instrument_httpx()` (without the user name and password, but with the path and query).
 
 ## Background jobs (the `worker` interface)
 
@@ -380,4 +439,6 @@ venv, restarting until `make setup` has installed it and reloading on every chan
 - The app opens the procrastinate app in its lifespan, so routes can defer jobs.
 - Tests never reach the real queue: `python/conftest.py` puts the worker on an in-memory
   connector for every test; the `jobs` fixture is it (what was deferred, and a worker to run it).
+  The exception is the template's own `tests/test_worker.py`: two of its tests, of the queue's
+  migrations and of the worker's log, use a queue in a new, empty Postgres database of their own.
 - `make worker-ping` defers `ping` and waits for this checkout's worker to finish it.

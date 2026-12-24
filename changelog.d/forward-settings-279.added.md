@@ -1,0 +1,1 @@
+Pass a setting from the host to a target in the devcontainer: `FORWARD_ENV += E2E_PORT` in `project.mk`, then `E2E_PORT=4173 make <target>` or `make <target> E2E_PORT=4173`. Until now the bridge dropped it without a word. An existing repo adds the line itself: `project.mk` is seeded, so an update does not change it. `docs/template/core.md` has the details.

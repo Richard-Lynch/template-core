@@ -1,0 +1,159 @@
+"""A rendered repo on a host without Docker: stand-ins answer for `docker` and `devcontainer`."""
+
+import importlib.util
+import json
+import os
+import signal
+import subprocess
+import sys
+from pathlib import Path
+
+from tests.kit.docker import host_env
+from tests.kit.render import render
+
+# Docker as files next to the script: `all`, `running` and `listed` (paused ones too) are what `ps`
+# lists, `inspect` the dev container; with `down`, `slow` or `sluggish` the daemon isn't there,
+# doesn't answer, or takes 2 seconds a call. Both fakes log.
+FAKE_DOCKER = """#!/bin/sh
+cd "$(dirname "$0")" || exit 99
+echo "docker $*" >> log
+[ -e down ] && { echo "Cannot connect to the Docker daemon." >&2; exit 1; }
+[ -e slow ] && exec sleep 60
+[ -e sluggish ] && sleep 2
+case "$*" in
+  "ps --all"*) cat all ;;
+  *status=running*) cat running ;;
+  ps*) cat listed ;;
+  inspect*) cat inspect ;;
+esac
+"""
+# Or `docker exec` really runs its command, here.
+RUNNING_DOCKER = FAKE_DOCKER.replace(
+    'case "$*" in\n',
+    """case "$*" in
+  exec*)
+    shift
+    while :; do
+      case "$1" in
+        --interactive) shift ;;
+        --env=*) export "${1#--env=}"; shift ;;
+        *) break ;;
+      esac
+    done
+    shift
+    IN_DEVCONTAINER=1 exec "$@" ;;
+""",
+)
+# The bridged command is only logged: it "passes".
+FAKE_CLI = """#!/bin/sh
+echo "devcontainer $*" >> "$(dirname "$0")/log"
+for arg; do
+  case "$arg" in --remote-env=DEV_RUN_STATUS=*) echo 0 > "${arg#*STATUS=}" ;; esac
+done
+"""
+# Or it really runs, here, in a session of its own as in the container; signals to the CLI don't
+# reach it. It has this host's environment, but for the variables that HOST_ONLY names.
+RUNNING_CLI = f"""#!{sys.executable}
+import os, signal, subprocess, sys
+from pathlib import Path
+signal.signal(signal.SIGINT, signal.SIG_DFL)
+Path(__file__).with_name("cli.pid").write_text(str(os.getpid()))
+args = sys.argv[sys.argv.index("--workspace-folder") + 2 :]
+env = os.environ | {{"IN_DEVCONTAINER": "1"}}
+for name in env.pop("HOST_ONLY", "").split():
+    env.pop(name, None)
+while args[0].startswith("--remote-env="):
+    name, _, value = args.pop(0).removeprefix("--remote-env=").partition("=")
+    env[name] = value
+sys.exit(subprocess.Popen(args, env=env, start_new_session=True).wait())
+"""
+
+
+# 1Password's CLI, for tests that name their own with `Host.program`: never the real one. It answers
+# `op read` with the file `op-value` beside it, or as 1Password's does when it can't: exit 1, a line
+# on stderr. With `op-says-nothing` its prompt is never answered; with `op-lingers` a process that
+# it leaves behind keeps its output open.
+FAKE_OP = """#!/bin/sh
+cd "$(dirname "$0")" || exit 99
+echo "op $*" >> op.log
+[ -e op-says-nothing ] && { echo $$ > op.pid; exec sleep 100; }
+[ -e op-leaks ] && { cat op-value; echo "[ERROR] can't print $(cat op-value)" >&2; exit 1; }
+[ -e op-refuses ] && { echo "[ERROR] $(cat op-refuses)" >&2; exit 1; }
+[ -e op-lingers ] && sleep 20 &
+[ -e op-value ] || printf 'made-up'
+[ -e op-value ] && cat op-value
+exit 0
+"""
+
+
+class Host:
+    """A rendered repo on a host with a proven devkit-core pin and a stand-in for Docker."""
+
+    def __init__(self, tmp: Path) -> None:
+        self.out = render(tmp / "demo-proj")
+        self.bin = tmp / "bin"
+        self.bin.mkdir()
+        self.program("docker", FAKE_DOCKER)
+        self.program("devcontainer", FAKE_CLI)
+        spec = importlib.util.spec_from_file_location("dev", self.out / "tools" / "dev.py")
+        assert spec is not None
+        assert spec.loader is not None
+        dev = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(dev)
+        self.config_hash = dev.config_hash()
+        pin = dev.DEVKIT_PIN.search((self.out / ".devcontainer" / "Dockerfile").read_text())
+        proven = tmp / "home" / dev.DEVKIT_VERIFIED
+        proven.parent.mkdir(parents=True)
+        proven.write_text(f"{dev.DEVKIT_CORE} {pin[1]} {pin[2]}\n")
+        self.env = {k: v for k, v in host_env().items() if not k.startswith("GIT_")} | {
+            "HOME": str(tmp / "home"),
+            "PATH": f"{self.bin}:{os.environ['PATH']}",
+        }
+        self.container("running")
+
+    def program(self, name: str, script: str) -> None:
+        """Put ``script`` first on the host's PATH, as ``name``."""
+        (self.bin / name).write_text(script)
+        (self.bin / name).chmod(0o755)
+
+    def limit(self, name: str, value: int | str) -> None:
+        """Shorten one of dev.py's limits, or change another constant of one line."""
+        path = self.out / "tools" / "dev.py"
+        lines = path.read_text().splitlines()
+        (old,) = (line for line in lines if line.startswith(f"{name} = "))
+        path.write_text(path.read_text().replace(old, f"{name} = {value!r}"))
+
+    def container(self, state: str) -> None:
+        """The dev container is `running`, `paused`, `stopped`, `absent`, `stale` or `foreign`; or
+        it is running and Docker itself is `down`, `slow` or `sluggish`."""
+        labels = {"config_hash": self.config_hash, "devcontainer.local_folder": str(self.out)}
+        if state == "stale":
+            labels["config_hash"] = "old"
+        if state == "foreign":
+            del labels["devcontainer.local_folder"]
+        (self.bin / "inspect").write_text(json.dumps([{"Config": {"Labels": labels}}]))
+        (self.bin / "all").write_text("" if state == "absent" else "c1\n")
+        gone = state in {"absent", "stopped"}
+        (self.bin / "listed").write_text("" if gone else "c1\n")
+        (self.bin / "running").write_text("" if gone or state == "paused" else "c1\n")
+        if state in {"down", "slow", "sluggish"}:
+            (self.bin / state).touch()
+
+    def run(self, *argv: str, headless: bool = True) -> tuple[int, str, list[str]]:
+        """Run ``argv``: its exit code, its stderr, and what it asked of Docker and the CLI.
+
+        A run that waits for `slow` (60 seconds a call) is killed, its children too, and fails.
+        """
+        log = self.bin / "log"
+        log.write_text("")
+        env = self.env | ({"IS_HEADLESS_HOOK": "1"} if headless else {})
+        pipe = subprocess.PIPE
+        with subprocess.Popen(
+            argv, cwd=self.out, env=env, stdout=pipe, stderr=pipe, text=True, start_new_session=True
+        ) as process:
+            try:
+                _, stderr = process.communicate(timeout=45)
+            except subprocess.TimeoutExpired:
+                os.killpg(process.pid, signal.SIGKILL)
+                raise
+        return process.returncode, stderr, log.read_text().splitlines()

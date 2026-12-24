@@ -25,25 +25,42 @@ rebuilds it. The devcontainer CLI runs `env` first (initializeCommand) from the 
 CI alike, so it is also where the image's devkit-core pin is proven before a build. Stdlib only;
 needs docker (with compose), git and the devcontainer CLI (or npx) on the host.
 
+A `run` that is stopped (Ctrl-C, `kill`, `timeout`, a closed terminal) stops its command in the
+devcontainer too, with all that command started (except a program that both detaches itself and
+clears its environment), and returns when that has ended. SIGKILL can't be caught: `make down`
+stops what it leaves behind.
+
 With IS_HEADLESS_HOOK=1 (a caller that can't wait, such as a Claude Code hook) `run` and `up` build,
 pull, create and start nothing: a dev container that isn't up and current is an error, at once. That
 isn't promised for `env` and `bootstrap`, which set a checkout up: they may write first.
+
+`run` takes options before its command (make/bridge.mk makes them from project.mk): --env=NAME
+passes the host's variable on, if it is set; --secret=NAME=op://vault/item/field gives the command
+a secret from 1Password, over a pipe (`hand_over`).
 """
 
 import collections
 import contextlib
+import dataclasses
+import fcntl
 import fnmatch
 import hashlib
+import http.client
 import json
 import os
+import queue
 import re
+import select
 import shutil
 import signal
+import socket
+import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Generator, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -62,8 +79,7 @@ DEV_PORTS = {
 # checkout's path, so `clean` finds them.
 CHECKOUT_LABEL = "template-core.checkout"
 SHARED_VOLUMES = ("uv-cache", "pnpm-store")
-# `dev.py mcp`: the app's dev server, started in the devcontainer if it is not answering.
-APP_URL = "http://127.0.0.1:8000"
+APP_PORT = 8000  # of the app's dev server, in the devcontainer
 # `dk` on the host (`make repo-check|apply`: an admin gh token never enters the container, OD-9),
 # at the commit the dev image installs: the pin has one home, .devcontainer/Dockerfile, with its
 # release tag in the renovate comment on the line above.
@@ -81,8 +97,19 @@ DEVKIT_TIMEOUT_S = 20
 GIT_NO_PROMPT = {"GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "", "SSH_ASKPASS_REQUIRE": "never"}
 # With IS_HEADLESS_HOOK=1, how long Docker has to say whether the dev container is ready.
 HEADLESS_TIMEOUT_S = 3
-# Claude Code waits 30 s for an MCP server (MCP_TIMEOUT); leave room for the bridge itself.
-MCP_START_TIMEOUT_S = 25
+# Claude Code waits 30 s for an MCP server's first answers (MCP_TIMEOUT).
+MCP_ANSWER_S = 25
+MCP_LIMIT_S = 5 * 60  # for an app to get healthy; and after it, an answer says that a step hangs
+MCP_LOG = "/tmp/serve.log"  # ruff: ignore[hardcoded-temp-file] the app's own, in the devcontainer
+MCP_TOOL = {  # the bridge's only one, until the app's are there
+    "name": "connect_app",
+    "description": (
+        "Connect to this project's app. Its own tools are missing from this list until then. If it"
+        " isn't up, this starts its containers, which stay up, and it may ask the user for a"
+        " 1Password approval. If a step isn't done yet, call this again in a minute."
+    ),
+    "inputSchema": {"type": "object"},
+}
 # `bootstrap`: how long every first CI run may take to appear after the push, and to finish; how
 # often it asks, and how many `gh` failures in a row it rides out while asking.
 CI_APPEAR_TIMEOUT_S = 120
@@ -147,15 +174,56 @@ GIT_ENV = (
     "GIT_QUARANTINE_PATH",
     "GIT_PREFIX",
 )
+# What a project can't pass on or fill from 1Password: the devcontainer has its own (the shell's,
+# the image's and compose.yaml's, git's above, make's and this file's), and the host's break it.
+RESERVED = re.compile(
+    r"PATH|HOME|USER|LOGNAME|SHELL|SHLVL|PWD|OLDPWD|HOSTNAME|TMPDIR|ENV|BASH_ENV|LD_\w+|DYLD_\w+"
+    r"|GIT_(INDEX_FILE|DIR|WORK_TREE|COMMON_DIR|\w*OBJECT_DIRECTOR\w+|QUARANTINE_PATH|PREFIX)"
+    r"|GIT_CONFIG_\w+|(GNU)?MAKEFLAGS|MFLAGS|MAKELEVEL|MAKEFILES|MAKEOVERRIDES"
+    r"|IN_DEVCONTAINER|IS_HEADLESS_HOOK|DEV_RUN_STATUS|CHECKOUT_ID|DOCKER_HOST"
+    r"|UV_(PYTHON_\w+|TOOL_\w+|PROJECT_ENVIRONMENT|CACHE_DIR|LINK_MODE)|PYTHONHOME|PYTHONPATH"
+    r"|PYTHONDONTWRITEBYTECODE|RUFF_CACHE_DIR|COVERAGE_FILE|PREK_HOME|pnpm_config_store_dir"
+    r"|NPM_CONFIG_UPDATE_NOTIFIER"
+)
+OP_LIMIT_S = 60  # for 1Password to give all of a call's secrets, with you approving its prompt
+HANDOVER_S = 60  # for a command's secrets to reach it, once it is being started
 # A bridged command runs under this wrapper, which writes its exit status to a file in the git dir
 # (mounted at its host path; never tracked). Under docker-outside-of-docker's socat proxy the CLI's
 # stream can be cut early and `devcontainer exec` still exits 0, with the command unfinished; a
 # missing status is that, never a pass (a hook must not pass a check that never ran).
-EXIT_STATUS = ["sh", "-c", '"$@"; echo "$?" > "$DEV_RUN_STATUS"', "sh"]
+#
+# That file's path, unique to the call, is in the environment of everything the command starts, so
+# it is also how `stop` finds those processes. The wrapper outlives a signal sent to all of them
+# (`trap :`, which its command doesn't inherit), so the output stays connected until the command
+# has ended. Without the file's directory the call was stopped before its command began: the
+# wrapper starts nothing.
+STATUS_VAR = "DEV_RUN_STATUS"
+WRAPPER = (
+    'trap : INT TERM HUP QUIT; [ -d "${DEV_RUN_STATUS%/*}" ] || exit 1; '
+    '"$@"; { echo "$?" > "$DEV_RUN_STATUS"; } 2>/dev/null'
+)
+EXIT_STATUS = ["sh", "-c", WRAPPER, "sh"]
+# This file's own part in the devcontainer (`stop`, `send`, `receive`, `relay`).
+IN_CONTAINER = ["python3", str(ROOT / "tools" / "dev.py")]
+# The signals that end a host command (Ctrl-C, `kill` or `timeout`, a closed terminal, Ctrl-\). No
+# client passes them on: Docker ends an exec's client alone, and its command runs on.
+STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
+STOP_GRACE_S = 10  # to end by itself, as `docker stop` gives; then it is killed
+STOP_KILL_S = 2
+STOP_LIMIT_S = 20  # for all of it, a Docker that doesn't answer included
+STOP_CLI_S = 2  # for the CLI to show the last output, once its command has ended
 
 
 class DevError(Exception):
     """A host-side step failed."""
+
+
+class Interrupted(BaseException):
+    """One of STOP_SIGNALS arrived. Not an Exception: nothing may take it for a failure."""
+
+    def __init__(self, signum: int) -> None:
+        super().__init__(signum)
+        self.signum = signum
 
 
 def in_devcontainer() -> bool:
@@ -297,24 +365,32 @@ def container_id(*only: str) -> str | None:
     return ids.splitlines()[0] if ids else None
 
 
-def require_ready() -> None:
-    """Fail unless the dev container is up and current. Only asks Docker, for a few seconds."""
+@contextlib.contextmanager
+def within(seconds: int) -> Generator[None]:
+    """One limit for all the calls in the block together: a TimeoutError (an OSError) after it."""
 
     def late(*_: object) -> None:
-        msg = f"no answer in {HEADLESS_TIMEOUT_S}s"
+        msg = f"no answer in {seconds}s"
         raise TimeoutError(msg)
 
-    signal.signal(signal.SIGALRM, late)  # one limit for all the calls together
-    signal.alarm(HEADLESS_TIMEOUT_S)
+    signal.signal(signal.SIGALRM, late)
+    signal.alarm(seconds)
     try:
-        why = outdated()
-        running = container_id("--filter", "status=running")
-        stuck = not running and container_id()
+        yield
+    finally:
+        signal.alarm(0)
+
+
+def require_ready() -> None:
+    """Fail unless the dev container is up and current. Only asks Docker, for a few seconds."""
+    try:
+        with within(HEADLESS_TIMEOUT_S):
+            why = outdated()
+            running = container_id("--filter", "status=running")
+            stuck = not running and container_id()
     except (DevError, OSError) as error:  # OSError: too late, or no docker at all
         msg = f"can't ask Docker for the devcontainer ({' '.join(str(error).split())})"
         raise not_ready(msg) from error
-    finally:
-        signal.alarm(0)
     if why:
         msg = f"the devcontainer has to be recreated ({why})"
         raise not_ready(msg)
@@ -342,22 +418,375 @@ def up() -> None:
         raise DevError(msg)
 
 
-def run(command: list[str]) -> int:
-    """Run ``command`` in the devcontainer and return its exit code."""
+def interrupted(signum: int, _: object) -> None:
+    """Raise the first of STOP_SIGNALS where it arrived; the others are the same request.
+
+    `timeout` and make each send it again, to the process or to its group, and so does a second
+    Ctrl-C: out of that group, none of them can stop the stopping.
+    """
+    for number in STOP_SIGNALS:
+        signal.signal(number, signal.SIG_IGN)
+    with contextlib.suppress(PermissionError):  # a session's leader has a group of its own
+        os.setpgrp()
+    raise Interrupted(signum)
+
+
+@dataclasses.dataclass
+class Call:
+    """One call into the devcontainer: its status file, and the CLI that runs its command."""
+
+    status: Path
+    client: subprocess.Popen[bytes] | None = None
+
+
+@contextlib.contextmanager
+def call() -> Generator[Call]:
+    """A new call. One of STOP_SIGNALS or an error, anywhere in the block, ends what it started."""
+    # Those the caller ignores stay ignored: nohup, a shell's background job.
+    heard = [n for n in STOP_SIGNALS if signal.getsignal(n) != signal.SIG_IGN]
+    before = {number: signal.signal(number, interrupted) for number in heard}
+    with tempfile.TemporaryDirectory(prefix="dev-run-", dir=git_common_dir()) as scratch:
+        this = Call(Path(scratch) / "status")
+        try:
+            try:
+                yield this
+            except Exception:
+                stop(this.status, signal.SIGTERM)
+                raise
+        except Interrupted as stopped:  # no second one comes: `interrupted` ignores the others
+            stop(this.status, stopped.signum)
+            if this.client:
+                try:
+                    this.client.wait(STOP_CLI_S)
+                except subprocess.TimeoutExpired:
+                    this.client.kill()
+            raise
+    for number, handler in before.items():
+        signal.signal(number, handler)
+
+
+@dataclasses.dataclass
+class FromHost:
+    """What a command gets from the host's environment, and from 1Password, besides GIT_ENV."""
+
+    names: list[str] = dataclasses.field(default_factory=list)
+    references: dict[str, str] = dataclasses.field(default_factory=dict)  # by the secret's name
+
+
+def from_host(args: Sequence[str]) -> tuple[FromHost, list[str]]:
+    """`run`'s options, and the command after them."""
+    asked, command = FromHost(), list(args)
+    while command and command[0].startswith(("--env=", "--secret=")):
+        option, name, *reference = command.pop(0).split("=", 2)
+        is_name = re.fullmatch(r"[A-Za-z_]\w*", name, re.ASCII)
+        if not is_name or RESERVED.fullmatch(name) or (option == "--env" and reference):
+            msg = (
+                f"`{name}` can't be passed into the devcontainer: it is no variable's name, or one"
+                " that the devcontainer sets itself (project.mk: FORWARD_ENV, SECRETS_FOR_...)"
+            )
+            raise DevError(msg)
+        if option == "--env":
+            asked.names.append(name)
+            continue
+        asked.references[name] = "".join(reference).strip()  # a comment in project.mk leaves some
+        # Not shown, as it may be the value. Too short, too: make has cut it off at a `#`.
+        if not re.fullmatch(r"op://[^/]+/[^/]+/.+", asked.references[name]):
+            msg = f"SECRET_{name} has to be where 1Password keeps it (op://vault/item/field)"
+            raise DevError(msg)
+    return asked, command
+
+
+def require_op(asked: FromHost, command: Sequence[str]) -> None:
+    """Fail at once if 1Password is needed and can't be asked here. A variable that is set wins."""
+    names = ", ".join(name for name in asked.references if not os.environ.get(name))
+    if not names:
+        return
+    if headless():
+        msg = f"1Password may ask you before it gives {names}"
+        raise not_ready(msg, " ".join(command[:2]))
+    if os.environ.get("CI") in {"1", "true"}:
+        msg = f"{names} isn't set: CI doesn't ask 1Password, set it from a secret of the job"
+        raise DevError(msg)
+    if not shutil.which("op"):
+        msg = (
+            f"{names} comes from 1Password, and its CLI (`op`) isn't installed on this host:"
+            " https://developer.1password.com/docs/cli/get-started"
+        )
+        raise DevError(msg)
+
+
+def op_read(name: str, reference: str) -> str:
+    """The secret at ``reference``. An error never has its value, whatever `op` printed."""
+    print(f"dev.py: asking 1Password for {name}", file=sys.stderr)
+    # Its debug log would be in the error below; its JSON format isn't the value.
+    env = {k: v for k, v in os.environ.items() if k not in {"OP_DEBUG", "OP_FORMAT"}}
+    argv = ["op", "read", "--no-newline", reference]
+    # In this session: 1Password remembers your approval by terminal.
+    done = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, check=False, env=env)
+    value = done.stdout.decode(errors="surrogateescape")
+    if done.returncode != 0:
+        why = done.stderr.decode(errors="replace")
+        why = " ".join((why.replace(value, "***") if value else why).split())
+        msg = f"1Password didn't give {name} ({reference}): {why or f'op exited {done.returncode}'}"
+        raise DevError(msg)
+    if not value or "\0" in value:
+        msg = f"{name} ({reference}) is empty in 1Password, or isn't text"
+        raise DevError(msg)
+    return value
+
+
+def resolve(asked: FromHost) -> dict[str, str]:
+    """The secrets by name: from the host's environment if set there, else from 1Password."""
+    found = {name: os.environ[name] for name in asked.references if os.environ.get(name)}
+    if found:
+        names = ", ".join(found)
+        print(f"dev.py: {names}: already set here, 1Password isn't asked", file=sys.stderr)
+    try:
+        with within(OP_LIMIT_S):
+            missing = {n: r for n, r in asked.references.items() if n not in found}
+            return found | {n: op_read(n, r) for n, r in missing.items()}
+    except TimeoutError as error:
+        msg = (
+            f"1Password gave no answer in {OP_LIMIT_S}s: is its app unlocked, its prompt approved?"
+        )
+        raise DevError(msg) from error
+    except OSError as error:
+        msg = f"can't run 1Password's CLI (`op`): {error.strerror}"
+        raise DevError(msg) from error
+
+
+def execute(
+    command: Sequence[str],
+    this: Call,
+    *,
+    names: Sequence[str] = (),
+    secrets: dict[str, str] | None = None,
+) -> int:
+    """Run ``command`` in the devcontainer as part of ``this`` call: the CLI's exit code.
+
+    ``names``: variables to pass on besides GIT_ENV. ``secrets``: given to the command alone, never
+    in an argument.
+    """
+    given = [name for name in (*GIT_ENV, *names) if name in os.environ]
+    env = [f"--remote-env={name}={os.environ[name]}" for name in given]
+    env.append(f"--remote-env={STATUS_VAR}={this.status}")
+    if secrets:
+        command = [*IN_CONTAINER, "receive", *command]
+    argv = [*cli(), "exec", "--workspace-folder", str(ROOT), *env, *EXIT_STATUS, *command]
+    this.client = subprocess.Popen(argv)
+    if secrets:
+        hand_over(secrets, this)
+    return this.client.wait()
+
+
+def hand_over(secrets: dict[str, str], this: Call) -> None:
+    """Give the command that ``this`` call is starting its ``secrets``.
+
+    A second `docker exec` takes them on its stdin, a pipe, to `receive` in the container, which
+    puts them in its environment and becomes the command. So the value is in no argument (the CLI,
+    docker and `ps` show those) and in no variable that Docker is asked to set: for `docker exec
+    --env`, containerd writes the process's description, its environment included, to a file on the
+    Docker host. The command's own stdin and terminal are left alone.
+    """
+    container = container_id()
+    if container is None or this.client is None:
+        return  # the CLI can't have started anything: it says why
+    mark = f"--env={STATUS_VAR}={this.status}"  # `stop` finds it by this, `receive` too
+    argv = ["docker", "exec", "--interactive", mark, container, *IN_CONTAINER, "send"]
+    pipe = subprocess.PIPE
+    data: bytes | None = json.dumps(secrets).encode()
+    deadline = time.monotonic() + HANDOVER_S + STOP_KILL_S  # `send` gives up by itself first
+    with subprocess.Popen(argv, stdin=pipe, stdout=subprocess.DEVNULL, stderr=pipe) as sender:
+        try:
+            while True:
+                try:
+                    _, said = sender.communicate(data, timeout=1)
+                    break
+                except subprocess.TimeoutExpired:
+                    data = None  # it is being written already
+                    if this.client.poll() is not None:
+                        return  # the command never began: `run` says so
+                    if time.monotonic() > deadline:
+                        msg = f"the secrets didn't reach the devcontainer in {HANDOVER_S}s"
+                        raise DevError(msg) from None
+        finally:
+            if sender.poll() is None:
+                sender.kill()
+    if sender.returncode != 0 and this.client.poll() is None:
+        why = " ".join(said.decode(errors="replace").split())
+        msg = f"the secrets didn't reach the devcontainer: {why}"
+        raise DevError(msg)
+
+
+def meeting_point() -> str:
+    """In the devcontainer: where this call's `send` and `receive` meet.
+
+    An abstract socket (unix(7)): no file, and it is gone with the process that opened it. Any
+    user in its network can take the name or connect to it, so both ends look at who is there.
+    """
+    return "\0" + hashlib.sha256(os.environ[STATUS_VAR].encode()).hexdigest()
+
+
+def check_peer(peer: socket.socket) -> None:
+    """Refuse the other end unless it is this container's own, and this user's or root's.
+
+    The kernel says who it is (SO_PEERCRED). The process id is 0 for one that can't be seen from
+    here: in another container, which may have the same users and share the network.
+    """
+    size = struct.calcsize("3i")
+    pid, uid, _ = struct.unpack("3i", peer.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, size))
+    if pid == 0 or uid not in {0, os.getuid()}:
+        msg = "another user's process, or another container's, got in between: nothing passed on"
+        raise DevError(msg)
+
+
+def send() -> None:
+    """In the devcontainer: pass stdin on to this call's `receive`, once that listens."""
+    data = sys.stdin.buffer.read()
+    deadline = time.monotonic() + HANDOVER_S
+    while True:
+        with socket.socket(socket.AF_UNIX) as receiver:
+            receiver.settimeout(HANDOVER_S)
+            try:
+                receiver.connect(meeting_point())
+                check_peer(receiver)
+                receiver.sendall(data)
+            except ConnectionRefusedError:
+                if time.monotonic() > deadline:
+                    msg = f"the command didn't start in {HANDOVER_S}s"
+                    raise DevError(msg) from None
+                time.sleep(0.02)
+                continue
+            except OSError as error:
+                raise DevError(str(error)) from None
+            return
+
+
+def receive(command: list[str]) -> None:
+    """In the devcontainer: become ``command``, with the secrets from `send` in its environment."""
+    # Python's own handling of these would outlive it in the command, or print a traceback.
+    for number in (signal.SIGINT, signal.SIGPIPE, signal.SIGXFSZ):
+        signal.signal(number, signal.SIG_DFL)
+    try:
+        with socket.socket(socket.AF_UNIX) as server:
+            server.bind(meeting_point())
+            server.listen(1)
+            server.settimeout(HANDOVER_S)
+            sender, _ = server.accept()
+            with sender, sender.makefile("rb") as stream:
+                check_peer(sender)
+                sender.settimeout(HANDOVER_S)
+                secrets = json.loads(stream.read())
+    except (OSError, ValueError) as error:  # ValueError: cut short
+        msg = f"{command[0]} wasn't started: its secrets didn't arrive ({error})"
+        raise DevError(msg) from None
+    try:
+        os.execvpe(command[0], command, os.environ | secrets)
+    except OSError as error:
+        msg = f"can't start {command[0]}: {error.strerror}"
+        raise DevError(msg) from None
+
+
+def stop(status: Path, signum: int) -> None:
+    """End what the call ``status`` still runs in the devcontainer, or say that it may run on."""
+    ask = [*IN_CONTAINER, "stop", str(status), str(int(signum))]
+    try:
+        with within(STOP_LIMIT_S):
+            container = container_id()
+            if container is None:
+                return
+            capture("docker", "exec", container, *ask)
+    except (DevError, OSError) as error:
+        why = " ".join(str(error).split())
+        with contextlib.suppress(OSError):  # the terminal is gone
+            print(
+                f"dev.py: the command may still run in the devcontainer ({why}):"
+                " `make down` stops it",
+                file=sys.stderr,
+            )
+
+
+def stat(pid: int) -> tuple[str, int, int]:
+    """In the devcontainer: a process's state, its parent and the time it started."""
+    fields = Path(f"/proc/{pid}/stat").read_text(errors="replace").rpartition(")")[2].split()
+    return fields[0], int(fields[1]), int(fields[19])  # proc_pid_stat(5), from field 3 on
+
+
+def processes(status: str, known: dict[int, int]) -> dict[int, int]:
+    """In the devcontainer: the call's running processes, by id, with the time each started.
+
+    They are those with its mark in their environment, those ``known`` before (a reused id has
+    another start time) and all their children: a program can overwrite or clear its environment.
+    """
+    mark = f"{STATUS_VAR}={status}".encode()
+    parents: dict[int, int] = {}
+    started: dict[int, int] = {}
+    found: set[int] = set()
+    for entry in Path("/proc").glob("[0-9]*"):
+        pid = int(entry.name)
+        with contextlib.suppress(OSError):  # it has ended, or its environment is another user's
+            state, parent, start = stat(pid)
+            if state == "Z":
+                continue
+            parents[pid], started[pid] = parent, start
+            if known.get(pid) == start or mark in (entry / "environ").read_bytes().split(b"\0"):
+                found.add(pid)
+    while more := {pid for pid, parent in parents.items() if parent in found} - found:
+        found |= more
+    return {pid: started[pid] for pid in found}
+
+
+def stop_here(status: str, signum: int) -> int:
+    """In the devcontainer: ask the call's processes to end with ``signum``, wait, then kill.
+
+    Each signal goes through a pidfd whose start time is checked first: never to a reused id.
+    """
+    with contextlib.suppress(OSError):
+        Path(status).unlink(missing_ok=True)
+        Path(status).parent.rmdir()  # a command that hasn't begun yet never will (EXIT_STATUS)
+
+    def send(number: int, known: dict[int, int]) -> dict[int, int]:
+        targets = processes(status, known)
+        for pid, started in targets.items():
+            with contextlib.suppress(OSError):  # it has ended, or is another user's: still there
+                pidfd = os.pidfd_open(pid)
+                try:
+                    if stat(pid)[2] == started:
+                        signal.pidfd_send_signal(pidfd, number)
+                finally:
+                    os.close(pidfd)
+        return targets
+
+    asked = send(signum, {})
+    deadline = time.monotonic() + STOP_GRACE_S
+    # Only those asked: what they start to clean up is theirs to wait for.
+    while asked.items() & processes(status, asked).items() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    deadline = time.monotonic() + STOP_KILL_S
+    while left := send(signal.SIGKILL, asked):
+        if time.monotonic() > deadline:
+            print(f"processes {sorted(left)} don't end", file=sys.stderr)
+            return 1
+        asked |= left
+        time.sleep(0.05)
+    return 0
+
+
+def run(args: list[str]) -> int:
+    """Run a command, after its options (`from_host`), in the devcontainer: its exit code."""
+    asked, command = from_host(args)
     if not command:
         msg = "nothing to run"
         raise DevError(msg)
     if in_devcontainer():
         return subprocess.run(command, check=False).returncode
+    require_op(asked, command)
     up()
-    env = [f"--remote-env={name}={os.environ[name]}" for name in GIT_ENV if name in os.environ]
-    with tempfile.TemporaryDirectory(prefix="dev-run-", dir=git_common_dir()) as scratch:
-        status = Path(scratch) / "status"
-        env.append(f"--remote-env=DEV_RUN_STATUS={status}")
-        argv = [*cli(), "exec", "--workspace-folder", str(ROOT), *env, *EXIT_STATUS, *command]
-        returncode = subprocess.run(argv, check=False).returncode
-        if status.is_file():
-            return int(status.read_text())
+    with call() as this:
+        returncode = execute(command, this, names=asked.names, secrets=resolve(asked))
+        if this.status.is_file():
+            return int(this.status.read_text())
+        stop(this.status, signal.SIGTERM)  # the CLI was killed or cut off; its command may run on
     if returncode != 0 and headless():  # most likely npx has no copy; `make up` wouldn't fetch one
         msg = f"the devcontainer CLI failed ({returncode})"
         raise not_ready(msg, "make help")
@@ -416,39 +845,361 @@ def urls() -> None:
                 print(f"{what}: http://{binding['HostIp'] or '127.0.0.1'}:{binding['HostPort']}")
 
 
-def quietly(*command: str) -> bool:
-    """Run in the devcontainer with all output on stderr; True on success.
+class Mcp:
+    """The bridge between an MCP client, on stdin and stdout, and this checkout's app.
 
-    stdin is /dev/null: it belongs to the MCP client, and a `devcontainer exec` would read it.
-    """
-    argv = [sys.executable, str(Path(__file__).resolve()), "run", *command]
-    result = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=sys.stderr, check=False)
-    return result.returncode == 0
+    Opening it starts nothing and asks 1Password nothing: every session does, whether or not it uses
+    the app. If the app is up, the client talks with it from the start. If not, the bridge has one
+    tool, MCP_TOOL, which starts it, as a call of any other tool does. No answer waits for a slow
+    step: it names the step, which goes on, and a later call finds it done.
 
-
-def mcp() -> None:
-    """Bridge stdio to this checkout's MCP server, starting the devcontainer and server if needed.
-
-    The command in `.mcp.json` is the same in every checkout and worktree; no host port is
-    involved, so parallel checkouts never reach each other. stdout carries the MCP protocol only.
+    The main thread connects (`within` needs it). One thread reads the client, one the app, and each
+    request has its own; ``changed`` guards what they share, stdout included. No host port is used,
+    so parallel checkouts never reach each other.
     """
 
-    def healthy() -> bool:
-        return quietly("curl", "--silent", "--fail", "--output", "/dev/null", f"{APP_URL}/healthz")
+    def __init__(self) -> None:
+        self.out = os.fdopen(os.dup(1), "w")
+        os.dup2(2, 1)  # what a step or its programs print is no part of the protocol: to stderr
+        self.changed = threading.Condition()
+        self.hello: dict[str, Any] = {}  # what the client's `initialize` said, and whether it has
+        self.greeted = False  # an answer
+        self.wanted: queue.SimpleQueue[bool] = queue.SimpleQueue()  # a connection; True: start it
+        self.step = ""  # what connecting waits for; none: it isn't under way
+        self.since = 0.0  # when it began
+        self.starting = False  # a start is under way, or has failed and no call has told it yet
+        self.failure = ""  # of the last try
+        self.relay: subprocess.Popen[str] | None = None  # the connection
+        self.welcome: dict[str, Any] = {}  # the app's answer to ``hello``
+        self.unanswered: set[int | str] = set()  # the requests that the app has
 
-    up()
-    if not healthy():
-        print("starting the dev server (`make serve`) in the devcontainer", file=sys.stderr)
-        quietly("bash", "-c", "setsid nohup make serve > /tmp/serve.log 2>&1 < /dev/null &")
-        deadline = time.monotonic() + MCP_START_TIMEOUT_S
-        while not healthy():
-            if time.monotonic() > deadline:
-                msg = f"dev server not healthy after {MCP_START_TIMEOUT_S}s: see /tmp/serve.log"
+    def serve(self) -> None:
+        """Until the client closes stdin or a signal comes: then nothing of it runs on."""
+        with contextlib.suppress(PermissionError):  # a session's leader has a group of its own
+            os.setpgrp()
+        for number in STOP_SIGNALS:
+            signal.signal(number, interrupted)
+        threading.Thread(target=self.listen, daemon=True).start()
+        try:
+            while True:
+                self.connect(start=self.wanted.get())
+        finally:
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)
+            os.killpg(0, signal.SIGTERM)
+
+    def listen(self) -> None:
+        try:
+            for line in sys.stdin.buffer:
+                message = json.loads(line)
+                if "id" in message and "method" in message:
+                    threading.Thread(target=self.answer, args=(message,), daemon=True).start()
+                elif message.get("method") != "notifications/initialized":  # `relay` sends its own
+                    self.pass_on(message)
+        finally:
+            os.kill(os.getpid(), signal.SIGTERM)
+
+    def say(self, message: dict[str, Any]) -> None:
+        with self.changed, contextlib.suppress(OSError):  # the client is gone: `listen` hears it
+            print(json.dumps({"jsonrpc": "2.0"} | message), file=self.out, flush=True)
+
+    def answer(self, message: dict[str, Any]) -> None:
+        """Answer one of the client's requests, or have the app do it."""
+        number, method, params = message["id"], message["method"], message.get("params") or {}
+        if method == "initialize":
+            with self.changed:
+                self.hello = params
+                self.say({"id": number, "result": self.greet()})
+                self.greeted = True
+            return
+        if method == "tools/call":
+            why = self.connected()
+            if why or params.get("name") == MCP_TOOL["name"]:
+                said = why or (
+                    "Connected: this server's list has the app's own tools now. The app runs on"
+                    " after this session: `make down` stops it.\n\n"
+                    + self.welcome.get("instructions", "")
+                )
+                content = [{"type": "text", "text": said}]
+                self.say({"id": number, "result": {"content": content, "isError": bool(why)}})
+                return
+        with self.changed:
+            if self.relay:
+                self.unanswered.add(number)
+                self.pass_on(message)
+            elif method == "tools/list":
+                self.say({"id": number, "result": {"tools": [MCP_TOOL]}})
+            elif method == "ping":
+                self.say({"id": number, "result": {}})
+            else:  # `server/discover` too: a client that tries it goes on with `initialize`
+                self.refuse(number, f"no {method}: the app isn't connected", -32601)
+
+    def refuse(self, number: int | str, why: str, code: int = -32000) -> None:
+        self.say({"id": number, "error": {"code": code, "message": f"dev.py: {why}"}})
+
+    def greet(self) -> dict[str, Any]:
+        """The app's answer to `initialize` if it is up, else one in its place."""
+        self.begin(start=False)
+        self.changed.wait_for(lambda: not self.step, MCP_ANSWER_S)
+        if self.relay:
+            return self.welcome
+        return {
+            "protocolVersion": self.hello["protocolVersion"],
+            "capabilities": {"tools": {"listChanged": True}},
+            "serverInfo": {"name": project_name(), "version": "0"},
+            "instructions": (
+                "This project's app isn't connected, so its tools are missing here. When you need"
+                f" them, call `{MCP_TOOL['name']}`: it starts the app, in minutes the first time."
+            ),
+        }
+
+    def begin(self, *, start: bool) -> None:
+        self.step, self.starting, self.since = "the connection", start, time.monotonic()
+        self.wanted.put(start)
+
+    def connected(self) -> str:
+        """Connect, starting the app if it isn't up: "" once it is done, or why it isn't (yet)."""
+        deadline = time.monotonic() + MCP_ANSWER_S
+        with self.changed:
+            # `greet`'s look first; then a start, unless one is under way or its failure is untold.
+            self.changed.wait_for(lambda: self.starting or not self.step, MCP_ANSWER_S)
+            if not (self.step or self.relay or self.starting):
+                self.begin(start=True)
+            self.changed.wait_for(lambda: not self.step, deadline - time.monotonic())
+            if self.step:
+                then = "Call this again in a minute"
+                if time.monotonic() - self.since > MCP_LIMIT_S:
+                    then = "It takes long: tell the user, who can look, instead of calling again"
+                return f"Not yet: waiting for {self.step}. {then}."
+            self.starting = False  # told; another call that waited for it hears it too
+            why = f"Not connected: {self.failure}. The next call tries again."
+            return "" if self.relay else why
+
+    def pass_on(self, message: dict[str, Any]) -> None:
+        with self.changed, contextlib.suppress(OSError):  # the app is gone: `hear` hears it
+            if self.relay:
+                print(json.dumps(message), file=self.relay.stdin, flush=True)
+
+    def hear(self, relay: subprocess.Popen[str]) -> None:
+        """Pass on what the app says, until the connection ends."""
+        with contextlib.suppress(ValueError):  # it can end in the middle of a line
+            for line in relay.stdout or ():
+                message = json.loads(line)
+                with self.changed:
+                    if "method" not in message:
+                        self.unanswered.discard(message["id"])
+                    self.say(message)
+        relay.kill()
+        with self.changed:
+            self.set_relay(None)
+            for number in self.unanswered:
+                self.refuse(number, "the app's connection ended: the next tool call connects again")
+            self.unanswered.clear()
+
+    def set_relay(self, relay: subprocess.Popen[str] | None) -> None:
+        self.relay = relay
+        if self.greeted:
+            self.say({"method": "notifications/tools/list_changed"})
+
+    def connect(self, *, start: bool) -> None:
+        """In the main thread: connect to the app if it is up, or can be started; else say why."""
+        relay, why = None, ""
+        running = ("--filter", "status=running")
+        try:
+            name, token = self.token(start=start)
+            self.step = "Docker to list the containers (does `docker ps` answer?)"
+            if container := container_id(*running):
+                self.step = f"the app to answer (see {MCP_LOG} in the devcontainer)"
+                relay = self.attach(container, name, token, start=False)
+            if start and not relay:
+                self.step = "the devcontainer to start (the first time it builds an image: minutes)"
+                up()
+                self.step = f"the app's server to start (see {MCP_LOG} in the devcontainer)"
+                relay = self.attach(container_id(*running) or "", name, token, start=True)
+        except (DevError, OSError, ValueError, subprocess.CalledProcessError) as error:
+            why = " ".join(str(error).split())
+        with self.changed:
+            self.step, self.failure = "", why or "the connection ended at once"
+            self.starting = start and not relay
+            if relay:
+                self.set_relay(relay)
+                threading.Thread(target=self.hear, args=(relay,), daemon=True).start()
+            self.changed.notify_all()
+
+    def token(self, *, start: bool) -> tuple[str, str]:
+        """The app's Bearer token after its name in project.mk (SECRETS_FOR_mcp), if it has one."""
+        lines = capture("make", "--no-print-directory", "mcp-options").splitlines()
+        asked, _ = from_host([line for line in lines if line.startswith("--secret=")])
+        name = " ".join(asked.references)
+        if not name:
+            return "", ""
+        if start:
+            self.step = f"1Password to give {name} (unlock its app and approve its prompt)"
+            require_op(asked, ("make", "up"))
+        elif not os.environ.get(name):
+            msg = f"1Password isn't asked for {name} before somebody wants the app"
+            raise DevError(msg)
+        token = " ".join(resolve(asked).values())
+        if not re.fullmatch(r"[!-~]+", token):  # http.client's own error would show it
+            msg = f"{name} (SECRETS_FOR_mcp) can't be a Bearer token: that is one word, in ASCII"
+            raise DevError(msg)
+        return name, token
+
+    def attach(
+        self, container: str, name: str, token: str, *, start: bool
+    ) -> subprocess.Popen[str] | None:
+        """Connect to the app through `relay`, whose stdin gets the token: no argument has it."""
+        argv = ["docker", "exec", "--interactive", container, *IN_CONTAINER, "relay"]
+        pipe = subprocess.PIPE
+        relay = subprocess.Popen(argv, stdin=pipe, stdout=pipe, text=True)
+        told = {"start": start, "name": name, "token": token, "hello": self.hello}
+        print(json.dumps(told), file=relay.stdin, flush=True)
+        said: dict[str, Any] = {"method": ""}
+        while "method" in said:  # a notification before the answer
+            said = json.loads((relay.stdout and relay.stdout.readline()) or "{}")
+        if said.get("result"):
+            self.welcome = said["result"]
+            return relay
+        relay.kill()  # its end in the devcontainer stops when its stdin does
+        if "result" in said:
+            return None
+        why = said.get("error", {}).get("message")
+        raise DevError(why or "the connection into the devcontainer was cut")
+
+
+def app_answers() -> bool | None:
+    """In the devcontainer: whether the app's dev server is healthy. None: nobody listens."""
+    app = http.client.HTTPConnection("127.0.0.1", APP_PORT, timeout=2)
+    with contextlib.suppress(OSError, http.client.HTTPException), contextlib.closing(app):
+        try:
+            app.connect()
+        except ConnectionRefusedError:
+            return None
+        app.request("GET", "/healthz")
+        return app.getresponse().status == http.HTTPStatus.OK
+    return False
+
+
+def await_app(*, start: bool) -> bool:
+    """In the devcontainer: wait until the app is healthy. False: nobody listens, nor may it start.
+
+    A server that listens is waited for, however slow. One that was started here has the log's lock
+    for as long as it runs, so no second one starts beside it. A failed start leaves none.
+    """
+    server, deadline = None, time.monotonic() + MCP_LIMIT_S
+    with Path(MCP_LOG).open("ab") as log:
+        while not (healthy := app_answers()):
+            if healthy is None and not start:
+                return False
+            if healthy is None and not server:
+                with contextlib.suppress(BlockingIOError):
+                    fcntl.flock(log, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    log.truncate(0)
+                    server = subprocess.Popen(
+                        ["make", "serve"],
+                        stdin=subprocess.DEVNULL,
+                        stdout=log,
+                        stderr=log,
+                        cwd=ROOT,
+                        start_new_session=True,
+                    )
+            # `attach` sends no more before it has an answer: what can be read is the end of stdin.
+            gone = select.select([sys.stdin], [], [], 0.5)[0]
+            ended = server and server.poll() is not None
+            if gone or ended or time.monotonic() > deadline:
+                if server:
+                    with contextlib.suppress(ProcessLookupError):
+                        os.killpg(server.pid, signal.SIGKILL)
+                why = "`make serve` ended" if ended else f"the app isn't healthy in {MCP_LIMIT_S}s"
+                msg = f"{why}: see {MCP_LOG} in the devcontainer"
                 raise DevError(msg)
-            time.sleep(1)
-    bridge = ["uv", "--directory", "python", "run", "fastmcp", "run", f"{APP_URL}/mcp"]
-    argv = [*cli(), "exec", "--workspace-folder", str(ROOT), *bridge, "--no-banner"]
-    os.execvp(argv[0], argv)
+    return True
+
+
+relay_says = threading.Lock()
+
+
+def relay_say(message: dict[str, Any]) -> None:
+    with relay_says:
+        print(json.dumps(message), flush=True)
+
+
+def exchange(message: dict[str, Any], headers: dict[str, str], name: str) -> None:
+    """In the devcontainer: POST ``message`` to the app and print what it answers, or an error.
+
+    http.client, as it uses no proxy and follows no redirect: a token goes to this port alone.
+    """
+    method = message.get("method")
+    limit_s = None if method == "tools/call" else MCP_ANSWER_S
+    app = http.client.HTTPConnection("127.0.0.1", APP_PORT, limit_s)
+    why = "the app's answer was cut short"
+    try:
+        app.request("POST", "/mcp", json.dumps(message), headers)
+        for said in said_by_app(app.getresponse(), headers, name):
+            if method == "initialize" and "result" in said:
+                headers["MCP-Protocol-Version"] = said["result"]["protocolVersion"]
+            relay_say(said)
+            if "method" not in said:
+                return
+    except TimeoutError:
+        why = f"the app gave no answer in {limit_s}s"
+    except OSError:  # it has stopped: `hear` says so for every request
+        os._exit(1)
+    except (DevError, ValueError, http.client.HTTPException) as error:
+        why = str(error)
+    if "id" in message and method:
+        error = {"code": -32000, "message": f"{why}: see {MCP_LOG} in the devcontainer"}
+        relay_say({"jsonrpc": "2.0", "id": message["id"], "error": error})
+
+
+def said_by_app(
+    reply: http.client.HTTPResponse, headers: dict[str, str], name: str
+) -> Generator[dict[str, Any]]:
+    if reply.status in {401, 403}:
+        refused = f"the app refused the token in {name}"
+        wanted = "the app wants a token and project.mk names none (SECRETS_FOR_mcp)"
+        msg = f"{refused if name else wanted}, HTTP {reply.status}"
+        raise DevError(msg)
+    if reply.status >= http.HTTPStatus.MULTIPLE_CHOICES:
+        msg = f"the app answered HTTP {reply.status}"
+        raise DevError(msg)
+    if session := reply.getheader("Mcp-Session-Id"):
+        headers["Mcp-Session-Id"] = session
+    if reply.getheader("Content-Type", "").startswith("text/event-stream"):
+        lines = (line[5:] for line in reply if line.startswith(b"data:"))
+    else:
+        lines = iter([reply.read()])
+    yield from (json.loads(line) for line in lines if line.strip())
+
+
+def relay() -> None:
+    """In the devcontainer: `attach`'s end of the connection. It ends with its stdin.
+
+    The first line says whether to start the app, and has the token and what the client said to
+    `initialize`: the first answer is the app's to that, or null if it isn't up. The other lines are
+    the client's messages.
+    """
+    told = json.loads(sys.stdin.readline())
+    try:
+        if not await_app(start=told["start"]):
+            relay_say({"result": None})
+            return
+    except DevError as error:
+        relay_say({"error": {"message": str(error)}})
+        return
+    headers = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
+    if told["token"]:
+        headers["Authorization"] = f"Bearer {told['token']}"
+    hello = {"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": told["hello"]}
+    exchange(hello, headers, told["name"])
+    exchange({"jsonrpc": "2.0", "method": "notifications/initialized"}, headers, told["name"])
+    for line in sys.stdin:
+        message = json.loads(line)
+        given = (message, headers, told["name"])
+        if "id" in message:
+            threading.Thread(target=exchange, args=given, daemon=True).start()
+        else:  # in order, before what follows
+            exchange(*given)
+    os._exit(0)  # not waiting for the app's answers: nobody does
 
 
 def devkit_ref() -> str:
@@ -1072,16 +1823,17 @@ def main(argv: list[str]) -> int:
             env()
         case ["run", *command]:
             return run(command)
-        case ["up"]:
-            up()
-        case ["down"]:
-            down()
-        case ["clean"]:
-            clean()
-        case ["urls"]:
-            urls()
-        case ["mcp"]:
-            mcp()
+        case ["stop", status, signum] if in_devcontainer():  # `stop` calls it there
+            return stop_here(status, int(signum))
+        case ["send"] if in_devcontainer():  # and `hand_over` these two
+            send()
+        case ["receive", *command] if in_devcontainer():
+            receive(command)
+        case ["relay"] if in_devcontainer():  # and `Mcp.attach` this one
+            relay()
+        case ["up" | "down" | "clean" | "urls" | "mcp" as name]:
+            commands = {"up": up, "down": down, "clean": clean, "urls": urls}
+            (commands | {"mcp": lambda: Mcp().serve()})[name]()
         case ["dk", *args]:
             host_dk(args)
         case ["bootstrap", *args]:
@@ -1097,3 +1849,6 @@ if __name__ == "__main__":
         sys.exit(main(sys.argv[1:]))
     except DevError as error:
         sys.exit(f"dev.py: {error}")
+    except Interrupted as stopped:  # end by that signal, as without a handler: make tells by it
+        signal.signal(stopped.signum, signal.SIG_DFL)
+        os.kill(os.getpid(), stopped.signum)

@@ -60,10 +60,10 @@ jobs:
       fetch-depth: 0 # copier renders this repo from its own git history
       target: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'check-full' || 'check' }}
 
-  # The end-to-end tests, as three jobs side by side (D154). Each runs `make e2e` for its own tests in
+  # The end-to-end tests, as four jobs side by side (D154). Each runs `make e2e` for its own tests in
   # this repo's devcontainer, which reaches the runner's docker daemon (docker-outside-of-docker) to
   # build and gate the rendered projects' own devcontainers. Each has its own runner, so they share
-  # nothing. Three named jobs, not a matrix: GitHub gives a matrix one result, which has been
+  # nothing. Named jobs, not a matrix: GitHub gives a matrix one result, which has been
   # `success` with a part cancelled before it got a runner. TESTS says which job has a test; which of
   # them run is the selection's answer, and without one, all of them do. A job with none says so and
   # skips its container. tests/test_repo.py checks that every test is in exactly one job and that the
@@ -127,6 +127,17 @@ jobs:
         tests/test_e2e.py::test_db_alone
     steps: *e2e-steps
 
+  e2e-ansible:
+    name: e2e ansible
+    needs: already
+    if: *unless-tested
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions: *e2e-permissions
+    env:
+      TESTS: tests/test_e2e.py::test_ansible
+    steps: *e2e-steps
+
   e2e:
     # The required check: green only when every job above passed and their logs show that everything
     # chosen ran (tools/ci_ran.py). It must always run: GitHub counts a skipped required check as
@@ -135,7 +146,7 @@ jobs:
     # that ran nothing. The jobs above may be skipped only for an earlier run (`already`, only on a
     # merge to main), and then that run has to count still.
     name: make e2e (devcontainer)
-    needs: [already, gate, e2e-app, e2e-web, e2e-library]
+    needs: [already, gate, e2e-app, e2e-web, e2e-library, e2e-ansible]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -147,10 +158,11 @@ jobs:
           APP: ${{ needs.e2e-app.result }}
           WEB: ${{ needs.e2e-web.result }}
           LIBRARY: ${{ needs.e2e-library.result }}
+          ANSIBLE: ${{ needs.e2e-ansible.result }}
         run: |
-          echo "gate: $GATE; app: $APP; web and rebuild: $WEB; library, hooks and db: $LIBRARY"
+          echo "gate: $GATE; app: $APP; web and rebuild: $WEB; library, hooks and db: $LIBRARY; ansible: $ANSIBLE"
           want=success; [ -z "$RELIED_ON" ] || want=skipped
-          [ "$GATE" = "$want" ] && [ "$APP" = "$want" ] && [ "$WEB" = "$want" ] && [ "$LIBRARY" = "$want" ]
+          [ "$GATE" = "$want" ] && [ "$APP" = "$want" ] && [ "$WEB" = "$want" ] && [ "$LIBRARY" = "$want" ] && [ "$ANSIBLE" = "$want" ]
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

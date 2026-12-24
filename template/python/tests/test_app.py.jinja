@@ -4,12 +4,15 @@ Seeded by template-core: yours.
 """
 
 {% if 'mcp' in interfaces %}import dataclasses
-{% endif %}import json
+{% endif %}import importlib
+import json
+import pkgutil
 import subprocess
 import sys
 {%- if 'mcp' in interfaces %}
 from collections.abc import Awaitable
 {%- endif %}
+from traceback import format_exception
 
 import pytest
 import structlog
@@ -30,7 +33,10 @@ from fastapi.testclient import TestClient
 from fastmcp import Client, FastMCP
 from fastmcp.exceptions import McpError, ToolError
 {%- endif %}
+from pydantic import ValidationError
+from pydantic_settings import BaseSettings
 
+import {{ package_name }} as package
 from {{ package_name }} import __version__, observability
 from {{ package_name }}.main import (
 {%- if 'rest' in interfaces %}
@@ -84,6 +90,27 @@ def test_settings_read_the_prefixed_environment(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setenv("{{ package_name | upper }}_CORS_ORIGINS", f'["{ORIGIN}"]')
     monkeypatch.setenv("CORS_ORIGINS", '["https://unprefixed.example"]')
     assert Settings().cors_origins == (ORIGIN,)
+
+
+def test_a_wrong_setting_is_named_without_its_value(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("{{ package_name | upper }}_LOG_LEVEL", "made-up-value")
+    with pytest.raises(ValidationError, match="log_level\n  Input should be 'DEBUG'") as caught:
+        Settings()
+    assert "made-up-value" not in "".join(format_exception(caught.value))
+
+
+def test_no_settings_class_shows_a_value_in_its_errors() -> None:
+    """Every one in the app, a module's own too, sets ``hide_input_in_errors=True``."""
+    for module in pkgutil.walk_packages(package.__path__, f"{package.__name__}."):
+        if ".migrations." not in module.name:  # those run when Alembic imports them
+            importlib.import_module(module.name)
+    classes: list[type[BaseSettings]] = [BaseSettings]
+    for known in classes:
+        classes.extend(known.__subclasses__())
+    ours = [cls for cls in classes if cls.__module__.split(".")[0] == package.__name__]
+    assert Settings in ours
+    without = [cls for cls in ours if not cls.model_config.get("hide_input_in_errors")]
+    assert not without, f"add hide_input_in_errors=True to the model_config of {without}"
 
 
 def test_module_level_app_is_wired() -> None:

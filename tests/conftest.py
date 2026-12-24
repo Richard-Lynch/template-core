@@ -28,7 +28,7 @@ CHOSEN = "TEMPLATE_TESTS_COMBINATIONS"  # `pr` or `all`: the controller's choice
 DEFAULT_ANSWERS = {
     name: spec.get("default")
     for name, spec in questions().items()
-    if not str(spec.get("default", "")).startswith("{{")
+    if "{{" not in str(spec.get("default", ""))  # a Jinja default depends on other answers
 }
 
 
@@ -56,6 +56,11 @@ class Project:
     def app_db(self) -> bool:
         """A python app on the db stack: SQLAlchemy, Alembic and hello's repository."""
         return self.app and self.db
+
+    @property
+    def ansible(self) -> bool:
+        stacks = self.answer("stacks")
+        return isinstance(stacks, list) and "ansible" in stacks
 
     @property
     def web(self) -> bool:

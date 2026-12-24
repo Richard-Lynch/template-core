@@ -11,10 +11,10 @@
     "squash_merge_commit_title": "PR_TITLE"
   },
   "environments": {
-{%- if 'python' in stacks and kind == 'library' %}
-    "testpypi": { "branches": ["main"] },
-    "pypi": { "branches": ["main"] }
-{%- endif %}
+{%- set environments = (['galaxy'] if 'ansible' in stacks else []) + (['testpypi', 'pypi'] if 'python' in stacks and kind == 'library' else []) %}
+{%- for environment in environments %}
+    "{{ environment }}": { "branches": ["main"] }{% if not loop.last %},{% endif %}
+{%- endfor %}
   },
   "pages": {{ '{ "branch": "gh-pages", "path": "/" }' if 'python' in stacks and has_docs else 'null' }}
 {%- if 'python' in stacks and kind == 'library' %},

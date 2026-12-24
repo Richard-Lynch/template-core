@@ -43,4 +43,7 @@ layers (the core, and each stack or service it has), each with its doc in `docs/
   one, README.md, REPO.md, each layer's config overlays) were written once and
   are yours. Answers change through `make update ARGS="-d <question>=<value>"`.
 - Scripts are Python (stdlib where possible); shell only where clearly better.
-- Session output and scratch files go in `logs/` (gitignored); local datasets in `data/`.
+- Session output and scratch files go in `logs/` (gitignored); local datasets in `data/`. For a
+  one-off command or script, `make run ARGS="<command>"` (docs/template/core.md).
+- A target gets a setting or a secret from the host only if `project.mk` declares it
+  (docs/template/core.md): a secret by where 1Password keeps it, never by its value.

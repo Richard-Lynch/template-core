@@ -65,7 +65,6 @@ DB_SHARED = [
 ]
 DB_FILES = (
     "db/services.yaml",
-    "python/conftest.py",
     "python/src/demo_proj/migrations/env.py",
     "python/src/demo_proj/migrations/versions/hello_0001_echoes.py",
     "python/src/demo_proj/modules/hello/adapters/db.py",
@@ -212,6 +211,23 @@ def test_an_example_turned_off_never_returns(template_repo: TemplateRepo, tmp_pa
 
     assert_absent(out, *HELLO)
     assert_answers(out, python_example=False, _commit="v1.1.0")
+
+
+def test_example_off_turns_webs_half_off_too(template_repo: TemplateRepo, tmp_path: Path) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/278: hello's web half was deleted but
+    its answer stayed true. With both off, `make web-example-off` has nothing left to do."""
+    out = released_project(template_repo, tmp_path / "p", stacks=["python", "web"])
+    assert_exists(out, *HELLO, *WEB_HELLO)
+
+    output = make(out, "example-off", "MAKE=true")
+
+    assert_warning_free(output)
+    assert_absent(out, *HELLO, *WEB_HELLO)
+    assert_answers(out, python_example=False, web_example=False, _commit="v1.0.0")
+    assert_docs_check(out)
+    commit(out, "example off")
+    make(out, "web-example-off", "MAKE=true")
+    assert git(out, "status", "--porcelain") == ""
 
 
 def test_a_deleted_example_stays_deleted(template_repo: TemplateRepo, tmp_path: Path) -> None:
@@ -490,6 +506,32 @@ def test_an_update_from_before_the_checks_block_passes_after_docs_index(tmp_path
     update(out, {"reseed": ["python"]})
     assert_exists(out, "python/changelog.d/README.md")
     assert (out / "python" / "CHANGELOG.md").read_text() == changelog
+
+
+# main just before python/conftest.py came to every app (D179): only those with a database had it.
+BEFORE_ROOT_CONFTEST = "87e2de6a023232db81b375d65f37adeb287edc7b"
+
+
+@pytest.mark.parametrize("own", [False, True])
+def test_a_root_conftest_arrives_and_never_replaces_the_projects_own(
+    tmp_path: Path, *, own: bool
+) -> None:
+    repo = TemplateRepo.at(tmp_path / "template-core", BEFORE_ROOT_CONFTEST)
+    out = released_project(repo, tmp_path / "p")
+    conftest = out / "python" / "conftest.py"
+    assert not conftest.exists()
+    if own:
+        conftest.write_text('"""The project\'s own."""\n')
+        commit(out, "a conftest of its own")
+    repo.release_working_tree("v1.1.0")
+
+    update(out)
+
+    assert_text(conftest, "observability.LOCAL_ONLY")
+    if own:  # both, for a person to merge: the hooks and CI refuse the markers
+        assert_text(conftest, "The project's own.", "<<<<<<<", ">>>>>>>")
+    else:
+        assert_no_conflicts(out)
 
 
 # The last release with each stack's `stack.mk` and the STACK_* lists (#140).

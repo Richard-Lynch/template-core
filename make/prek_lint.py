@@ -11,6 +11,9 @@ name, on stdin. Nothing writes to git's index. Standard library only.
 prek sees that a hook rewrote a file through `git diff`, which leaves new files out, so a formatter
 would fix one and pass. This compares what git would record of each, before and after, and fails
 naming those that changed, and any it can't read. A new file that a hook makes is not looked at.
+
+For a tracked file that a hook rewrote prek fails, but doesn't say which one or what to do: when it
+has failed, this names those too.
 """
 
 import hashlib
@@ -22,6 +25,7 @@ import sys
 from pathlib import Path
 
 NEW_FILES = ["git", "ls-files", "-z", "--others", "--exclude-standard"]
+EDITED = ["git", "diff", "--name-only", "-z"]  # the tracked files that differ from the index
 # --refresh: otherwise prek remembers for an hour which directories have hooks, missing a new one.
 PREK = ["prek", "run", "--refresh", "--directory", ".", "--files0-from", "-"]
 UNREADABLE = "unreadable"
@@ -48,6 +52,11 @@ def snapshot(name: bytes) -> Snapshot:
         gone = isinstance(error, FileNotFoundError | NotADirectoryError)
         return None if gone else (UNREADABLE, error.strerror)
     return "special", stat.S_IFMT(mode)  # a FIFO, socket or device: never read
+
+
+def edited() -> dict[bytes, Snapshot]:
+    listed = subprocess.run(EDITED, stdout=subprocess.PIPE, check=False)
+    return {name: snapshot(name) for name in listed.stdout.split(b"\0") if name}
 
 
 def takes(name: bytes, seen: Snapshot) -> bool:
@@ -93,6 +102,7 @@ def main(args: list[str]) -> int:
     names = [name for name in listed.stdout.split(b"\0") if name and not name.endswith(b"/")]
     before = {name: snapshot(name) for name in names}
     given = b"\0".join(name for name, seen in before.items() if takes(name, seen))
+    edits = edited()
     code = subprocess.run([*PREK, *args], input=given, check=False).returncode
     report(
         "Not given to the hooks, new symlinks that lead nowhere:",
@@ -102,9 +112,12 @@ def main(args: list[str]) -> int:
         "Can't read these new files, so no hook checked them:",
         [name for name, seen in before.items() if seen and seen[0] == UNREADABLE],
     )
+    rewritten = [name for name, seen in before.items() if snapshot(name) != seen]
+    if code:  # only then has a hook changed a tracked file: not every edit during the run is one
+        rewritten += sorted({name for name, _ in edits.items() ^ edited().items()})
     changed = report(
-        "Hooks changed these new files (not yet added to git); look, then run it again:",
-        [name for name, seen in before.items() if snapshot(name) != seen],
+        "Hooks changed these files, which fails this run. Look at them, then run it again:",
+        rewritten,
     )
     warn_left_out(args, names)
     return code or int(unreadable or changed)

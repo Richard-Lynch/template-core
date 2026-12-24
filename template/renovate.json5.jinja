@@ -22,6 +22,10 @@
     "[.]github/workflows/runner-guards.yml",
     "[.]pre-commit-config.yaml",
     "[c]ompose.yaml",
+{%- if 'ansible' in stacks %}
+    "[.]github/workflows/ansible-release.yml",
+    "[.]github/workflows/ansible.yml",
+{%- endif %}
 {%- if 'db' in stacks %}
     "[d]b/services.yaml",
 {%- endif %}

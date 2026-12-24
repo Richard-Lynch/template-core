@@ -1,0 +1,7 @@
+# The ansible layer's lifecycles: rows like the root lifecycles.toml's (its header has the schema).
+# Never rendered (copier.yml excludes */lifecycles.toml); `make dogfood` puts them in the docs.
+# Adding and removing the stack are the core's L3 and L9b (`make add-stack STACK=ansible`).
+# None of its own yet: releasing a collection is in docs/template/ansible.md, and becomes a row
+# with the skill that drives it (https://github.com/Richard-Lynch/template-core/issues/45).
+
+lifecycle = []

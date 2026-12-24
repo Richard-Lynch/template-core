@@ -3,8 +3,8 @@
 The [copier](https://copier.readthedocs.io) template every Richard-Lynch repo is generated from, and
 kept in sync with. A generated repo is **a core plus stacks**: the core at the root (devcontainer on
 Compose, the make bridge, hooks, CI callers, rulesets, Renovate, Claude Code config, `docs/`,
-`logs/`, `data/`) and each stack in its own directory (`python/` and `db/` today; `web/`, `ansible/`
-later). It owns the tooling; each repo owns its code. A new template tag reaches every repo as a
+`logs/`, `data/`) and each stack in its own directory (`python/`, `db/`, `web/` and
+`ansible/`). It owns the tooling; each repo owns its code. A new template tag reaches every repo as a
 Renovate PR, and that repo's CI decides whether it merges. (It was `template-python-app` until v2.)
 
 **Status:** v2 is shipped (v2.0.5); v3 is in design (entities.md, PR #96).
@@ -59,6 +59,12 @@ Questions (asked once, stored in `.copier-answers.yml`; each layer's live in its
 | Q10 | `python_example` | python | `true`                    | apps: the `hello` module, owned while on; `make example-off` removes it (and its registry lines)  |
 | Q11 | (stack) `db`      | db     | off                       | Postgres in `db/services.yaml`; with an app: SQLAlchemy + Alembic, `make db-*`, hello's repository (D106–D108) |
 
+Two more core questions say whose the repo is: `repo_owner` (default `github_owner`), the account it
+lives under, and `codeowners` (default `@<github_owner>`, or `@<repo_owner>/maintainers` when the
+repo lives elsewhere), an `@user` or `@org/team` for CODEOWNERS and REPO.md. A repo in an
+organisation answers `repo_owner`, and `codeowners` when its owner is not that team (which has to
+exist, with write access); `github_owner` stays where the shared workflows live.
+
 Fleet-wide constants (`when: false`: never stored, so a change reaches every repo on its next
 update, D22): `cooldown_days` (7), `library_pythons` (3.13–3.15), `library_dev_python` (3.14),
 `coverage_floor` (95), `github_owner`, `workflows_repo` + `workflows_ref` (an exact tag,
@@ -111,7 +117,7 @@ directly, and CI runs the same targets.
 | A8  | Add / remove a stack  | person, Claude Code        | devcontainer, then host  | `make add-stack STACK=`, `make remove-stack STACK=`    | A clean tree, one diff; the next host `make` rebuilds                 |
 | A9  | Add a module (apps)   | person, Claude Code        | devcontainer             | `make module NAME=notes [KIND=feature] [DESCRIPTION=...]` | copier renders the kind's `python/scaffold/<kind>/` (D64, D120)                        |
 | A10 | Module dependencies   | person, Claude Code        | devcontainer             | `make deps`, `make deps-sync [MODULE=]`                | `depends_on` is derived from the imports, never edited                |
-| A11 | MCP for Claude Code   | Claude Code                | host → devcontainer      | `.mcp.json` → `tools/dev.py mcp`                       | Starts this checkout's server if needed; no host port                 |
+| A11 | MCP for Claude Code   | Claude Code                | host → devcontainer      | `.mcp.json` → `tools/dev.py mcp`                       | Starts this checkout's app at a session's first use; no host port      |
 | A12 | Dev server URLs       | person                     | host                     | `make urls`                                            | Ports are Docker-assigned on loopback                                 |
 | A13 | Clean up              | person, the template's e2e | host                     | `make clean`                                           | Its compose project: containers, volumes, images (shared caches stay) |
 | A14 | Change the template   | person, Claude Code        | this repo's devcontainer | `make check`, `make e2e`, `make dogfood`               | The same shape as a generated repo (D38)                              |
@@ -130,7 +136,7 @@ plugin in [cc-marketplace](https://github.com/Richard-Lynch/cc-marketplace).
 <!-- lifecycles:start (make dogfood) -->
 | ID | Lifecycle | Runs in | Target | How | Verifies | Skill |
 | --- | --- | --- | --- | --- | --- | --- |
-| L1 | Create a repo | a generated repo | `make bootstrap` | `uvx copier copy gh:Richard-Lynch/template-core <dir>` (the one raw command, OD-8), then `make bootstrap` in it (private; `ARGS=--public` stops before it publishes a git email that isn't a GitHub noreply address, unless you add `--publish-email`) | one commit, pushed to a new GitHub repo, settings applied, every CI run on the first commit green (a library's first release only warned until PyPI is set up) | `cc-marketplace:new-repo` |
+| L1 | Create a repo | a generated repo | `make bootstrap` | `uvx copier copy gh:Richard-Lynch/template-core <dir>` (the one raw command, OD-8), then `make bootstrap` in it (private; `ARGS=--public` stops before it publishes a git email that isn't a GitHub noreply address, unless you add `--publish-email`). In an organisation that creates the repo itself and takes changes to main by pull request only, bootstrap does not fit: copy on a branch with `-d repo_owner=<org>`, `make up`, commit, open the pull request, and once it is merged run `make repo-apply` on main with `GH_TOKEN` set to a token that administers the repo (an App's will do), or no status check is required there | one commit, pushed to a new GitHub repo, settings applied, every CI run on the first commit green (a library's first release only warned until PyPI is set up); in an organisation, GitHub's rulesets match .github/ | `cc-marketplace:new-repo` |
 | L2 | Add a module | a generated repo | `make module` | `make module NAME=<name> [KIND=feature] [DESCRIPTION=...]` (`make module` alone lists the kinds): a feature's domain, ports, application and an adapter per interface (REST, MCP, CLI: `<app> <module> <command>`) with tests; `KIND=cli`: commands only | MODULE.md valid, the module registered, the gate passes | `template-module` |
 | L2b | Add a web module | a generated repo | `make web-test` | add `web/src/modules/<name>/index.tsx` default-exporting a WebModule; `make check` | App.tsx shows it with no registration; its tests and the gate pass | `template-web` |
 | L3 | Add a stack | a generated repo | `make add-stack` `make repo-apply` | `make add-stack STACK=<stack>` on a clean tree, `make check` (the host rebuilds the devcontainer), commit with any lockfile it made; after merging, `make repo-apply` adds the stack's ruleset | the stack's directory and seeds arrive; every other path is unchanged but the shared ones; the gate passes; after merging, its `ci-<stack>` ruleset is live | `template-stack` |
@@ -141,7 +147,7 @@ plugin in [cc-marketplace](https://github.com/Richard-Lynch/cc-marketplace).
 | L8 | Release template-core | template-core | `make release-pr` `make full-run` `make release` | `make release-pr` on the host (it rebuilds release/next and opens the PR), merge it once green, `make full-run` and wait for it to pass, then `make release VERSION=vX.Y.Z` on the host from that main (`ARGS=--dry-run` first for both) | feature PRs add only fragments; the release PR's version and section come from them; the tag is on a main whose full run passed; a removed template file means a major; Renovate's copier PRs follow | `template-release` |
 | L9a | Remove a module | a generated repo | `make module-remove` | `make module-remove NAME=<name> [ARGS=--keep-code]` | its code, tests, registry lines and index entry are gone; the gate passes | `template-module` |
 | L9b | Remove a stack | a generated repo | `make remove-stack` `make repo-apply` | `make remove-stack STACK=<stack>` on a clean tree, commit, open the PR, then `make repo-apply` from that branch: it deletes the stack's ruleset, whose checks the PR no longer runs | the stack's directory and wiring are gone; the gate passes; its ruleset is gone, so no PR waits on its checks | `template-stack` |
-| L9c | Turn the example off | a generated repo | `make example-off` | `make example-off` on a clean tree (move what you want out of hello first) | hello and its registry lines are gone for good; the gate passes | `template-module` |
+| L9c | Turn the example off | a generated repo | `make example-off` | `make example-off` on a clean tree (move what you want out of hello first) | hello, web's half too, and its registry lines are gone for good; the gate passes | `template-module` |
 | L9d | Clean up a checkout | a generated repo | `make clean` | `make clean` on the host (`make down` stops the containers but keeps the volumes) | nothing this checkout made is left in Docker (containers, volumes, images) | `template-clean` |
 | L9e | Turn the web example off | a generated repo | `make web-example-off` | `make web-example-off` on a clean tree (move what you want out of hello first) | web's hello is gone for good, nothing names it; the gate passes | `template-web` |
 | L10 | Retire template-python-app | template-core | a checklist | a checklist, run once: the rename (done) and regenerating app-mr-potato-head on v2.0.0 (D67) | the repo is renamed template-core; the one downstream repo regenerated (#36) | none |
@@ -258,8 +264,9 @@ template/             the generated repo as Jinja sources, core at the root
   python/             the python layer: layer.toml, copier.python.yml, and what lands in python/
 tests/kit/            the test kit (render, files, gate, answers, docs, docker, tiers)
 tests/                test_template (every combination), test_contracts, test_update, test_module,
-                      test_tools (dev.py), test_bridge, test_repo (dogfood), test_tiers, test_gate
-                      (what `make check` runs here and in CI), test_e2e
+                      test_tools (dev.py), test_bridge, test_stop (a stopped command),
+                      test_forwarding (settings and secrets), test_repo (dogfood), test_tiers,
+                      test_gate (what `make check` runs here and in CI), test_e2e
 lifecycles.toml       every lifecycle L1-L12 (a layer adds rows in template/<layer>/lifecycles.toml)
 tools/                dev.py (shared with generated repos), render.py, lint_jinja.py, dogfood.py,
                       lifecycles.py (the lifecycle docs), triage.py (`make friction-triage`),

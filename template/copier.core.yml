@@ -37,11 +37,25 @@ description:
   type: str
   help: One-line description
   default: "{{ project_name }}"
+# Where this repo lives and who owns its code. `github_owner` above is where the fleet's shared
+# repos live (workflows, devkit, Renovate presets), which is not always this repo's account
+# (https://github.com/Richard-Lynch/IaaC/issues/934).
+repo_owner:
+  type: str
+  help: GitHub account this repo lives under (a user or an organisation)
+  default: "{{ github_owner }}"
+  validator: "{% if not (repo_owner | regex_search('^[A-Za-z0-9][A-Za-z0-9-]*$')) %}a GitHub user or organisation name{% endif %}"
+codeowners:
+  type: str
+  help: The repo's code owner (CODEOWNERS, REPO.md) as @user or @org/team; an organisation alone can't own code, so a repo outside the fleet owner's account defaults to its team `maintainers` (create it with write access, or answer another owner)
+  default: "@{{ repo_owner }}{% if repo_owner | lower != github_owner | lower %}/maintainers{% endif %}"
+  validator: "{% if not (codeowners | regex_search('^@[A-Za-z0-9][A-Za-z0-9-]*(/[A-Za-z0-9._-]+)?$')) %}@user or @org/team{% endif %}"
 stacks:
   type: str
   help: Stacks on top of the core, each in its own directory (add one later with `make add-stack`)
   multiselect: true
   choices:
+    "ansible: an Ansible collection in ansible/, released to Galaxy": ansible
     "python: a Python app or library in python/": python
     "db: Postgres in db/ (with a python app: SQLAlchemy, Alembic, a repository port)": db
     "web: a React + TypeScript + Vite app in web/": web

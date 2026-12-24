@@ -1486,6 +1486,13 @@
           "purpose": "",
           "when": [],
           "excludes": []
+        },
+        {
+          "path": "python/conftest.py",
+          "ownership": "owned",
+          "purpose": "no telemetry from a test run; the database fixtures",
+          "when": [],
+          "excludes": []
         }
       ],
       "stack": "python",
@@ -1844,13 +1851,6 @@
           "path": "python/tests/test_migrations.py",
           "ownership": "owned",
           "purpose": "",
-          "when": [],
-          "excludes": []
-        },
-        {
-          "path": "python/conftest.py",
-          "ownership": "owned",
-          "purpose": "the database fixtures",
           "when": [],
           "excludes": []
         },

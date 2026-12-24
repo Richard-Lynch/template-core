@@ -2,7 +2,7 @@
 # Seeded by template-core: yours. Validated frontmatter (a flat YAML subset, one key per line).
 name: {{ project_name }}
 summary: {{ description | tojson }}
-owner: "@{{ github_owner }}"
+owner: "{{ codeowners }}"
 stacks: [{{ stacks | join(', ') }}]
 entrypoints: [make{% if 'python' in stacks and kind == 'app' %}, python/src/{{ package_name }}/main.py{% if 'cli' in interfaces %}, python/src/{{ package_name }}/cli.py{% endif %}{% endif %}{% if 'web' in stacks %}, web/src/main.tsx{% endif %}]
 ---
@@ -24,6 +24,9 @@ below are generated: `make docs-index` rewrites them, and `make lint` fails whil
 
 **Directories**
 
+{% if 'ansible' in stacks -%}
+- [`ansible/`](ansible/PURPOSE.md): The ansible stack - an Ansible collection, its checks, its make targets and its release to Galaxy.
+{% endif -%}
 - [`data/`](data/PURPOSE.md): Local datasets, exports and large fixtures for this checkout.
 {%- if 'db' in stacks %}
 - [`db/`](db/PURPOSE.md): The db stack - Postgres for this checkout's devcontainer, and how the app reaches it.
@@ -57,6 +60,9 @@ below are generated: `make docs-index` rewrites them, and `make lint` fails whil
 
 | Required check | Ruleset | Workflow | Run locally |
 | --- | --- | --- | --- |
+{%- if 'ansible' in stacks %}
+| `ansible / make ansible-check (devcontainer)` | `ci-ansible` | [`ansible.yml`](.github/workflows/ansible.yml) | `make ansible-check` |
+{%- endif %}
 {%- if 'python' in stacks %}
 | `python / make python-check (devcontainer)` | `ci-python` | [`python.yml`](.github/workflows/python.yml) | `make python-check` |
 | `python / make python-audit (devcontainer)` | `ci-python` | [`python.yml`](.github/workflows/python.yml) | `make python-audit` |

@@ -8,7 +8,7 @@ the target, never the tools underneath it.
 
 | ID | Lifecycle | Target | How | Verifies | Skill |
 | --- | --- | --- | --- | --- | --- |
-| L1 | Create a repo | `make bootstrap` | `uvx copier copy gh:Richard-Lynch/template-core <dir>` (the one raw command, OD-8), then `make bootstrap` in it (private; `ARGS=--public` stops before it publishes a git email that isn't a GitHub noreply address, unless you add `--publish-email`) | one commit, pushed to a new GitHub repo, settings applied, every CI run on the first commit green (a library's first release only warned until PyPI is set up) | `cc-marketplace:new-repo` |
+| L1 | Create a repo | `make bootstrap` | `uvx copier copy gh:Richard-Lynch/template-core <dir>` (the one raw command, OD-8), then `make bootstrap` in it (private; `ARGS=--public` stops before it publishes a git email that isn't a GitHub noreply address, unless you add `--publish-email`). In an organisation that creates the repo itself and takes changes to main by pull request only, bootstrap does not fit: copy on a branch with `-d repo_owner=<org>`, `make up`, commit, open the pull request, and once it is merged run `make repo-apply` on main with `GH_TOKEN` set to a token that administers the repo (an App's will do), or no status check is required there | one commit, pushed to a new GitHub repo, settings applied, every CI run on the first commit green (a library's first release only warned until PyPI is set up); in an organisation, GitHub's rulesets match .github/ | `cc-marketplace:new-repo` |
 {%- if 'python' in stacks and (kind == 'app') %}
 | L2 | Add a module | `make module` | `make module NAME=<name> [KIND=feature] [DESCRIPTION=...]` (`make module` alone lists the kinds): a feature's domain, ports, application and an adapter per interface (REST, MCP, CLI: `<app> <module> <command>`) with tests; `KIND=cli`: commands only | MODULE.md valid, the module registered, the gate passes | `template-module` |
 {%- endif %}
@@ -22,7 +22,7 @@ the target, never the tools underneath it.
 {%- endif %}
 | L9b | Remove a stack | `make remove-stack` `make repo-apply` | `make remove-stack STACK=<stack>` on a clean tree, commit, open the PR, then `make repo-apply` from that branch: it deletes the stack's ruleset, whose checks the PR no longer runs | the stack's directory and wiring are gone; the gate passes; its ruleset is gone, so no PR waits on its checks | `template-stack` |
 {%- if 'python' in stacks and (kind == 'app') %}
-| L9c | Turn the example off | `make example-off` | `make example-off` on a clean tree (move what you want out of hello first) | hello and its registry lines are gone for good; the gate passes | `template-module` |
+| L9c | Turn the example off | `make example-off` | `make example-off` on a clean tree (move what you want out of hello first) | hello, web's half too, and its registry lines are gone for good; the gate passes | `template-module` |
 {%- endif %}
 | L9d | Clean up a checkout | `make clean` | `make clean` on the host (`make down` stops the containers but keeps the volumes) | nothing this checkout made is left in Docker (containers, volumes, images) | `template-clean` |
 {%- if 'web' in stacks %}

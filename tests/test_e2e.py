@@ -6,19 +6,24 @@ nested devcontainers' bind mounts name paths the host daemon can see). Every ren
 taken down with `make clean`, and nothing it made may be left in Docker.
 """
 
+import hashlib
 import json
 import os
 import re
 import signal
 import subprocess
 import sys
+import tarfile
+import tempfile
 import threading
 import time
 from collections.abc import Iterator, Mapping
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from tests.kit.answers import answers
 from tests.kit.docker import (
     CI_ENV,
     Devcontainer,
@@ -31,6 +36,7 @@ from tests.kit.docker import (
     service_logs,
 )
 from tests.kit.gate import WARNING, assert_no_diff, assert_warning_free
+from tests.kit.host import FAKE_OP
 from tests.kit.render import TemplateRepo, add_module, commit, git, render, update
 from tests.kit.timing import STEPS
 
@@ -51,6 +57,7 @@ ANSWERS: dict[str, dict[str, object]] = {
     "library": {"kind": "library", "features": ["data"]},
     "db": {"stacks": ["db"]},  # no python: Postgres for a repo of another stack (web, say)
     "web": {"stacks": ["python", "web"], "kind": "app", "interfaces": ["rest", "mcp"]},
+    "ansible": {"stacks": ["ansible"]},  # a standalone collection
 }
 
 
@@ -82,7 +89,11 @@ def workspace(
         assert git(out, "status", "--porcelain") == ""
         assert git(out, "rev-list", "--count", "HEAD").strip() == "1"
         tracked = git(out, "ls-files")
-        for stack, lock in (("python", "python/uv.lock"), ("web", "web/pnpm-lock.yaml")):
+        for stack, lock in (
+            ("ansible", "ansible/uv.lock"),
+            ("python", "python/uv.lock"),
+            ("web", "web/pnpm-lock.yaml"),
+        ):
             assert ((out / stack).is_dir()) is (lock in tracked), lock
         dc.up("--remove-existing-container", *CI_ENV)  # CI flow: postCreate under UV_LOCKED=1
         yield out
@@ -117,11 +128,14 @@ def assert_hooks_rejected(output: str) -> None:
 
 
 def mcp_session(
-    workspace: Path, argv: list[str], *messages: Mapping[str, object], last_id: int
-) -> dict[int, dict[str, object]]:
-    """Speak MCP over the stdio command as Claude Code does; replies by id, until ``last_id``."""
+    workspace: Path, *requests: tuple[str, Mapping[str, object]], killed: bool = False
+) -> list[dict[str, Any]]:
+    """Speak MCP with the command in `.mcp.json`, as Claude Code does: a result per request. One
+    that isn't done yet, as its answer says, is sent again. Then the client goes, or kills it."""
+    command = json.loads((workspace / ".mcp.json").read_text())["mcpServers"]["e2e-app"]
+    results: list[dict[str, Any]] = []
     with subprocess.Popen(
-        argv,
+        [command["command"], *command["args"]],
         cwd=workspace,
         env=host_env(),
         stdin=subprocess.PIPE,
@@ -134,53 +148,188 @@ def mcp_session(
         killer = threading.Timer(180, os.killpg, (proc.pid, signal.SIGKILL))
         killer.start()
         try:
-            proc.stdin.write("".join(json.dumps(m) + "\n" for m in messages))
-            proc.stdin.flush()
-            replies: dict[int, dict[str, object]] = {}
-            while last_id not in replies:
-                line = proc.stdout.readline()
-                assert line, f"the bridge closed stdout early; replies so far: {replies}"
-                reply = json.loads(line)  # anything that isn't JSON-RPC on stdout fails here
-                if isinstance(reply.get("id"), int):
-                    replies[reply["id"]] = reply
+            while len(results) < len(requests):
+                method, params = requests[len(results)]
+                message = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
+                proc.stdin.write(json.dumps(message) + "\n")
+                proc.stdin.flush()
+                reply: dict[str, Any] = {}
+                while "id" not in reply:
+                    line = proc.stdout.readline()
+                    assert line, f"the bridge closed stdout early; results so far: {results}"
+                    reply = json.loads(line)  # anything that isn't JSON-RPC on stdout fails here
+                if "Not yet: " not in json.dumps(reply):
+                    results.append(reply["result"])
         finally:
             killer.cancel()
+            if killed:
+                proc.kill()
             proc.stdin.close()
-            os.killpg(proc.pid, signal.SIGTERM)
-    return replies
+            proc.wait(60)
+    return results
 
 
-def check_mcp_bridge(workspace: Path) -> None:
-    """Claude Code's view (O16): `.mcp.json` starts this checkout's server and proxies stdio."""
-    initialize = {
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "initialize",
-        "params": {
-            "protocolVersion": "2025-06-18",
-            "capabilities": {},
-            "clientInfo": {"name": "e2e", "version": "0"},
-        },
-    }
-    call = {
-        "jsonrpc": "2.0",
-        "id": 2,
-        "method": "tools/call",
-        "params": {"name": "hello_echo", "arguments": {"text": "Ada"}},
-    }
-    initialized = {"jsonrpc": "2.0", "method": "notifications/initialized"}
-    command = json.loads((workspace / ".mcp.json").read_text())["mcpServers"]["e2e-app"]
-    argv = [command["command"], *command["args"]]
+# Until none runs: grep fails then. It isn't one itself, as no argument of it is `relay` alone.
+NO_RELAY = """for _ in $(seq 60); do
+    grep -lsz '^relay$' /proc/[0-9]*/cmdline || exit 0
+    sleep 1
+done
+exit 1"""
+
+
+def check_mcp_bridge(dc: Devcontainer) -> None:
+    """Claude Code's view (O16): `.mcp.json` connects to this checkout's app, and starts it when a
+    session first uses it. The next session finds it up. Neither leaves its end in the container."""
+    workspace = dc.workspace
+    client = {"name": "e2e", "version": "0"}
+    params = {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": client}
+    listing: tuple[str, dict[str, object]] = ("tools/list", {})
+    echo = ("tools/call", {"name": "hello_echo", "arguments": {"text": "Ada"}})
+    connect = ("tools/call", {"name": "connect_app"})
     with STEPS.step(f"{workspace.name}, host: MCP over stdio (starts the dev server)"):
-        replies = mcp_session(workspace, argv, initialize, initialized, call, last_id=2)
-    server = replies[1]["result"]
-    assert isinstance(server, dict)
-    # serverInfo is the stdio proxy's (`fastmcp run`); the app's own name and version are checked by
-    # the project's test_app.py over /mcp.
-    assert "- hello_*: " in server["instructions"]  # the app's module list, through the proxy
-    result = replies[2]["result"]
-    assert isinstance(result, dict)
-    assert result["structuredContent"]["text"] == "Ada"
+        first = mcp_session(workspace, ("initialize", params), listing, connect, listing, echo)
+    opened, before, connected, after, echoed = first
+    assert "call `connect_app`" in opened["instructions"]
+    assert [tool["name"] for tool in before["tools"]] == ["connect_app"]
+    assert "- hello_*: " in connected["content"][0]["text"], connected  # the app's module list
+    assert "hello_echo" in [tool["name"] for tool in after["tools"]]
+    assert echoed["structuredContent"]["text"] == "Ada"
+    with STEPS.step(f"{workspace.name}, host: MCP over stdio, the app is up"):
+        opened, echoed = mcp_session(workspace, ("initialize", params), echo, killed=True)
+    assert opened["serverInfo"]["name"] == "e2e-app"  # the app's own answer
+    assert echoed["structuredContent"]["text"] == "Ada"
+    dc.exec("sh", "-c", NO_RELAY)
+
+
+def check_interrupt(dc: Devcontainer) -> None:
+    """Stopping `make serve` on the host ends the server in the devcontainer: once make returns, the
+    port is free (https://github.com/Richard-Lynch/template-core/issues/282)."""
+    url = "http://127.0.0.1:8000/healthz"
+    uvicorn = "grep -lz 'uvicor[n]' /proc/[0-9]*/cmdline 2>/dev/null || true"  # not itself
+    with (
+        STEPS.step(f"{dc.workspace.name}, host: make serve, stopped"),
+        tempfile.TemporaryFile("w+") as log,
+        subprocess.Popen(
+            ["make", "serve"],
+            cwd=dc.workspace,
+            env=host_env(),
+            stdin=subprocess.DEVNULL,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        ) as serve,
+    ):
+        try:
+            assert json.loads(get(dc, url, limit_s=180)) == {"status": "ok"}
+            assert "/proc/" in dc.exec("sh", "-c", uvicorn, limit_s=60)
+            serve.terminate()  # make alone gets it
+            code = serve.wait(60)
+        finally:  # leaving the block waits for it; a server that it leaves goes with `workspace`
+            if serve.poll() is None:
+                os.killpg(serve.pid, signal.SIGKILL)
+        log.seek(0)
+        said = log.read()
+    assert code == -signal.SIGTERM, said
+    assert "Application shutdown complete" in said  # asked, not killed
+    assert "/proc/" not in dc.exec("sh", "-c", uvicorn, limit_s=60)
+    closed = f"curl --silent --max-time 10 {url} || echo closed"
+    assert "closed" in dc.exec("sh", "-c", closed, limit_s=60)
+
+
+FORWARDING_MK = """
+FORWARD_ENV += EXAMPLE NOT_SET
+SECRET_API_KEY := op://vault/item/field
+SECRETS_FOR_probe := API_KEY
+ifeq ($(IN_DEVCONTAINER),1)
+.PHONY: probe
+probe:
+	@python3 logs/probe.py
+endif
+"""
+# In the devcontainer: note what arrived and every process whose arguments have the secret, then
+# wait to be looked at from outside.
+FORWARDING_PROBE = """
+import json, os, time
+from pathlib import Path
+def arguments(process):
+    try:
+        return (process / "cmdline").read_bytes()
+    except OSError:
+        return b""
+secret = os.environ["API_KEY"].encode()
+shown = [str(p) for p in Path("/proc").glob("[0-9]*") if secret in arguments(p)]
+names = ("EXAMPLE", "NOT_SET")
+found = {"env": {n: os.environ.get(n) for n in names}, "size": len(secret), "shown": shown}
+Path("logs/probe.part").write_text(json.dumps(found))
+Path("logs/probe.part").rename("logs/probe.json")
+deadline = time.monotonic() + 120
+while not Path("logs/probe.go").exists() and time.monotonic() < deadline:
+    time.sleep(0.1)
+"""
+
+
+def check_forwarding(dc: Devcontainer, tmp: Path) -> None:
+    """D182: a target gets the project's setting as it was set, and its secret without a trace of it
+    in any process's arguments, `docker inspect`, the checkout or the output, while it runs."""
+    value = "made-up $(id) 'q' \"d\"\nlast line of it"
+    setting = '[{"a": "it\'s $HOME"}]\n\n'
+    project_mk, logs = dc.workspace / "project.mk", dc.workspace / "logs"
+    before = project_mk.read_text()
+    (tmp / "op").write_text(FAKE_OP)
+    (tmp / "op").chmod(0o755)
+    (tmp / "op-value").write_text(value)
+    env = host_env() | {"EXAMPLE": setting, "PATH": f"{tmp}{os.pathsep}{os.environ['PATH']}"}
+    env.pop("CI", None)  # there `op` is never asked
+    project_mk.write_text(before + FORWARDING_MK)
+    (logs / "probe.py").write_text(FORWARDING_PROBE)
+    try:
+        with (
+            STEPS.step(f"{dc.workspace.name}, host: a target with a setting and a secret"),
+            tempfile.TemporaryFile("w+") as log,
+            subprocess.Popen(
+                ["make", "probe"],
+                cwd=dc.workspace,
+                env=env,
+                stdin=subprocess.PIPE,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+            ) as probe,
+        ):
+            deadline = time.monotonic() + 120
+            while not (logs / "probe.json").exists() and probe.poll() is None:
+                assert time.monotonic() < deadline, "the probe never ran"
+                time.sleep(0.1)
+            ours = [arguments(p) for p in Path("/proc").glob("[0-9]*")]
+            assert any(b"--remote-env=EXAMPLE=" in line for line in ours)  # it is looking
+            part = value.splitlines()[-1]
+            assert [line for line in ours if part.encode() in line] == []
+            containers = docker("ps", "--quiet", "--filter", f"name={project_name(dc.workspace)}")
+            inspected = subprocess.check_output(["docker", "inspect", *containers], text=True)
+            assert "Config" in inspected
+            assert part not in inspected
+            (logs / "probe.go").touch()
+            code = probe.wait(60)
+            log.seek(0)
+            said = log.read()
+        assert (code, said) == (0, "dev.py: asking 1Password for API_KEY\n")
+        found = json.loads((logs / "probe.json").read_text())
+        assert found["env"] == {"EXAMPLE": setting, "NOT_SET": None}
+        assert (found["size"], found["shown"]) == (len(value), [])
+        for path in (dc.workspace / ".env", *(dc.workspace / ".git").glob("dev-run-*/*")):
+            assert part not in path.read_text()
+        assert dc.stdout("sh", "-c", f"grep -rlF '{part}' /tmp /home /run || echo none") == "none\n"
+        assert "env: none" in dc.stdout("sh", "-c", 'echo "env: ${API_KEY:-none}"')  # that run only
+    finally:
+        project_mk.write_text(before)
+        for name in ("probe.py", "probe.json", "probe.go"):
+            (logs / name).unlink(missing_ok=True)
+
+
+def arguments(process: Path) -> bytes:
+    try:
+        return (process / "cmdline").read_bytes()
+    except OSError:  # it has ended
+        return b""
 
 
 def check_args(dc: Devcontainer) -> None:
@@ -201,12 +350,29 @@ def check_args(dc: Devcontainer) -> None:
     assert dc.stdout("sh", "-c", f"{list_data} || echo none").split() == ["none"]
 
 
+def check_telemetry(dc: Devcontainer) -> None:
+    """D179: a test run sends nothing, however pytest is started and with everything asking it to;
+    without python/conftest.py the same tests send."""
+    probe = dc.workspace / "logs" / "telemetry_probe.py"  # ignored by git
+    probe.write_text((Path(__file__).parent / "kit" / "telemetry_probe.py").read_text())
+    package = str(answers(dc.workspace)["package_name"])
+    command = f"cd python && uv run python ../logs/{probe.name} {package}"
+    runs = json.loads(dc.stdout("sh", "-c", command))
+    probe.unlink()
+    assert {name for name, run in runs.items() if run["status"] != 0} == set(), runs
+    sent = {name: "/v1/traces" in run["sent"] for name, run in runs.items()}
+    assert sent == {name: name.startswith("control: ") for name in runs}, runs
+    assert all(run["sent"] == [] for name, run in runs.items() if not sent[name]), runs
+    assert "--logfire: off, tests never send telemetry" in runs["with a worker"]["output"]
+
+
 @pytest.mark.parametrize("workspace", ["app"], indirect=True)
 def test_app(workspace: Path) -> None:
     dc = Devcontainer(workspace)
     gate(dc)
 
     check_args(dc)
+    check_telemetry(dc)
 
     # The compose worker (from dev's venv, after `make setup`) runs a deferred job.
     try:
@@ -220,7 +386,8 @@ def test_app(workspace: Path) -> None:
     assert "healthz: healthy" in smoke
     assert "mcp: {" in smoke
 
-    check_mcp_bridge(workspace)
+    check_interrupt(dc)
+    check_mcp_bridge(dc)
 
     # The cli interface (#69): the app's command line mounts each module's commands by discovery,
     # `<app> <module> <command>`; hello's echo goes through its service to Postgres and back. Its
@@ -287,7 +454,7 @@ def test_app(workspace: Path) -> None:
     gate(dc)
 
 
-def get(dc: Devcontainer, url: str) -> str:
+def get(dc: Devcontainer, url: str, limit_s: float | None = None) -> str:
     """GET ``url`` from inside the dev container, retrying while the server starts."""
     return dc.exec(
         "curl",
@@ -299,6 +466,7 @@ def get(dc: Devcontainer, url: str) -> str:
         "1",
         "--retry-all-errors",
         url,
+        limit_s=limit_s,
     )
 
 
@@ -308,7 +476,15 @@ def test_web(workspace: Path) -> None:
     serving the app and proxying /api to the python app's dev server, a full-stack `make module`,
     then the example off."""
     dc = Devcontainer(workspace)
+    # Scratch scripts in logs/, which the gate leaves alone whatever is in them, with the packages
+    # of each stack, run from the host and in the devcontainer (core.md, "Running a command").
+    (workspace / "logs" / "x.py").write_text("import e2e_web\nn:int  =  'one'\nprint('py', n)\n")
+    (workspace / "logs" / "x.mjs").write_text("import {z} from 'zod'\nconsole.log('js',typeof z)\n")
     gate(dc)
+    in_web = "cd web && node --input-type=module < ../logs/x.mjs"
+    for args, said in {"python logs/x.py": "py one\n", in_web: "js object\n"}.items():
+        assert host(workspace, "make", "run", f"ARGS={args}") == said
+        assert dc.stdout("make", "run", f"ARGS={args}") == said
     for target in ("web-lint", "web-types", "web-test", "web-build", "web-audit"):
         dc.exec("make", target)  # workflows-web's jobs, one target each
     assert_no_diff(workspace)
@@ -329,10 +505,13 @@ def test_web(workspace: Path) -> None:
     echo = json.loads(get(dc, "http://web:5173/api/probe_notes/echo?text=Ada"))
     assert echo["text"] == "Ada"
 
-    # `make web-example-off`'s steps, then the whole gate: the app has no modules left.
-    update(workspace, {"web_example": False}, vcs_ref="v1.0.0")
+    # `make example-off`'s steps with the web stack, which are `make web-example-off`'s for web's
+    # half, then the whole gate: probe_notes is the only module left.
+    update(workspace, {"python_example": False, "web_example": False}, vcs_ref="v1.0.0")
+    dc.exec("dk", "module", "remove", "hello")
     assert not (workspace / "web" / "src" / "modules" / "hello").exists()
-    commit(workspace, "web example off")
+    assert not (workspace / "python" / "src" / "e2e_web" / "modules" / "hello").exists()
+    commit(workspace, "example off")
     gate(dc)
     check_stop(workspace, "dev", "web")
 
@@ -582,11 +761,45 @@ POSTGRES_UP = (
 
 
 @pytest.mark.parametrize("workspace", ["db"], indirect=True)
-def test_db_alone(workspace: Path) -> None:
+def test_db_alone(workspace: Path, tmp_path: Path) -> None:
     """The db stack without python: its Postgres comes up healthy with the devcontainer, which
     reaches it by DATABASE_URL; the core's gate passes; `make clean` takes its volume too."""
     dc = Devcontainer(workspace)
     gate(dc)
+    check_forwarding(dc, tmp_path)  # the core's: here because this project is the smallest
     url = dc.exec("printenv", "DATABASE_URL").strip().splitlines()[-1]
     assert url == "postgresql://app:app@db:5432/app"
     assert "db: open" in dc.exec("python3", "-c", POSTGRES_UP)
+
+
+@pytest.mark.parametrize("workspace", ["ansible"], indirect=True)
+def test_ansible(workspace: Path) -> None:
+    """A standalone collection (https://github.com/Richard-Lynch/template-core/issues/45): the gate
+    lints it, runs ansible-test's sanity and unit tests where ansible-test accepts a collection,
+    and builds the Galaxy tarball with its digest, leaving the checkout as committed; the release's
+    notes are the CHANGELOG section of galaxy.yml's version.
+
+    Not `gate()`: ansible-test says "WARNING" about the container's locale in every run, which is
+    not this repo's to fix, so the output is not held to no warning here.
+    """
+    dc = Devcontainer(workspace)
+    output = dc.exec("make", "check")
+    for ran in ("ansible-lint", "ansible-test sanity", "ansible-test units"):
+        assert f"+ {ran}" in output, ran
+    assert "1 passed" in output  # the seeded unit test, found under ansible_collections/
+    assert_no_diff(workspace)
+    dist = workspace / "ansible" / "dist"
+    tarball = dist / "richard_lynch-e2e_ansible-0.1.0.tar.gz"
+    digest, name = (dist / "sha256").read_text().split()
+    assert name == tarball.name
+    assert hashlib.sha256(tarball.read_bytes()).hexdigest() == digest
+    with tarfile.open(tarball) as built:
+        shipped = set(built.getnames())
+    assert "roles/hello/tasks/main.yml" in shipped
+    assert not shipped & {
+        "collection.py",
+        "layer.mk",
+        "pyproject.toml",
+        "uv.lock",
+    }  # the stack's own
+    assert "hello" in dc.exec("make", "-s", "ansible-release-notes")

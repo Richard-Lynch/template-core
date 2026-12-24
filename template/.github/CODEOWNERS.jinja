@@ -1,11 +1,14 @@
 # managed by template-core: one line per layer (#19). The core owns everything not under a stack.
-* @{{ github_owner }}
+* {{ codeowners }}
+{%- if 'ansible' in stacks %}
+/ansible/ {{ codeowners }}
+{%- endif %}
 {%- if 'python' in stacks %}
-/python/ @Richard-Lynch
+/python/ {{ codeowners }}
 {%- endif %}
 {%- if 'db' in stacks %}
-/db/ @Richard-Lynch
+/db/ {{ codeowners }}
 {%- endif %}
 {%- if 'web' in stacks %}
-/web/ @Richard-Lynch
+/web/ {{ codeowners }}
 {%- endif %}

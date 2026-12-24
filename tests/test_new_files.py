@@ -95,6 +95,23 @@ def test_a_hook_that_rewrites_a_new_file_fails_naming_it(project: Path) -> None:
     assert_warning_free(make(project, "python-lint"))  # as fixed, it passes
 
 
+def test_a_hook_that_rewrites_tracked_files_fails_naming_them(project: Path) -> None:
+    """prek fails, without a name (https://github.com/Richard-Lynch/template-core/issues/276)."""
+    source = project / "python" / "src" / "demo_proj"
+    (source / "committed.py").write_text(UNFORMATTED)
+    for name in ("restored", "edited", "fine"):
+        (source / f"{name}.py").write_text(CLEAN)
+    commit(project)
+    (source / "restored.py").write_text(UNFORMATTED)  # fixed, it is as committed again
+    (source / "edited.py").write_text(UNFORMATTED + "Y = 2\n")
+    (source / "fine.py").write_text(CLEAN + "Y = 2\n")
+    output = make(project, "python-lint", check=False)
+    assert "Error 1" in output
+    named = "".join(f"  python/src/demo_proj/{n}.py\n" for n in ("committed", "edited", "restored"))
+    assert f"then run it again:\n{named}make: " in output, output
+    assert_warning_free(make(project, "python-lint"))
+
+
 # What git would record of a new file, changed by a hook that then reports success.
 CHANGES = {
     "made executable": "chmod +x own/probe",
@@ -258,7 +275,7 @@ def test_other_checkouts_and_ignored_files_stay_out(project: Path) -> None:
     ignored.mkdir()
     for checkout in (project / ".claude/worktrees/agent", project / "python/elsewhere"):
         (checkout / "python" / "src" / "demo_proj" / "bad.py").write_text(UNUSED_IMPORT)
-    for directory in (project / "docs" / "nested", ignored):
+    for directory in (project / "docs" / "nested", ignored, project / "logs"):
         (directory / "bad.py").write_text(UNUSED_IMPORT)
         (directory / "bad.yaml").write_text("a: [\n")
 
