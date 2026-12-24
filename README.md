@@ -60,9 +60,10 @@ Questions (asked once, stored in `.copier-answers.yml`; each layer's live in its
 | Q11 | (stack) `db`      | db     | off                       | Postgres in `db/services.yaml`; with an app: SQLAlchemy + Alembic, `make db-*`, hello's repository (D106–D108) |
 
 Two more core questions say whose the repo is: `repo_owner` (default `github_owner`), the account it
-lives under, and `codeowners` (default `@<github_owner>`, or `@<repo_owner>/maintainers` when the repo lives elsewhere), an `@user` or `@org/team` for CODEOWNERS
-and REPO.md. A repo in an organisation answers both; `github_owner` stays where the shared
-workflows live.
+lives under, and `codeowners` (default `@<github_owner>`, or `@<repo_owner>/maintainers` when the
+repo lives elsewhere), an `@user` or `@org/team` for CODEOWNERS and REPO.md. A repo in an
+organisation answers `repo_owner`, and `codeowners` when its owner is not that team (which has to
+exist, with write access); `github_owner` stays where the shared workflows live.
 
 Fleet-wide constants (`when: false`: never stored, so a change reaches every repo on its next
 update, D22): `cooldown_days` (7), `library_pythons` (3.13–3.15), `library_dev_python` (3.14),
@@ -135,7 +136,7 @@ plugin in [cc-marketplace](https://github.com/Richard-Lynch/cc-marketplace).
 <!-- lifecycles:start (make dogfood) -->
 | ID | Lifecycle | Runs in | Target | How | Verifies | Skill |
 | --- | --- | --- | --- | --- | --- | --- |
-| L1 | Create a repo | a generated repo | `make bootstrap` | `uvx copier copy gh:Richard-Lynch/template-core <dir>` (the one raw command, OD-8), then `make bootstrap` in it (private; `ARGS=--public` stops before it publishes a git email that isn't a GitHub noreply address, unless you add `--publish-email`). In an organisation that creates the repo itself and takes changes to main by pull request only, bootstrap does not fit: copy on a branch, `make up`, commit, open the pull request, and once it is merged run `make repo-apply` on main with `GH_TOKEN` set to a token that administers the repo (an App's will do), or no status check is required there | one commit, pushed to a new GitHub repo, settings applied, every CI run on the first commit green (a library's first release only warned until PyPI is set up); in an organisation, GitHub's rulesets match .github/ | `cc-marketplace:new-repo` |
+| L1 | Create a repo | a generated repo | `make bootstrap` | `uvx copier copy gh:Richard-Lynch/template-core <dir>` (the one raw command, OD-8), then `make bootstrap` in it (private; `ARGS=--public` stops before it publishes a git email that isn't a GitHub noreply address, unless you add `--publish-email`). In an organisation that creates the repo itself and takes changes to main by pull request only, bootstrap does not fit: copy on a branch with `-d repo_owner=<org>`, `make up`, commit, open the pull request, and once it is merged run `make repo-apply` on main with `GH_TOKEN` set to a token that administers the repo (an App's will do), or no status check is required there | one commit, pushed to a new GitHub repo, settings applied, every CI run on the first commit green (a library's first release only warned until PyPI is set up); in an organisation, GitHub's rulesets match .github/ | `cc-marketplace:new-repo` |
 | L2 | Add a module | a generated repo | `make module` | `make module NAME=<name> [KIND=feature] [DESCRIPTION=...]` (`make module` alone lists the kinds): a feature's domain, ports, application and an adapter per interface (REST, MCP, CLI: `<app> <module> <command>`) with tests; `KIND=cli`: commands only | MODULE.md valid, the module registered, the gate passes | `template-module` |
 | L2b | Add a web module | a generated repo | `make web-test` | add `web/src/modules/<name>/index.tsx` default-exporting a WebModule; `make check` | App.tsx shows it with no registration; its tests and the gate pass | `template-web` |
 | L3 | Add a stack | a generated repo | `make add-stack` `make repo-apply` | `make add-stack STACK=<stack>` on a clean tree, `make check` (the host rebuilds the devcontainer), commit with any lockfile it made; after merging, `make repo-apply` adds the stack's ruleset | the stack's directory and seeds arrive; every other path is unchanged but the shared ones; the gate passes; after merging, its `ci-<stack>` ruleset is live | `template-stack` |
