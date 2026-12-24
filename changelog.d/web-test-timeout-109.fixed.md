@@ -1,0 +1,1 @@
+The web tests no longer fail on a busy machine: a test may take 30 seconds (Vitest's default is 5), and findBy, waitFor and expect.poll wait up to 6 (1). Limits you set in web/vite.config.ts, or in a setup file of your own, still win.
