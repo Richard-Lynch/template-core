@@ -575,8 +575,8 @@ class FakeHost:
         elif argv[:3] == ["gh", "api", "user"]:
             code, stdout = (0, NOREPLY) if self.signed_in else (4, "")
         elif argv[:3] == ["gh", "repo", "view"]:
-            assert argv[3] == str(self.origin)
-            code, stdout = (0, self.visibility) if self.signed_in else (4, "")
+            seen = self.visibility if argv[3] == str(self.origin) else "PUBLIC"
+            code, stdout = (0, seen) if self.signed_in else (4, "")
         return subprocess.CompletedProcess(argv, code, stdout, "")
 
     def ran(self) -> list[list[str]]:
@@ -788,6 +788,10 @@ def test_a_bare_rerun_checks_what_it_pushes_to_a_public_repo(
     assert dev.main(["bootstrap"]) == 0  # the repo exists: it is pushed to, not created again
     assert git(root, "rev-parse", "origin/main") == git(root, "rev-parse", "HEAD")
     assert not any(c[:3] == ["gh", "repo", "create"] for c in host.calls)
+    for url in (host.origin, root.parent / "public.git"):  # git pushes to every push URL
+        git(root, "remote", "set-url", "--add", "--push", "origin", str(url))
+    with pytest.raises(dev.DevError, match=r"for good: me@example\.com"):
+        dev.main(["bootstrap"])
 
 
 def test_bootstrap_pushes_no_tags(

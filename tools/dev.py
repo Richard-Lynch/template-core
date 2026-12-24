@@ -799,11 +799,12 @@ def noreply_address() -> str:
 
 def origin_is_public(options: Sequence[str]) -> bool:
     """Whether a push to origin is public. Stop if `gh` can't say: later steps need it too."""
-    seen = ""
+    seen = [""]
     with contextlib.suppress(DevError, OSError):
-        url = capture("git", "remote", "get-url", "--push", "origin")
-        seen = capture("gh", "repo", "view", url, "--json", "visibility", "--jq", ".visibility")
-    if not seen:
+        urls = capture("git", "remote", "get-url", "--push", "--all", "origin").splitlines()
+        view = ("--json", "visibility", "--jq", ".visibility")
+        seen = [capture("gh", "repo", "view", url, *view) for url in urls]
+    if not all(seen):
         anyway = bootstrap_command([*options, "--publish-email"])
         msg = (
             "a commit has an email address that isn't a GitHub noreply one, and `gh repo view`"
@@ -811,7 +812,7 @@ def origin_is_public(options: Sequence[str]) -> bool:
             f" it anyway with `{anyway}`"
         )
         raise DevError(msg)
-    return seen == "PUBLIC"
+    return "PUBLIC" in seen
 
 
 def check_public_emails(options: Sequence[str]) -> None:
