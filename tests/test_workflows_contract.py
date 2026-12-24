@@ -82,3 +82,28 @@ def test_bootstrap_retries_the_job_workflows_python_names() -> None:
     retry = re.search(r'^CI_RETRY_JOB = "(.+)"$', dev_py, re.MULTILINE)
     assert retry is not None
     assert workflow["jobs"]["image"]["name"] == retry.group(1)
+
+
+def test_no_shipped_workflow_or_hook_passes_args(tmp_path: Path) -> None:
+    """D172: with ARGS typed, a test target drops the coverage floor. Neither what the template
+    ships nor the workflows it calls, at their pinned tags, may do that."""
+    owner = DEFAULT_ANSWERS["github_owner"]
+    called: dict[str, str] = {}
+    for kind in ("app", "library"):
+        out = render(tmp_path / kind, kind=kind, stacks=["python", "web"])
+        shipped = [*out.glob(".github/workflows/*.yml"), *out.glob(".githooks/*")]
+        shipped += out.glob("**/.pre-commit-config.yaml")
+        for path in shipped:
+            text = path.read_text()
+            assert not re.search(r"\bARGS\b", text), path
+            for use in re.findall(rf"uses: ({owner}/[\w./-]+\.yml@\S+)", text):
+                name, ref = use.split("@")
+                repo, file = name.removeprefix(f"{owner}/").split("/", 1)
+                url = f"https://raw.githubusercontent.com/{owner}/{repo}/{ref}/{file}"
+                if use not in called:
+                    with urllib.request.urlopen(url, timeout=30) as response:
+                        called[use] = response.read().decode()
+    runs = "\n".join(called.values())
+    for command in ('make "$TARGET"', "make test-on PYTHON=", 'make "$STACK-test"'):
+        assert command in runs, "the gates were read"
+    assert not re.search(r"\bARGS\b", runs)

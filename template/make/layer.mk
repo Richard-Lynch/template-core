@@ -8,6 +8,13 @@ LAYER_CHECK += check-core
 
 .PHONY: setup-core lint-core docs-index drift update regenerate template-why add-stack remove-stack
 
+# With ARGS typed after a test target, and only test targets as goals, the coverage floor is not
+# applied. Everything else keeps it: no ARGS, `make check`, a make run by another make, and ARGS from
+# the environment or project.mk (but the host's bridge passes those on as if typed). TYPED_GOALS, the
+# bridge's, can only add goals, and MAKELEVEL a number that is no target: neither turns the floor off.
+FLOOR_OFF = $(and $(filter command,$(origin ARGS)),$(strip $(ARGS)),$(if $(filter-out test test-on $(LAYER_TEST),$(MAKECMDGOALS) $(TYPED_GOALS) $(filter-out 0,$(MAKELEVEL))),,yes))
+FLOOR_NOTE = $(if $(FLOOR_OFF),@echo "ARGS was given: the coverage floor was not applied; \`make check\` applies it")
+
 setup-core:
 	git config core.hooksPath .githooks
 

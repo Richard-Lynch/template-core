@@ -26,6 +26,7 @@ from hypothesis import strategies as st
 from tests.conftest import DEFAULT_ANSWERS, Project, params
 from tests.kit.answers import answers, assert_no_conflicts, assert_one_answers_file
 from tests.kit.combinations import LINTED
+from tests.kit.docker import host_env
 from tests.kit.docs import assert_docs_check, assert_links_resolve
 from tests.kit.files import assert_text, load
 from tests.kit.gate import assert_lint_clean, assert_targets, devcontainer_env, make
@@ -341,6 +342,80 @@ def test_every_layer_feeds_the_same_composites(project: Project) -> None:
         assert f"LAYER_CHECK += {gate}\n" in text, layer
         assert "STACK_" not in text, layer
     assert not list(project.path.glob("*/stack.mk"))
+
+
+FLOOR_NOTE = "the coverage floor was not applied"
+PYTHON_FLOOR_OFF = "--cov-fail-under=0"
+WEB_FLOOR_OFF = "--coverage.thresholds=false"
+
+
+def test_only_args_typed_after_a_test_target_drop_the_coverage_floor(tmp_path: Path) -> None:
+    """D172: whatever ARGS says. Everything else keeps the floor, above all the gate."""
+    out = render(tmp_path / "p", stacks=["python", "web"], kind="app")
+
+    def floors_off(*argv: str, **env: str) -> set[str]:
+        output = make(out, "--dry-run", *argv, env=devcontainer_env(out) | env)
+        off = {flag for flag in (PYTHON_FLOOR_OFF, WEB_FLOOR_OFF) if flag in output}
+        assert output.count(FLOOR_NOTE) == len(off), output  # and it says so
+        return off
+
+    both = {PYTHON_FLOOR_OFF, WEB_FLOOR_OFF}
+    for args in ("tests/", "'tests/a.py::b[c d]'", "-k hello -x", "-x", "--count=2"):
+        assert floors_off("python-test", f"ARGS={args}") == {PYTHON_FLOOR_OFF}, args
+        assert floors_off("test-on", "PYTHON=3.13", f"ARGS={args}") == {PYTHON_FLOOR_OFF}, args
+        assert floors_off("web-test", f"ARGS={args}") == {WEB_FLOOR_OFF}, args
+        assert floors_off("test", f"ARGS={args}") == both, args
+        for gate in ("check", "python-check", "web-check"):
+            assert floors_off(gate, f"ARGS={args}") == set(), gate
+            assert floors_off(gate, "test", f"ARGS={args}") == set(), gate
+    for args in ("", " "):
+        assert floors_off("python-test", "web-test", f"ARGS={args}") == set()
+    assert floors_off("python-test", "web-test", ARGS="-x") == set()
+    (out / "project.mk").write_text("ARGS := -x\n")
+    assert floors_off("python-test", "web-test") == set()
+
+
+# tools/dev.py's `run`, with a dry run in place of the devcontainer (no host variable reaches it).
+RUN_IN_DEVCONTAINER = """\
+import os, sys
+env = {"PATH": os.environ["PATH"], "IN_DEVCONTAINER": "1"}
+os.execvpe("make", ["make", "--dry-run", *sys.argv[3:]], env)
+"""
+PROJECT_TARGETS = """\
+HOST_TARGETS += on-host
+on-host: ; @$(MAKE) python-test
+verify: ; @$(MAKE) python-test
+"""
+
+
+def test_the_goals_typed_decide_about_the_coverage_floor(tmp_path: Path) -> None:
+    """D172: also through the host's bridge, which runs each goal by itself, and in a make that
+    another make runs."""
+    out = render(tmp_path / "p", stacks=["python"], kind="app")
+    (out / "project.mk").write_text(PROJECT_TARGETS)
+    (out / "tools" / "dev.py").write_text(RUN_IN_DEVCONTAINER)
+
+    def floor_off(*argv: str, env: dict[str, str]) -> bool:
+        output = make(out, *argv, "ARGS=-x", env=env)
+        assert re.search(r"run pytest .*-x", output), output
+        return PYTHON_FLOOR_OFF in output
+
+    assert floor_off("python-test", env=host_env())
+    assert floor_off("test", "python-test", env=host_env())
+    for goals in (
+        ["python-test", "python-types"],
+        ["python-types", "test"],
+        ["on-host"],
+        ["verify"],
+    ):
+        assert not floor_off(*goals, env=host_env()), goals
+    inside = devcontainer_env(out)
+    assert floor_off("--dry-run", "python-test", env=inside)
+    assert not floor_off("--dry-run", "verify", env=inside)
+    # Left over in a shell: a value can only keep the floor
+    for stale in ({"MAKELEVEL": "1"}, {"TYPED_GOALS": "lint"}):
+        assert not floor_off("--dry-run", "python-test", env=inside | stale), stale
+    assert not floor_off("--dry-run", "check", env=inside | {"TYPED_GOALS": "python-test"})
 
 
 def test_a_binding_s_make_file_joins_the_composites(tmp_path: Path) -> None:
