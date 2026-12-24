@@ -30,6 +30,9 @@ make python-docs  # docs with live reload; `make urls` prints the address
 **A setting or an API key for `make serve`.** `EXAMPLE_KEY=x make serve` on the host doesn't reach the
 server until `project.mk` names the variable: [how](core.md#passing-a-setting-or-a-secret), and how
 to take a secret from 1Password.
+
+**A setting the app can't start without, for `make smoke`.** The prod image starts there with none of
+your settings; give it a made-up one in `python/smoke.toml`: [how](#settings-for-make-smoke).
 {%- endif %}
 
 **A commit is not type-checked.** The git hooks run Ruff and the other lint checks at each commit,
@@ -341,7 +344,32 @@ from `tests/live.py`: without the variable the test is skipped, and the summary 
 Fakes are for tests only. In the app a credential is a `Settings` field with no default, so a
 missing one fails at startup, never by quietly using a fake.
 {%- if kind == 'app' %} With the db stack `DATABASE_URL` is one too
-(`docs/template/db.md`).
+(`docs/template/db.md`). `make smoke` alone gets a made-up one, from `python/smoke.toml` (below).
+
+## Settings for `make smoke`
+
+`make smoke` starts the prod image with no setting of yours: nothing from your shell, `project.mk` or
+1Password reaches it, only this checkout's `DATABASE_URL` with the db stack. An app that can't start
+with that alone, because a `Settings` field has no default, gets a made-up value from
+`python/smoke.toml`. The template ships no such file: add it, and commit it, when the app needs one.
+
+```toml
+# Made up for `make smoke`: anyone who can read this repo reads these. Never a real credential.
+[made-up-settings]
+{{ package_name | upper }}_API_TOKENS = '{"made-up-token": "smoke"}'
+```
+
+- **One table, `[made-up-settings]`, and nothing else.** Each entry is an environment variable of the
+  smoke container, so a name has the settings' prefix, and every value is a string, as in an
+  environment (`"8080"`, `"true"`). With the db stack `DATABASE_URL` stays smoke's own.
+- **Made up, never a secret.** The file is committed, and CI's smoke job has no secret to give. A
+  1Password reference (`op://`) is refused, before the image is built.
+- **Only `make smoke` reads it,** not `make serve`, the tests or production: everywhere else the app
+  still refuses to start without the real setting. So don't give the field a default, and don't
+  replace `python-smoke` in `project.mk`, to get this check to pass.
+- **When the app doesn't get healthy,** `make smoke` says whether it exited, and with which status, and
+  shows the last 50 lines of its log, with a login in a URL masked: a setting that is missing or
+  misspelt is named there. It prints the names it gave, never the values.
 {%- endif %}
 
 ## Error traces leave out local variables (apps)

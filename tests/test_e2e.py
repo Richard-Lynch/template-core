@@ -366,6 +366,45 @@ def check_telemetry(dc: Devcontainer) -> None:
     assert "--logfire: off, tests never send telemetry" in runs["with a worker"]["output"]
 
 
+# A setting with no default: the app refuses to start without it, as a credential's field does.
+SMOKE_FIELD = "    smoke_probe: str\n"
+SMOKE_VALUE = "only-for-the-smoke-run"
+SMOKE_TOML = f"""# Made up for `make smoke`. Never a real credential.
+[made-up-settings]
+E2E_APP_SMOKE_PROBE = "{SMOKE_VALUE}"
+"""
+
+
+def check_smoke(dc: Devcontainer) -> None:
+    """CI's smoke job: docker-outside-of-docker builds the prod image (python/Dockerfile) and probes
+    it. D190: an app with a setting that it can't start without fails, and the error says which,
+    and it passes with the project's `python/smoke.toml`, so only because of that file."""
+    settings = dc.workspace / "python" / "src" / "e2e_app" / "settings.py"
+    made_up = dc.workspace / "python" / "smoke.toml"
+    before = settings.read_text()
+    first = "    log_level: "
+    assert before.count(first) == 1
+    assert not made_up.exists()  # the template ships none
+    settings.write_text(before.replace(first, SMOKE_FIELD + first))
+    try:
+        with pytest.raises(pytest.fail.Exception) as refused:
+            dc.exec("make", "smoke")
+        said = str(refused.value)
+        assert "the app exited with status 1 before it was healthy. The end of its log:" in said
+        assert re.search(r"\| smoke_probe\s+\|\s+Field required", said), said[-4000:]
+        assert "healthz: healthy" not in said
+        made_up.write_text(SMOKE_TOML)
+        smoke = dc.exec("make", "smoke")
+        assert "made-up settings from python/smoke.toml: E2E_APP_SMOKE_PROBE" in smoke
+        assert "healthz: healthy" in smoke
+        assert "mcp: {" in smoke
+        assert SMOKE_VALUE not in smoke  # the names are printed, the values aren't
+    finally:  # the dev server, the tests and the gate that follow get no such setting
+        settings.write_text(before)
+        made_up.unlink(missing_ok=True)
+    assert git(dc.workspace, "status", "--porcelain") == ""
+
+
 @pytest.mark.parametrize("workspace", ["app"], indirect=True)
 def test_app(workspace: Path) -> None:
     dc = Devcontainer(workspace)
@@ -381,10 +420,7 @@ def test_app(workspace: Path) -> None:
         pytest.fail(f"{failed}\nworker log:\n{service_logs(workspace, 'worker')}")
     assert "ping: succeeded" in pinged
 
-    # CI's smoke job: docker-outside-of-docker builds the prod image (python/Dockerfile).
-    smoke = dc.exec("make", "smoke")
-    assert "healthz: healthy" in smoke
-    assert "mcp: {" in smoke
+    check_smoke(dc)
 
     check_interrupt(dc)
     check_mcp_bridge(dc)
