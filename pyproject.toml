@@ -29,7 +29,7 @@ dev = [
 
 [tool.uv]
 package = false
-required-version = ">=0.12" # host-side e2e runs on the host uv; the devcontainer has 0.13 (see README "Host requirements")
+required-version = ">=0.13"
 exclude-newer = "7 days" # same cooldown as generated repos (copier.yml cooldown_days)
 preview-features = ["audit-command"] # `make audit`: uv marks `uv audit` experimental
 

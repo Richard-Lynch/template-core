@@ -91,6 +91,15 @@ def test_every_test_directory_is_a_package() -> None:
     assert not [str(folder) for folder in folders if not (folder / "__init__.py").is_file()]
 
 
+def test_uv_floor_is_the_generated_repos(library: Path) -> None:
+    """This repo needs the same uv as the repos it generates."""
+    ours, theirs = (
+        tomllib.loads(path.read_text())["tool"]["uv"]["required-version"]
+        for path in (TEMPLATE / "pyproject.toml", library / "python" / "pyproject.toml")
+    )
+    assert ours == theirs
+
+
 def test_makefile_has_the_targets_ci_runs() -> None:
     """What the reusable workflow's jobs run (the gate, of either size, and audit), `make e2e`."""
     targets = set(re.findall(r"^([\w-]+):", (TEMPLATE / "Makefile").read_text(), re.MULTILINE))

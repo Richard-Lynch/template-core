@@ -10,13 +10,17 @@ import sys
 from collections.abc import Iterable
 from pathlib import Path
 
-from tests.kit.render import git
+from tests.kit.render import TEMPLATE, git
 
 # Names the directory this test run's processes share (tests/conftest.py makes and removes it).
 SHARED_DIR = "TEMPLATE_TESTS_SHARED_DIR"
 WEB_LINT = "web-lint-"  # one file there per distinct web/ linted (claim_web_lint)
-# What `make test ARGS=...` hands every process under it, and a make started there would obey.
-OUTER_MAKE = {"ARGS", "GNUMAKEFLAGS", "MAKEFLAGS", "MAKELEVEL", "MAKEOVERRIDES", "MFLAGS"}
+# What `make test ARGS=...` hands every process under it, and a make started there would obey:
+# make's own variables, and those people type after a target (the bridge's list of them).
+MAKES_OWN = {"GNUMAKEFLAGS", "MAKEFILES", "MAKEFLAGS", "MAKELEVEL", "MAKEOVERRIDES", "MFLAGS"}
+BRIDGE = (TEMPLATE / "make" / "bridge.mk").read_text()
+(TYPED,) = re.findall(r"^FORWARD_VARS := (.+)$", BRIDGE, re.MULTILINE)
+OUTER_MAKE = MAKES_OWN | set(TYPED.split())
 # A green gate is a quiet one: any tool's warning line fails (D37).
 WARNING = re.compile(r"^.*\b(warn|warning|deprecat\w*)\b.*$", re.IGNORECASE | re.MULTILINE)
 

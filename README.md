@@ -26,7 +26,7 @@ workflows and the `devcontainer-run` action, called by exact tag) and
 ## Create a repo
 
 Host needs: docker (with compose), python3 ≥ 3.12, node (the devcontainer CLI runs through npx),
-`gh`, uv (`uvx`).
+`gh`, uv ≥ 0.13 (`uvx`).
 
 ```bash
 uvx copier copy gh:Richard-Lynch/template-core my-service   # the one raw command (OD-8)
@@ -256,6 +256,5 @@ docs/design/          the design this implements
 | ID  | Item                                                                                                                       |
 | --- | -------------------------------------------------------------------------------------------------------------------------- |
 | O1  | The plan's later steps (§11): db/worker/web layers, per-stack CI, the tool repos' `make release` (L5) |
-| O9  | Host uv is 0.12.3: [ansible-mac#76](https://github.com/Richard-Lynch/ansible-mac/issues/76) (only host-side `uv` needs it) |
 | O17 | Hooks on a fresh clone before `make setup`: [ansible-mac#77](https://github.com/Richard-Lynch/ansible-mac/issues/77)       |
 | O18 | `make repo-apply` enables Pages only once the first docs deploy has created `gh-pages`                                     |
