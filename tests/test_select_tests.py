@@ -29,6 +29,7 @@ EXPECTED = {
     "test_host_commits_and_worktrees_run_their_own_checkouts_hooks": {"python", "db"},
     "test_library": {"python"},
     "test_db_alone": {"db"},
+    "test_ansible": {"ansible"},
 }
 PACKAGE = "{{ package_name }}"
 
@@ -146,7 +147,7 @@ def test_a_python_app_change_runs_the_web_test() -> None:
     """test_web's project is a python app behind the web stack."""
     plan = select(["template/python/src/{{ package_name }}/main.py.jinja"])
     assert f"{E2E}::test_web" in plan.e2e
-    assert plan.skipped_e2e == [f"{E2E}::test_db_alone"]
+    assert sorted(plan.skipped_e2e) == [f"{E2E}::test_ansible", f"{E2E}::test_db_alone"]
 
 
 def test_the_web_layers_files_outside_its_directory_count_as_web() -> None:
