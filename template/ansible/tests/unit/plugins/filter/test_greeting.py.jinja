@@ -1,0 +1,11 @@
+# GNU General Public License v3.0+ (see https://www.gnu.org/licenses/gpl-3.0.txt)
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The example filter's unit test (seeded by template-core)."""
+
+from __future__ import annotations
+
+from ansible_collections.{{ galaxy_namespace }}.{{ collection_name }}.plugins.filter.greeting import greeting
+
+
+def test_greeting() -> None:
+    assert greeting("world") == "hello, world"

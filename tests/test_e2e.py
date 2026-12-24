@@ -6,12 +6,14 @@ nested devcontainers' bind mounts name paths the host daemon can see). Every ren
 taken down with `make clean`, and nothing it made may be left in Docker.
 """
 
+import hashlib
 import json
 import os
 import re
 import signal
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 import time
@@ -54,6 +56,7 @@ ANSWERS: dict[str, dict[str, object]] = {
     "library": {"kind": "library", "features": ["data"]},
     "db": {"stacks": ["db"]},  # no python: Postgres for a repo of another stack (web, say)
     "web": {"stacks": ["python", "web"], "kind": "app", "interfaces": ["rest", "mcp"]},
+    "ansible": {"stacks": ["ansible"]},  # a standalone collection
 }
 
 
@@ -85,7 +88,11 @@ def workspace(
         assert git(out, "status", "--porcelain") == ""
         assert git(out, "rev-list", "--count", "HEAD").strip() == "1"
         tracked = git(out, "ls-files")
-        for stack, lock in (("python", "python/uv.lock"), ("web", "web/pnpm-lock.yaml")):
+        for stack, lock in (
+            ("ansible", "ansible/uv.lock"),
+            ("python", "python/uv.lock"),
+            ("web", "web/pnpm-lock.yaml"),
+        ):
             assert ((out / stack).is_dir()) is (lock in tracked), lock
         dc.up("--remove-existing-container", *CI_ENV)  # CI flow: postCreate under UV_LOCKED=1
         yield out
@@ -752,3 +759,36 @@ def test_db_alone(workspace: Path, tmp_path: Path) -> None:
     url = dc.exec("printenv", "DATABASE_URL").strip().splitlines()[-1]
     assert url == "postgresql://app:app@db:5432/app"
     assert "db: open" in dc.exec("python3", "-c", POSTGRES_UP)
+
+
+@pytest.mark.parametrize("workspace", ["ansible"], indirect=True)
+def test_ansible(workspace: Path) -> None:
+    """A standalone collection (https://github.com/Richard-Lynch/template-core/issues/45): the gate
+    lints it, runs ansible-test's sanity and unit tests where ansible-test accepts a collection,
+    and builds the Galaxy tarball with its digest, leaving the checkout as committed; the release's
+    notes are the CHANGELOG section of galaxy.yml's version.
+
+    Not `gate()`: ansible-test says "WARNING" about the container's locale in every run, which is
+    not this repo's to fix, so the output is not held to no warning here.
+    """
+    dc = Devcontainer(workspace)
+    output = dc.exec("make", "check")
+    for ran in ("ansible-lint", "ansible-test sanity", "ansible-test units"):
+        assert f"+ {ran}" in output, ran
+    assert "1 passed" in output  # the seeded unit test, found under ansible_collections/
+    assert_no_diff(workspace)
+    dist = workspace / "ansible" / "dist"
+    tarball = dist / "richard_lynch-e2e_ansible-0.1.0.tar.gz"
+    digest, name = (dist / "sha256").read_text().split()
+    assert name == tarball.name
+    assert hashlib.sha256(tarball.read_bytes()).hexdigest() == digest
+    with tarfile.open(tarball) as built:
+        shipped = set(built.getnames())
+    assert "roles/hello/tasks/main.yml" in shipped
+    assert not shipped & {
+        "collection.py",
+        "layer.mk",
+        "pyproject.toml",
+        "uv.lock",
+    }  # the stack's own
+    assert "hello" in dc.exec("make", "-s", "ansible-release-notes")

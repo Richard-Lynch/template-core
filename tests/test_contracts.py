@@ -39,6 +39,7 @@ HEADERLESS = {
     ".devcontainer/devcontainer-lock.json",  # the devcontainer CLI's format (D83)
     ".mcp.json",
     ".github/repo-settings.json",
+    ".github/rulesets/ci-ansible.json",
     ".github/rulesets/ci-python.json",
     ".github/rulesets/main.json",
     ".github/rulesets/tags.json",
@@ -318,6 +319,7 @@ RENOVATE_FILES = re.compile(
 # Files Renovate itself keeps current in a project: the template update, the app's dependencies,
 # its own config (whose presets project.json5 turns off).
 RENOVATE_OWNS = {
+    "ansible/pyproject.toml",
     ".copier-answers.yml",
     "python/pyproject.toml",
     "renovate.json5",

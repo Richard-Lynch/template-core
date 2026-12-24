@@ -1,0 +1,6 @@
+---
+# Seeded by template-core: yours.
+profile: production
+offline: true
+exclude_paths:
+  - dist/
