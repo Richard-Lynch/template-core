@@ -728,7 +728,7 @@ def test_the_ansible_stack_tests_a_declared_list_of_ansible_core_versions(projec
     holds one. A move to another adds it in one line and removes it afterwards (expand and
     contract): both then run in the same required job, never a standing matrix."""
     if not project.ansible:
-        pytest.skip("no ansible stack")
+        return
     run = f"python collection.py {project.path / 'ansible'}"
     for target, action in (("ansible-sanity", "sanity"), ("ansible-test", "units")):
         one = make(project.path, "--dry-run", target)
@@ -759,7 +759,7 @@ def test_the_ansible_stack_runs_ansible_devkit_s_gates_itself(project: Project) 
     ansible-devkit is called. Beside a collection at the repo's root, nothing the template renders
     is the collection's (D188: the gates never need an exception for a template file)."""
     if not project.ansible:
-        pytest.skip("no ansible stack")
+        return
     stack = project.path / "ansible"
     assert f"collection.py {stack} disclose" in make(project.path, "--dry-run", "check-core")
     assert "disclose" not in make(project.path, "--dry-run", "ansible-check")
