@@ -202,15 +202,14 @@ def check_interrupt(dc: Devcontainer) -> None:
             start_new_session=True,
         ) as serve,
     ):
-        killer = threading.Timer(180, os.killpg, (serve.pid, signal.SIGKILL))
-        killer.start()
         try:
-            assert "healthy" in get(dc, url)
+            assert json.loads(get(dc, url)) == {"status": "ok"}
             assert "/proc/" in dc.exec("sh", "-c", uvicorn)
             serve.terminate()  # make alone gets it
-            code = serve.wait()
+            code = serve.wait(60)
         finally:
-            killer.cancel()
+            if serve.poll() is None:  # failed: leaving the block would wait for it forever
+                os.killpg(serve.pid, signal.SIGKILL)
         log.seek(0)
         said = log.read()
     assert code == -signal.SIGTERM, said
