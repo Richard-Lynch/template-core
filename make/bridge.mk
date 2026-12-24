@@ -14,6 +14,14 @@ MAKEFLAGS += --no-builtin-rules --no-print-directory
 .DEFAULT_GOAL := help
 HOST_TARGETS += bootstrap up down clean urls repo-check repo-apply friction mcp-options
 
+# tools/dev.py says itself that python3 is too old, but not that there is none. make looks along PATH
+# without starting anything; a directory with a space in its name is left to the shell.
+ifneq ($(IN_DEVCONTAINER),1)
+ifeq ($(wildcard $(addsuffix /python3,$(subst :, ,$(PATH)))),)
+$(if $(shell command -v python3 2>/dev/null),,$(error no python3 on PATH: the host needs Python $(shell sed -n 's/^NEEDS_PYTHON = (\(.*\), \(.*\))/\1.\2/p' tools/dev.py) or later))
+endif
+endif
+
 .PHONY: $(HOST_TARGETS)
 bootstrap: ## host: a fresh copy to a GitHub repo with green CI (resumable): [ARGS=--local|--public]
 	@python3 tools/dev.py bootstrap $(ARGS)

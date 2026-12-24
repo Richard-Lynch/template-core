@@ -168,6 +168,18 @@ commit or push you interrupt is refused and its checks stop.
 detaches itself and clears its environment isn't found either. When Docker doesn't answer, or a
 process can't be ended (one of root's, say), `make` says so. `make down` stops what is left.
 
+### When Docker doesn't answer
+
+A `make <target>` on the host, a commit or a push first asks Docker about the devcontainer. If an
+answer takes over 10 seconds, a line on stderr says so; after 60 seconds the command stops with an
+error. Check whether `docker ps` hangs too. If it does, Docker has to be restarted, which stops every
+project's containers. If you are an agent, ask the user to do that instead of trying again.
+
+A slow step, such as the first image build, has no limit. While the devcontainer starts, `make` asks
+Docker the same question once a minute and prints a line. If that gets no answer within a minute, it
+stops the step. Once your command has begun in the devcontainer it is never stopped for this, as it
+may work all the same: a line says that Docker doesn't answer, and Ctrl-C ends the wait.
+
 ### `IS_HEADLESS_HOOK=1`: fail instead of waiting
 
 On the host, `make` starts the devcontainer when it isn't running, and builds its image when that is

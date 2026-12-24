@@ -5,7 +5,12 @@ Friction #17's regression test: quoted ARGS (and any variable) reach the devcont
 
 import json
 import os
+import shutil
+import signal
 import subprocess
+import sys
+import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +18,7 @@ import pytest
 
 from tests.kit.docker import host_env
 from tests.kit.gate import make
-from tests.kit.host import RUNNING_CLI, Host
+from tests.kit.host import FAKE_CLI, FAKE_DOCKER, RUNNING_CLI, Host
 from tests.kit.render import commit, git, render
 
 STUB = """import json, sys
@@ -333,6 +338,245 @@ def test_a_headless_commit_or_push_is_refused_not_unchecked(fake_host: Host) -> 
         code, stderr, asked = fake_host.run(*argv)
         assert code == 0, stderr
         assert " prek hook-impl " in asked[-1]
+
+
+# --- a Docker that doesn't answer (https://github.com/Richard-Lynch/template-core/issues/377) -----
+
+SILENT = "dev.py: Docker gave no answer in "
+
+
+def until(done: Callable[[], object], what: str) -> None:
+    deadline = time.monotonic() + 60
+    while not done():
+        assert time.monotonic() < deadline, f"not in 60s: {what}"
+        time.sleep(0.02)
+
+
+def with_hooks(host: Host) -> None:
+    git(host.out, "init", "--quiet")
+    git(host.out, "config", "core.hooksPath", ".githooks")
+    git(host.out, "config", "user.name", "t")
+    git(host.out, "config", "user.email", "t@example.com")
+
+
+def start(host: Host, *argv: str) -> subprocess.Popen[bytes]:
+    """``argv`` in a group of its own, its output in the file `said`."""
+    with (host.bin / "said").open("wb") as said:
+        return subprocess.Popen(
+            argv,
+            cwd=host.out,
+            env=host.env,
+            stdin=subprocess.DEVNULL,
+            stdout=said,
+            stderr=said,
+            start_new_session=True,
+        )
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["make fix", "make up", "make down", "make clean", "make urls", "git commit --allow-empty -mx"],
+)
+def test_a_silent_docker_ends_every_command_with_one_line(fake_host: Host, command: str) -> None:
+    with_hooks(fake_host)
+    fake_host.limit("DOCKER_LIMIT_S", 1)
+    fake_host.container("slow")
+    code, stderr, asked = fake_host.run(*command.split(), headless=False)
+    assert code != 0
+    (line,) = (ln for ln in stderr.splitlines() if ln.startswith("dev.py: "))
+    assert line.startswith(f"{SILENT}1s: ")
+    assert "restart Docker" in line
+    assert "Traceback" not in stderr
+    assert len(asked) == 1  # and no other question after it
+    until(lambda: not fake_host.waiting(), "nothing waits")
+
+
+def test_a_quick_docker_is_asked_three_times_and_not_mentioned(fake_host: Host) -> None:
+    code, stderr, asked = fake_host.run("make", "fix", headless=False)
+    assert (code, stderr) == (0, "")
+    assert [a.split()[:2] for a in asked] == [
+        ["docker", "ps"],
+        ["docker", "inspect"],
+        ["docker", "ps"],
+        ["devcontainer", "exec"],
+    ]
+
+
+def test_an_answer_that_takes_long_is_waited_for_with_a_word(fake_host: Host) -> None:
+    fake_host.limit("DOCKER_NOTICE_S", 1)
+    fake_host.container("sluggish")
+    code, stderr, _ = fake_host.run("make", "fix", headless=False)
+    assert code == 0, stderr
+    assert "dev.py: Docker hasn't answered yet: waiting" in stderr
+
+
+# `up` ends once Docker has been asked twice in the meantime.
+SLOW_UP = """#!/bin/sh
+cd "$(dirname "$0")" || exit 99
+[ "$1" = up ] || exec ./cli "$@"
+for _ in $(seq 1000); do
+  [ "$(grep -cx 'docker ps -q' log)" -ge 2 ] && exit
+  sleep 0.05
+done
+exit 1
+"""
+
+
+def test_a_slow_start_that_works_is_not_cut_off(fake_host: Host) -> None:
+    fake_host.limit("DOCKER_LIMIT_S", 5)  # for the stand-in, which answers at once
+    fake_host.program("cli", FAKE_CLI)
+    fake_host.program("devcontainer", SLOW_UP)
+    fake_host.container("absent")
+    code, stderr, _ = fake_host.run("make", "fix", headless=False)
+    assert code == 0, stderr
+    said = [ln for ln in stderr.splitlines() if ln.startswith("dev.py: ")]
+    assert said
+    assert all(
+        ln.startswith("dev.py: still waiting for the devcontainer to start (") for ln in said
+    )
+
+
+# From the step that the file `hangs` names, Docker answers nobody. As with the real CLI, it is a
+# child's child that waits for it. With `begins`, the command has begun by then, and it ends once
+# the file `done` is there.
+HANGING_CLI = """#!/bin/sh
+cd "$(dirname "$0")" || exit 99
+echo "devcontainer $*" >> log
+[ "$1" = "$(cat hangs)" ] || exit 0
+touch slow
+for arg; do
+  case "$arg" in --remote-env=DEV_RUN_STATUS=*) status=${arg#*STATUS=} ;; esac
+done
+if [ -e begins ]; then
+  : > "$status"
+  for _ in $(seq 1000); do [ -e done ] && { echo 0 > "$status"; exit; }; sleep 0.05; done
+fi
+sh -c 'echo $$ >> waiting; sh -c "echo \\$\\$ >> waiting; exec sleep 100"; :'
+"""
+
+
+@pytest.fixture(params=["up", "exec"])
+def hanging_host(fake_host: Host, request: pytest.FixtureRequest) -> Host:
+    fake_host.program("devcontainer", HANGING_CLI)
+    (fake_host.bin / "hangs").write_text(request.param)
+    fake_host.container("absent")
+    return fake_host
+
+
+def test_a_docker_that_falls_silent_in_a_step_ends_it(hanging_host: Host) -> None:
+    hanging_host.limit("DOCKER_LIMIT_S", 5)
+    code, stderr, asked = hanging_host.run("make", "fix", headless=False)
+    assert code != 0
+    said = [ln for ln in stderr.splitlines() if ln.startswith("dev.py: ")]
+    assert said[-1].startswith(f"{SILENT}5s: ")
+    assert ["still waiting for " in ln for ln in said] == [True, False]
+    assert "Traceback" not in stderr
+    assert asked[-1] == "docker ps -q"  # nothing after it: it would wait too
+    until(lambda: not hanging_host.waiting(), "nothing waits")
+    assert list(hanging_host.out.glob("dev-run-*")) == []  # so a start that is queued does nothing
+
+
+def test_a_command_that_has_begun_is_not_cut_off(fake_host: Host) -> None:
+    fake_host.limit("DOCKER_LIMIT_S", 5)
+    fake_host.program("devcontainer", HANGING_CLI)
+    (fake_host.bin / "hangs").write_text("exec")
+    (fake_host.bin / "begins").touch()
+    process = start(fake_host, "make", "fix")
+    said = fake_host.bin / "said"
+    until(lambda: "the command may be lost" in said.read_text(), "a word of it")
+    assert process.poll() is None
+    (fake_host.bin / "done").touch()
+    assert process.wait(60) == 0, said.read_text()
+    assert SILENT not in said.read_text()
+    until(lambda: not fake_host.waiting(), "the question has ended")
+
+
+@pytest.mark.parametrize(
+    ("send", "signum"),
+    [(os.kill, signal.SIGTERM), (os.killpg, signal.SIGTERM), (os.killpg, signal.SIGINT)],
+    ids=["kill", "timeout", "ctrl-c"],
+)
+@pytest.mark.parametrize("hangs", ["ps", "up", "exec"])
+def test_a_signal_leaves_nothing_that_waits_for_docker(
+    fake_host: Host, send: Callable[[int, int], None], signum: int, hangs: str
+) -> None:
+    fake_host.limit("STOP_LIMIT_S", 1)
+    fake_host.program("devcontainer", HANGING_CLI)
+    (fake_host.bin / "hangs").write_text(hangs)
+    fake_host.container("slow" if hangs == "ps" else "absent")
+    process = start(fake_host, "make", "fix")
+    until(lambda: len(fake_host.waiting()) >= (1 if hangs == "ps" else 2), "it waits for Docker")
+    send(process.pid, signum)
+    assert process.wait(60) == -signum
+    until(lambda: not fake_host.waiting(), "nothing waits")
+    assert "Traceback" not in (fake_host.bin / "said").read_text()
+
+
+def test_a_stopped_bootstrap_stops_the_hook_of_its_commit(fake_host: Host) -> None:
+    """Docker falls silent once git runs the hook, which has git's variables."""
+    with_hooks(fake_host)
+    silent = '#!/bin/sh\n[ -n "$GIT_INDEX_FILE" ] && touch "$(dirname "$0")/slow"\n'
+    fake_host.program("docker", FAKE_DOCKER.replace("#!/bin/sh\n", silent))
+    process = start(fake_host, "make", "bootstrap", "ARGS=--local")
+    until(fake_host.waiting, "the hook waits for Docker")
+    os.kill(process.pid, signal.SIGTERM)
+    assert process.wait(60) == -signal.SIGTERM
+    until(lambda: not fake_host.waiting(), "nothing waits")
+
+
+# --- the host's Python (https://github.com/Richard-Lynch/template-core/issues/269) ----------------
+
+# This Python, which says that it is macOS's own.
+OLD_PYTHON = f"""#!{sys.executable}
+import runpy, sys
+sys.version_info = (3, 9, 6, "final", 0)
+sys.executable, sys.argv = __file__, sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["make fix", "make up", "make bootstrap", "git commit --allow-empty -mx", "git push", "mcp"],
+)
+def test_an_old_python_is_named(fake_host: Host, tmp_path: Path, command: str) -> None:
+    with_hooks(fake_host)
+    commit(fake_host.out)
+    git(fake_host.out, "init", "--quiet", "--bare", str(tmp_path / "remote.git"))
+    git(fake_host.out, "remote", "add", "origin", str(tmp_path / "remote.git"))
+    fake_host.program("python3", OLD_PYTHON)
+    server = json.loads((fake_host.out / ".mcp.json").read_text())["mcpServers"]["demo-proj"]
+    others = {
+        "mcp": [server["command"], *server["args"]],
+        "git push": ["git", "push", "origin", "HEAD:refs/heads/main"],
+    }
+    code, stderr, asked = fake_host.run(*others.get(command, command.split()), headless=False)
+    assert code != 0
+    (line,) = (ln for ln in stderr.splitlines() if ln.startswith("dev.py: "))
+    assert "needs Python 3.12 or later, and python3 is 3.9.6 (" in line
+    assert f"({fake_host.bin / 'python3'})" in line
+    assert "Traceback" not in stderr
+    assert asked == []
+
+
+def test_a_host_without_python_says_which_it_needs(fake_host: Host, tmp_path: Path) -> None:
+    programs = tmp_path / "programs"
+    programs.mkdir()
+    (programs / "sed").symlink_to(shutil.which("sed") or "")
+    make_itself = shutil.which("make") or ""
+    fake_host.env["PATH"] = str(programs)
+    for target in ("fix", "up"):
+        code, stderr, _ = fake_host.run(make_itself, target, headless=False)
+        assert code != 0
+        (line,) = stderr.splitlines()
+        assert "no python3 on PATH: the host needs Python 3.12 or later" in line
+    # A directory that make can't read in PATH, as its name has a space.
+    spaced = tmp_path / "a directory"
+    spaced.mkdir()
+    (spaced / "python3").symlink_to(sys.executable)
+    fake_host.env["PATH"] = f"{programs}:{spaced}:{fake_host.bin}:/usr/bin:/bin"
+    code, stderr, _ = fake_host.run(make_itself, "fix", headless=False)
+    assert code == 0, stderr
 
 
 def test_the_documented_claude_hook_never_blocks(fake_host: Host) -> None:
