@@ -76,9 +76,10 @@ help: ## list targets (`make` alone)
 # Nothing here asks 1Password: the host's make has, or CI has set the variable. A target that needs a
 # secret it wasn't given stops, also when another target runs it. The check is in the target's SHELL,
 # which make expands before each recipe of the target and of what it needs, so before any of them
-# runs. Unlike a prerequisite, it doesn't make a target out of a misspelt name.
+# runs. Unlike a prerequisite, it doesn't make a target out of a misspelt name. `override`: a SHELL on
+# make's command line is used, but doesn't skip the check.
 need-secrets = $(foreach n,$(SECRETS_FOR_$(1)),$(if $(value $(n)),,$(error `make $(1)` needs the secret $(n): run it on the host, which asks 1Password (a target that runs it needs a SECRETS_FOR_ line too); in CI, set $(n) from a secret of the job)))
-$(foreach t,$(SECRET_TARGETS),$(eval $(t): SHELL = $$(call need-secrets,$(t))$(SHELL)))
+$(foreach t,$(SECRET_TARGETS),$(eval $(t): override SHELL = $$(call need-secrets,$(t))$(SHELL)))
 
 # ARGS is a command line for this recipe's shell, as typed: with $(value) make expands no `$` in it.
 # It isn't passed on, and neither are make's flags: a make that the command starts would obey both.

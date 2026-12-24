@@ -335,7 +335,10 @@ if does == "listen":
     print("ready", flush=True)
     print(end.accept()[0].makefile("rb").read(), flush=True)
 else:
+    deadline = time.monotonic() + 30
     while end.connect_ex(name):
+        if time.monotonic() > deadline:
+            sys.exit("nobody listened")
         time.sleep(0.01)
     try:
         end.sendall(b'{"API_KEY": "false"}')
@@ -411,7 +414,8 @@ def test_a_misspelt_target_stays_an_error(host: Host) -> None:
 def test_a_missing_secret_stops_what_its_target_needs_too(host: Host) -> None:
     before = "ifeq ($(IN_DEVCONTAINER),1)\nsync: before\nbefore:\n\t@echo ran\nendif\n"
     (host.out / "project.mk").write_text(PROJECT_MK + before)
-    refused(host, run(host, "sync", IN_DEVCONTAINER="1"), "`make sync` needs the secret API_KEY")
+    for argv in (("sync",), ("sync", "SHELL=/bin/sh")):
+        refused(host, run(host, *argv, IN_DEVCONTAINER="1"), "`make sync` needs the secret API_KEY")
 
 
 def test_in_the_devcontainer_a_missing_secret_stops_its_target(host: Host) -> None:
