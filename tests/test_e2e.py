@@ -15,7 +15,7 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -120,7 +120,9 @@ def assert_hooks_rejected(output: str) -> None:
     assert "index.lock" not in output
 
 
-def mcp_session(workspace: Path, *requests: tuple[str, dict[str, object]]) -> list[dict[str, Any]]:
+def mcp_session(
+    workspace: Path, *requests: tuple[str, Mapping[str, object]]
+) -> list[dict[str, Any]]:
     """Speak MCP with the command in `.mcp.json`, as Claude Code does: a result per request. One
     that isn't done yet, as its answer says, is sent again."""
     command = json.loads((workspace / ".mcp.json").read_text())["mcpServers"]["e2e-app"]

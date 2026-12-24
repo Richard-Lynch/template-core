@@ -23,6 +23,7 @@ from typing import Any
 import pytest
 
 from tests.kit.host import FAKE_OP, RUNNING_DOCKER, Host
+from tests.kit.render import git
 
 pytestmark = pytest.mark.skipif(
     not Path("/proc").is_dir(), reason="it looks for what still runs, and for the token, in /proc"
@@ -37,7 +38,23 @@ TOKEN_MK = "SECRET_APP_TOKEN := op://vault/item/field\nSECRETS_FOR_mcp := APP_TO
 WAIT = 'wait_for() { for _ in $(seq 1200); do [ -e "$1" ] || return 0; sleep 0.05; done; }\n'
 SLOW_DOCKER = f"""{WAIT}
 wait_for docker-waits
-case "$*" in exec*relay) wait_for exec-waits ;; esac
+case "$*" in exec*relay) wait_for exec-waits; shift 3; exec ./enter "$@" ;; esac
+"""
+# `docker exec` of the bridge's end: as in the container, no signal here reaches it, and its stdin
+# ends when the client is gone, killed too.
+ENTER = f"""#!{sys.executable}
+import os, subprocess, sys, threading
+
+env = os.environ | {{"IN_DEVCONTAINER": "1"}}
+entered = subprocess.Popen(sys.argv[1:], stdin=subprocess.PIPE, env=env, start_new_session=True)
+
+def pass_on():
+    while said := os.read(0, 65536):
+        os.write(entered.stdin.fileno(), said)
+    entered.stdin.close()
+
+threading.Thread(target=pass_on, daemon=True).start()
+os._exit(entered.wait())
 """
 DOCKER = RUNNING_DOCKER.replace('case "$*" in\n', f'{SLOW_DOCKER}case "$*" in\n', 1)
 CLI = f"""#!/bin/sh
@@ -201,8 +218,8 @@ class Client:
             return [m for m in self.said if "method" not in m and m.get("id", "") == number]
 
         until(lambda: found() or self.process.poll() is not None, f"an answer to {number}")
-        (answer,) = found()
-        return answer
+        assert len(found()) == 1, self.stderr.read_text()
+        return found()[0]
 
     def ask(self, method: str, **params: object) -> dict[str, Any]:
         return self.reply(self.begin(method, **params))
@@ -249,9 +266,12 @@ class Bridge(Host):
 
     def __init__(self, tmp: Path) -> None:
         super().__init__(tmp)
+        git(self.out, "init", "--quiet")  # `.mcp.json` asks git where dev.py is
         for name, script in {"docker": DOCKER, "devcontainer": CLI, "op": FAKE_OP}.items():
             self.program(name, script)
+        self.program("enter", ENTER)
         self.program("uv", APP)
+        self.served: subprocess.Popen[bytes] | None = None
         self.port = free_port()
         self.write("port", str(self.port))
         self.write("log")
@@ -287,17 +307,20 @@ class Bridge(Host):
     def serve(self) -> None:
         """Somebody else has started the devcontainer and the app."""
         self.container("running")
-        subprocess.Popen([self.bin / "uv"], start_new_session=True)
+        self.served = subprocess.Popen([self.bin / "uv"], start_new_session=True)
         until(lambda: self.notes("servers"), "the app has started")
 
     def end(self) -> None:
         for client in self.clients:
             if client.process.poll() is None:
                 os.killpg(client.process.pid, signal.SIGKILL)
-                client.process.wait(DEADLINE_S)
+            client.reader.join(DEADLINE_S)
+            client.process.communicate(timeout=DEADLINE_S)
         for pid in self.notes("servers"):
             if str(self.bin).encode() in read(Path(f"/proc/{pid}/cmdline")):  # not reused
                 os.kill(pid, signal.SIGKILL)
+        if self.served:
+            self.served.wait(DEADLINE_S)
 
 
 @pytest.fixture

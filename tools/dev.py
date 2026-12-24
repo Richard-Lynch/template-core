@@ -1043,7 +1043,9 @@ class Mcp:
 
         def ask(message: dict[str, Any]) -> dict[str, Any] | None:
             print(json.dumps(message), file=relay.stdin, flush=True)
-            said = json.loads((relay.stdout and relay.stdout.readline()) or "{}")
+            said: dict[str, Any] = {"method": ""}
+            while "method" in said:  # a notification before the answer
+                said = json.loads((relay.stdout and relay.stdout.readline()) or "{}")
             if "result" not in said:
                 why = said.get("error", {}).get("message")
                 raise DevError(why or "the connection into the devcontainer was cut")
