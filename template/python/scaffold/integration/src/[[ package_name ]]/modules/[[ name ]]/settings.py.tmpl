@@ -18,7 +18,8 @@ class [[ Name ]]Settings(BaseSettings):
         env_prefix="[[ env_prefix ]]",
         frozen=True,
         extra="ignore",
-        # An error would print what was read, a password in the base URL included.
+        # An error would print what was read, a password in the base URL included. Logfire still
+        # records it for an error inside a span, so don't read settings in one.
         hide_input_in_errors=True,
     )
 

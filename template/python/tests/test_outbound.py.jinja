@@ -341,13 +341,22 @@ class ProbeSettings(BaseSettings):
     api_key: SecretStr
 
 
+ADVICE = (
+    "a base URL is https://host/path; percent-encode what comes before the host, "
+    "and write an @ after the host as %40"
+)
+
+
 @pytest.mark.parametrize(
     "base_url",
     [
         "https://user:pass/word@api.example",
         "https://user:pass#word@api.example",
         "https://user:12/word@api.example",  # to httpx2, host "user" and port 12
-        "https://user:p@ss/word@api.example",  # and here host "ss"
+        "https://user:p@ss/word@api.example",  # here host "ss"
+        "https://pass/word@api.example",  # and here host "pass", of a token
+        "https://api.example/@scope",
+        "https://api.example?user=a@b",
         "user:pass@api.example",
         "htps://user:pass@api.example",
         "https://user:pass@",
@@ -365,12 +374,51 @@ def test_a_base_url_that_cant_be_used_is_refused_without_showing_it(
     with pytest.raises(BaseUrlError) as refused:
         make_client(base_url)
 
-    advice = "a base URL is https://host/path; percent-encode the user name and the password"
     assert "ProbeSettings\nbase_url\n" in str(invalid.value)
     for error in (invalid.value, refused.value):
-        assert advice in str(error)
-        shown = "".join(format_exception(error)).replace(advice, "")
+        assert ADVICE in str(error)
+        shown = "".join(format_exception(error))
         assert not [part for part in ("user:", "pass/", "'pass'", "word@") if part in shown]
+
+
+@pytest.mark.anyio
+async def test_a_token_split_by_a_slash_is_never_the_host_of_a_request() -> None:
+    sent: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        sent.append(request)
+        return httpx2.Response(503)
+
+    with pytest.raises(ProbeError) as caught:
+        async with (
+            translate(ERRORS),
+            make_client(
+                f"https://{HIDDEN}/token@api.example", transport=httpx2.MockTransport(handler)
+            ) as client,
+        ):
+            (await client.get("/items")).raise_for_status()
+    assert str(caught.value) == "no request made: BaseUrlError"
+    assert HIDDEN not in "".join(format_exception(caught.value))
+    assert not sent
+
+
+def test_logfire_keeps_the_advice_for_a_base_url(
+    capfire: CaptureLogfire, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its scrubber replaces a whole message for one word such as "password"."""
+    monkeypatch.setenv("OUTBOUND_PROBE_BASE_URL", "api.example")
+    monkeypatch.setenv("OUTBOUND_PROBE_API_KEY", "k")
+    with pytest.raises(ValidationError), logfire.span("startup"):
+        ProbeSettings()
+    (span,) = capfire.exporter.exported_spans_as_dict()
+    assert ADVICE in span["events"][0]["attributes"]["exception.message"]
+
+
+@pytest.mark.anyio
+async def test_an_escaped_at_in_a_base_url_is_sent_as_it_is() -> None:
+    async with make_client("https://api.example/%40scope") as client:
+        request = client.build_request("GET", "/items")
+    assert request.url.raw_path == b"/%40scope/items"
 
 
 @pytest.mark.parametrize(
@@ -380,7 +428,6 @@ def test_a_base_url_that_cant_be_used_is_refused_without_showing_it(
         "http://localhost:8000",
         "http://[::1]:8000/v1/",
         "https://user:p%2Fa%40ss@api.example/v1",
-        "https://api.example/@scope",
         "https://api.example:8443/%40scope",
     ],
 )

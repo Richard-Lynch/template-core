@@ -20,10 +20,9 @@ from {{ package_name }}.outbound.errors import Errors, OutboundError
 
 DEFAULT_TIMEOUT = httpx2.Timeout(10.0, connect=5.0)
 USER_AGENT = f"{{ project_name }}/{__version__}"
-# A password with a / in it, not percent-encoded, can still parse, and part of it is then the
-# address: ``https://user:12/34@host`` is port 12, ``https://user:p@ss/word@host`` is host ``ss``.
-# So no @ after an authority that has a ":" or an @ itself.
-_SPLIT_PASSWORD = re.compile(r"//[^/?#]*[:@][^/?#]*[/?#].*@")
+# An @ after the host: the host may be part of a credential with a / in it that isn't
+# percent-encoded. ``https://user:12/34@host`` is port 12, ``https://tok/en@host`` is host ``tok``.
+_LATE_AT = re.compile(r"//[^/?#]*[/?#].*@")
 
 
 class BaseUrlError(httpx2.InvalidURL, ValueError):
@@ -33,11 +32,11 @@ class BaseUrlError(httpx2.InvalidURL, ValueError):
 def _usable(base_url: str) -> str:
     with suppress(httpx2.InvalidURL):
         url = httpx2.URL(base_url)
-        if url.scheme in {"http", "https"} and url.host and not _SPLIT_PASSWORD.search(base_url):
+        if url.scheme in {"http", "https"} and url.host and not _LATE_AT.search(base_url):
             return base_url
-    msg = (
-        "a base URL is https://host/path; percent-encode the user name and the password, "
-        "and an @ in the path"
+    msg = (  # without a word that Logfire scrubs: it would replace the whole advice
+        "a base URL is https://host/path; percent-encode what comes before the host, "
+        "and write an @ after the host as %40"
     )
     raise BaseUrlError(msg)
 
@@ -46,6 +45,7 @@ BaseUrl = Annotated[str, AfterValidator(_usable)]
 """A setting's type: a base URL that no client can use stops the app where its settings are read.
 
 Set ``hide_input_in_errors=True`` in the settings' ``model_config``, or pydantic prints the value.
+The error's ``errors()`` and ``json()`` still have it, and Logfire records it for an error in a span.
 """
 
 
