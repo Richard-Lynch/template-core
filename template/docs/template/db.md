@@ -23,14 +23,23 @@ The db stack runs Postgres 18 as the `db` service of this checkout's compose pro
   `postgresql://`, or `h1:1,h2:2`, which must be `?host=h1,h2&port=1,2`), or in which they
   read different passwords (a `/` that isn't percent-encoded). These errors don't show the address,
   since it holds the password. A mistyped address that both read alike may still show part of the
-  password in a connection error, so percent-encode its special characters. The
-  devcontainer, the tests, CI and `make smoke` get it from `compose.yaml`; a deployment sets its own.
+  password in a connection error, so percent-encode its special characters. And
+  `PYDANTIC_SETTINGS_DEBUG=1`, with the `pydantic_settings` logger at DEBUG, logs the whole address,
+  from the variable or the file: never set it in a deployment. The devcontainer, the tests, CI and
+  `make smoke` get `DATABASE_URL` from `compose.yaml`; a deployment sets its own.
+  - A deployment can give it as a file instead, `/run/secrets/DATABASE_URL`, which keeps the
+    password out of `docker inspect`: see "From a secret file" below.
   - The server's check is a line in your `main.py`. If you added this stack to an existing app, add
     `sessions().bind_engine()` (from `common/adapters/db.py`) as the first line of `lifespan`;
     `tests/test_migrations.py` fails until you do.
   - `sessions()` reads it when the first session opens, so `<app> --help` and `<app> version` work
     without it. A command that opens a session needs it; with the `worker` interface every module's
     command does, since `run_command` opens the job queue.
+  - Your own code that needs the address, for a connection of its own or the host's name, calls
+    `app_database_url()` (in `common/adapters/db.py`), wherever the address came from. It gives
+    SQLAlchemy's `URL`, for `create_engine(...)`, `make_engine(...)` or `.host`; printed, it shows
+    `***` for the password, unless that is in the query (`?password=`). Call it when the code runs,
+    never at import, or `--help` needs a database.
 - **The rule for agents:** a module reaches Postgres only through a repository port
   (`ports/outbound.py`) implemented in `adapters/db.py`; `make module NAME=x DB=1` makes one. After
   changing rows, `make db-revision MSG="..."` writes the migration (never by hand from scratch,
@@ -67,6 +76,28 @@ The db stack runs Postgres 18 as the `db` service of this checkout's compose pro
   So don't send a database error's text to a caller: catch it and raise your own. An MCP tool that
   doesn't catch it sends the text to its client. The worker's log leaves a job's arguments out, but
   not the text of the error that failed it.
+- **From a secret file:** without the variable, the app, the worker, the migrations and the
+  commands read the file `DATABASE_URL` in `/run/secrets`, where Docker mounts a service's secrets.
+  In a deployment's compose file:
+
+  ```yaml
+  services:
+    app:
+      image: registry.example/app
+      secrets: [DATABASE_URL] # and no DATABASE_URL under `environment`
+  secrets:
+    DATABASE_URL:
+      file: ./secrets/DATABASE_URL # one line, the address; never committed
+  ```
+
+  - The file's name is exact: `database_url` is not read. No other file there is read.
+  - The variable wins, and then the file isn't read. An empty variable counts as given: it is an
+    error, as an empty file is. Space and newlines around the file's address are dropped.
+  - The app's user (uid 10001 in the template's image) must be able to read the file. If it can't,
+    the app stops with `Permission denied: 'DATABASE_URL'`.
+  - For another directory, change `SECRETS_DIR` in `common/adapters/db.py`. An older `db.py` that has
+    none reads only the variable: template-core's changelog gives the edit.
+
 - **The example** is hello's `EchoLog` and its own Alembic branch (`hello`). `make example-off`
   migrates its table away before removing it; remove it before your revisions depend on its table.
 - **Removing the stack:** `make remove-stack STACK=db` takes out everything the template wrote,

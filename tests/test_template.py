@@ -643,7 +643,9 @@ def test_a_new_app_has_no_default_database(project: Project) -> None:
         if isinstance(node, ast.AnnAssign) and ast.unparse(node.target) == "database_url"
     )
     assert field is not None
-    assert ast.unparse(field) == "Field(validation_alias='DATABASE_URL')"
+    assert ast.unparse(field) == "Field(validation_alias='DATABASE_URL', repr=False)"
+    # Without it, the app's own tests of an address from a file skip too.
+    assert "SECRETS_DIR = Path('/run/secrets')" in map(ast.unparse, tree.body)
     assert not [path for path in src.rglob("*.py") if "app:app@" in path.read_text()]
 
 

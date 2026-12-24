@@ -11,6 +11,7 @@ connector in every test, and ``jobs`` is it (its ``jobs`` dict holds what was de
 {%- endif %}
 """
 
+import os
 from collections.abc import AsyncGenerator, Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -25,6 +26,7 @@ from sqlalchemy import create_engine, make_url, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from {{ package_name }}.migrations import reset as db_reset
+from {{ package_name }}.modules.common.adapters import db
 from {{ package_name }}.modules.common.adapters.db import (
     DatabaseSettings,
     make_engine,
@@ -67,6 +69,26 @@ def alembic_config(url: str) -> Config:
     config = Config(toml_file=str(PYPROJECT))
     config.attributes["url"] = url
     return config
+
+
+@pytest.fixture
+def no_database_url(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """No ``DATABASE_URL``, in any case, and an empty directory in place of /run/secrets.
+
+    It returns the directory. Both hold in the processes a test starts too: Python imports
+    ``sitecustomize`` first.
+    """
+    secrets = tmp_path / "secrets"
+    secrets.mkdir()
+    # ruff: ignore[banned-api] the settings match a variable in any case: remove each spelling
+    for name in [name for name in os.environ if name.lower() == "database_url"]:
+        monkeypatch.delenv(name)
+    monkeypatch.setattr(db, "SECRETS_DIR", secrets, raising=False)  # an older db.py has none
+    (tmp_path / "sitecustomize.py").write_text(
+        f"import pathlib, {db.__name__} as db\ndb.SECRETS_DIR = pathlib.Path({str(secrets)!r})\n"
+    )
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path), prepend=os.pathsep)
+    return secrets
 
 
 @pytest.fixture(scope="session")
