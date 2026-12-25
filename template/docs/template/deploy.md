@@ -86,8 +86,9 @@ rollback = "Restore the database."    # optional: what a revert alone does not u
 - **A task that handles a secret needs `no_log: true`**: everyone can read the log of a public repo. As a
   second net, GitHub Actions gets no `--diff` output (the preview still names each task that would change; a
   task's own `diff: true` does print), and whatever `op` answered during the deploy is printed as `***`. That
-  covers the lines of a value of 4 characters or more, as they are and quoted, and nothing a play makes from it,
-  such as its base64. By hand nothing is masked.
+  covers the lines of a value of 4 characters or more, as they are and quoted (as JSON, YAML or Python, twice
+  too). It does not cover a value with control characters, or what a play makes from one, such as its base64.
+  By hand nothing is masked.
 - **`DEPLOY_TMP`** is a directory for a play's temporary files on the machine it runs from, such as a cache of
   credentials: `lookup('env', 'DEPLOY_TMP')`. Each `make play` and `make deploy` gets a new one, outside
   the checkout and readable by you alone, for all its steps. It is removed at the end, also after a failure
