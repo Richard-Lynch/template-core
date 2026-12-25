@@ -51,6 +51,10 @@ codeowners:
   help: The repo's code owner (CODEOWNERS, REPO.md) as @user or @org/team; an organisation alone can't own code, so a repo outside the fleet owner's account defaults to its team `maintainers` (create it with write access, or answer another owner)
   default: "@{{ repo_owner }}{% if repo_owner | lower != github_owner | lower %}/maintainers{% endif %}"
   validator: "{% if not (codeowners | regex_search('^@[A-Za-z0-9][A-Za-z0-9-]*(/[A-Za-z0-9._-]+)?$')) %}@user or @org/team{% endif %}"
+admin_bypass:
+  type: bool
+  help: May the repo's admins bypass its rulesets (push to main, move a release tag)? Off, nobody may
+  default: false
 # --- derived from `repo_owner`: never asked, never stored (D193) ---
 # The organisation `org_owner` keeps its own copies of the shared workflows (workflows-python,
 # workflows-web) and of the Renovate presets (config-renovate), released at their own tags. A repo

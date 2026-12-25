@@ -218,6 +218,8 @@ V2_KEYS: dict[str, str] = {
     "description": "description",
     "repo_owner": "(not in the v3 model yet: https://github.com/Richard-Lynch/IaaC/issues/934)",
     "codeowners": "(not in the v3 model yet: https://github.com/Richard-Lynch/IaaC/issues/934)",
+    "admin_bypass": "(not in the v3 model yet: https://github.com/Richard-Lynch/template-core/issues/408)",
+    "release_app_id": "(not in the v3 model yet: https://github.com/Richard-Lynch/template-core/issues/408)",
     "stacks": "stacks, without db: db is a service, bound (python_uses: sql) or unbound (services)",
     "package_name": "package_name",
     "kind": "python_kind",

@@ -131,7 +131,7 @@ targets = ["remove-stack", "repo-apply"]
 verifies = "the stack's directory and wiring are gone; the gate passes; its ruleset is gone, so no PR waits on its checks"
 skill = "template-stack"
 ask = ["repo-apply"]
-how = "`make remove-stack STACK=<stack>` on a clean tree, commit, open the PR, then `make repo-apply` from that branch: it deletes the stack's ruleset, whose checks the PR no longer runs"
+how = "`make remove-stack STACK=<stack>` on a clean tree, commit, open the PR, then `make repo-apply` from that branch: it deletes the stack's ruleset, whose checks the PR no longer runs (any other ruleset that no file declares stops it, unless named)"
 tests = [
   "tests/test_update.py::test_add_stack_then_remove_stack",
   "tests/test_update.py::test_add_db_to_a_python_app_then_remove_it",

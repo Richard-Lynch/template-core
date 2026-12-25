@@ -1512,3 +1512,34 @@ def test_a_repo_in_the_organisation_calls_its_copies(tmp_path: Path) -> None:
     stored = set(answers(out))
     assert "repo_owner" in stored
     assert not stored & {"org_owner", "shared_owner", "shared_workflows_ref", "org_workflows_ref"}
+
+
+def test_a_repos_admins_and_release_app_may_bypass_its_rulesets(tmp_path: Path) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/408: the rules of a repo adopted from
+    ansible-devkit are answers, so `make repo-apply` declares them, bypass actors included."""
+    admins = {"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}
+    app = {"actor_id": 1234, "actor_type": "Integration", "bypass_mode": "always"}
+
+    def rulesets(out: Path) -> dict[str, dict[str, object]]:
+        found = (out / ".github" / "rulesets").glob("*.json")
+        return {p.stem: json.loads(p.read_text()) for p in found}
+
+    plain = rulesets(render(tmp_path / "plain", stacks=["ansible"]))
+    assert set(plain) == {"main", "tags", "ci-ansible"}
+    assert all(one["bypass_actors"] == [] for one in plain.values())
+
+    out = render(tmp_path / "own", stacks=["ansible"], release_app_id=1234, admin_bypass=True)
+    own = rulesets(out)
+    creation = own.pop("release-tag-creation")
+    assert (creation["target"], creation["enforcement"]) == ("tag", "active")
+    assert creation["rules"] == [{"type": "creation"}]
+    assert creation["bypass_actors"] == [admins, app]
+    assert creation["conditions"] == plain["tags"]["conditions"]  # the tags that `tags` protects
+    assert own == {name: one | {"bypass_actors": [admins]} for name, one in plain.items()}
+    # beside a python library, release.yml's own token creates the library's `v*` tags
+    both = render(tmp_path / "both", stacks=["ansible", "python"], kind="library", release_app_id=1)
+    assert rulesets(both)["release-tag-creation"]["conditions"] == {
+        "ref_name": {"include": ["refs/tags/ansible-v*"], "exclude": []}
+    }
+    git(out, "init", "--quiet")
+    assert_docs_check(out)
