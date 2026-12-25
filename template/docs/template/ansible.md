@@ -58,8 +58,9 @@ Both are ansible-devkit's, at the release `ansible/uv.lock` pins; no workflow of
   is read as `main` has it: the exemption merges in its own PR first.
 - The required check `disclosure gate` (`ansible-disclose.yml`) is the same gate again, as `main` has
   it: the workflow, the scanner, its lock and the exemptions all come from `main`, and the PR's commits
-  are only read. So a PR that edits any of them is still judged by the old ones. One thing gets past it:
-  a PR that adds a workflow with a job of the same name. Look for that in a review.
+  are only read. So a PR that edits any of them is still judged by the old ones. It holds against a fork
+  and against an edit in the PR, not against someone with write access who means to get past it: a workflow
+  of theirs, on any branch, can report a check of the same name.
 - **The first time a repo gets that workflow**, GitHub cannot run it before it is on `main`. Merge that
   PR first and run `make repo-apply` after it, not before. A PR that was open by then needs a new
   commit, or an edit of its title, for the check to run.
