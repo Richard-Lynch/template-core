@@ -99,7 +99,8 @@ rollback = "Restore the database."    # optional: what a revert alone does not u
 
 ## Turning CD on
 
-Off is the default: every job of `cd.yml` is skipped. Turn it on in this order; the secrets come after the
+Off is the default: every job of `cd.yml` is skipped. **Leave it off unless your plan is GitHub Enterprise
+Cloud** ("Guarding the runner", below, says why). Turn it on in this order; the secrets come after the
 proof that nobody else gets the runner.
 
 1. **Settings.** `make repo-apply` creates the `deploy` environment, which gives its secrets to `main` only,
@@ -132,19 +133,26 @@ has another trigger, and the required check `runner guards` fails a pull request
 runner. (A pull request that edits `runner-guards.yml` as well can keep that check green, so it catches a
 mistake and is no boundary.) It can't stop a branch's own workflow file from **asking** for the runner:
 GitHub runs that file before any check has judged it. It would get no secret, but it would be code on a
-machine that reaches the hosts. So the runner's side has to refuse it, twice:
+machine that reaches the hosts. So the runner's side has to refuse it, twice, and only GitHub Enterprise Cloud
+has both:
 
 - **The runner group** (an organisation's setting): only this repository, and only the workflow
-  `<owner>/<repo>/.github/workflows/cd.yml@refs/heads/main`. A personal account has no runner groups: there the
-  hook is the only refusal.
+  `<owner>/<repo>/.github/workflows/cd.yml@refs/heads/main`. GitHub documents the limit to a workflow
+  [for Enterprise Cloud alone](https://docs.github.com/en/enterprise-cloud@latest/actions/how-tos/manage-runners/self-hosted-runners/manage-access#changing-which-workflows-can-access-a-runner-group).
+  On the Team plan a group can be limited to repositories, not to a workflow, and a personal account has no
+  groups.
 - **The job-started hook**, `deploy/runner/only-cd.sh`. Copy it to the runner, outside any checkout, owned by
   root and not writable by the runner's user, and set `ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/runner/only-cd.sh` in the
   runner's `.env`, which that user must not be able to write either. It kills the runner's worker: a hook
   that only fails leaves every step with `if: always()` to run.
 
+**On the Team plan and on a personal account, don't turn CD on.** Any branch pushed to this repository can ask
+for the runner there, and the hook alone stands between it and the machine. That is not enough for
+credentials that reach every host. `make deploy` from your machine works without a runner.
+
 Give each job a fresh runner (`--ephemeral`, in a new machine or container), for this repository alone.
-Where the hook is the only refusal that is a must: what one job leaves on a runner, the next one runs. A
-runner that dies in the middle of a job keeps the key file until its disk is gone or the next job starts.
+What one job leaves on a runner, the next one runs. A runner that dies in the middle of a job keeps the key
+file until its disk is gone or the next job starts.
 
 ### Proving the refusals
 
