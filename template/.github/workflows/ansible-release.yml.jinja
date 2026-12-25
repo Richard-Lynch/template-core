@@ -144,7 +144,7 @@ jobs:
             -F "file=@${NAMESPACE}-${NAME}-${VERSION}.tar.gz" -F "sha256=${DIGEST}" \
             "${GALAXY_SERVER}/api/v3/artifacts/collections/"
           for _ in $(seq 90); do
-            code="$(curl -sS -o version.json -w '%{http_code}' "$PUBLISHED")"
+            code="$(curl -sS -o version.json -w '%{http_code}' "$PUBLISHED")" || true # ask again
             [ "$code" = 200 ] && break
             sleep 10
           done

@@ -90,7 +90,9 @@ each module has its own version, tag and release.
 **Publishing is off until you turn it on.** Until then the run stops after the build and keeps
 the tarball as the run's `collection` artifact. To turn it on:
 
-1. `make repo-apply` (it creates the `release` environment, deployable from main only).
+1. `make repo-apply` (it creates the `release` environment, deployable from main only). It also deletes
+   every ruleset that no file in `.github/rulesets/` declares: if the repo has a rule of its own, such as
+   one that restricts who creates release tags, first commit it there as a file, `bypass_actors` included.
 2. Put the Galaxy API token of the namespace's owner in 1Password, then set it as the `release`
    environment's secret `GALAXY_API_KEY`.
 3. Only if a ruleset restricts who creates the release tag: let a GitHub App that is installed on the
@@ -100,6 +102,9 @@ the tarball as the run's `collection` artifact. To turn it on:
 4. Set the repo's Actions variable `GALAXY_PUBLISH` to `true`.
 
 The publishing job is the only one that reads the secrets, and it runs no code from the repo.
+The check before the tag shows that Galaxy knows the key, not that the key may publish to the
+namespace: if the upload is refused for that, replace the key and re-run.
+
 After a failure, use **Re-run failed jobs** on that run: a version Galaxy already has is not
 uploaded twice, and the run still holds the tarball it built. A new build of the same version has
 another sha256 (the build is not reproducible), so a fresh run stops at "Galaxy serves ..., this
