@@ -39,6 +39,7 @@ _exclude:
   - "{% if 'ansible' not in stacks %}/.github/workflows/ansible.yml{% endif %}"
   - "{% if 'ansible' not in stacks %}/.github/workflows/ansible-release.yml{% endif %}"
   - "{% if 'ansible' not in stacks %}/.github/rulesets/ci-ansible.json{% endif %}"
+  - "{% if 'ansible' not in stacks or not release_app_id %}/.github/rulesets/release-tag-creation.json{% endif %}"
   - "{% if 'ansible' not in stacks %}/.github/workflows/runner-guards.yml{% endif %}"
   # python: app or library
   - "{% if kind != 'app' %}/python/src/{{ package_name }}/main.py{% endif %}"
