@@ -1080,5 +1080,10 @@ def test_a_repos_admins_and_release_app_may_bypass_its_rulesets(tmp_path: Path) 
     assert creation["bypass_actors"] == [admins, app]
     assert creation["conditions"] == plain["tags"]["conditions"]  # the tags that `tags` protects
     assert own == {name: one | {"bypass_actors": [admins]} for name, one in plain.items()}
+    # beside a python library, release.yml's own token creates the library's `v*` tags
+    both = render(tmp_path / "both", stacks=["ansible", "python"], kind="library", release_app_id=1)
+    assert rulesets(both)["release-tag-creation"]["conditions"] == {
+        "ref_name": {"include": ["refs/tags/ansible-v*"], "exclude": []}
+    }
     git(out, "init", "--quiet")
     assert_docs_check(out)

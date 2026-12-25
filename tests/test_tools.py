@@ -577,8 +577,14 @@ def test_apply_never_deletes_a_ruleset_it_was_not_told_to(
         dev.main(["dk", "repo", "apply", "--delete-ruleset", "main-protection"])
     with pytest.raises(dev.DevError, match="no undeclared ruleset 'main'"):  # a declared one
         dev.main(["dk", "repo", "apply", "--delete-ruleset", "main"])
-    with pytest.raises(dev.DevError, match="no undeclared ruleset ''"):  # no name
+    with pytest.raises(dev.DevError, match="needs a name"):
         dev.main(["dk", "repo", "apply", "--delete-ruleset"])
+    for odd in (
+        ["repo", "apply", "--root", "/elsewhere"],  # another repo than the one looked at
+        ["repo", "--layout", "stack", "apply"],
+    ):
+        with pytest.raises(dev.DevError, match="takes only"):
+            dev.main(["dk", *odd])
     assert pinned.ran == []
     assert {path.split("?")[0] for path in live_rulesets} == {"repos/o/r/rulesets"}
 
@@ -592,9 +598,9 @@ def test_apply_prints_each_ruleset_it_deletes(
     """GitHub keeps no copy, so the JSON to put it back from comes first. `dk` gets its own
     arguments alone."""
     named = ["--delete-ruleset", "release tags", "--delete-ruleset", "main-protection"]
-    dev.main(["dk", "repo", "apply", *named, "--rulesets-only"])
+    dev.main(["dk", "repo", "apply", *named])
     (argv,) = pinned.ran
-    assert argv[argv.index("dk") :] == ["dk", "repo", "apply", "--rulesets-only"]
+    assert argv[argv.index("dk") :] == ["dk", "repo", "apply"]
     printed = capsys.readouterr().err
     for number in (2, 3, 4):
         assert f"the JSON of repos/o/r/rulesets/{number}" in printed

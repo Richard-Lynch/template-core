@@ -449,13 +449,13 @@ def keep_rulesets(args: list[str]) -> list[str]:
     and GitHub keeps no copy of a deleted one. So an apply that would delete one stops before it
     changes anything, unless `--delete-ruleset <name>` names it; then its JSON is printed first.
     """
-    rest, told = args[:2], []
-    options = iter(args[2:])
-    for option in options:
-        if option == DELETE_RULESET:
-            told.append(next(options, ""))
-        else:
-            rest.append(option)
+    told, options = args[3::2], args[2::2]
+    if args[:2] != ["repo", "apply"] or any(option != DELETE_RULESET for option in options):
+        msg = f"`dk repo apply` takes only {DELETE_RULESET} <name> here, not: {' '.join(args)}"
+        raise DevError(msg)
+    if len(told) != len(options):
+        msg = f"{DELETE_RULESET} needs a name"
+        raise DevError(msg)
     undeclared = undeclared_rulesets()
     if wrong := [name for name in told if name not in undeclared]:
         msg = f"{DELETE_RULESET}: no undeclared ruleset {', '.join(map(repr, wrong))} on GitHub"
@@ -471,7 +471,7 @@ def keep_rulesets(args: list[str]) -> list[str]:
     for name in sorted(undeclared):
         was = capture("gh", "api", undeclared[name])
         print(f"deleting the ruleset {name!r}, which was: {was}", file=sys.stderr)
-    return rest
+    return args[:2]
 
 
 def host_dk(args: list[str]) -> None:
@@ -480,7 +480,7 @@ def host_dk(args: list[str]) -> None:
         msg = "needs uv (uvx) on the host"
         raise DevError(msg)
     source = f"git+{DEVKIT_CORE}@{devkit_ref()}#subdirectory=python"
-    if args[:2] == ["repo", "apply"]:
+    if {"repo", "apply"} <= set(args):
         args = keep_rulesets(args)
     os.execvp("uvx", ["uvx", "--from", source, "--python", "3.14", "dk", *args])
 
