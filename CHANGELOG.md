@@ -6,6 +6,36 @@ versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by 
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-25
+
+Take it with `make update VERSION=v2.4.0` (Renovate opens the PR). A repo without the ansible stack
+gets a safer `make repo-apply` (`make/bridge.mk`, `tools/dev.py`), its line in `lifecycles.md`, a line
+in the `template-update` skill and one new answer, `admin_bypass: false`; its rulesets stay as they are.
+
+A collection, in this order:
+
+- Take the update beside its old workflows and merge it. `make ansible-test` may ask you to move the
+  modules' unit tests to `tests/unit/plugins/modules/` and `tests/unit/plugins/module_utils/`: on 3.11,
+  ansible-test runs no others.
+- On main, `make repo-apply`. It stops at each ruleset that no file declares: declare it
+  (`release_app_id`, `admin_bypass`, or a file of your own), or name it with `--delete-ruleset` if the
+  template's replaces it. `disclosure gate` is required from here on. A PR that was open needs a new
+  commit, or an edit of its title, for that check to run.
+- Then remove the old workflows in a PR of its own.
+
+This release is tagged on the maintenance branch `v2` (v2.3.1 plus these changes), not on main, whose
+next release is v3.0.0. Its commit has the `full run` status from the branch's own CI, which renders
+every combination and runs every end-to-end test.
+
+### Added
+
+- Ansible: the required check `disclosure gate` (`ansible-disclose.yml`) judges a pull request with `main`'s workflow, scanner, pins and exemptions, so a pull request can no longer turn its own disclosure gate off (https://github.com/Richard-Lynch/template-core/issues/382). When you take this release, merge the update first and run `make repo-apply` after it: GitHub can only run the workflow once it is on `main`. (#427)
+- A collection's gate tests it on the Pythons of the hosts it manages: `make ansible-sanity` runs ansible-test's compile and import tests, and `make ansible-test` the unit tests, on 3.11, 3.12 and 3.13 beside the devcontainer's 3.14. A module that a host's older Python cannot parse or import now fails the gate: fix the module. Another list is `ANSIBLE_PYTHONS` in `project.mk` (`docs/template/ansible.md`). (#421)
+
+### Fixed
+
+- **`make repo-apply` no longer deletes a ruleset it doesn't know** (https://github.com/Richard-Lynch/template-core/issues/408): it stops, with nothing changed, when GitHub has one that no file in `.github/rulesets/` declares. `ARGS="--delete-ruleset <name>"` deletes it, printing its JSON first. Two new questions declare the rules of a repo that comes from ansible-devkit: `release_app_id` (only that GitHub App and the admins create release tags) and `admin_bypass` (the admins may bypass the rulesets; off by default). (#429)
+
 ## [2.3.1] - 2026-12-25
 
 Take it with `make update VERSION=v2.3.1` (Renovate opens the PR). A repo without the ansible stack
