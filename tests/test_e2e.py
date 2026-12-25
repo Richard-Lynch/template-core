@@ -580,9 +580,8 @@ def test_ansible(workspace: Path) -> None:
         "uv.lock",
     }  # the stack's own
     # only what git tracks is built (https://github.com/Richard-Lynch/template-core/issues/410)
-    strays = ("ansible/notes.txt", "ansible/.env", "ansible/roles/hello/files/token.json")
+    strays = ("ansible/notes.txt", "ansible/.env", "ansible/roles/hello/tasks/local.yml")
     for stray in strays:
-        (workspace / stray).parent.mkdir(exist_ok=True)
         (workspace / stray).write_text("DUMMY=1\n")
     dc.exec("make", "ansible-build")
     with tarfile.open(tarball) as built:
