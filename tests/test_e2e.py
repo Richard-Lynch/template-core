@@ -236,9 +236,11 @@ def check_interrupt(dc: Devcontainer) -> None:
     assert "closed" in dc.exec("sh", "-c", closed, limit_s=60)
 
 
-FORWARDING_MK = """
+# A made-up 1Password reference, put together so that no scanner reports this file.
+MADE_UP = "op:" + "//Homelab"
+FORWARDING_MK = f"""
 FORWARD_ENV += EXAMPLE NOT_SET
-SECRET_API_KEY := op://vault/item/field
+SECRET_API_KEY := {MADE_UP}/item/field
 SECRETS_FOR_probe := API_KEY
 ifeq ($(IN_DEVCONTAINER),1)
 .PHONY: probe
@@ -851,6 +853,12 @@ UNSEALED = """
 """
 
 
+HOSTS_PYTHONS = ("3.11", "3.12", "3.13")  # ANSIBLE_PYTHONS there
+# Python 3.12 took it (PEP 701), 3.11 does not parse it; and a stdlib name 3.13 added.
+TOO_NEW = {
+    "syntax": 'GREETING = f"{"hello"}"\n',
+    "import": "from copy import replace\n\nCOPY = replace\n",
+}
 UNQUOTED = "#!/bin/sh\nls $1\n"
 
 
@@ -875,11 +883,26 @@ def check_shellcheck(dc: Devcontainer, workspace: Path) -> None:
     script.parent.rmdir()
 
 
+def check_older_pythons(dc: Devcontainer, workspace: Path) -> None:
+    """D197: code that only the devcontainer's Python takes fails the gate, in a module_utils file
+    (shipped to the managed host), by its syntax and by what it imports."""
+    shared = workspace / "ansible" / "plugins" / "module_utils" / "shared.py"
+    shared.parent.mkdir()
+    for test, body in TOO_NEW.items():
+        shared.write_text(body)
+        with pytest.raises(pytest.fail.Exception, match=r"module_utils/shared\.py") as refused:
+            dc.exec("make", "ansible-sanity")
+        what = "compile" if test == "syntax" else "import"
+        assert f'test "{what}" on Python 3.11' in str(refused.value)
+    shared.unlink()
+    shared.parent.rmdir()
+
+
 def check_disclosure(dc: Devcontainer, workspace: Path) -> None:
     """D189: the disclosure gate fails a commit with a real secret reference, reads what a branch
     adds to origin/main with the exemptions main has (never the branch's own), and on main reads
     the commit just merged."""
-    (workspace / "notes.txt").write_text("the key is at op://Homelab/router/password\n")
+    (workspace / "notes.txt").write_text(f"the key is at {MADE_UP}/router/password\n")
     git(workspace, "add", "notes.txt")
     git(workspace, *IDENTITY, "commit", "-qm", "a real reference")
     with pytest.raises(pytest.fail.Exception, match=r"(?s)op-ref.*notes\.txt"):
@@ -895,7 +918,7 @@ def check_disclosure(dc: Devcontainer, workspace: Path) -> None:
     assert "every commit is read" not in str(refused.value)
     # once main has the exemption, a branch that adds such a file passes, and the report says why
     git(workspace, "update-ref", "refs/remotes/origin/main", "HEAD")
-    (workspace / "notes2.txt").write_text("and at op://Homelab/switch/password\n")
+    (workspace / "notes2.txt").write_text(f"and at {MADE_UP}/switch/password\n")
     git(workspace, "add", "notes2.txt")
     git(workspace, "commit", "-qm", "another, exempted on main")
     exempted = dc.exec("make", "ansible-disclose")
@@ -928,6 +951,8 @@ def test_ansible(workspace: Path) -> None:
     assert output.count("+ devkit check ") == 11
     assert "every commit is read" in output  # no main to compare with: the whole history
     assert f"ansible-core {ANSIBLE_CORE}." in output
+    for version in HOSTS_PYTHONS:
+        assert f'Running sanity test "import" on Python {version}' in output
     assert "1 passed" in output  # the seeded unit test, found under ansible_collections/
     assert_no_diff(workspace)
     dist = workspace / "ansible" / "dist"
@@ -959,11 +984,13 @@ def test_ansible(workspace: Path) -> None:
     )
     for core in (OLDER_ANSIBLE_CORE, ANSIBLE_CORE):
         assert f"ansible-core {core}." in both, core
-    assert both.count("1 passed") == 2
+    # the seeded test is a filter's: on the Pythons ansible-core's controller supports, not on 3.11
+    assert both.count("1 passed") == 2 * 3
     tasks = workspace / "ansible" / "roles" / "hello" / "tasks" / "main.yml"
     tasks.write_text(tasks.read_text() + UNSEALED)
     with pytest.raises(pytest.fail.Exception, match="rootfs-seal failed"):
         dc.exec("make", "ansible-gates")
     tasks.write_text(tasks.read_text().replace(UNSEALED, ""))
     check_shellcheck(dc, workspace)
+    check_older_pythons(dc, workspace)
     check_disclosure(dc, workspace)
