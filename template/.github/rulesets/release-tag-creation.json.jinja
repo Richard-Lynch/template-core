@@ -4,7 +4,9 @@
   "enforcement": "active",
   "conditions": { "ref_name": { "include": [{% if not ('python' in stacks and kind == 'library') %}"refs/tags/v*", {% endif %}"refs/tags/ansible-v*"], "exclude": [] } },
   "bypass_actors": [
+{%- if admin_bypass %}
     { "actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always" },
+{%- endif %}
     { "actor_id": {{ release_app_id }}, "actor_type": "Integration", "bypass_mode": "always" }
   ],
   "rules": [{ "type": "creation" }]

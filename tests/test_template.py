@@ -1230,5 +1230,8 @@ def test_a_repos_admins_and_release_app_may_bypass_its_rulesets(tmp_path: Path) 
     assert rulesets(both)["release-tag-creation"]["conditions"] == {
         "ref_name": {"include": ["refs/tags/ansible-v*"], "exclude": []}
     }
+    # https://github.com/Richard-Lynch/template-core/issues/437: without the answer, the App alone
+    alone = rulesets(render(tmp_path / "alone", stacks=["ansible"], release_app_id=1234))
+    assert alone == plain | {"release-tag-creation": creation | {"bypass_actors": [app]}}
     git(out, "init", "--quiet")
     assert_docs_check(out)
