@@ -6,6 +6,28 @@ versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by 
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-25
+
+Take it with `make update VERSION=v2.3.0` (Renovate opens the PR). A repo without the ansible stack
+gets one change: `ARGS=` on the sub-makes in `Makefile` and its stacks' `stack.mk`. If this update
+is given `ARGS="-d ..."`, the recipe that takes it is still the old one: when it ends in a pytest
+error, the files are updated, and `make check` by itself is the gate.
+
+To add an Ansible collection: `make add-stack STACK=ansible` on a clean tree, then
+`docs/template/ansible.md`; after merging, `make repo-apply`.
+
+This release is tagged on the maintenance branch `v2` (v2.2.0 plus these changes), not on main,
+whose next release is v3.0.0. Its commit has the `full run` status from the branch's own CI, which
+renders every combination and runs every end-to-end test.
+
+### Added
+
+- An ansible stack: `stacks` takes `ansible`, which puts an Ansible collection in `ansible/` (or beside one kept at the repo's root, with `ANSIBLE_COLLECTION := .` in `project.mk`) with its gate and its release to Galaxy. `make ansible-check` is its one required check: ansible-lint, ansible-devkit's static gates, `ansible-test sanity` and `units` on each of `ANSIBLE_CORE_VERSIONS`, and the Galaxy build; `make check-core` gains its disclosure gate. `ansible-release.yml` publishes `galaxy.yml`'s version once, and only when the repo sets the variable `GALAXY_PUBLISH`. Add it with `make add-stack STACK=ansible`; a repo without it renders as before. Details: `docs/template/ansible.md`. Backported from main (https://github.com/Richard-Lynch/template-core/pull/380, https://github.com/Richard-Lynch/template-core/pull/386, https://github.com/Richard-Lynch/template-core/pull/391). (#399)
+
+### Fixed
+
+- `make update ARGS=...` no longer ends in an error after a good update (https://github.com/Richard-Lynch/template-core/issues/189): `ARGS` went on to the gate's pytest, which then ran no tests. Every recipe that runs the gate or setup again (`update`, `regenerate`, `upgrade`, `example-off`, `web-example-off`) clears it. The update that takes this release still runs the old recipe: if it fails in pytest, run `make check` by itself. (#398)
+
 ## [2.2.0] - 2026-12-24
 
 Take it with `make update VERSION=v2.2.0` (Renovate opens the PR). A repo with the default answers
