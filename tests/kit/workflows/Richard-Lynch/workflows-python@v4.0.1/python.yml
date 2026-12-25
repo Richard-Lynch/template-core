@@ -1,5 +1,5 @@
 # Reusable gate for template-core repos (AU2), one caller per stack (template-core#35). Called by tag:
-#   uses: code-is-magic/workflows-python/.github/workflows/python.yml@vX.Y.Z (exact tag; Renovate bumps it)
+#   uses: Richard-Lynch/workflows-python/.github/workflows/python.yml@vX.Y.Z (exact tag; Renovate bumps it)
 # Every job runs its command in the caller's committed devcontainer (RULE-0077) through the
 # devcontainer-run action: devcontainers/ci builds .devcontainer/devcontainer.json exactly as the
 # editor does (postCreateCommand included), reusing the image cached in ghcr.
@@ -51,7 +51,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: code-is-magic/workflows-python/.github/actions/devcontainer-run@237110d1f8beaee164607503289dc205fdfb9d03 # v4.0.1 (this repo's own action, pinned)
+      - uses: Richard-Lynch/workflows-python/.github/actions/devcontainer-run@c037d920a1e204d20a5838d80e097b5cfcd4bbc3 # v4.0.1 (this repo's own action, pinned)
         with:
           run: make --version
           push: always
@@ -69,7 +69,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: ${{ inputs.fetch-depth }}
-      - uses: code-is-magic/workflows-python/.github/actions/devcontainer-run@237110d1f8beaee164607503289dc205fdfb9d03 # v4.0.1 (this repo's own action, pinned)
+      - uses: Richard-Lynch/workflows-python/.github/actions/devcontainer-run@c037d920a1e204d20a5838d80e097b5cfcd4bbc3 # v4.0.1 (this repo's own action, pinned)
         with:
           run: make "$TARGET"
           # TARGET reaches the container as env, so the input is never spliced into a shell command
@@ -89,7 +89,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: code-is-magic/workflows-python/.github/actions/devcontainer-run@237110d1f8beaee164607503289dc205fdfb9d03 # v4.0.1 (this repo's own action, pinned)
+      - uses: Richard-Lynch/workflows-python/.github/actions/devcontainer-run@c037d920a1e204d20a5838d80e097b5cfcd4bbc3 # v4.0.1 (this repo's own action, pinned)
         with:
           run: make "$TARGET"
           env: TARGET=${{ inputs.audit }}
@@ -110,7 +110,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: code-is-magic/workflows-python/.github/actions/devcontainer-run@237110d1f8beaee164607503289dc205fdfb9d03 # v4.0.1 (this repo's own action, pinned)
+      - uses: Richard-Lynch/workflows-python/.github/actions/devcontainer-run@c037d920a1e204d20a5838d80e097b5cfcd4bbc3 # v4.0.1 (this repo's own action, pinned)
         with:
           run: make test-on PYTHON=${{ matrix.python }}
 
@@ -128,6 +128,6 @@ jobs:
           persist-credentials: false
       # The app devcontainer has docker-outside-of-docker: the prod image is built and probed
       # (docker exec) on the runner's daemon, from inside the same environment as the gate.
-      - uses: code-is-magic/workflows-python/.github/actions/devcontainer-run@237110d1f8beaee164607503289dc205fdfb9d03 # v4.0.1 (this repo's own action, pinned)
+      - uses: Richard-Lynch/workflows-python/.github/actions/devcontainer-run@c037d920a1e204d20a5838d80e097b5cfcd4bbc3 # v4.0.1 (this repo's own action, pinned)
         with:
           run: make smoke

@@ -1,0 +1,1 @@
+The core check passes in a repo whose name starts with a dot, such as `.github` (https://github.com/Richard-Lynch/template-core/issues/422): the shared workflows are workflows-python v4.0.1, or v4.0.2 for a repo in the organisation.

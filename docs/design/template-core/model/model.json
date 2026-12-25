@@ -4294,7 +4294,7 @@
       "issue": null,
       "parts": [
         {
-          "path": ".github/workflows/drift.yml",
+          "path": ".github/workflows/template-drift.yml",
           "ownership": "owned",
           "purpose": "opens an issue when a newer template is out",
           "when": [],

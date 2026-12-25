@@ -9,8 +9,10 @@ import ast
 import itertools
 import json
 import os
+import random
 import re
 import shutil
+import string
 import subprocess
 import sys
 import tempfile
@@ -26,7 +28,7 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from tests.conftest import DEFAULT_ANSWERS, Project, params
-from tests.kit.answers import answers, assert_no_conflicts, assert_one_answers_file
+from tests.kit.answers import answers, assert_answers, assert_no_conflicts, assert_one_answers_file
 from tests.kit.combinations import LINTED
 from tests.kit.docker import host_env
 from tests.kit.docs import assert_docs_check, assert_links_resolve
@@ -536,7 +538,8 @@ def test_a_ci_caller_and_required_checks_per_stack(project: Project) -> None:
     stacks = answers(project.path)["stacks"]
     assert isinstance(stacks, list)
     checked = [s for s in stacks if s not in SERVICE_STACKS]
-    other = {"ansible-disclose", "ansible-release", "docs", "drift", "release", "runner-guards"}
+    other = {"ansible-disclose", "ansible-release", "docs", "release", "runner-guards"}
+    other |= {"template-drift"}
     assert workflows - other == {"core", *checked}
     assert rulesets == {"main", "tags", *(f"ci-{s}" for s in checked)}
 
@@ -593,7 +596,7 @@ def test_repo_md_lists_the_required_checks(project: Project) -> None:
 @pytest.mark.parametrize("project", ALL, indirect=True)
 def test_the_drift_workflow_checks_the_rulesets(project: Project) -> None:
     """#116 (D142): weekly, read-only, the pinned dk run as the host runs it; actions by SHA."""
-    workflow = load(project.path / ".github" / "workflows" / "drift.yml")
+    workflow = load(project.path / ".github" / "workflows" / "template-drift.yml")
     assert isinstance(workflow, dict)
     triggers = workflow.get("on", workflow.get(True))
     assert isinstance(triggers, dict)
@@ -1185,6 +1188,7 @@ def test_claude_code_config(project: Project) -> None:
     assert isinstance(permissions, dict)
     assert "Bash(make:*)" in permissions["allow"]
     assert "Read(./.env)" in permissions["deny"]
+    assert set(permissions) == {"allow", "deny"}  # no `ask_targets`, so no prompt
     if "mcp" in project.interfaces:
         servers = read_json5(project.path / ".mcp.json")["mcpServers"]
         assert isinstance(servers, dict)
@@ -1640,3 +1644,103 @@ def test_a_repos_admins_and_release_app_may_bypass_its_rulesets(tmp_path: Path) 
     assert alone == plain | {"release-tag-creation": creation | {"bypass_actors": [app]}}
     git(out, "init", "--quiet")
     assert_docs_check(out)
+
+
+def asks(rules: list[str], command: str) -> bool:
+    """Whether one of the ``Bash(...)`` rules matches, as Claude Code documents it: `*` is any text,
+    and a rule whose one `*` is a trailing ` *` matches the bare command too.
+    https://code.claude.com/docs/en/permissions#wildcard-patterns"""
+    for rule in rules:
+        pattern = rule.removeprefix("Bash(").removesuffix(")")
+        if pattern.count("*") == 1 and command == pattern.removesuffix(" *"):
+            return True
+        if re.fullmatch(".*".join(map(re.escape, pattern.split("*"))), command, re.DOTALL):
+            return True
+    return False
+
+
+def test_a_repo_puts_its_own_make_targets_behind_a_prompt(tmp_path: Path) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/425: `ask` outranks `make:*`, which
+    stays. The forms that no rule can catch are in docs/template/core.md."""
+    out = render(tmp_path / "p", stacks=[], ask_targets=["deploy", "org-apply"])
+    permissions = json.loads((out / ".claude" / "settings.json").read_text())["permissions"]
+    assert "Bash(make:*)" in permissions["allow"]
+    rules = permissions["ask"]
+    for command in (
+        "make deploy",
+        "make deploy ARGS=--check",
+        "make check deploy",
+        "make -C sub deploy ARGS=x",
+        "make ARGS=x org-apply",
+    ):
+        assert asks(rules, command), command
+    for command in ("make", "make check", "make deploy-status", "make redeploy", "make -n check"):
+        assert not asks(rules, command), command
+    assert_answers(out, ask_targets=["deploy", "org-apply"])
+
+
+@pytest.mark.parametrize("bad", ["deploy", ["two words"], ["*"], ["x)"], {"deploy": True}], ids=str)
+def test_an_ask_target_is_a_target_name(tmp_path: Path, bad: object) -> None:
+    with pytest.raises(ValueError, match="a list of make target names"):
+        render(tmp_path / "p", stacks=[], ask_targets=bad)
+
+
+def leaks(out: Path, path: str, line: str) -> tuple[bool, bool]:
+    """Whether the commit hook and the gate each refuse ``line`` in ``path``: real gitleaks."""
+    (out / path).parent.mkdir(parents=True, exist_ok=True)
+    (out / path).write_text(line + "\n")
+    git(out, "add", path)
+    argv = ["prek", "run", "gitleaks"]
+    env = devcontainer_env(out)
+    hook = subprocess.run(argv, cwd=out, env=env, capture_output=True, text=True, check=False)
+    commit(out, "data")
+    gate = make(out, "check-core", "--assume-old=lint-core", check=False)
+    git(out, "reset", "--hard", "--quiet", "HEAD~")
+    if hook.returncode:  # it found something, rather than failed to run
+        assert "leaks found: " in hook.stdout + hook.stderr
+    assert "leaks found: " in gate or "no leaks found" in gate
+    return hook.returncode != 0, "leaks found: " in gate
+
+
+def test_the_documented_gitleaks_exemption_is_as_narrow_as_it_says(tmp_path: Path) -> None:
+    """The .gitleaks.toml that core.md shows, in the hook and in the gate; the template ships none.
+    https://github.com/Richard-Lynch/template-core/issues/432"""
+    assert not list((TEMPLATE / "template").rglob("*gitleaks*"))
+    out = render(tmp_path / "p", stacks=[])
+    commit(out, "copier copy")
+    listed = "path/to/citations.json"
+    made_up = "brannock1995-absorbed-ratio-hold10"
+    citation = f'"key": "{made_up}"'
+    assert leaks(out, listed, citation) == (True, True)  # what the exemption is for
+    words = "winter2024-purple-monkey-dishwasher"
+    for name in ("password", "secret", "token", "api_key", "passwd"):  # no exemption of our own
+        line = f'{name} = "{words}"'
+        argv = ["gitleaks", "stdin", "--no-banner", "--exit-code=3"]
+        stock = subprocess.run(argv, cwd=tmp_path, input=line, text=True, check=False).returncode
+        assert stock in {0, 3}
+        assert leaks(out, "settings.py", line) == (stock == 3, stock == 3), name
+
+    docs = (out / "docs" / "template" / "core.md").read_text()
+    section = docs.partition("\n## The secret scan\n")[2]
+    (snippet,) = re.findall(r"```toml\n(.*?)```", section, re.DOTALL)
+    (out / ".gitleaks.toml").write_text(snippet)
+    commit(out, "our exemption")
+    assert leaks(out, listed, citation) == (False, False)
+
+    # Made here, so that no scan of this repo finds one; the same in every run.
+    pick = random.Random(432)  # ruff: ignore[suspicious-non-cryptographic-random-usage] fakes
+    mixed = string.ascii_letters + string.digits
+    key, token = "".join(pick.choices(mixed, k=40)), "".join(pick.choices(mixed, k=36))
+    base36 = "".join(pick.choices(string.ascii_lowercase + string.digits, k=24))
+    planted = {
+        "a random key": (listed, f'"key": "{key}"'),
+        "a random key after a citation": (listed, f'"key": "brannock1995-ratio-{key}"'),
+        "base36 after a citation": (listed, f'"key": "brannock1995-ratio-{base36}"'),
+        "a GitHub token": (listed, f'"key": "ghp_{token}"'),
+        "an api_key in another file": ("settings.py", f'api_key = "{key}"'),
+        "a citation in a file not listed": ("path/to/other.json", citation),
+        "a citation in the same name elsewhere": ("elsewhere/citations.json", citation),
+        "a citation in the same path further down": (f"elsewhere/{listed}", citation),
+    }
+    found = {what: leaks(out, *where) for what, where in planted.items()}
+    assert found == dict.fromkeys(planted, (True, True)), "(hook, gate) that reported it"

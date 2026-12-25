@@ -1,0 +1,1 @@
+`make` and the git hooks no longer take a second devcontainer of the same folder (`.devcontainer/<name>/`) for the template's own and fail with "Dev container not found" (https://github.com/Richard-Lynch/template-core/issues/424). Such a second one still joins the checkout's compose project: `docs/template/core.md` says where to put it instead.

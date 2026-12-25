@@ -266,17 +266,17 @@
       "excludes": []
     },
     {
-      "path": ".github/workflows/drift.yml",
-      "ownership": "owned",
-      "owner": "core.take-release",
-      "purpose": "opens an issue when a newer template is out",
-      "excludes": []
-    },
-    {
       "path": ".github/workflows/runner-guards.yml",
       "ownership": "owned",
       "owner": "core",
       "purpose": "the fleet's self-hosted runner guardrails (ansible-devkit FORKGUARD, LABTRIGGER)",
+      "excludes": []
+    },
+    {
+      "path": ".github/workflows/template-drift.yml",
+      "ownership": "owned",
+      "owner": "core.take-release",
+      "purpose": "opens an issue when a newer template is out",
       "excludes": []
     },
     {

@@ -329,7 +329,10 @@ LIFECYCLES = (
         skill="template-update",
         verifies="update-check and the gate pass; settings converged",
         parts=(
-            owned(".github/workflows/drift.yml", "opens an issue when a newer template is out"),
+            owned(
+                ".github/workflows/template-drift.yml",
+                "opens an issue when a newer template is out",
+            ),
         ),
     ),
     Lifecycle(

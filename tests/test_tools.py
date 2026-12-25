@@ -193,6 +193,27 @@ def test_cli_without_node_says_what_is_missing(
         dev.cli()
 
 
+def test_a_second_devcontainer_of_the_checkout_is_not_ours(
+    dev: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/424: found by the folder alone, one in
+    `.devcontainer/<name>/` made `up` return with ours not running."""
+    folder = f"devcontainer.local_folder={tmp_path}"
+    config = f"devcontainer.config_file={tmp_path}/.devcontainer/"
+    running = {"second": {folder, config + "second/devcontainer.json"}}
+
+    def ps(*argv: str) -> str:
+        assert argv[:3] == ("docker", "ps", "--quiet")
+        wanted = {arg.removeprefix("label=") for arg in argv if arg.startswith("label=")}
+        return "\n".join(name for name, labels in running.items() if wanted <= labels)
+
+    monkeypatch.setattr(dev, "ROOT", tmp_path)
+    monkeypatch.setattr(dev, "capture", ps)
+    assert dev.container_id() is None
+    running["ours"] = {folder, config + "devcontainer.json"}
+    assert dev.container_id() == "ours"
+
+
 def test_clean_takes_the_project_down_with_its_volumes_and_images(
     dev: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

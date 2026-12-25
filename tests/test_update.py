@@ -601,3 +601,42 @@ def test_an_update_from_stack_mk_moves_every_layer_to_layer_mk(tmp_path: Path) -
     dry_run = make(out, "--dry-run", "check")
     for command in ("gitleaks git", "pyrefly check", "exec vitest run"):
         assert command in dry_run, command
+
+
+# main just before the weekly check stopped being `.github/workflows/drift.yml`.
+BEFORE_TEMPLATE_DRIFT = "fb1b5b4f40a252f1dc4b3e6295cf13ab271ced57"
+DRIFT = ".github/workflows/drift.yml"
+
+
+def test_an_update_renames_the_drift_workflow(tmp_path: Path) -> None:
+    """`make update` ends with the renamed caller and without the old one.
+    https://github.com/Richard-Lynch/template-core/issues/423"""
+    repo = TemplateRepo.at(tmp_path / "template-core", BEFORE_TEMPLATE_DRIFT)
+    out = released_project(repo, tmp_path / "p", stacks=[])
+    assert_exists(out, DRIFT)
+    repo.release_working_tree("v1.1.0")
+
+    make(out, "update", "MAKE=make -n")
+
+    assert_no_conflicts(out)
+    assert_exists(out, ".github/workflows/template-drift.yml")
+    assert_absent(out, DRIFT)
+
+
+def test_a_repo_keeps_a_drift_workflow_of_its_own(
+    template_repo: TemplateRepo, tmp_path: Path
+) -> None:
+    """workflows-python's `drift.yml` is its product: taking the template, and then an update of
+    it, leaves the file alone. https://github.com/Richard-Lynch/template-core/issues/423"""
+    out = tmp_path / "p"
+    own = "name: reusable drift\non:\n  workflow_call:\njobs: {}\n"
+    (out / DRIFT).parent.mkdir(parents=True)
+    (out / DRIFT).write_text(own)
+    released_project(template_repo, out, stacks=[])
+    assert (out / DRIFT).read_text() == own
+    template_repo.release("v1.1.0", {"make/bridge.mk": template_repo.read("make/bridge.mk") + "\n"})
+
+    make(out, "update", "MAKE=make -n")
+
+    assert (out / DRIFT).read_text() == own
+    assert_exists(out, ".github/workflows/template-drift.yml")
