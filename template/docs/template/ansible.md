@@ -30,6 +30,10 @@ How the ansible stack (`ansible/`: one Ansible collection) is checked, built and
   tools; sanity and the unit tests run on the ansible-core versions of `ANSIBLE_CORE_VERSIONS`, each
   laid over the locked tools at its newest patch release (inside the cooldown, not in `uv.lock`).
 
+- ansible-test skips a sanity test whose program is not installed, with only a warning. Here that
+  fails `make ansible-sanity`. The devcontainer has `shellcheck`, for your `*.sh` files; it has no
+  PowerShell, which a `*.ps1` file needs.
+
 ## The static gates and the disclosure gate
 
 Both are ansible-devkit's, at the release `ansible/uv.lock` pins; no workflow of its is called.

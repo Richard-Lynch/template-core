@@ -9,7 +9,8 @@ tooling is not the collection's content and is left out of the copy: this stack'
 beside a collection at the repo's root everything else the template put there (TEMPLATE_PATHS).
 
 - `lint`: ansible-lint.
-- `sanity`: `ansible-test sanity` on this interpreter, in ansible-test's own venv.
+- `sanity`: `ansible-test sanity` on this interpreter, in ansible-test's own venv. A test that it
+  skips because the test's program is not installed fails: ansible-test itself only warns.
 - `units`: `ansible-test units` the same way; nothing to do without tests/unit.
 - `gates`: ansible-devkit's static checks of Ansible content (GATES), each over the same copy.
   What they need to know about the collection is its `devkit.toml`; without one, DEVKIT_TOML.
@@ -63,6 +64,8 @@ GATES = (
 )  # fmt: skip
 FIELD = r"^{key}:\s*[\"']?([^\"'\s#]+)[\"']?\s*(?:#.*)?$"
 VERSION = re.compile(r"\d+\.\d+\.\d+")
+# ansible-test's warning when it skips a sanity test for want of its program (it then exits 0)
+NOT_INSTALLED = re.compile(r'Required program "([^"]+)" not found')
 
 
 class CollectionError(Exception):
@@ -109,6 +112,25 @@ def run(*argv: str, cwd: Path, env: dict[str, str] | None = None) -> None:
     done = subprocess.run(argv, cwd=cwd, env=os.environ | (env or {}), check=False)  # noqa: S603
     if done.returncode:
         msg = f"`{argv[0]}` failed (exit {done.returncode})"
+        raise CollectionError(msg)
+
+
+def run_every_test(*argv: str, cwd: Path, env: dict[str, str]) -> None:
+    """`run` for ansible-test's sanity tests: one that was skipped for want of its program fails."""
+    print("+", *argv, flush=True)
+    missing: set[str] = set()
+    with subprocess.Popen(  # noqa: S603
+        argv, cwd=cwd, env=os.environ | env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        text=True, errors="replace",
+    ) as process:  # fmt: skip
+        for line in process.stdout or ():
+            print(line, end="", flush=True)
+            missing.update(NOT_INSTALLED.findall(line))
+    if process.returncode:
+        msg = f"`{argv[0]}` failed (exit {process.returncode})"
+        raise CollectionError(msg)
+    if missing:
+        msg = f"{', '.join(sorted(missing))} not installed here, so ansible-test skipped a test of your files"
         raise CollectionError(msg)
 
 
@@ -194,7 +216,7 @@ def lint(root: Path) -> None:
 def sanity(root: Path) -> None:
     on_ansible_core()
     copy, env = workspace(root)
-    run("ansible-test", "sanity", "--venv", "--python", python(), "--color", cwd=copy, env=env)
+    run_every_test("ansible-test", "sanity", "--venv", "--python", python(), "--color", cwd=copy, env=env)
 
 
 def units(root: Path) -> None:

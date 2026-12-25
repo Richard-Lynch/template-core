@@ -1,6 +1,7 @@
 """This repo dogfoods what it generates: shared files never drift from the rendered ones (D38)."""
 
 import re
+import subprocess
 import tomllib
 from pathlib import Path
 
@@ -39,6 +40,17 @@ def test_image_tool_pins_match_the_lock() -> None:
     for arg, package in (("PREK_VERSION", "prek"), ("COPIER_VERSION", "copier")):
         (pinned,) = re.findall(rf"^ARG {arg}=(\S+)$", dockerfile, flags=re.MULTILINE)
         assert pinned == locked[package], f"{arg}={pinned} but uv.lock has {locked[package]}"
+
+
+def test_actionlint_checks_the_scripts_in_workflows(tmp_path: Path) -> None:
+    """D194: actionlint says nothing when it has no shellcheck, so the image has to have it."""
+    workflow = tmp_path / "x.yml"
+    workflow.write_text(
+        "on: push\njobs:\n  x:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ls $HOME\n"
+    )
+    argv = ["actionlint", str(workflow)]
+    done = subprocess.run(argv, capture_output=True, text=True, check=False)
+    assert "SC2086" in done.stdout, done.stdout + done.stderr
 
 
 def test_makefile_has_the_targets_ci_runs() -> None:
