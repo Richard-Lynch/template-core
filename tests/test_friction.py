@@ -7,13 +7,14 @@ offline, and `--no-search` keeps the dry run off GitHub.
 """
 
 import os
+import re
 import stat
 from pathlib import Path
 
 import pytest
 
 from tests.kit.gate import make
-from tests.kit.render import TemplateRepo, commit, git, render
+from tests.kit.render import TEMPLATE, TemplateRepo, commit, git, render
 
 PACKAGE = "demo_proj"
 DRAFT = """# make lint fails on a fresh app
@@ -43,7 +44,15 @@ def fake_uvx(tmp_path: Path) -> dict[str, str]:
     uvx = bin_dir / "uvx"
     uvx.write_text('#!/bin/sh\nwhile [ "$1" != dk ]; do shift; done\nshift\nexec dk "$@"\n')
     uvx.chmod(uvx.stat().st_mode | stat.S_IEXEC)
+    # dev.py runs only a pin proven to be devkit-core's: this home remembers it, so no network.
+    dockerfile = (TEMPLATE / "template" / ".devcontainer" / "Dockerfile").read_text()
+    pin = re.search(r"packageName=(\S+) version=(\S+)\nARG DEVKIT_CORE_REF=(\S+)", dockerfile)
+    assert pin is not None
+    proven = tmp_path / "home" / ".cache" / "template-core" / "devkit-verified"
+    proven.parent.mkdir(parents=True)
+    proven.write_text(" ".join(pin.groups()) + "\n")
     return os.environ | {
+        "HOME": str(tmp_path / "home"),
         "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
         "IN_DEVCONTAINER": "1",
     }
