@@ -46,7 +46,7 @@ jobs:
               echo "dist=python/dist/"
             } >> "$GITHUB_OUTPUT"
           fi
-      - uses: Richard-Lynch/workflows-python/.github/actions/devcontainer-run@86171ed1880c1c898eb6373473fe3ebe83cbe102 # v4.0.0 (this repo's own action, pinned)
+      - uses: Richard-Lynch/workflows-python/.github/actions/devcontainer-run@c037d920a1e204d20a5838d80e097b5cfcd4bbc3 # v4.0.1 (this repo's own action, pinned)
         with:
           run: ${{ steps.layout.outputs.status }} > .release-status
           env: |
@@ -55,7 +55,7 @@ jobs:
       - id: status
         run: cat .release-status >> "$GITHUB_OUTPUT"
       - if: steps.status.outputs.released == 'false'
-        uses: Richard-Lynch/workflows-python/.github/actions/devcontainer-run@86171ed1880c1c898eb6373473fe3ebe83cbe102 # v4.0.0 (this repo's own action, pinned)
+        uses: Richard-Lynch/workflows-python/.github/actions/devcontainer-run@c037d920a1e204d20a5838d80e097b5cfcd4bbc3 # v4.0.1 (this repo's own action, pinned)
         with:
           run: make build && ${{ steps.layout.outputs.notes }} > dist-notes.md
       - if: steps.status.outputs.released == 'false'
