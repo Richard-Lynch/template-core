@@ -6,6 +6,10 @@ versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by 
 
 ## [Unreleased]
 
+### Security
+
+- With `admin_bypass: false` a repo's admins can no longer create a release tag by hand: `release-tag-creation` names the release App alone (https://github.com/Richard-Lynch/template-core/issues/437). A repo that wants them to answers `admin_bypass: true`. Run `make repo-apply` on `main` after the update.
+
 ## [2.4.0] - 2026-12-25
 
 Take it with `make update VERSION=v2.4.0` (Renovate opens the PR). A repo without the ansible stack
