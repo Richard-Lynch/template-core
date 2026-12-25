@@ -19,7 +19,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: {% raw %}${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}{% endraw %}
   cancel-in-progress: true
 jobs:
   disclose:
@@ -47,11 +47,11 @@ jobs:
           docker cp "$container:/usr/bin/gitleaks" "$RUNNER_TEMP/bin/gitleaks"
       - name: Fetch the commits to read
         env:
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          HEAD_SHA: {% raw %}${{ github.event.pull_request.head.sha || github.sha }}{% endraw %}
         run: git fetch --no-tags --no-recurse-submodules origin "$HEAD_SHA"
       - name: The disclosure gate
         env:
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          HEAD_SHA: {% raw %}${{ github.event.pull_request.head.sha || github.sha }}{% endraw %}
           UV_LOCKED: "1"
         run: |
           export PATH="$RUNNER_TEMP/bin:$PATH" # gitleaks
