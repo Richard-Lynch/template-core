@@ -240,6 +240,22 @@ def test_fleet_constants(project: Project) -> None:
 
 
 @pytest.mark.parametrize("project", ALL, indirect=True)
+def test_a_projects_own_renovate_rules_have_a_place(project: Project) -> None:
+    """D196: `renovate.json` is the project's (Renovate reads it first), so the template renders its
+    own config as `renovate.json5` only, and the documented file extends that one."""
+    configs = [path.name for path in project.path.rglob("*renovate*") if ".git" not in path.parts]
+    assert configs == ["renovate.json5"]
+    doc = project.path / "docs" / "template" / "ansible.md"
+    if not doc.exists():
+        return
+    section = doc.read_text().partition("## Renovate rules of your own")[2]
+    example = json.loads(section.partition("```json\n")[2].partition("```")[0])
+    assert example["extends"] == ["github><owner>/<repo>:renovate.json5"]
+    assert example["packageRules"]
+    assert "ignorePaths" not in example  # it would replace the template's list
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
 def test_renovate_presets_name_their_json5_file(project: Project) -> None:
     """Renovate reads `github>o/r` as default.json and `:x` as x.json: the presets are .json5."""
     for path in (project.path / "renovate.json5", TEMPLATE / "renovate.json5"):
