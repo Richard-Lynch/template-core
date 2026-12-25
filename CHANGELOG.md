@@ -14,13 +14,13 @@ in the `template-update` skill and one new answer, `admin_bypass: false`; its ru
 
 A collection, in this order:
 
-- Take the update beside its old workflows and merge it. `make ansible-test` may ask you to move the
-  modules' unit tests to `tests/unit/plugins/modules/` and `tests/unit/plugins/module_utils/`: on 3.11,
-  ansible-test runs no others.
-- On main, `make repo-apply`. It stops at each ruleset that no file declares: declare it
-  (`release_app_id`, `admin_bypass`, or a file of your own), or name it with `--delete-ruleset` if the
-  template's replaces it. `disclosure gate` is required from here on. A PR that was open needs a new
-  commit, or an edit of its title, for that check to run.
+- Take the update beside its old workflows, with the answers that keep its rules (`release_app_id`,
+  `admin_bypass`) and a file for any other ruleset of its own, and merge it. `make ansible-test` may ask
+  you to move the modules' unit tests to `tests/unit/plugins/modules/` and
+  `tests/unit/plugins/module_utils/`: on 3.11, ansible-test runs no others.
+- On main, `make repo-apply`. It stops at each ruleset that no file declares: name it with
+  `--delete-ruleset` if the template's replaces it. The template's checks, `disclosure gate` among them,
+  are required from here on, so a PR that was open needs a new commit for them to run.
 - Then remove the old workflows in a PR of its own.
 
 This release is tagged on the maintenance branch `v2` (v2.3.1 plus these changes), not on main, whose
