@@ -988,9 +988,12 @@ def test_a_signal_ends_the_play_and_removes_the_directory(run: Run, number: int)
         assert time.monotonic() < deadline
         time.sleep(0.05)
     assert len(run.left()) == 1
+    cache = Path((run.seen / "cache").read_text().strip())
+    assert cache.is_file()
     process.send_signal(number)
     process.communicate(timeout=30)
     assert process.returncode == 128 + number
+    assert not cache.exists()
     assert run.left() == []
     with pytest.raises(ProcessLookupError):
         os.kill(int(pid.read_text()), 0)
@@ -1018,21 +1021,28 @@ def test_what_op_answered_is_masked_in_actions_alone(
     op.parent.mkdir()
     op.write_text(
         f"#!/bin/sh\necho \"$*\" >> '{run.seen}/asked'\n"
-        f"case $1 in item) cat '{answer}';; read) echo read-value;; *) exit 7;; esac\n"
+        f"case $1 in item) cat '{answer}';; read) echo read-value;;"
+        ' fields) echo \'first-part,"second, ""part"\';;'
+        " quoted) echo '\"left-half,right-half\"';; *) exit 7;; esac\n"
     )
     op.chmod(0o700)
     value = 'it\'s "planted"'  # as is, and as YAML, JSON and Python quote it
     lines = [value, "{'a': 'it''s \"planted\"'}", json.dumps(value), repr(value)]
     lines += [r"-----BEGIN-----\n  second line\n", "second line", "code 123456", "pin 12 stays"]
+    lines += [json.dumps(json.dumps(value)), json.dumps(repr(value)), "first-part and"]
+    lines += ['second, "part', "left-half,right-half"]
     (run.seen / "lines").write_text("\n".join([*lines, "read-value", "PLAY RECAP ***", ""]))
     script = """
         op item get "two words" > "$SEEN/got" || exit 9
         op read op://v/i/f > /dev/null
+        op fields > /dev/null
+        op quoted > /dev/null
         op nope; echo "op exited $?"
         cat "$SEEN/lines"
         echo 'h : ok=1 changed=0 unreachable=0 failed=0 '
     """
-    secrets = ("planted", "BEGIN", "second", "123456", "read-value")
+    secrets = ("planted", "BEGIN", "second", "123456", "read-value", "first-part")
+    secrets += ("left-half", "right-half")
     process = run.start(script)
     said, _ = process.communicate(timeout=60)
     assert all(secret in said for secret in secrets), said
@@ -1047,8 +1057,8 @@ def test_what_op_answered_is_masked_in_actions_alone(
     assert "pin 12 stays" in said
     assert "op exited 7" in said
     assert (run.seen / "got").read_text() == answer.read_text()
-    assert (run.seen / "asked").read_text().splitlines()[:3] == [
-        "item get two words", "read op://v/i/f", "nope",
+    assert (run.seen / "asked").read_text().splitlines()[:5] == [
+        "item get two words", "read op://v/i/f", "fields", "quoted", "nope",
     ]  # fmt: skip
     assert run.left() == []
 

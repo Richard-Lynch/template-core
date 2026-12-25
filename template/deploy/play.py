@@ -22,6 +22,7 @@ ran: no host matched, and none reached, are failures. Stdlib only; ansible comes
 """
 
 import contextlib
+import csv
 import hashlib
 import json
 import os
@@ -53,6 +54,13 @@ said=$(mktemp {folder}/XXXXXXXX) || exit 1
 status=$?
 mv "$said" "$said.said" && cat "$said.said" && exit "$status"
 """
+# How a value is written inside quotes: JSON, with and without \u escapes, Python and YAML
+QUOTES = (
+    lambda text: json.dumps(text)[1:-1],
+    lambda text: json.dumps(text, ensure_ascii=False)[1:-1],
+    lambda text: repr(text)[1:-1],
+    lambda text: text.replace("'", "''"),
+)
 # ansible's own ssh arguments, and the repo's host keys instead of the machine's
 SSH_ARGS = (
     "-C -o ControlMaster=auto -o ControlPersist=60s"
@@ -220,14 +228,28 @@ class Mask:
 
     def learn(self, said: str) -> None:
         """Each line of the answer and of each value in it, as is and as JSON, YAML and Python quote
-        it. A line of under 4 characters stays: without it a log could not be read."""
+        it, once or twice. A line of under 4 characters stays: without it a log could not be read."""
         texts: list[object] = [said]
-        with contextlib.suppress(ValueError):  # not JSON: `op read`
-            json.loads(said, object_hook=lambda d: texts.extend((d.get("value"), d.get("totp"))))
+
+        def values(item: dict[str, object]) -> dict[str, object]:
+            texts.extend((item.get("value"), item.get("totp")))
+            return item
+
+        try:
+            answer = json.loads(said, object_hook=values)
+        except ValueError:
+            answer = said
+        if not isinstance(answer, dict | list):
+            # `op read`, or `op item get --fields a,b`: a line of CSV. One quoted field is JSON too.
+            texts.append(answer)
+            with contextlib.suppress(csv.Error):
+                texts.extend(part for row in csv.reader(said.splitlines(True)) for part in row)
         lines = {line.strip() for text in texts if text for line in str(text).splitlines()}
         for line in (line for line in lines if len(line) >= 4):  # noqa: PLR2004 said above
-            quoted = (json.dumps(line), json.dumps(line, ensure_ascii=False), repr(line))
-            self.words.update((line, line.replace("'", "''"), *(q[1:-1] for q in quoted)))
+            forms = {line}
+            for _ in range(2):
+                forms |= {quote(form) for form in forms for quote in QUOTES}
+            self.words |= forms
 
     def __call__(self, text: str) -> str:
         if new := set(self.folder.glob("*.said")) - self.read:

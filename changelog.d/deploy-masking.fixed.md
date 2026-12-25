@@ -1,0 +1,1 @@
+The `deploy` stack: two forms of an `op` answer that a deploy on GitHub Actions printed in clear are masked now: each part of a comma-separated answer (`op item get x --fields a,b`), also of a single quoted value with a comma in it, and a value that is quoted twice, such as `to_json` of JSON.
