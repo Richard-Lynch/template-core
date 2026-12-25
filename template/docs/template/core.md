@@ -301,9 +301,10 @@ Change the path and the shape, and keep the rest. Without `useDefault` gitleaks 
 `condition = "AND"` the path or the shape is enough by itself. Without `targetRules` it applies to every
 rule. Anchor both patterns with `^` and `$`; the path is from the repo's root.
 
-**What it misses:** a real secret in a listed file whose whole value has that shape, such as a passphrase
-of a word with a year and more lowercase words. So list only files that hold no secrets, and keep the
-shape narrow: the limit of 12 here is what still catches a long random token after a citation id.
+**What it misses:** a real secret in a listed file whose whole value has that shape: a passphrase of a
+word with a year and more lowercase words, or a UUID or another hyphenated token after a word with a year
+(`prod2024-` and a UUID). So list only files that hold no secrets, and keep the shape narrow: the limit of
+12 here is what still catches a long random token without hyphens after a citation id.
 
 ## Renovate rules of your own
 
