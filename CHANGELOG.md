@@ -6,6 +6,23 @@ versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by 
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-25
+
+Take it with `make update VERSION=v2.6.0` (Renovate opens the PR). A repo that does not add the new
+stack gets a safer `make/bridge.mk` and `tools/dev.py`, and nothing in its rulesets changes.
+
+Like v2.5.0 this release is tagged on the maintenance branch `v2`, not on main, whose next release is
+v3.0.0. Its commit has the `full run` status from the branch's own CI.
+
+### Added
+
+- A new stack, `deploy`: Ansible in `deploy/` that deploys to real hosts on every merge (https://github.com/Richard-Lynch/template-core/issues/374). `deploy/deploy.toml` says what deploys on its own; a merge previews, applies, runs again without changes and proves each unit it touches, dev before prod, on a self-hosted runner that no other workflow may use. It is off until the repo sets the Actions variable `DEPLOY_FROM`. Add it with `make add-stack STACK=deploy`, then read `docs/template/deploy.md`. (#438)
+- The new stack's secrets: a deploy on GitHub Actions no longer prints diffs, and prints what `op` answered as `***`. Every run gives its plays a private directory, `DEPLOY_TMP`, and removes it at the end, also after a failure or a signal; `OP_CREDENTIALS_CACHE_FILE` names a file in it for the credentials cache of `richard_lynch.common.onepassword_cached`. **CD stops, before it reads a secret, unless the rules on `main` want an approval that a new push dismisses**: add that rule first (`docs/template/deploy.md`, Who can deploy). (#444)
+
+### Changed
+
+- In every repo, `make` targets that run on the host (`bootstrap`, `repo-apply`, `friction`, `release-pr`) now take `ARGS` and `FILE` through the environment, so nothing in a value is run; quotes in them work as before, but a default for one in `project.mk` that names another variable now arrives unexpanded. (#438)
+
 ## [2.5.0] - 2026-12-25
 
 Take it with `make update VERSION=v2.5.0` (Renovate opens the PR). Every repo gets the renamed weekly
