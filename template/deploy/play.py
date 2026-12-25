@@ -230,9 +230,18 @@ class Mask:
         """Each line of the answer and of each value in it, as is and as JSON, YAML and Python quote
         it, once or twice. A line of under 4 characters stays: without it a log could not be read."""
         texts: list[object] = [said]
+
+        def values(item: dict[str, object]) -> dict[str, object]:
+            texts.extend((item.get("value"), item.get("totp")))
+            return item
+
         try:
-            json.loads(said, object_hook=lambda d: texts.extend((d.get("value"), d.get("totp"))))
-        except ValueError:  # `op read`, or `op item get --fields a,b`: a line of CSV
+            answer = json.loads(said, object_hook=values)
+        except ValueError:
+            answer = said
+        if not isinstance(answer, dict | list):
+            # `op read`, or `op item get --fields a,b`: a line of CSV. One quoted field is JSON too.
+            texts.append(answer)
             with contextlib.suppress(csv.Error):
                 texts.extend(part for row in csv.reader(said.splitlines(True)) for part in row)
         lines = {line.strip() for text in texts if text for line in str(text).splitlines()}
