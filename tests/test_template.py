@@ -539,6 +539,55 @@ def test_the_ansible_stack_tests_a_declared_list_of_ansible_core_versions(projec
 
 
 @pytest.mark.parametrize("project", ALL, indirect=True)
+def test_a_collection_is_tested_on_its_hosts_pythons(
+    project: Project, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D197: a module runs on the managed host's Python. Each of `ANSIBLE_PYTHONS` gets
+    ansible-test's compile and import tests and the unit tests, beside the full run on the
+    devcontainer's; an empty list is refused."""
+    if not project.ansible:
+        return
+    for target in ("ansible-sanity", "ansible-test"):
+        assert " --pythons 3.11 3.12 3.13;" in make(project.path, "--dry-run", target)
+        asked = make(project.path, "--dry-run", target, "ANSIBLE_PYTHONS=3.9 3.11")
+        assert " --pythons 3.9 3.11;" in asked
+        empty = make(project.path, "--dry-run", target, "ANSIBLE_PYTHONS=", check=False)
+        assert "ANSIBLE_PYTHONS is empty" in empty
+    collection = stack_module(project)
+    ran: list[tuple[str, ...]] = []
+
+    def note(*argv: str, **_: object) -> None:
+        ran.append(argv)
+
+    monkeypatch.setattr(collection, "workspace", lambda _root: (tmp_path, {}))
+    monkeypatch.setattr(collection, "run", note)
+    monkeypatch.setattr(collection, "run_every_test", note)
+    monkeypatch.setattr(collection, "installed", lambda _pythons: {})
+    monkeypatch.setattr(collection, "on_ansible_core", lambda: None)
+    own = collection.python()
+    collection.sanity(tmp_path, ["3.11", own])
+    venv = ("ansible-test", "sanity", "--venv", "--python")
+    assert ran == [
+        (*venv, own, "--color"),
+        (*venv, "3.11", "--test", "compile", "--test", "import", "--color"),
+    ]
+    ran.clear()
+    (tmp_path / "tests" / "unit").mkdir(parents=True)
+    collection.units(tmp_path, ["3.11", own])
+    assert [argv[4] for argv in ran] == [own, "3.11"]
+    # ansible-test picks a managed host's tests by their path: with modules, some must be there
+    unit = tmp_path / "tests" / "unit"
+    for file in (tmp_path / "plugins" / "modules" / "thing.py", unit / "test_thing.py"):
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.touch()
+    with pytest.raises(collection.CollectionError, match=r"Move the modules' own: test_thing\.py"):
+        collection.units(tmp_path, ["3.11", own])
+    (unit / "plugins" / "modules").mkdir(parents=True)
+    (unit / "test_thing.py").rename(unit / "plugins" / "modules" / "test_thing.py")
+    collection.units(tmp_path, ["3.11", own])
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
 def test_the_ansible_stack_runs_ansible_devkit_s_gates_itself(project: Project) -> None:
     """D189: the static gates are in the ansible job and the disclosure gate in the core's (it reads
     commits), from ansible-devkit as a locked tool at the fleet's pinned release; no workflow of
