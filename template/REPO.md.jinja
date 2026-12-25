@@ -62,6 +62,7 @@ below are generated: `make docs-index` rewrites them, and `make lint` fails whil
 | --- | --- | --- | --- |
 {%- if 'ansible' in stacks %}
 | `ansible / make ansible-check (devcontainer)` | `ci-ansible` | [`ansible.yml`](.github/workflows/ansible.yml) | `make ansible-check` |
+| `disclosure gate` | `ci-ansible` | [`ansible-disclose.yml`](.github/workflows/ansible-disclose.yml) | none |
 {%- endif %}
 {%- if 'python' in stacks %}
 | `python / make python-check (devcontainer)` | `ci-python` | [`python.yml`](.github/workflows/python.yml) | `make python-check` |
