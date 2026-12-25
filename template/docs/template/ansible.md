@@ -41,12 +41,15 @@ How the ansible stack (`ansible/`: one Ansible collection) is checked, built and
 A module runs on the managed host's Python, which is older than the devcontainer's. `ANSIBLE_PYTHONS`
 in `ansible/stack.mk` lists them: 3.11 (Debian 12), 3.12 (Ubuntu 24.04) and 3.13 (Debian 13). On each,
 `make ansible-sanity` runs ansible-test's `compile` and `import` tests and `make ansible-test` runs
-the unit tests: on one that ansible-core's controller does not support (3.11), those of `modules/` and
-`module_utils/` only. The other sanity tests give the same answer on every Python and run once.
+the unit tests. On one that ansible-core's controller does not support (3.11), ansible-test runs only the
+tests in `tests/unit/plugins/modules/` and `tests/unit/plugins/module_utils/`, whatever the others test: put
+your modules' tests there. `make ansible-test` fails when a collection with modules has unit tests and all
+are beside `tests/unit/plugins/`. The other sanity tests give the same answer on every Python and run once.
 uv installs the interpreters when a check first needs them.
 
 If your collection manages a host with another Python, set the whole list in `project.mk`
 (`ANSIBLE_PYTHONS := 3.9 3.11 3.12 3.13`). ansible-test refuses a version its ansible-core does not support.
+A `python_requires` in your `tests/config.yml` narrows all of this: `controller` leaves the older ones out.
 
 ## The static gates and the disclosure gate
 
