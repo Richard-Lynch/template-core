@@ -15,6 +15,10 @@ workflows_ref:
   type: str
   default: v4.0.0 # renovate: datasource=github-tags depName=Richard-Lynch/workflows-python
   when: false
+ansible_devkit_ref:
+  type: str
+  default: v0.8.0 # renovate: datasource=github-tags depName=Richard-Lynch/ansible-devkit
+  when: false
 renovate_repo:
   type: str
   default: config-renovate # shared Renovate presets
@@ -75,6 +79,7 @@ stacks:
   help: Stacks on top of the core, each in its own directory (add one later with `make add-stack`)
   multiselect: true
   choices:
+    "ansible: an Ansible collection in ansible/, released to Galaxy": ansible
     "python: a Python app or library in python/": python
     "db: Postgres in db/ (with a python app: SQLAlchemy, Alembic, a repository port)": db
     "web: a React + TypeScript + Vite app in web/": web

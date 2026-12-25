@@ -3,8 +3,8 @@
 The [copier](https://copier.readthedocs.io) template every Richard-Lynch repo is generated from, and
 kept in sync with. A generated repo is **a core plus stacks**: the core at the root (devcontainer on
 Compose, the make bridge, hooks, CI callers, rulesets, Renovate, Claude Code config, `docs/`,
-`logs/`, `data/`) and each stack in its own directory (`python/` and `db/` today; `web/`, `ansible/`
-later). It owns the tooling; each repo owns its code. A new template tag reaches every repo as a
+`logs/`, `data/`) and each stack in its own directory (`python/`, `db/`, `web/` and
+`ansible/`). It owns the tooling; each repo owns its code. A new template tag reaches every repo as a
 Renovate PR, and that repo's CI decides whether it merges. (It was `template-python-app` until v2.)
 
 | ID  | Read                                                     | For                                                      |

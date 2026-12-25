@@ -1,0 +1,31 @@
+# The ansible layer's declaration: only what copier and a render can't tell (plan.md §4, §7b).
+# An Ansible collection in ansible/ (galaxy.yml, roles/, plugins/), its checks and its release to
+# Galaxy. No compose service. Its one question pair (the Galaxy identity) is no axis: any valid
+# name renders the same files.
+name = "ansible"
+requires = []
+# Paths outside ansible/ this layer may write (contract-tested).
+shared = [
+  ".github/CODEOWNERS",
+  ".github/repo-settings.json", # the `galaxy` environment its release publishes from
+  ".github/rulesets/ci-ansible.json",
+  ".github/rulesets/tags.json", # its release tag beside a python library (`ansible-v*`)
+  ".github/workflows/ansible.yml",
+  ".github/workflows/ansible-release.yml",
+  ".github/workflows/runner-guards.yml",
+  "AGENTS.md",
+  "README.md",
+  "REPO.md",
+  "docs/template/lifecycles.md",
+  "docs/template/ansible.md",
+  "renovate.json5",
+]
+# Root files that belong to this layer (owned by it, not by the core).
+root_owned = [
+  ".github/rulesets/ci-ansible.json", # the ansible job's required check
+  ".github/workflows/ansible.yml", # the ansible job (its CI caller)
+  ".github/workflows/ansible-release.yml", # the collection's release
+  ".github/workflows/runner-guards.yml", # the runner guardrails ansible-devkit ran (core's in v3)
+]
+
+[axes]

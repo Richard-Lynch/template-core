@@ -79,6 +79,10 @@ frontmatter (a flat subset: `key: value` or `key: [a, b]`, one per line):
   MSG="..."` writes the migration (never by hand from scratch, never edit an applied one); tests that
   need Postgres are marked `integration` and use `db_sessions`. See `docs/template/db.md`.
 {%- endif %}
+{%- if 'ansible' in stacks %}
+- **Ansible collection** (`ansible/`): `make ansible-check` is its gate, a merged change to
+  `galaxy.yml`'s version its release. Notes: `docs/template/ansible.md`.
+{%- endif %}
 {%- if 'web' in stacks %}
 - **Web modules** (`web/src/modules/<name>/`) are hex: `domain/` (zod schemas) < `ports/` <
   `adapters/` (over the owned `src/common/http.ts`), `ui/` on the ports, fakes in `test/` for tests

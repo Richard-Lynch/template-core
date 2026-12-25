@@ -6,11 +6,13 @@ nested devcontainers' bind mounts name paths the host daemon can see). Every ren
 taken down with `make clean`, and nothing it made may be left in Docker.
 """
 
+import hashlib
 import json
 import os
 import re
 import signal
 import subprocess
+import tarfile
 import threading
 import time
 from collections.abc import Iterator, Mapping
@@ -44,6 +46,7 @@ ANSWERS: dict[str, dict[str, object]] = {
         "stacks": ["python", "db"],
     },
     "library": {"kind": "library", "features": ["data"]},
+    "ansible": {"stacks": ["ansible"]},  # a standalone collection
     "db": {"stacks": ["db"]},  # no python: Postgres for a repo of another stack (web, say)
     "web": {"stacks": ["python", "web"], "kind": "app", "interfaces": ["rest", "mcp"]},
 }
@@ -75,7 +78,11 @@ def workspace(
         assert git(out, "status", "--porcelain") == ""
         assert git(out, "rev-list", "--count", "HEAD").strip() == "1"
         tracked = git(out, "ls-files")
-        for stack, lock in (("python", "python/uv.lock"), ("web", "web/pnpm-lock.yaml")):
+        for stack, lock in (
+            ("ansible", "ansible/uv.lock"),
+            ("python", "python/uv.lock"),
+            ("web", "web/pnpm-lock.yaml"),
+        ):
             assert ((out / stack).is_dir()) is (lock in tracked), lock
         dc.up("--remove-existing-container", *CI_ENV)  # CI flow: postCreate under UV_LOCKED=1
         yield out
@@ -468,3 +475,96 @@ def test_db_alone(workspace: Path) -> None:
     url = dc.exec("printenv", "DATABASE_URL").strip().splitlines()[-1]
     assert url == "postgresql://app:app@db:5432/app"
     assert "db: open" in dc.exec("python3", "-c", POSTGRES_UP)
+
+
+ANSIBLE_CORE = "2.21"  # ANSIBLE_CORE_VERSIONS in template/ansible/stack.mk
+OLDER_ANSIBLE_CORE = "2.20"
+UNSEALED = """
+- name: Unseal the root filesystem with nothing to seal it again
+  ansible.builtin.command: steamos-readonly disable
+  changed_when: true
+"""
+
+
+def check_disclosure(dc: Devcontainer, workspace: Path) -> None:
+    """D189: the disclosure gate fails a commit with a real secret reference, reads what a branch
+    adds to origin/main with the exemptions main has (never the branch's own), and on main reads
+    the commit just merged."""
+    (workspace / "notes.txt").write_text("the key is at op://Homelab/router/password\n")
+    git(workspace, "add", "notes.txt")
+    git(workspace, *IDENTITY, "commit", "-qm", "a real reference")
+    with pytest.raises(pytest.fail.Exception, match=r"(?s)op-ref.*notes\.txt"):
+        dc.exec("make", "ansible-disclose")
+    # What CI reads: the commits a branch adds to origin/main, with the exemptions main has. A
+    # branch cannot exempt itself: its own .disclose-allow is not the one that is read.
+    git(workspace, "update-ref", "refs/remotes/origin/main", "HEAD~1")  # main, before the reference
+    (workspace / ".disclose-allow").write_text("op-ref notes*.txt a made-up reference\n")
+    git(workspace, "add", ".disclose-allow")
+    git(workspace, "commit", "-qm", "exempt it")
+    with pytest.raises(pytest.fail.Exception, match=r"(?s)op-ref.*notes\.txt") as refused:
+        dc.exec("make", "ansible-disclose")
+    assert "every commit is read" not in str(refused.value)
+    # once main has the exemption, a branch that adds such a file passes, and the report says why
+    git(workspace, "update-ref", "refs/remotes/origin/main", "HEAD")
+    (workspace / "notes2.txt").write_text("and at op://Homelab/switch/password\n")
+    git(workspace, "add", "notes2.txt")
+    git(workspace, "commit", "-qm", "another, exempted on main")
+    exempted = dc.exec("make", "ansible-disclose")
+    assert "--since" in exempted
+    assert "a made-up reference" in exempted
+    assert '"matched": 1' in exempted
+    # on main itself (CI's run of a merge), the commit just merged is read: never nothing, never all
+    git(workspace, "update-ref", "refs/remotes/origin/main", "HEAD")
+    merged = dc.exec("make", "ansible-disclose")
+    assert "every commit is read" not in merged
+    assert "--since" in merged
+
+
+@pytest.mark.parametrize("workspace", ["ansible"], indirect=True)
+def test_ansible(workspace: Path) -> None:
+    """A standalone collection (https://github.com/Richard-Lynch/template-core/issues/45): the gate
+    lints it, runs ansible-test's sanity and unit tests where ansible-test accepts a collection,
+    and builds the Galaxy tarball with its digest, leaving the checkout as committed; the release's
+    notes are the CHANGELOG section of galaxy.yml's version. ansible-devkit's static gates and its
+    disclosure gate, over every commit, pass on the repo as generated, with no exception (D188);
+    a role that breaks a rule, or a commit with a real secret reference, fails them (D189).
+
+    Not `gate()`: ansible-test says "WARNING" about the container's locale in every run, which is
+    not this repo's to fix, so the output is not held to no warning here.
+    """
+    dc = Devcontainer(workspace)
+    output = dc.exec("make", "check")
+    for ran in ("ansible-lint", "ansible-test sanity", "ansible-test units", "devkit disclose"):
+        assert f"+ {ran}" in output, ran
+    assert output.count("+ devkit check ") == 11
+    assert "every commit is read" in output  # no main to compare with: the whole history
+    assert f"ansible-core {ANSIBLE_CORE}." in output
+    assert "1 passed" in output  # the seeded unit test, found under ansible_collections/
+    assert_no_diff(workspace)
+    dist = workspace / "ansible" / "dist"
+    tarball = dist / "richard_lynch-e2e_ansible-0.1.0.tar.gz"
+    digest, name = (dist / "sha256").read_text().split()
+    assert name == tarball.name
+    assert hashlib.sha256(tarball.read_bytes()).hexdigest() == digest
+    with tarfile.open(tarball) as built:
+        shipped = set(built.getnames())
+    assert "roles/hello/tasks/main.yml" in shipped
+    assert not shipped & {
+        "collection.py",
+        "stack.mk",
+        "pyproject.toml",
+        "uv.lock",
+    }  # the stack's own
+    assert "hello" in dc.exec("make", "-s", "ansible-release-notes")
+    both = dc.exec(
+        "make", "ansible-test", f"ANSIBLE_CORE_VERSIONS={OLDER_ANSIBLE_CORE} {ANSIBLE_CORE}"
+    )
+    for core in (OLDER_ANSIBLE_CORE, ANSIBLE_CORE):
+        assert f"ansible-core {core}." in both, core
+    assert both.count("1 passed") == 2
+    tasks = workspace / "ansible" / "roles" / "hello" / "tasks" / "main.yml"
+    tasks.write_text(tasks.read_text() + UNSEALED)
+    with pytest.raises(pytest.fail.Exception, match="rootfs-seal failed"):
+        dc.exec("make", "ansible-gates")
+    tasks.write_text(tasks.read_text().replace(UNSEALED, ""))
+    check_disclosure(dc, workspace)

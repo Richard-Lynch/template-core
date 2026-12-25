@@ -1,0 +1,16 @@
+# The ansible layer's questions, included by copier.yml (template-core).
+# Asked only when `ansible` is in `stacks`. The collection's Galaxy identity is its own: it does
+# not follow the GitHub owner when a repo moves (https://github.com/Richard-Lynch/IaaC/issues/1189).
+
+galaxy_namespace:
+  type: str
+  help: Galaxy namespace of the collection (lowercase letters, digits, underscores)
+  default: "{{ repo_owner | lower | replace('-', '_') }}"
+  when: "{{ 'ansible' in stacks }}"
+  validator: "{% if not (galaxy_namespace | regex_search('^[a-z][a-z0-9_]+$')) %}lowercase letters, digits and underscores, starting with a letter{% endif %}"
+collection_name:
+  type: str
+  help: Name of the collection inside its namespace (lowercase letters, digits, underscores)
+  default: "{{ project_name | regex_replace('^ansible-collection-', '') | replace('-', '_') }}"
+  when: "{{ 'ansible' in stacks }}"
+  validator: "{% if not (collection_name | regex_search('^[a-z][a-z0-9_]+$')) %}lowercase letters, digits and underscores, starting with a letter{% endif %}"
