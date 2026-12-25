@@ -397,8 +397,8 @@ def test_a_ci_caller_and_required_checks_per_stack(project: Project) -> None:
         assert required_checks(project, "ci-python") == want
     environments = read_json5(project.path / ".github" / "repo-settings.json")["environments"]
     publish = {"testpypi": {"branches": ["main"]}, "pypi": {"branches": ["main"]}}
-    galaxy = {"galaxy": {"branches": ["main"]}} if project.ansible else {}
-    assert environments == galaxy | (publish if project.library else {})
+    release = {"release": {"branches": ["main"]}} if project.ansible else {}
+    assert environments == release | (publish if project.library else {})
     # the collection's own release tags are protected where there is a collection, and only there
     tags = read_json5(project.path / ".github" / "rulesets" / "tags.json")["conditions"]
     protected = ["refs/tags/v*", *(["refs/tags/ansible-v*"] if project.ansible else [])]
@@ -452,7 +452,7 @@ def test_the_runner_guards_come_with_the_ansible_stack(project: Project) -> None
 def test_the_ansible_stack_is_a_collection_with_its_gate_and_release(project: Project) -> None:
     """https://github.com/Richard-Lynch/template-core/issues/45: the ansible stack is a collection
     in ansible/ whose gate is one required check, and whose release publishes galaxy.yml's version
-    once: from the `galaxy` environment, in a job with no repository code, and only when the repo
+    once: from the `release` environment, in a job with no repository code, and only when the repo
     turned publishing on. Beside a python library it keeps its own tag. Nothing of it reaches a
     repo without the stack."""
     workflows = project.path / ".github" / "workflows"
@@ -463,13 +463,13 @@ def test_the_ansible_stack_is_a_collection_with_its_gate_and_release(project: Pr
     for path in (project.path / "ansible", workflows / "ansible.yml", ruleset):
         assert path.exists() is project.ansible, path
     assert (workflows / "ansible-release.yml").exists() is project.ansible
-    assert ("galaxy" in environments) is project.ansible
+    assert ("release" in environments) is project.ansible
     if not project.ansible:
         return
     galaxy = load(project.path / "ansible" / "galaxy.yml")
     assert isinstance(galaxy, dict)
     assert (galaxy["namespace"], galaxy["name"]) == ("richard_lynch", "demo_proj")
-    assert environments["galaxy"] == {"branches": ["main"]}
+    assert environments["release"] == {"branches": ["main"]}
     # the stack's own tooling is never in the tarball
     assert {"collection.py", "stack.mk", "pyproject.toml", "uv.lock"} <= set(galaxy["build_ignore"])
     gate = make(project.path, "--dry-run", "ansible-check")
@@ -485,14 +485,13 @@ def test_the_ansible_stack_is_a_collection_with_its_gate_and_release(project: Pr
     assert isinstance(release, dict)
     jobs = release["jobs"]
     publish = jobs["publish"]
-    assert publish["environment"] == "galaxy"
-    assert publish["permissions"] == {}
+    assert publish["environment"] == "release"
+    assert publish["permissions"] == {"contents": "write"}
     assert "vars.GALAXY_PUBLISH == 'true'" in publish["if"]
     assert "needs.build.outputs.released == 'false'" in publish["if"]
     assert not any("checkout" in str(step.get("uses", "")) for step in publish["steps"])
     secret_jobs = [name for name, job in jobs.items() if "secrets." in json.dumps(job)]
     assert secret_jobs == ["publish"]
-    assert jobs["github-release"]["needs"] == ["build", "publish"]  # no tag before Galaxy has it
     prefix = "ansible-v" if project.library else "v"
     assert f"ANSIBLE_TAG_PREFIX={prefix} " in json.dumps(jobs["build"])
 
