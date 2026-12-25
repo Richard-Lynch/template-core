@@ -1,0 +1,195 @@
+# The deploy stack (template-core)
+
+<!-- managed by template-core: updated with the template; put your own notes elsewhere in docs/. -->
+
+How the deploy stack (`deploy/`: an Ansible repo that deploys) checks a pull request and deploys a merge.
+
+## How a deploy runs
+
+A **unit** is what deploys on its own: a playbook, its variables and its proof, in `deploy/deploy.toml`.
+A merge to `main` deploys every unit it affects (`.github/workflows/cd.yml`), one after the other, every
+`dev` unit before any `prod` one. For each unit:
+
+| Step | What runs |
+| --- | --- |
+| preview | the play in check mode with a diff; for a unit with `apply_vars`, the play without them |
+| apply | the play, with its `apply_vars` |
+| second run | the same again; it must report `changed=0` |
+| proof | the `prove` play, if the unit has one |
+
+The first failure ends the run, so a failed dev unit keeps every prod unit as it is. A host that can't be
+reached and a play that ran nowhere are failures too. A failed run opens an issue, or comments on
+the open one, with the unit, the step, the run and how to roll back.
+
+A run deploys what every commit since the last good run touched. So the units of a failed run, and of a
+waiting run that a newer merge replaced or overtook, are deployed by the next one. (A merge that
+starts no run, because of `[skip ci]` or because a workflow's own token made it, is deployed by the next.)
+
+Only what a pull request merged is deployed: the plan asks GitHub about each of those commits, and the
+deploy job about its own before it reads a secret. A commit that got onto `main` another way stops
+CD. Look at it, then set `DEPLOY_FROM` to it, once it is deployed by hand or needs no deploy.
+
+`make deploy-plan` lists what your branch affects; the pull request's `deploy` run shows the same on its
+page. `make deploy UNIT=hello-dev` previews a unit from your machine, and `APPLY=1` deploys it with the
+code CD runs. `make play PLAYBOOK=deploy/playbooks/<play>.yml [EXTRA='name=value'] [CHECK=1]` runs one play.
+All of these log to `logs/ansible-runs/`. Nothing stops a deploy by hand while CD deploys: look first.
+
+`make play` and `make deploy` run on the host and need uv, and `~/.config/<project>/deploy.env` (`chmod
+600`), a shell file that sets:
+
+- `ANSIBLE_PRIVATE_KEY_FILE`: the path of the SSH key;
+- `OP_SERVICE_ACCOUNT_TOKEN`: a 1Password service account's token. Plays that read 1Password need the
+  `op` program as well.
+
+### What the devcontainer can reach
+
+Whatever runs in the devcontainer, an agent too, can write to the checkout. So the credentials and the SSH
+key are refused inside it, and the programs that get them (the venv, uv's cache, the collections) are kept
+in `~/.cache/<project>/`. The playbooks, the scripts and the Makefile of the checkout stay editable from
+there, so read `git diff` before a deploy by hand; CD runs what was merged. A file in `deploy/` that git does not
+track and Python or ansible would load (`.py`, `.pyc`, `.so`) is refused. And the devcontainer has the
+host's Docker socket, which can mount any file of yours: against code that means harm, keep the credentials
+off the machine and deploy through CD alone.
+
+Claude Code asks before `make play`, `deploy`, `repo-apply` and `bootstrap` and before a `uv run` that names
+`deploy/`, and may not read
+`~/.config/<project>/`. Those rules read a command's text: they catch a mistake, and are no security
+boundary (`bash -c "make deploy"` gets by; [core.md](core.md) has the list).
+
+## Adding a unit
+
+```toml
+[units.web-dev]
+stage = "dev"                         # dev or prod
+playbook = "playbooks/web.yml"
+vars_file = "apps/web-dev.yml"        # optional
+apply_vars = { web_apply = true }     # optional: the play only looks without them, and applies with them
+prove = "playbooks/web_prove.yml"     # optional; it gets the vars_file too
+paths = ["roles/web/*"]               # optional: what else the unit is made from
+rollback = "Restore the database."    # optional: what a revert alone does not undo
+```
+
+- **All that a play reads must be in `deploy/`.** A change to a file elsewhere in the repo deploys nothing,
+  and nothing says so.
+- Paths are relative to `deploy/`. In `paths` a `*` matches `/` too. The playbook, `vars_file` and `prove`
+  count without being listed.
+- A change to `inventory/`, `ansible.cfg`, `requirements.yml` or a package that ansible-core runs with (in
+  `uv.lock`) affects every unit: all of them are made from it. The tools' own files, `known_hosts` and
+  `tests/` affect none.
+- `make deploy-units` fails on a file that is not there, a pattern that matches nothing, and a file that no
+  unit uses. A play run by hand goes in `manual`.
+- A new host needs its key in `deploy/known_hosts`. Host keys are always checked.
+- A diff ends up in the log, which everyone can read if the repo is public: a task that handles a
+  secret needs `no_log: true`.
+- To retire a unit, merge a play that removes the thing first, and the unit's deletion after it.
+
+## Turning CD on
+
+Off is the default: every job of `cd.yml` is skipped. Turn it on in this order; the secrets come after the
+proof that nobody else gets the runner.
+
+1. **Settings.** `make repo-apply` creates the `deploy` environment, which gives its secrets to `main` only,
+   and requires the deploy check and the runner guards.
+2. **The runner**, guarded as below, with the label of the copier answer `deploy_runner`. It needs git,
+   make, bash, an SSH client, a way to the hosts, and `op` if a play reads 1Password.
+3. **Prove the refusals**, below.
+4. **An approval on `main`**, below, and the proof that the rule is live:
+
+   ```sh
+   gh api repos/<owner>/<repo>/rules/branches/main --jq 'any(.[]; .type == "pull_request"
+     and .parameters.required_approving_review_count >= 1 and .parameters.dismiss_stale_reviews_on_push)'
+   ```
+
+   It must answer `true`. `false`, an error and no answer all mean: no secrets yet.
+5. **The secrets**, in that environment and not in the repository: `DEPLOY_SSH_KEY` (the private key) and
+   `OP_SERVICE_ACCOUNT_TOKEN`.
+6. **The Actions variable `DEPLOY_FROM`**: the full id of the commit that is live. The next merge
+   deploys what every commit after it touched. Later runs start from the last good one; set it again
+   only to skip ahead to a commit you deployed by hand, or after a forced push to `main`.
+
+Delete the variable to turn CD off.
+
+### Guarding the runner
+
+The repository makes sure of this: only `cd.yml` names the runner, it starts on a push to `main` alone, the
+secrets are the environment's, `make deploy-units` fails when another workflow names the runner or `cd.yml`
+has another trigger, and the required check `runner guards` fails a pull request that gives another job the
+runner. (A pull request that edits `runner-guards.yml` as well can keep that check green, so it catches a
+mistake and is no boundary.) It can't stop a branch's own workflow file from **asking** for the runner:
+GitHub runs that file before any check has judged it. It would get no secret, but it would be code on a
+machine that reaches the hosts. So the runner's side has to refuse it, twice:
+
+- **The runner group** (an organisation's setting): only this repository, and only the workflow
+  `<owner>/<repo>/.github/workflows/cd.yml@refs/heads/main`. A personal account has no runner groups: there the
+  hook is the only refusal.
+- **The job-started hook**, `deploy/runner/only-cd.sh`. Copy it to the runner, outside any checkout, owned by
+  root and not writable by the runner's user, and set `ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/runner/only-cd.sh` in the
+  runner's `.env`, which that user must not be able to write either. It kills the runner's worker: a hook
+  that only fails leaves every step with `if: always()` to run.
+
+Give each job a fresh runner (`--ephemeral`, in a new machine or container), for this repository alone.
+Where the hook is the only refusal that is a must: what one job leaves on a runner, the next one runs. A
+runner that dies in the middle of a job keeps the key file until its disk is gone or the next job starts.
+
+### Proving the refusals
+
+Before there is any secret, from a throwaway branch. Each refused job gets a step
+`{ if: always(), run: touch /tmp/not-refused }`: a red job proves nothing, that file's absence on the runner
+does. Do it with the hook alone (the group's workflow rule off for the moment), then with both.
+
+1. A pull request with a new workflow, on `pull_request`, that asks for the runner.
+2. A push to a branch with an edited `cd.yml` that starts on that branch.
+3. **Re-run all jobs** on an old `cd` run once `main` has moved on. This job is `cd.yml` on `main`, so the
+   runner takes it, and `make deploy-verify` has to refuse it, or `plan` before it. Do this one with
+   `DEPLOY_FROM` set for the moment, still without secrets.
+4. Another repository of the same owner, with a copy of `cd.yml`.
+
+template-core tests the hook with a stand-in for the worker, and read in the runner's source (v2.339.1) that
+the worker is the hook's parent. It has **not** run it on a registered runner: these four are that test.
+
+### Who can deploy
+
+Whoever can merge. As generated, the `main` ruleset wants a pull request and green checks but **no
+approval**. So a token that can write the repository's contents is enough: it can push to any pull request
+that is open (one of Renovate's, say), wait for the checks and merge it. That is a merged pull request, and
+CD deploys it. So this stack needs a rule on `main` that wants an approval by another identity and drops it
+on every push: your organisation's ruleset, or a file of your own in `.github/rulesets/` with
+`"required_approving_review_count": 1`, `"dismiss_stale_reviews_on_push": true` and
+`"require_last_push_approval": true`, which `make repo-apply` applies. Whoever can bypass that rule can
+deploy alone, so keep its `bypass_actors` empty. Nothing here stops someone who holds both identities, or an
+administrator who changes the rules. The check that a pull request was merged is in the code it checks: it
+stops a stray commit on `main`, not someone who may push there.
+
+## The first run
+
+Before you set `DEPLOY_FROM`, run `make deploy UNIT=<unit>` for each unit from `main` and read the preview: it
+should show no change, or only one you want. Then set the variable and merge something small that
+affects a dev unit.
+
+## Rolling back
+
+Revert the merge. The revert is a change to the same files, so its merge deploys the same units as they were,
+even after a deploy that failed halfway. What a revert doesn't undo (a migrated database) is the
+unit's `rollback` text, which the issue repeats.
+
+A play that fails still runs the handlers it notified (`force_handlers`), since the next deploy finds
+nothing changed and would not. A host that could not be reached halfway has missed them: restart there
+by hand what the play had configured.
+
+**Re-run failed jobs** is safe on the newest run. On an older one it is refused, since it would deploy an old
+commit over a newer one. If the runner is offline, the job waits for up to a day and no issue is opened
+until then: look at the `cd` runs after a merge. If the plan itself is wrong, fix it on `main`: the next run takes both.
+
+## Keeping a pull request fast
+
+Every check of a pull request should finish in under 5 minutes.
+
+- The jobs run side by side, so the slowest one counts. Most of a small repo's time is the devcontainer
+  starting, about a minute on GitHub.
+- `make deploy-lint` lints only what the branch changes and the plays of the units it affects; everything
+  when what they share changes, and on `main`. ansible-lint does the syntax check, so there is no second one.
+- `deploy/tests` is what grows: one real `ansible-playbook` run takes about a second. A config repo whose
+  tests took 4 of its 5 minutes had 280 of them, run one by one. Test a play's logic, not each of its values.
+
+`make deploy-check` as generated takes 7 s on a laptop, once the devcontainer is up. Two units deploy to
+one local host, all their steps, in about 6 s.

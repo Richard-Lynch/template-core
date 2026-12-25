@@ -1,0 +1,6 @@
+# The deploy layer's lifecycles: rows like the root lifecycles.toml's (its header has the schema).
+# Never rendered (copier.yml excludes */lifecycles.toml); `make dogfood` puts them in the docs.
+# Adding and removing the stack are the core's L3 and L9b (`make add-stack STACK=deploy`). A deploy,
+# a rollback and turning CD on are in docs/template/deploy.md.
+
+lifecycle = []

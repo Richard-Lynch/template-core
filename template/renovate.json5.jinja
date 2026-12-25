@@ -25,6 +25,12 @@
     "[.]github/workflows/ansible-disclose.yml",
     "[.]github/workflows/ansible-release.yml",
     "[.]github/workflows/ansible.yml",
+{%- endif %}
+{%- if 'deploy' in stacks %}
+    "[.]github/workflows/cd.yml",
+    "[.]github/workflows/deploy.yml",
+{%- endif %}
+{%- if 'ansible' in stacks or 'deploy' in stacks %}
     "[.]github/workflows/runner-guards.yml",
 {%- endif %}
 {%- if 'db' in stacks %}

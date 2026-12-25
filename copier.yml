@@ -41,7 +41,13 @@ _exclude:
   - "{% if 'ansible' not in stacks %}/.github/workflows/ansible-release.yml{% endif %}"
   - "{% if 'ansible' not in stacks %}/.github/rulesets/ci-ansible.json{% endif %}"
   - "{% if 'ansible' not in stacks or not release_app_id %}/.github/rulesets/release-tag-creation.json{% endif %}"
-  - "{% if 'ansible' not in stacks %}/.github/workflows/runner-guards.yml{% endif %}"
+  - "{% if 'ansible' not in stacks and 'deploy' not in stacks %}/.github/workflows/runner-guards.yml{% endif %}"
+  - "{% if 'deploy' not in stacks %}/deploy{% endif %}"
+  - "{% if 'deploy' not in stacks %}/docs/template/deploy.md{% endif %}"
+  - "{% if 'deploy' not in stacks %}/.github/actionlint.yaml{% endif %}"
+  - "{% if 'deploy' not in stacks %}/.github/workflows/cd.yml{% endif %}"
+  - "{% if 'deploy' not in stacks %}/.github/workflows/deploy.yml{% endif %}"
+  - "{% if 'deploy' not in stacks %}/.github/rulesets/ci-deploy.json{% endif %}"
   # python: app or library
   - "{% if kind != 'app' %}/python/src/{{ package_name }}/main.py{% endif %}"
   - "{% if kind != 'app' %}/python/src/{{ package_name }}/module.py{% endif %}"
@@ -153,6 +159,14 @@ _exclude:
   - "{% if _copier_operation == 'update' and 'ansible' not in reseed %}/ansible/roles{% endif %}"
   - "{% if _copier_operation == 'update' and 'ansible' not in reseed %}/ansible/plugins{% endif %}"
   - "{% if _copier_operation == 'update' and 'ansible' not in reseed %}/ansible/tests{% endif %}"
+  - "{% if _copier_operation == 'update' and 'deploy' not in reseed %}/deploy/deploy.toml{% endif %}"
+  - "{% if _copier_operation == 'update' and 'deploy' not in reseed %}/deploy/requirements.yml{% endif %}"
+  - "{% if _copier_operation == 'update' and 'deploy' not in reseed %}/deploy/known_hosts{% endif %}"
+  - "{% if _copier_operation == 'update' and 'deploy' not in reseed %}/deploy/.ansible-lint{% endif %}"
+  - "{% if _copier_operation == 'update' and 'deploy' not in reseed %}/deploy/inventory{% endif %}"
+  - "{% if _copier_operation == 'update' and 'deploy' not in reseed %}/deploy/playbooks{% endif %}"
+  - "{% if _copier_operation == 'update' and 'deploy' not in reseed %}/deploy/apps{% endif %}"
+  - "{% if _copier_operation == 'update' and 'deploy' not in reseed %}/deploy/tests{% endif %}"
 
 # Seeded files: the project's from the first commit; a reseed never overwrites one that exists.
 _skip_if_exists:
@@ -201,6 +215,14 @@ _skip_if_exists:
   - /ansible/roles
   - /ansible/plugins
   - /ansible/tests
+  - /deploy/deploy.toml
+  - /deploy/requirements.yml
+  - /deploy/known_hosts
+  - /deploy/.ansible-lint
+  - /deploy/inventory
+  - /deploy/playbooks
+  - /deploy/apps
+  - /deploy/tests
 
 _message_after_copy: |
   Next: `cd {{ _copier_conf.dst_path }} && make bootstrap` (git init, the devcontainer, the first
@@ -215,5 +237,7 @@ _message_after_copy: |
 !include template/python/copier.python.yml
 ---
 !include template/ansible/copier.ansible.yml
+---
+!include template/deploy/copier.deploy.yml
 ---
 !include template/web/copier.web.yml

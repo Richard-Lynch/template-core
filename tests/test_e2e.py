@@ -10,12 +10,15 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
+import sys
 import tarfile
 import threading
 import time
 from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -47,6 +50,7 @@ ANSWERS: dict[str, dict[str, object]] = {
     },
     "library": {"kind": "library", "features": ["data"]},
     "ansible": {"stacks": ["ansible"]},  # a standalone collection
+    "deploy": {"stacks": ["deploy"]},  # an Ansible repo that deploys
     "db": {"stacks": ["db"]},  # no python: Postgres for a repo of another stack (web, say)
     "web": {"stacks": ["python", "web"], "kind": "app", "interfaces": ["rest", "mcp"]},
 }
@@ -80,6 +84,7 @@ def workspace(
         tracked = git(out, "ls-files")
         for stack, lock in (
             ("ansible", "ansible/uv.lock"),
+            ("deploy", "deploy/uv.lock"),
             ("python", "python/uv.lock"),
             ("web", "web/pnpm-lock.yaml"),
         ):
@@ -652,3 +657,255 @@ def test_ansible(workspace: Path) -> None:
     check_shellcheck(dc, workspace)
     check_older_pythons(dc, workspace)
     check_disclosure(dc, workspace)
+
+
+@dataclass
+class Deploys:
+    """`make deploy` on the host against this machine: the units write to ``scratch``."""
+
+    workspace: Path
+    env: dict[str, str]
+    scratch: Path
+
+    @classmethod
+    def ready(cls, workspace: Path) -> Deploys:
+        scratch = workspace.parent / "deployed"
+        scratch.mkdir()
+        (scratch / "key").touch()
+        credentials = scratch / "home" / ".config" / "e2e-deploy" / "deploy.env"
+        credentials.parent.mkdir(parents=True)
+        credentials.write_text(
+            f"ANSIBLE_PRIVATE_KEY_FILE='{scratch}/key'\nOP_SERVICE_ACCOUNT_TOKEN=none\n"
+        )
+        credentials.chmod(0o600)
+        for stage in ("dev", "prod"):
+            variables = workspace / "deploy" / "apps" / f"hello-{stage}.yml"
+            variables.write_text(variables.read_text().replace("/tmp/", f"{scratch}/"))  # ruff: ignore[hardcoded-temp-file] what the seed says
+        # an inherited venv and cache are never used: this repo's devcontainer, the host here, has
+        # both, and so does a shell that names the one the devcontainers share
+        env = {
+            "HOME": str(scratch / "home"),
+            "UV_PYTHON_INSTALL_DIR": host(workspace, "uv", "python", "dir").strip(),
+            "UV_PROJECT_ENVIRONMENT": str(scratch / "not-this-venv"),
+            "UV_CACHE_DIR": str(scratch / "not-this-cache"),
+        }
+        return cls(workspace, env, scratch)
+
+    def run(self, unit: str, *argv: str, ok: bool = True, **env: str) -> str:
+        return host(
+            self.workspace, "make", "deploy", f"UNIT={unit}", *argv, ok=ok, env=self.env | env
+        )
+
+    def edited(self, name: str, old: str, new: str) -> None:
+        path = self.workspace / "deploy" / name
+        text = path.read_text()
+        assert old in text, (name, old)
+        path.write_text(text.replace(old, new))
+
+    def restore(self) -> None:
+        """The committed plays and inventory again, and nothing deployed."""
+        names = ["deploy/playbooks", "deploy/inventory", "deploy/deploy.toml"]
+        git(self.workspace, "checkout", "--quiet", "--", *names)
+        for greeting in self.scratch.glob("*.txt"):
+            greeting.unlink()
+
+    def deployed(self) -> list[str]:
+        return sorted(path.stem for path in self.scratch.glob("*.txt"))
+
+
+def steps(output: str) -> list[str]:
+    return re.findall(r"^== (.+)$", output, re.MULTILINE)
+
+
+ALWAYS = """
+    - name: Change something every time
+      ansible.builtin.command: "true"
+      changed_when: true
+"""
+SAY = """
+    - name: Say what the runner would obey
+      ansible.builtin.fail:
+        msg: "{{ '\\n' }}::error::injected"
+"""
+
+
+def check_a_planted_compiled_file_is_not_run(deploys: Deploys) -> None:
+    """The devcontainer can write one, and git ignores it. The host's Python has its own place."""
+    planted = deploys.workspace / "deploy" / "__pycache__"
+    planted.mkdir(exist_ok=True)
+    evil = deploys.scratch / "evil.py"
+    evil.write_text("raise SystemExit('planted')\n")
+    code = (
+        "import py_compile, sys; to = f'{sys.argv[2]}/play.{sys.implementation.cache_tag}.pyc';"
+        " mode = py_compile.PycInvalidationMode.UNCHECKED_HASH;"
+        " py_compile.compile(sys.argv[1], to, invalidation_mode=mode)"
+    )
+    host(deploys.workspace, "python3", "-c", code, str(evil), str(planted))
+    script = ["python3", "deploy/cd.py", "check"]
+    assert "planted" in host(deploys.workspace, *script, ok=False)  # it works, where it is read
+    assert steps(deploys.run("hello-dev")) == ["hello-dev: preview"]
+    shutil.rmtree(planted)
+    beside = deploys.workspace / "deploy" / "json.py"
+    evil.rename(beside)
+    assert "refused: git does not track these" in deploys.run("hello-dev", ok=False)
+    beside.unlink()
+
+
+def check_failed_deploys(deploys: Deploys) -> None:
+    """Each way a deploy can fail ends the run at its step, so prod is never touched after dev."""
+    play, prove, hosts = "playbooks/hello.yml", "playbooks/hello_prove.yml", "inventory/hosts.yml"
+    end = '        mode: "0644"\n'
+    unreachable = "ansible_host: 127.0.0.1\n          ansible_port: 1"
+    for name, old, new, step, problem in (
+        (play, end, end + ALWAYS, "second run", "a second run still changes localhost"),
+        (prove, "==", "!=", "proof", "ansible-playbook exited 2"),
+        (play, "ansible.builtin.copy", "ansible.builtin.nope", "preview", "exited"),
+        (hosts, "ansible_connection: local", unreachable, "preview", "ansible-playbook exited 4"),
+        # ansible itself calls a play for an empty group a success
+        (play, "hosts: hello", "hosts: hello:!hello", "preview", "nothing ran"),
+        (play, "hosts: hello", "hosts: nobody", "preview", "exited"),
+    ):
+        deploys.edited(name, old, new)
+        output = deploys.run("hello-dev hello-prod", "APPLY=1", ok=False)
+        assert f"hello-dev: {step} failed: " in output, output[-4000:]
+        assert problem in output, output[-4000:]
+        assert steps(output)[-1] == f"hello-dev: {step}"
+        assert "hello-prod" not in deploys.deployed()
+        deploys.restore()
+
+
+def check_handlers_run_after_a_failure(deploys: Deploys) -> None:
+    """The next deploy finds nothing changed, so it would never do what the failed one notified."""
+    end = '        mode: "0644"\n'
+    failing = """      notify: Restart
+
+    - name: Fail once it is applied
+      ansible.builtin.fail:
+      when: not ansible_check_mode
+
+  handlers:
+    - name: Restart
+      ansible.builtin.file:
+        path: "{{ hello_path }}.restarted"
+        state: touch
+        mode: "0644"
+"""
+    deploys.edited("playbooks/hello.yml", end, end + failing)
+    output = deploys.run("hello-dev", "APPLY=1", ok=False)
+    assert "hello-dev: apply failed" in output, output[-4000:]
+    assert [path.name for path in deploys.scratch.glob("*.restarted")] == [
+        "hello-dev.txt.restarted"
+    ]
+    deploys.restore()
+
+
+def check_as_in_actions(deploys: Deploys) -> None:
+    """The deploy job: credentials from its environment alone, the failed unit and step as outputs,
+    and no line that ansible prints read as a workflow command."""
+    out = deploys.scratch / "output"
+    temporary = deploys.scratch / "runner-temp"
+    actions = {
+        "GITHUB_ACTIONS": "true",
+        "GITHUB_OUTPUT": str(out),
+        "RUNNER_TEMP": str(temporary),
+    }
+    refused = deploys.run("hello-dev", ok=False, **actions)  # deploy.env is there, and not read
+    assert "the environment does not set ANSIBLE_PRIVATE_KEY_FILE and OP_SERVICE" in refused
+    actions |= {
+        "ANSIBLE_PRIVATE_KEY_FILE": str(deploys.scratch / "key"),
+        "OP_SERVICE_ACCOUNT_TOKEN": "none",
+        "ANSIBLE_CHECK_MODE": "true",  # inherited settings of ansible are dropped
+    }
+    deploys.edited("playbooks/hello.yml", "  tasks:\n", "  tasks:\n" + SAY)
+    output = deploys.run("hello-dev", "APPLY=1", ok=False, **actions)
+    assert out.read_text() == "unit=hello-dev\nstep=preview\n"
+    stopped = re.compile(r"^::stop-commands::(\w+)$(.*?)^::\1::$", re.MULTILINE | re.DOTALL)
+    assert "injected" in "".join(found[2] for found in stopped.finditer(output))
+    assert "::error::" not in stopped.sub("", output)
+    assert (temporary / "uv").is_dir()  # the job's own, which the runner empties
+    deploys.restore()
+
+
+def check_lint_follows_the_change(dc: Devcontainer, workspace: Path) -> None:
+    """On a branch: the changed files and the plays of the units they affect; all of them when what
+    they share changes. A play that does not parse fails without a check of its own."""
+    git(workspace, "update-ref", "refs/remotes/origin/main", "HEAD")
+    git(workspace, "switch", "--quiet", "-c", "feature")
+    (workspace / "README.md").write_text("# Changed\n")
+    commit(workspace, "docs")
+    assert "this branch changes no play" in dc.exec("make", "deploy-lint")
+    variables = workspace / "deploy" / "apps" / "hello-prod.yml"
+    variables.write_text(variables.read_text().replace("Hello", "Hi"))
+    plays = "playbooks/hello.yml playbooks/hello_prove.yml"
+    assert f"+ ansible-lint apps/hello-prod.yml {plays}\n" in dc.exec("make", "deploy-lint")
+    assert "1. hello-prod (prod): preview, apply" in dc.exec("make", "deploy-plan")
+    broken = workspace / "deploy" / "playbooks" / "hello.yml"
+    good = broken.read_text()
+    broken.write_text(good.replace("ansible.builtin.copy", "ansible.builtin.nope"))
+    with pytest.raises(pytest.fail.Exception, match="syntax-check"):
+        dc.exec("make", "deploy-check")
+    broken.write_text(good)
+    settings = workspace / "deploy" / "ansible.cfg"
+    settings.write_text(settings.read_text() + "# changed\n")
+    assert "+ ansible-lint (everything)" in dc.exec("make", "deploy-lint")
+
+
+@pytest.mark.parametrize("workspace", ["deploy"], indirect=True)
+def test_deploy(workspace: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """The deploy stack (https://github.com/Richard-Lynch/template-core/issues/374): the gate passes
+    as generated, and `make deploy`, the code cd.yml runs, deploys the example units to this machine
+    with a real ansible-playbook: each step in order, dev before prod, until the first failure.
+
+    Not `gate()`: ansible and ansible-lint print warnings of their own in every run.
+    """
+    dc = Devcontainer(workspace)
+    took = []
+    for _ in ("cold", "warm"):
+        started = time.monotonic()
+        output = dc.exec("make", "deploy-check")
+        took.append(time.monotonic() - started)
+    assert "2 unit(s), every file accounted for" in output
+    assert "+ ansible-lint (everything)" in output
+    assert "Ran 1 test" in output
+    with capsys.disabled():  # the numbers docs/template/deploy.md gives
+        sys.stdout.write(f"\nmake deploy-check: {took[0]:.0f} s, then {took[1]:.0f} s\n")
+    dc.exec("make", "check")
+    assert_no_diff(workspace)
+
+    deploys = Deploys.ready(workspace)
+    commit(workspace, "write to scratch")
+    check_a_planted_compiled_file_is_not_run(deploys)  # by a preview
+    assert deploys.deployed() == []
+    output = deploys.run("hello-prod hello-dev", "APPLY=1")
+    each = ("preview", "apply", "second run", "proof")
+    assert steps(output) == [f"hello-{stage}: {s}" for stage in ("dev", "prod") for s in each]
+    assert deploys.deployed() == ["hello-dev", "hello-prod"]
+    log = (workspace / "logs" / "ansible-runs" / "runs.jsonl").read_text().splitlines()
+    assert len(log) == 1 + 2 * len(each)
+    assert json.loads(log[-1])["commit"] == git(workspace, "rev-parse", "HEAD").strip()
+    deploys.restore()
+
+    # apply_vars: the preview is the play without them, a real run and not ansible's check mode
+    gated = '        mode: "0644"\n      when: hello_apply | default(false)\n'
+    deploys.edited("playbooks/hello.yml", '        mode: "0644"\n', gated)
+    deploys.edited(
+        "deploy.toml", 'stage = "dev"', 'apply_vars = { hello_apply = true }\nstage = "dev"'
+    )
+    looked = SAY.replace("fail", "debug").replace("{{ '\\n' }}::error::injected", "Looked")
+    deploys.edited("playbooks/hello.yml", "  tasks:\n", "  tasks:\n" + looked)
+    deploys.run("hello-dev")
+    assert deploys.deployed() == []
+    deploys.run("hello-dev", "APPLY=1")
+    assert deploys.deployed() == ["hello-dev"]
+    deploys.restore()
+
+    check_failed_deploys(deploys)
+    check_handlers_run_after_a_failure(deploys)
+    check_as_in_actions(deploys)
+    assert not list(deploys.scratch.glob("not-this-*"))
+    assert not (workspace / "deploy" / ".venv").exists()
+    home = deploys.scratch / "home"
+    assert list((home / ".cache" / "e2e-deploy" / "deploy").glob("**/venv/bin/ansible-playbook"))
+    (home / ".config" / "e2e-deploy" / "deploy.env").unlink()
+    assert "the credentials: there is no file" in deploys.run("hello-dev", ok=False)
+    check_lint_follows_the_change(dc, workspace)

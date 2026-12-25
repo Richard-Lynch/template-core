@@ -29,6 +29,9 @@ below are generated: `make docs-index` rewrites them, and `make lint` fails whil
 {%- if 'db' in stacks %}
 - [`db/`](db/PURPOSE.md): The db stack - Postgres for this checkout's devcontainer, and how the app reaches it.
 {%- endif %}
+{%- if 'deploy' in stacks %}
+- [`deploy/`](deploy/PURPOSE.md): The deploy stack - the Ansible that deploys, the units it deploys, and the deploy of every merge.
+{%- endif %}
 - [`docs/`](docs/PURPOSE.md): This project's documentation, committed and reviewed like code.
 - [`logs/`](logs/PURPOSE.md): Agent session output, run logs and scratch files for this checkout.
 - [`make/`](make/PURPOSE.md): The make bridge every repo includes, so `make <target>` works the same on the host and in the devcontainer.
@@ -61,6 +64,10 @@ below are generated: `make docs-index` rewrites them, and `make lint` fails whil
 {%- if 'ansible' in stacks %}
 | `ansible / make ansible-check (devcontainer)` | `ci-ansible` | [`ansible.yml`](.github/workflows/ansible.yml) | `make ansible-check` |
 | `disclosure gate` | `ci-ansible` | [`ansible-disclose.yml`](.github/workflows/ansible-disclose.yml) | none |
+{%- endif %}
+{%- if 'deploy' in stacks %}
+| `deploy / make deploy-check (devcontainer)` | `ci-deploy` | [`deploy.yml`](.github/workflows/deploy.yml) | `make deploy-check` |
+| `runner guards (ansible-devkit)` | `ci-deploy` | [`runner-guards.yml`](.github/workflows/runner-guards.yml) | none |
 {%- endif %}
 {%- if 'python' in stacks %}
 | `python / make python-check (devcontainer)` | `ci-python` | [`python.yml`](.github/workflows/python.yml) | `make python-check` |

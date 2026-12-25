@@ -21,7 +21,7 @@ def test_single_changes_one_axis_from_the_defaults() -> None:
     assert any(c.answers.get("python_example") is False for c in singles)
 
 
-@pytest.mark.parametrize("stack", ["ansible", "db", "web"])
+@pytest.mark.parametrize("stack", ["ansible", "db", "deploy", "web"])
 def test_a_stack_without_python_is_rendered_and_fully_linted(stack: str) -> None:
     """A stack without python (Postgres or a web app for a repo of another stack) is rendered and
     gets the full lint."""
