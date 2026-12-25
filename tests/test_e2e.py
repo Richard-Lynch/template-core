@@ -579,6 +579,16 @@ def test_ansible(workspace: Path) -> None:
         "pyproject.toml",
         "uv.lock",
     }  # the stack's own
+    # only what git tracks is built (https://github.com/Richard-Lynch/template-core/issues/410)
+    strays = ("ansible/notes.txt", "ansible/.env", "ansible/roles/hello/files/token.json")
+    for stray in strays:
+        (workspace / stray).parent.mkdir(exist_ok=True)
+        (workspace / stray).write_text("DUMMY=1\n")
+    dc.exec("make", "ansible-build")
+    with tarfile.open(tarball) as built:
+        assert set(built.getnames()) == shipped
+    for stray in strays:
+        (workspace / stray).unlink()
     assert "hello" in dc.exec("make", "-s", "ansible-release-notes")
     both = dc.exec(
         "make", "ansible-test", f"ANSIBLE_CORE_VERSIONS={OLDER_ANSIBLE_CORE} {ANSIBLE_CORE}"
