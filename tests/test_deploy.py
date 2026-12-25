@@ -1022,24 +1022,27 @@ def test_what_op_answered_is_masked_in_actions_alone(
     op.write_text(
         f"#!/bin/sh\necho \"$*\" >> '{run.seen}/asked'\n"
         f"case $1 in item) cat '{answer}';; read) echo read-value;;"
-        ' fields) echo \'first-part,"second, ""part"\';; *) exit 7;; esac\n'
+        ' fields) echo \'first-part,"second, ""part"\';;'
+        " quoted) echo '\"left-half,right-half\"';; *) exit 7;; esac\n"
     )
     op.chmod(0o700)
     value = 'it\'s "planted"'  # as is, and as YAML, JSON and Python quote it
     lines = [value, "{'a': 'it''s \"planted\"'}", json.dumps(value), repr(value)]
     lines += [r"-----BEGIN-----\n  second line\n", "second line", "code 123456", "pin 12 stays"]
     lines += [json.dumps(json.dumps(value)), json.dumps(repr(value)), "first-part and"]
-    lines += ['second, "part']
+    lines += ['second, "part', "left-half,right-half"]
     (run.seen / "lines").write_text("\n".join([*lines, "read-value", "PLAY RECAP ***", ""]))
     script = """
         op item get "two words" > "$SEEN/got" || exit 9
         op read op://v/i/f > /dev/null
         op fields > /dev/null
+        op quoted > /dev/null
         op nope; echo "op exited $?"
         cat "$SEEN/lines"
         echo 'h : ok=1 changed=0 unreachable=0 failed=0 '
     """
     secrets = ("planted", "BEGIN", "second", "123456", "read-value", "first-part")
+    secrets += ("left-half", "right-half")
     process = run.start(script)
     said, _ = process.communicate(timeout=60)
     assert all(secret in said for secret in secrets), said
@@ -1054,8 +1057,8 @@ def test_what_op_answered_is_masked_in_actions_alone(
     assert "pin 12 stays" in said
     assert "op exited 7" in said
     assert (run.seen / "got").read_text() == answer.read_text()
-    assert (run.seen / "asked").read_text().splitlines()[:4] == [
-        "item get two words", "read op://v/i/f", "fields", "nope",
+    assert (run.seen / "asked").read_text().splitlines()[:5] == [
+        "item get two words", "read op://v/i/f", "fields", "quoted", "nope",
     ]  # fmt: skip
     assert run.left() == []
 
