@@ -14,3 +14,11 @@ collection_name:
   default: "{{ project_name | regex_replace('^ansible-collection-', '') | replace('-', '_') }}"
   when: "{{ 'ansible' in stacks }}"
   validator: "{% if not (collection_name | regex_search('^[a-z][a-z0-9_]+$')) %}lowercase letters, digits and underscores, starting with a letter{% endif %}"
+# Who may create a release tag. The App's id is the owner's: the organisation has its own App, so a
+# repo that moves there answers again.
+release_app_id:
+  type: int
+  help: Id of the GitHub App that alone may create release tags, beside the repo's admins (0 = no such rule; ansible-release.yml's own token creates them)
+  default: 0
+  when: "{{ 'ansible' in stacks }}"
+  validator: "{% if release_app_id < 0 %}a GitHub App's id, or 0{% endif %}"
