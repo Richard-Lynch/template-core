@@ -13,7 +13,7 @@ workflows_repo:
   when: false
 workflows_ref:
   type: str
-  default: v4.0.0 # renovate: datasource=github-tags depName=Richard-Lynch/workflows-python
+  default: v4.0.1 # renovate: datasource=github-tags depName=Richard-Lynch/workflows-python
   when: false
 ansible_devkit_ref:
   type: str
@@ -68,7 +68,7 @@ org_owner:
   when: false
 org_workflows_ref:
   type: str
-  default: v4.0.1 # renovate: datasource=github-tags depName=code-is-magic/workflows-python
+  default: v4.0.2 # renovate: datasource=github-tags depName=code-is-magic/workflows-python
   when: false
 shared_owner:
   type: str
