@@ -70,6 +70,10 @@ update, D22): `cooldown_days` (7), `library_pythons` (3.13–3.15), `library_dev
 Renovate-bumped), `renovate_repo`. The hidden `reseed` (never stored) is how `make add-stack` brings a
 new stack's seeds.
 
+A repo's own Renovate rules go in a `renovate.json` of its own, which extends the template's
+`renovate.json5` (`"extends": ["github><owner>/<repo>:renovate.json5"]`) and so comes after it and the
+shared preset: its `packageRules` win (`docs/template/ansible.md` in a repo with the ansible stack; D196).
+
 Seeds are written once, so an option turned on later (`cli` in `interfaces`, `data` in `features`,
 `has_docs`) brings its seeded files only with `make update ARGS="-d reseed=[python]"` (a reseed never
 overwrites a file that exists). `make update` runs copier inside the devcontainer, so a repo whose
@@ -111,7 +115,7 @@ directly, and CI runs the same targets.
 | A3  | Run any target        | person, Claude Code        | devcontainer             | `make <target>`, the same on the host and inside       | The tools and versions CI uses (RULE-0077)                            |
 | A4  | Commit, push          | person, Claude Code        | host                     | `git commit`, `git push`                               | The hooks run prek in the devcontainer                                |
 | A5  | Gate, smoke, audit    | GitHub Actions             | runner → devcontainer    | `core.yml`, `<stack>.yml` → `workflows-python@vX.Y.Z` | Read-only tokens for PR code (STD-021)                                |
-| A6  | Dependency updates    | Renovate                   | GitHub                   | `renovate.json5` → `config-renovate`                   | Automatic; minor/patch dev deps automerge on green CI                 |
+| A6  | Dependency updates    | Renovate                   | GitHub                   | `renovate.json5` → `config-renovate`; a repo's own rules: `renovate.json` | Automatic; minor/patch dev deps automerge on green CI                 |
 | A7  | Template updates      | Renovate, person           | GitHub, devcontainer     | copier manager PR, `make update`, `make drift`         | A PR per template tag; CI decides                                     |
 | A8  | Add / remove a stack  | person, Claude Code        | devcontainer, then host  | `make add-stack STACK=`, `make remove-stack STACK=`    | A clean tree, one diff; the next host `make` rebuilds                 |
 | A9  | Add a module (apps)   | person, Claude Code        | devcontainer             | `make module NAME=notes [KIND=feature] [DESCRIPTION=...]` | copier renders the kind's `python/scaffold/<kind>/` (D64, D120)                        |
