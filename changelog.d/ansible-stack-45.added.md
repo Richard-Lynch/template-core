@@ -5,5 +5,5 @@ its Galaxy namespace and name. `make ansible-check` (ansible-lint, `ansible-test
 `units`, the Galaxy build) is its one required check. `ansible-release.yml` publishes
 `galaxy.yml`'s version when it has no release yet, then tags and releases; an unchanged version
 releases nothing. Publishing is off until the repo sets the variable `GALAXY_PUBLISH` and the
-`galaxy` environment's secret `GALAXY_API_KEY` (`docs/template/ansible.md`). Add it to a repo with
+`release` environment's secret `GALAXY_API_KEY` (`docs/template/ansible.md`). Add it to a repo with
 `make add-stack STACK=ansible`; nothing changes in a repo without it.
