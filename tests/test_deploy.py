@@ -957,7 +957,8 @@ def run(play: ModuleType, repo: Repo, tmp_path: Path) -> Run:
 LOOK = """
     echo "$DEPLOY_TMP" > "$SEEN/tmp"
     ls -ld "$DEPLOY_TMP" > "$SEEN/mode"
-    echo secret > "$DEPLOY_TMP/cache.json"
+    echo "$OP_CREDENTIALS_CACHE_FILE" > "$SEEN/cache"
+    echo secret > "$OP_CREDENTIALS_CACHE_FILE"
 """
 
 
@@ -968,6 +969,9 @@ def test_a_run_has_a_private_directory_that_goes_with_it(run: Run, code: int) ->
     said, _ = process.communicate(timeout=60)
     assert process.returncode == (1 if code else 0), said
     directory = Path((run.seen / "tmp").read_text().strip())
+    cache = Path((run.seen / "cache").read_text().strip())
+    assert cache.parent == directory
+    assert not cache.exists()
     assert (run.seen / "mode").read_text().startswith("drwx------")
     assert directory.parent == run.seen.parent / "state"
     assert not directory.is_relative_to(run.repo.path)
@@ -1046,6 +1050,31 @@ def test_what_op_answered_is_masked_in_actions_alone(
     assert (run.seen / "asked").read_text().splitlines()[:3] == [
         "item get two words", "read op://v/i/f", "nope",
     ]  # fmt: skip
+    assert run.left() == []
+
+
+def test_a_value_from_the_cache_is_masked_in_a_later_step(
+    run: Run, play: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """onepassword_cached asks `op` once in a deploy; the steps after that read its file."""
+    fakes = run.seen / "bin"
+    fakes.mkdir()
+    asks = """if [ -e "$OP_CREDENTIALS_CACHE_FILE" ]; then echo cached; else
+        op read op://v/i/f > "$OP_CREDENTIALS_CACHE_FILE"; fi
+        cat "$OP_CREDENTIALS_CACHE_FILE\""""
+    for name, text in (("op", "echo planted"), ("ansible-playbook", asks)):
+        (fakes / name).write_text(f"#!/bin/sh\n{text}\n")
+        (fakes / name).chmod(0o700)
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    path = f"{fakes}{os.pathsep}{os.environ['PATH']}"
+    playbook = run.repo.path / "deploy" / "playbooks" / "hello.yml"
+    with play.private_directory(dict(os.environ) | {"PATH": path}) as env:
+        for _ in ("reads op", "reads the cache"):
+            assert play.run(playbook, env, []).returncode == 0
+        assert Path(env["OP_CREDENTIALS_CACHE_FILE"]).read_text() == "planted\n"
+    said = capsys.readouterr().out
+    assert "cached\n***\n" in said
+    assert "planted" not in said
     assert run.left() == []
 
 

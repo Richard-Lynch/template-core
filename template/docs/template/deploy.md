@@ -91,7 +91,9 @@ rollback = "Restore the database."    # optional: what a revert alone does not u
 - **`DEPLOY_TMP`** is a directory for a play's temporary files on the machine it runs from, such as a cache of
   credentials: `lookup('env', 'DEPLOY_TMP')`. Each `make play` and `make deploy` gets a new one, outside
   the checkout and readable by you alone, for all its steps. It is removed at the end, also after a failure
-  or a signal (not after `kill -9`; in CD the job's last step removes it then).
+  or a signal (not after `kill -9`; in CD the job's last step removes it then). `OP_CREDENTIALS_CACHE_FILE`
+  names a file in it, where the lookup `richard_lynch.common.onepassword_cached` keeps what it read; a release
+  that does not know that variable writes `.credentials_cache.json` next to `ansible.cfg`.
 - To retire a unit, merge a play that removes the thing first, and the unit's deletion after it.
 
 ## Turning CD on

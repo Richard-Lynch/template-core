@@ -12,7 +12,8 @@ deploy of a merge are the same command with the same configuration:
   to: stack.mk keeps the venv and the collections under ~/.cache/<project>/ (DEPLOY_STATE);
 - host keys are checked against deploy/known_hosts;
 - requirements.yml's collections are installed before the first play;
-- DEPLOY_TMP is a directory of the run's own, for what a play must not leave behind;
+- DEPLOY_TMP is a directory of the run's own, for what a play must not leave behind, and
+  OP_CREDENTIALS_CACHE_FILE a file in it, for richard_lynch.common's onepassword_cached;
 - in GitHub Actions there is no diff, and what `op` answered is printed as ***;
 - logs/ansible-runs/ gets the run's log, and runs.jsonl a line saying what ran, from which commit.
 
@@ -42,7 +43,7 @@ ROOT = DEPLOY.parent
 LOGS = ROOT / "logs" / "ansible-runs"
 KEY, TOKEN = "ANSIBLE_PRIVATE_KEY_FILE", "OP_SERVICE_ACCOUNT_TOKEN"
 COLLECTIONS = "ANSIBLE_COLLECTIONS_PATH"
-TMP = "DEPLOY_TMP"
+TMP, CACHE = "DEPLOY_TMP", "OP_CREDENTIALS_CACHE_FILE"
 # `op` for a play in GitHub Actions: the real one, its answer kept where Mask finds it, and only then
 # passed on
 OP = """#!/bin/sh
@@ -192,7 +193,7 @@ def private_directory(env: Mapping[str, str]) -> Iterator[dict[str, str]]:
         signal.signal(number, stop)
     try:
         with tempfile.TemporaryDirectory(prefix="tmp-", dir=state) as tmp:
-            new = dict(env) | {TMP: tmp}
+            new = dict(env) | {TMP: tmp, CACHE: str(Path(tmp) / "credentials.json")}
             if in_actions() and (op := shutil.which("op", path=env.get("PATH"))):
                 wrapper = Path(tmp) / "op" / "op"
                 wrapper.parent.mkdir()
@@ -208,7 +209,8 @@ def private_directory(env: Mapping[str, str]) -> Iterator[dict[str, str]]:
 
 class Mask:
     """Replaces what `op` answered so far, in this run, by ***. GitHub's own ::add-mask:: is no use to
-    a play: nothing it prints is a workflow command (plain_output)."""
+    a play: nothing it prints is a workflow command (plain_output). The answers are kept as long as
+    the cache of credentials (CACHE), so a value a later step reads from there is known too."""
 
     def __init__(self, env: Mapping[str, str]) -> None:
         self.folder = Path(env[TMP]) / "op"
