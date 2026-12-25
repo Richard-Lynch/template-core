@@ -115,9 +115,7 @@ each module has its own version, tag and release.
 **Publishing is off until you turn it on.** Until then the run stops after the build and keeps
 the tarball as the run's `collection` artifact. To turn it on:
 
-1. `make repo-apply` (it creates the `release` environment, deployable from main only). It also deletes
-   every ruleset that no file in `.github/rulesets/` declares: if the repo has a rule of its own, such as
-   one that restricts who creates release tags, first commit it there as a file, `bypass_actors` included.
+1. `make repo-apply` (it creates the `release` environment, deployable from main only).
 2. Put the Galaxy API token of the namespace's owner in 1Password, then set it as the `release`
    environment's secret `GALAXY_API_KEY`.
 3. Only if a ruleset restricts who creates the release tag: let a GitHub App that is installed on the
@@ -136,6 +134,23 @@ another sha256 (the build is not reproducible), so a fresh run stops at "Galaxy 
 run built ..." rather than release a tarball Galaxy does not serve. A later commit can't finish the
 version either: its tag is at the first one. If the first run's artifact is gone, release the next
 patch version.
+
+## Who may create a release tag, and other rules of your own
+
+- **Only the release App (and admins) may create release tags:** `make update ARGS="-d release_app_id=<id>"`
+  with the App's id writes `.github/rulesets/release-tag-creation.json`. The App belongs to the repo's owner:
+  an organisation's repo needs the organisation's App, here and as `RELEASE_APP_ID` above. Beside a
+  python library the rule covers the collection's `ansible-v*` tags alone: `release.yml` creates the library's.
+- **The repo's admins may bypass the rulesets:** `-d admin_bypass=true` adds the admin role to the
+  `bypass_actors` of each. Off, as in a new repo, nobody may.
+- `make repo-apply` stops, with nothing changed, when GitHub has a ruleset that no file in `.github/rulesets/`
+  declares. Declare it in a file there, `bypass_actors` included, or delete it by name:
+  `make repo-apply ARGS="--delete-ruleset main-protection"` prints its JSON first, to put it back from. One
+  whose name is declared is overwritten with the file: `make repo-check` shows the difference first.
+- **A repo whose old rules require checks that are going away:** merge the stack beside the old workflows
+  first. Then, on main, `make repo-apply` with `--delete-ruleset` for each old ruleset that the template's
+  replace (`main`, `ci-ansible`, `version-tags`). Then remove the old workflows in a second PR. At no point is
+  main without its required checks, and no PR waits for one that never reports.
 
 ## A collection with galaxy.yml at the repo's root
 
