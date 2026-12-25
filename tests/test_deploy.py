@@ -11,7 +11,9 @@ import shutil
 import signal
 import subprocess
 import sys
+import textwrap
 import threading
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -26,6 +28,7 @@ from tests.kit.render import commit, git, render
 HELLO, PROD = "deploy/apps/hello-dev.yml", "deploy/apps/hello-prod.yml"
 BOTH = "hello-dev hello-prod"
 LATER = "e" * 40  # the commit of the newest run
+APPROVAL = {"required_approving_review_count": 1, "dismiss_stale_reviews_on_push": True}
 LOCK = """
 [[package]]
 name = "ansible-core"
@@ -70,7 +73,11 @@ class GitHub:
     runs: list[tuple[int, str]] = field(default_factory=lambda: [(7, "its own")])
     pulls: dict[str, list[dict[str, object]]] = field(default_factory=dict)  # by commit
     issues: list[dict[str, object]] = field(default_factory=list)
+    rules: list[dict[str, object]] = field(  # that apply to main
+        default_factory=lambda: [{"type": "pull_request", "parameters": APPROVAL}]
+    )
     broken: bool = False
+    silent: str = ""  # what it alone does not answer
     asked: list[str] = field(default_factory=list)
     sent: list[tuple[str, dict[str, str]]] = field(default_factory=list)
 
@@ -89,7 +96,7 @@ class GitHub:
             return {"status": self.main, "total_commits": self.ahead, "commits": ahead}
         if found := re.search(r"/commits/(\w+)/pulls", path):
             return self.pulls.get(found[1], [pull(found[1])])
-        return self.issues
+        return self.rules if "/rules/branches/main" in path else self.issues
 
 
 def pull(commit: str, **other: object) -> dict[str, object]:
@@ -111,7 +118,10 @@ def github() -> Iterator[GitHub]:
 
         def do_GET(self) -> None:
             state.asked.append(self.path)
-            self.reply(state.answer(self.path))
+            if state.silent and state.silent in self.path:
+                self.send_error(403)
+            else:
+                self.reply(state.answer(self.path))
 
         def do_POST(self) -> None:
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -403,6 +413,43 @@ def test_a_commit_no_pull_request_was_merged_as_is_refused(
 def test_verify_fails_when_github_does_not_answer(repo: Repo) -> None:
     repo.github.broken = True
     assert repo.cd("verify").returncode == 1
+    assert output(repo) == ""
+
+
+NO_APPROVAL = {
+    "no rule": [],
+    "other rules only": [{"type": "deletion"}, {"type": "required_status_checks"}],
+    "no approval": [APPROVAL | {"required_approving_review_count": 0}],
+    "kept after a push": [APPROVAL | {"dismiss_stale_reviews_on_push": False}],
+    "each half in another rule": [
+        APPROVAL | {"required_approving_review_count": 0},
+        APPROVAL | {"dismiss_stale_reviews_on_push": False},
+    ],
+}
+
+
+@pytest.mark.parametrize("rules", NO_APPROVAL.values(), ids=NO_APPROVAL)
+def test_nothing_is_deployed_unless_main_wants_an_approval(
+    repo: Repo, rules: list[dict[str, object]]
+) -> None:
+    """The question of step 4 of "Turning CD on", asked again by every deploy."""
+    assert repo.cd("verify").returncode == 0
+    assert output(repo) == "go=yes\n"
+    (repo.path.parent / "output").unlink()
+    repo.github.rules = [
+        rule if "type" in rule else {"type": "pull_request", "parameters": rule} for rule in rules
+    ]
+    done = repo.cd("verify")
+    assert done.returncode == 1
+    assert "no rule on main wants an approval" in done.stderr
+    assert output(repo) == ""
+
+
+def test_verify_fails_when_the_rules_cannot_be_read(repo: Repo) -> None:
+    repo.github.silent = "/rules/"
+    done = repo.cd("verify")
+    assert done.returncode == 1
+    assert "asking GitHub for rules/branches/main failed" in done.stderr
     assert output(repo) == ""
 
 
@@ -723,7 +770,9 @@ def test_only_a_push_to_main_reaches_the_runner_and_its_secrets(tmp_path: Path) 
         assert step["if"] == "steps.verify.outputs.go == 'yes'"
     assert "env" not in deploy
     assert steps[-1]["if"] == "always()"
-    assert steps[-1]["run"] == 'rm -rf "$RUNNER_TEMP/deploy_key" logs/ansible-runs'
+    assert steps[-1]["run"] == (
+        'rm -rf "$RUNNER_TEMP/deploy_key" "$RUNNER_TEMP/deploy" logs/ansible-runs'
+    )
     # what the next plan looks for in a run: cd.py's DEPLOYED
     assert "needs.apply.outputs.result == 'success'" in cd["jobs"]["deployed"]["if"]
     assert deploy["outputs"]["result"] == "${{ steps.deploy.outcome }}"
@@ -860,6 +909,173 @@ def test_credentials_that_others_can_read_are_refused(
     secrets.write_text(f"ANSIBLE_PRIVATE_KEY_FILE='{main}/key'\nOP_SERVICE_ACCOUNT_TOKEN=x\n")
     with pytest.raises(play.Refused, match=r"ANSIBLE_PRIVATE_KEY_FILE: .* is inside"):
         play.credentials()
+
+
+# --- a run's own directory, and what GitHub Actions gets to see ---
+
+
+@dataclass
+class Run:
+    """`python deploy/play.py` with a pretend ansible-playbook: sh, in the directory ``seen``."""
+
+    repo: Repo
+    seen: Path
+
+    def start(self, script: str, **env: str) -> subprocess.Popen[str]:
+        for name, text in (("ansible-galaxy", "exit 0"), ("ansible-playbook", script)):
+            path = self.seen / "bin" / name
+            path.parent.mkdir(exist_ok=True)
+            path.write_text(f"#!/bin/sh\n{textwrap.dedent(text)}\n")
+            path.chmod(0o700)
+        base = {k: v for k, v in os.environ.items() if not k.startswith("GITHUB_")}
+        ours = {
+            "PATH": f"{self.seen / 'bin'}{os.pathsep}{os.environ['PATH']}",
+            "PLAYBOOK": "deploy/playbooks/hello.yml",
+            "SEEN": str(self.seen),
+        }
+        return subprocess.Popen(
+            [sys.executable, "deploy/play.py"],
+            cwd=self.repo.path,
+            env=base | ours | env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+
+    def left(self) -> list[Path]:
+        """What is still there of the runs' directories."""
+        return list((self.seen.parent / "state").glob("tmp-*"))
+
+
+@pytest.fixture
+def run(play: ModuleType, repo: Repo, tmp_path: Path) -> Run:
+    assert play  # its credentials and environment
+    (tmp_path / "seen").mkdir()
+    return Run(repo, tmp_path / "seen")
+
+
+LOOK = """
+    echo "$DEPLOY_TMP" > "$SEEN/tmp"
+    ls -ld "$DEPLOY_TMP" > "$SEEN/mode"
+    echo "$OP_CREDENTIALS_CACHE_FILE" > "$SEEN/cache"
+    echo secret > "$OP_CREDENTIALS_CACHE_FILE"
+"""
+
+
+@pytest.mark.parametrize("code", [0, 2, 4], ids=["success", "failure", "unreachable"])
+def test_a_run_has_a_private_directory_that_goes_with_it(run: Run, code: int) -> None:
+    recap = "echo 'PLAY RECAP ***'; echo 'h : ok=1 changed=0 unreachable=0 failed=0 '"
+    process = run.start(f"{LOOK}\n{recap}; exit {code}")
+    said, _ = process.communicate(timeout=60)
+    assert process.returncode == (1 if code else 0), said
+    directory = Path((run.seen / "tmp").read_text().strip())
+    cache = Path((run.seen / "cache").read_text().strip())
+    assert cache.parent == directory
+    assert not cache.exists()
+    assert (run.seen / "mode").read_text().startswith("drwx------")
+    assert directory.parent == run.seen.parent / "state"
+    assert not directory.is_relative_to(run.repo.path)
+    assert not directory.exists()
+    assert run.left() == []
+
+
+@pytest.mark.parametrize("number", [signal.SIGTERM, signal.SIGINT, signal.SIGHUP])
+def test_a_signal_ends_the_play_and_removes_the_directory(run: Run, number: int) -> None:
+    process = run.start(f'{LOOK}\necho $$ > "$SEEN/new"; mv "$SEEN/new" "$SEEN/pid"; exec sleep 60')
+    pid = run.seen / "pid"
+    deadline = time.monotonic() + 30
+    while not pid.exists():
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+    assert len(run.left()) == 1
+    process.send_signal(number)
+    process.communicate(timeout=30)
+    assert process.returncode == 128 + number
+    assert run.left() == []
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(pid.read_text()), 0)
+
+
+ITEM = {
+    "id": "x",
+    "fields": [
+        {"id": "password", "value": 'it\'s "planted"'},
+        {"id": "key", "value": "-----BEGIN-----\n  second line\n"},
+        {"id": "code", "type": "OTP", "value": "otpauth://x", "totp": "123456"},
+        {"id": "pin", "value": "12"},
+        {"id": "empty"},
+    ],
+}
+
+
+def test_what_op_answered_is_masked_in_actions_alone(
+    run: Run, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The real `op` gets the arguments and the play its answer and exit code, as they are."""
+    answer = tmp_path / "answer.json"
+    answer.write_text(json.dumps(ITEM, indent=2))
+    op = run.seen / "bin" / "op"
+    op.parent.mkdir()
+    op.write_text(
+        f"#!/bin/sh\necho \"$*\" >> '{run.seen}/asked'\n"
+        f"case $1 in item) cat '{answer}';; read) echo read-value;; *) exit 7;; esac\n"
+    )
+    op.chmod(0o700)
+    value = 'it\'s "planted"'  # as is, and as YAML, JSON and Python quote it
+    lines = [value, "{'a': 'it''s \"planted\"'}", json.dumps(value), repr(value)]
+    lines += [r"-----BEGIN-----\n  second line\n", "second line", "code 123456", "pin 12 stays"]
+    (run.seen / "lines").write_text("\n".join([*lines, "read-value", "PLAY RECAP ***", ""]))
+    script = """
+        op item get "two words" > "$SEEN/got" || exit 9
+        op read op://v/i/f > /dev/null
+        op nope; echo "op exited $?"
+        cat "$SEEN/lines"
+        echo 'h : ok=1 changed=0 unreachable=0 failed=0 '
+    """
+    secrets = ("planted", "BEGIN", "second", "123456", "read-value")
+    process = run.start(script)
+    said, _ = process.communicate(timeout=60)
+    assert all(secret in said for secret in secrets), said
+
+    for name in ("ANSIBLE_PRIVATE_KEY_FILE", "OP_SERVICE_ACCOUNT_TOKEN"):
+        monkeypatch.setenv(name, str(tmp_path / "key"))
+    process = run.start(script, GITHUB_ACTIONS="true")
+    said, _ = process.communicate(timeout=60)
+    assert process.returncode == 0, said
+    assert [secret for secret in secrets if secret in said] == []
+    assert "{'a': '***'}" in said
+    assert "pin 12 stays" in said
+    assert "op exited 7" in said
+    assert (run.seen / "got").read_text() == answer.read_text()
+    assert (run.seen / "asked").read_text().splitlines()[:3] == [
+        "item get two words", "read op://v/i/f", "nope",
+    ]  # fmt: skip
+    assert run.left() == []
+
+
+def test_a_value_from_the_cache_is_masked_in_a_later_step(
+    run: Run, play: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """onepassword_cached asks `op` once in a deploy; the steps after that read its file."""
+    fakes = run.seen / "bin"
+    fakes.mkdir()
+    asks = """if [ -e "$OP_CREDENTIALS_CACHE_FILE" ]; then echo cached; else
+        op read op://v/i/f > "$OP_CREDENTIALS_CACHE_FILE"; fi
+        cat "$OP_CREDENTIALS_CACHE_FILE\""""
+    for name, text in (("op", "echo planted"), ("ansible-playbook", asks)):
+        (fakes / name).write_text(f"#!/bin/sh\n{text}\n")
+        (fakes / name).chmod(0o700)
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    path = f"{fakes}{os.pathsep}{os.environ['PATH']}"
+    playbook = run.repo.path / "deploy" / "playbooks" / "hello.yml"
+    with play.private_directory(dict(os.environ) | {"PATH": path}) as env:
+        for _ in ("reads op", "reads the cache"):
+            assert play.run(playbook, env, []).returncode == 0
+        assert Path(env["OP_CREDENTIALS_CACHE_FILE"]).read_text() == "planted\n"
+    said = capsys.readouterr().out
+    assert "cached\n***\n" in said
+    assert "planted" not in said
+    assert run.left() == []
 
 
 # --- what Claude Code asks about ---

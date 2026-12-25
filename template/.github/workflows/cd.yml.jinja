@@ -64,7 +64,7 @@ jobs:
           enable-cache: false
       # Here and not only in `plan`, whose old answer "Re-run failed jobs" keeps; before any secret.
       - id: verify
-        name: Is this the newest run, and its commit a merged pull request?
+        name: Is this the newest run, its commit a merged pull request, and an approval required?
         run: make deploy-verify
         env:
           GITHUB_TOKEN: {% raw %}${{ github.token }}{% endraw %}
@@ -83,9 +83,9 @@ jobs:
           UNIT: {% raw %}${{ needs.plan.outputs.units }}{% endraw %}
           ANSIBLE_PRIVATE_KEY_FILE: {% raw %}${{ runner.temp }}{% endraw %}/deploy_key
           OP_SERVICE_ACCOUNT_TOKEN: {% raw %}${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}{% endraw %}
-      - name: Remove the key and the logs, whose diffs nothing masks
+      - name: Remove the key, the logs, which nothing masks, and what a killed run left
         if: always()
-        run: rm -rf "$RUNNER_TEMP/deploy_key" logs/ansible-runs
+        run: rm -rf "$RUNNER_TEMP/deploy_key" "$RUNNER_TEMP/deploy" logs/ansible-runs
 
   # The next plan starts from the newest run that got here: a run that was overtaken while it waited is
   # green to GitHub too, but it deployed nothing.
