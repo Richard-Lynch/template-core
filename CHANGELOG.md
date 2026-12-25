@@ -6,6 +6,39 @@ versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by 
 
 ## [Unreleased]
 
+## [2.3.1] - 2026-12-25
+
+Take it with `make update VERSION=v2.3.1` (Renovate opens the PR). A repo without the ansible stack
+gets two changed files, `.devcontainer/Dockerfile` (shellcheck) and `tools/dev.py` (the pin check);
+its dev container is rebuilt once.
+
+**shellcheck now really runs, so scripts that passed may fail.** In a collection `make ansible-sanity`
+checks its `*.sh` files; known so far: ansible-collection-gaming's `dst-shard.sh` (SC2329, where an
+ignore of SC2317 becomes unnecessary) and ansible-collection-monitoring's `wan-egress-ip-metrics.sh`
+(SC2337). In every repo actionlint checks the `run:` scripts of workflows. Fix the script.
+
+A collection, after taking it:
+
+- Before `make repo-apply`, commit any ruleset of its own (such as `release-tag-creation`, bypass
+  actors included) as a file in `.github/rulesets/`: repo-apply deletes those no file declares.
+- A `renovate.json` of its own extends `github><owner>/<repo>:renovate.json5` and keeps its
+  `packageRules`; `docs/template/ansible.md` shows it.
+
+This release is tagged on the maintenance branch `v2` (v2.3.0 plus these changes), not on main, whose
+next release is v3.0.0. Its commit has the `full run` status from the branch's own CI, which renders
+every combination and runs every end-to-end test.
+
+### Fixed
+
+- A collection's release can no longer leave a version on Galaxy without its tag: `ansible-release.yml` checks Galaxy and its key, creates the tag, and only then uploads. In a repo whose rules restrict who creates release tags, the App those rules let through does it: `RELEASE_APP_ID` and `RELEASE_APP_PRIVATE_KEY` in the release environment (`docs/template/ansible.md`). That environment is now `release`, not `galaxy`, as in the collections that release through ansible-devkit: run `make repo-apply`, after committing any ruleset of the repo's own to `.github/rulesets/` (it deletes those no file declares), and if you have set `GALAXY_API_KEY` in `galaxy`, set it in `release`. (#412)
+- `make ansible-build` packs only the files git tracks. It also took new files that `.gitignore` does not name, so a local `.env`, key or notes file in the checkout went into the Galaxy tarball. CI builds from a clean checkout: its releases were not affected. (#416)
+- A repo's own Renovate rules have a documented place: a `renovate.json` that extends the template's `renovate.json5`, so the repo's `packageRules` come last and win, and the template's own config still applies (`docs/template/ansible.md` in a repo with the ansible stack). A repo that has a `renovate.json` without that `extends` turns the template's config off: add it. (#415)
+- The devcontainer has `shellcheck`, which two gates were skipping without failing (https://github.com/Richard-Lynch/template-core/issues/397). `make ansible-sanity` now checks a collection's `*.sh` files, and fails when ansible-test skips a test because its program is not installed. In every repo, actionlint (`make lint`) now checks the `run:` scripts of your workflows too, so a script of your own may get a finding: fix the script. (#406)
+
+### Security
+
+- **The devkit-core pin is proven before it runs** (https://github.com/Richard-Lynch/template-core/issues/203): GitHub serves a fork's commits through the original repo's URL, so a commit pinned in `.devcontainer/Dockerfile` could have been a fork's. `tools/dev.py` now asks devkit-core that the commit is its release tag's before it builds or starts the dev container, or runs `dk` on the host, and stops if it isn't. An unedited pin needs no change. The first `make` with a new pin needs the network once; the answer is kept in `~/.cache/template-core/devkit-verified`. (#407)
+
 ## [2.3.0] - 2026-12-25
 
 Take it with `make update VERSION=v2.3.0` (Renovate opens the PR). A repo without the ansible stack

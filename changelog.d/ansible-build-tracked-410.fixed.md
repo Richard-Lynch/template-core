@@ -1,1 +1,0 @@
-`make ansible-build` packs only the files git tracks. It also took new files that `.gitignore` does not name, so a local `.env`, key or notes file in the checkout went into the Galaxy tarball. CI builds from a clean checkout: its releases were not affected.
