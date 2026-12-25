@@ -278,7 +278,7 @@ STACK_TARGETS = {
     },
     "deploy": {
         "play", "deploy", "deploy-setup", "deploy-check", "deploy-units", "deploy-lint",
-        "deploy-test", "deploy-plan", "deploy-upgrade", "deploy-add",
+        "deploy-test", "deploy-plan", "deploy-upgrade", "deploy-add", "deploy-verify",
     },
 }  # fmt: skip
 
@@ -400,8 +400,11 @@ def test_a_ci_caller_and_required_checks_per_stack(project: Project) -> None:
     assert pull_request["parameters"]["allowed_merge_methods"] == ["squash"]
 
     if project.deploy:
-        want = ["deploy / make deploy-check (devcontainer)"]
-        assert required_checks(project, "ci-deploy") == want
+        required = ["deploy / make deploy-check (devcontainer)", "runner guards (ansible-devkit)"]
+        guards = load(project.path / ".github" / "workflows" / "runner-guards.yml")
+        assert isinstance(guards, dict)
+        assert guards["jobs"]["runner-guards"]["name"] == required[1]
+        assert required_checks(project, "ci-deploy") == required
 
     if project.python:
         python = caller(project, "python")
@@ -929,7 +932,8 @@ def test_claude_code_config(project: Project) -> None:
     assert isinstance(permissions, dict)
     assert "Bash(make:*)" in permissions["allow"]
     assert "Read(./.env)" in permissions["deny"]
-    assert set(permissions) == {"allow", "deny"}  # no `ask_targets`, so no prompt
+    if not project.deploy:
+        assert set(permissions) == {"allow", "deny"}  # no `ask_targets`, so no prompt
     if "mcp" in project.interfaces:
         servers = read_json5(project.path / ".mcp.json")["mcpServers"]
         assert isinstance(servers, dict)
@@ -1361,3 +1365,51 @@ def test_the_documented_gitleaks_exemption_is_as_narrow_as_it_says(tmp_path: Pat
     }
     found = {what: leaks(out, *where) for what, where in planted.items()}
     assert found == dict.fromkeys(planted, (True, True)), "(hook, gate) that reported it"
+
+
+HOSTILE = (
+    "x; touch pwned",
+    "$(touch pwned)",
+    "$(shell touch pwned)",
+    "`touch pwned`",
+    "'; touch pwned; '",
+    '"; touch pwned; "',
+    "x\ntouch pwned",
+    "--delete-ruleset 'a name with spaces'",
+)
+# Each target that runs on the host with a value from the command line, and what it reads.
+HOST_VALUES = {
+    "bootstrap": "ARGS", "repo-apply": "ARGS", "release-pr": "ARGS", "friction": "FILE",
+    "deploy": "UNIT", "play": "EXTRA", "check": "ARGS",
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("target", HOST_VALUES)
+def test_a_value_on_the_command_line_runs_nothing_on_the_host(tmp_path: Path, target: str) -> None:
+    """Neither make nor the recipe's shell expands it. python3 and uv are stand-ins that write down
+    what they got: nothing here reaches Docker, GitHub or a host."""
+    out = render(tmp_path / "p", stacks=["python", "deploy"], kind="library")
+    stubs, said = tmp_path / "bin", tmp_path / "said.json"
+    stubs.mkdir()
+    note = "json.dump([sys.argv[1:], dict(os.environ)], open(os.environ['SAID'], 'w'))"
+    for name in ("python3", "uv"):
+        (stubs / name).write_text(f"#!{sys.executable}\nimport json, os, sys\n{note}\n")
+        (stubs / name).chmod(0o755)
+    env = {"PATH": f"{stubs}:/usr/bin:/bin", "HOME": str(tmp_path), "SAID": str(said)}
+    name = HOST_VALUES[target]
+    for value in HOSTILE:
+        argv = ["make", target, f"{name}={value}"]
+        done = subprocess.run(argv, cwd=out, env=env, capture_output=True, check=False)
+        if target == "check" and "\n" in value:  # the bridge can't quote one: an error, and no run
+            assert done.returncode != 0
+            assert not said.exists()
+            assert not (out / "pwned").exists()
+            continue
+        assert done.returncode == 0, done.stderr
+        got, seen = json.loads(said.read_text())
+        said.unlink()
+        assert not (out / "pwned").exists(), value
+        if target == "check":  # sent on to the devcontainer's make
+            assert got == ["tools/dev.py", "run", "make", "check", f"ARGS={value}"]
+        else:
+            assert seen[name] == value

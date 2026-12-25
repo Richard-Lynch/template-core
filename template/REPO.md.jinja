@@ -67,6 +67,7 @@ below are generated: `make docs-index` rewrites them, and `make lint` fails whil
 {%- endif %}
 {%- if 'deploy' in stacks %}
 | `deploy / make deploy-check (devcontainer)` | `ci-deploy` | [`deploy.yml`](.github/workflows/deploy.yml) | `make deploy-check` |
+| `runner guards (ansible-devkit)` | `ci-deploy` | [`runner-guards.yml`](.github/workflows/runner-guards.yml) | none |
 {%- endif %}
 {%- if 'python' in stacks %}
 | `python / make python-check (devcontainer)` | `ci-python` | [`python.yml`](.github/workflows/python.yml) | `make python-check` |

@@ -1,6 +1,6 @@
 {#- Make targets behind a prompt: the repo's own, then each stack's, added here as
     `+ (['play'] if 'deploy' in stacks else [])`. -#}
-{%- set ask = ask_targets -%}
+{%- set ask = ask_targets + (['play', 'deploy', 'repo-apply', 'bootstrap'] if 'deploy' in stacks else []) -%}
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "permissions": {
@@ -25,7 +25,7 @@
 {%- endfor %}
     ],
 {%- endif %}
-    "deny": ["Read(./.env)", "Read(./.env.*)", "Read(./**/.env)"]
+    "deny": ["Read(./.env)", "Read(./.env.*)", "Read(./**/.env)"{% if 'deploy' in stacks %}, "Read(~/.config/{{ project_name }}/**)"{% endif %}]
   }{% if 'python' in stacks and kind == 'app' and 'mcp' in interfaces %},
   "enabledMcpjsonServers": ["{{ project_name }}"]{% endif %}
 }

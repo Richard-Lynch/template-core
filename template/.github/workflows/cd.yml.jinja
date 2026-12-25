@@ -6,8 +6,8 @@
 # skipped, so nothing waits for a runner and nothing is red.
 #
 # One run at a time. GitHub keeps only the newest of the runs that wait, so `plan` takes every
-# commit since the last run that succeeded: what a failed or replaced run left undone is done by the
-# next one. deploy/cd.py decides and deploys; `make deploy` on your machine is the same code.
+# commit since the last run that left nothing undone (the job `deployed`): what a failed or replaced
+# run did not do is done by the next one. deploy/cd.py decides and deploys; `make deploy` on your machine is the same code.
 name: cd
 on:
   push:
@@ -25,6 +25,7 @@ jobs:
     permissions:
       contents: read
       actions: read # this workflow's earlier runs
+      pull-requests: read # every commit to deploy is the merge of one
     outputs:
       units: {% raw %}${{ steps.plan.outputs.units }}{% endraw %}
     steps:
@@ -40,14 +41,17 @@ jobs:
 
   apply:
     needs: plan
-    # `none` is the plan's answer for nothing to deploy; no answer at all is an error `make deploy` reports
-    if: vars.DEPLOY_FROM != '' && needs.plan.outputs.units != 'none'
+    # `none`: no unit to deploy; `superseded`: main has moved on, and the newest commit's run does it.
+    # No answer at all is an error, which `make deploy` reports.
+    if: vars.DEPLOY_FROM != '' && needs.plan.outputs.units != 'none' && needs.plan.outputs.units != 'superseded'
     runs-on: [self-hosted, {{ deploy_runner }}]
     timeout-minutes: 120
     environment: deploy
     permissions:
       contents: read
+      pull-requests: read
     outputs:
+      result: {% raw %}${{ steps.deploy.outcome }}{% endraw %}
       unit: {% raw %}${{ steps.deploy.outputs.unit }}{% endraw %}
       step: {% raw %}${{ steps.deploy.outputs.step }}{% endraw %}
     steps:
@@ -58,11 +62,13 @@ jobs:
         with:
           enable-cache: false
       # Here and not only in `plan`, whose old answer "Re-run failed jobs" keeps; before any secret.
-      - name: Refuse to deploy an older commit again
-        run: uv run --locked --no-dev --project deploy python deploy/cd.py newest
+      - id: verify
+        name: Is this main's newest commit, and a merged pull request?
+        run: make deploy-verify
         env:
           GITHUB_TOKEN: {% raw %}${{ github.token }}{% endraw %}
       - name: The SSH key, in a file only this user can read
+        if: steps.verify.outputs.go == 'yes'
         run: |
           [ -n "$DEPLOY_SSH_KEY" ] || { echo "the deploy environment has no DEPLOY_SSH_KEY" >&2; exit 1; }
           umask 077
@@ -70,14 +76,28 @@ jobs:
         env:
           DEPLOY_SSH_KEY: {% raw %}${{ secrets.DEPLOY_SSH_KEY }}{% endraw %}
       - id: deploy
+        if: steps.verify.outputs.go == 'yes'
         run: make deploy APPLY=1
         env:
           UNIT: {% raw %}${{ needs.plan.outputs.units }}{% endraw %}
           ANSIBLE_PRIVATE_KEY_FILE: {% raw %}${{ runner.temp }}{% endraw %}/deploy_key
           OP_SERVICE_ACCOUNT_TOKEN: {% raw %}${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}{% endraw %}
-      - name: Remove the key
+      - name: Remove the key and the logs, whose diffs nothing masks
         if: always()
-        run: rm -f "$RUNNER_TEMP/deploy_key"
+        run: rm -rf "$RUNNER_TEMP/deploy_key" logs/ansible-runs
+
+  # The next plan starts from the newest run that got here: a run that was overtaken while it waited is
+  # green to GitHub too, but it deployed nothing.
+  deployed:
+    needs: [plan, apply]
+    if: >-
+      !cancelled() && vars.DEPLOY_FROM != '' && needs.plan.result == 'success'
+      && (needs.plan.outputs.units == 'none' || needs.apply.outputs.result == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - run: echo "nothing is left to deploy up to $GITHUB_SHA"
 
   report:
     needs: [plan, apply]

@@ -1,7 +1,5 @@
 # managed by template-core
-# the host's environment, the installed collections, ansible-lint's cache, your credentials
-/.venv/
+# the installed collections, ansible-lint's cache
 /collections/
 /.ansible/
-/.headless.env
 __pycache__/

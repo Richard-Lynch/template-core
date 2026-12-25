@@ -3,9 +3,11 @@
 What a deploy itself does, with a real ansible-playbook, is tests/test_e2e.py::test_deploy.
 """
 
+import importlib.util
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import threading
@@ -13,6 +15,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
@@ -54,10 +57,13 @@ class GitHub:
     """What the API answers, and what it was sent."""
 
     url: str = ""
-    deployed: list[str] = field(
+    # heads of the runs that succeeded, newest first
+    deployed: list[str] = field(default_factory=list)
+    overtaken: list[str] = field(
         default_factory=list
-    )  # heads of the runs that succeeded, newest first
-    tip: str = ""
+    )  # those that deployed nothing: main had moved
+    main: str = "identical"  # main's newest commit, seen from the one that is asked about
+    pulls: dict[str, list[dict[str, object]]] = field(default_factory=dict)  # by commit
     issues: list[dict[str, object]] = field(default_factory=list)
     broken: bool = False
     asked: list[str] = field(default_factory=list)
@@ -65,10 +71,24 @@ class GitHub:
 
     def answer(self, path: str) -> object:
         if "/actions/workflows/cd.yml/runs" in path:
-            return {"workflow_runs": [{"head_sha": sha} for sha in self.deployed]}
-        if path.endswith("/git/ref/heads/main"):
-            return {"object": {"sha": self.tip}}
+            runs = enumerate(self.deployed)
+            return {"workflow_runs": [{"id": number, "head_sha": sha} for number, sha in runs]}
+        if found := re.search(r"/actions/runs/(\d+)/jobs", path):
+            done = self.deployed[int(found[1])] not in self.overtaken
+            last = {"name": "deployed", "conclusion": "success" if done else "skipped"}
+            return {"jobs": [{"name": "plan", "conclusion": "success"}, last]}
+        if "/compare/" in path:
+            return {"status": self.main}
+        if found := re.search(r"/commits/(\w+)/pulls", path):
+            return self.pulls.get(found[1], [pull(found[1])])
         return self.issues
+
+
+def pull(commit: str, **other: object) -> dict[str, object]:
+    """A pull request that was merged into main as ``commit``."""
+    base = {"ref": "main", "repo": {"full_name": "o/r"}}
+    merged = {"merged_at": "2026-12-25T00:00:00Z", "merge_commit_sha": commit, "base": base}
+    return merged | other
 
 
 @pytest.fixture
@@ -126,7 +146,6 @@ class Repo:
 
     def cd(self, *args: str, **env: str) -> subprocess.CompletedProcess[str]:
         head = git(self.path, "rev-parse", "HEAD").strip()
-        self.github.tip = self.github.tip or head
         base = {k: v for k, v in os.environ.items() if not k.startswith("GITHUB_")}
         actions = {
             "GITHUB_API_URL": self.github.url,
@@ -164,6 +183,9 @@ class Repo:
 def rendered(tmp_path_factory: pytest.TempPathFactory) -> Path:
     out = render(tmp_path_factory.mktemp("deploy") / "demo-proj", stacks=["deploy"])
     (out / "deploy" / "uv.lock").write_text(LOCK.format(core="2.21.1", lint="26.1", jinja="3.1"))
+    script = out / "deploy" / "cd.py"
+    assert "PATIENCE = (5, 15)" in script.read_text()
+    script.write_text(script.read_text().replace("PATIENCE = (5, 15)", "PATIENCE = (0, 0)"))
     commit(out, "copier copy")
     return out
 
@@ -182,7 +204,7 @@ def test_the_first_run_starts_from_deploy_from(repo: Repo) -> None:
     repo.edit(HELLO)
     repo.edit("README.md")
     assert repo.planned() == "hello-dev"
-    assert "branch=main&event=push&status=success" in repo.github.asked[0]
+    assert "branch=main&event=push&status=success" in " ".join(repo.github.asked)
 
 
 def test_nothing_affected_is_said_and_never_empty(repo: Repo) -> None:
@@ -222,6 +244,16 @@ def test_deploy_from_wins_when_it_is_later(repo: Repo) -> None:
     assert repo.planned(DEPLOY_FROM=by_hand) == "hello-prod"
 
 
+def test_after_a_forced_push_deploy_from_is_the_base(repo: Repo) -> None:
+    repo.github.deployed = ["1" * 40]  # of the history that is gone
+    start = repo.edit(HELLO)
+    repo.edit(PROD)
+    assert repo.planned(DEPLOY_FROM=start) == "hello-prod"
+    done = repo.cd("plan", "--live", DEPLOY_FROM="2" * 40)
+    assert done.returncode == 1
+    assert "set DEPLOY_FROM to the commit that is live" in done.stderr
+
+
 @pytest.mark.parametrize("value", ["main", "", "0" * 40, "--help"])
 def test_a_base_that_is_no_commit_here_fails(repo: Repo, value: str) -> None:
     done = repo.cd("plan", "--live", DEPLOY_FROM=value)
@@ -239,26 +271,92 @@ def test_a_failed_query_is_not_an_empty_answer(repo: Repo) -> None:
 # --- plan: re-runs ---
 
 
+def output(repo: Repo) -> str:
+    path = repo.path.parent / "output"
+    return path.read_text() if path.exists() else ""
+
+
 def test_an_old_commit_never_goes_over_a_newer_one(repo: Repo) -> None:
-    old = repo.edit(HELLO)
-    newer = repo.edit(HELLO)
-    repo.github.tip = newer
-    repo.github.deployed = [newer]
-    git(repo.path, "checkout", "--quiet", old)
+    repo.edit(HELLO)
+    repo.github.main = "ahead"
     # "Re-run failed jobs" runs the deploy job alone, on its old plan: the guard is in both
-    for action in (("plan", "--live"), ("newest",)):
+    for action in (("plan", "--live"), ("verify",)):
         done = repo.cd(*action, GITHUB_RUN_ATTEMPT="2")
         assert done.returncode == 1
         assert "re-run the newest" in done.stderr
-    first_attempt = repo.cd("plan", "--live")
-    assert first_attempt.returncode == 1
-    assert "re-run the newest" in first_attempt.stderr
+    assert output(repo) == ""
+
+
+def test_a_run_that_main_overtook_deploys_nothing_and_is_no_base(repo: Repo) -> None:
+    """Its commit's changes are still to be deployed, though GitHub calls the run a success."""
+    overtaken = repo.edit(HELLO)
+    repo.github.main = "ahead"
+    assert repo.planned() == "superseded"
+    done = repo.cd("verify")  # main moved between the plan and the deploy job
+    assert done.returncode == 0
+    assert "go=" not in output(repo)
+
+    repo.edit("README.md")
+    repo.github.main = "identical"
+    repo.github.deployed = repo.github.overtaken = [overtaken]
+    assert repo.planned() == "hello-dev"
 
 
 def test_the_newest_run_may_be_run_again(repo: Repo) -> None:
     repo.edit(HELLO)
     assert repo.planned(GITHUB_RUN_ATTEMPT="2") == "hello-dev"
-    assert repo.cd("newest", GITHUB_RUN_ATTEMPT="2").returncode == 0
+    assert repo.cd("verify", GITHUB_RUN_ATTEMPT="2").returncode == 0
+    assert output(repo).endswith("go=yes\n")
+
+
+# --- provenance: only what a pull request merged into main ---
+
+
+@pytest.mark.parametrize("where", ["behind", "diverged"])
+def test_a_commit_that_is_not_on_main_is_refused(repo: Repo, where: str) -> None:
+    repo.edit(HELLO)
+    repo.github.main = where
+    for action in (("plan", "--live"), ("verify",)):
+        done = repo.cd(*action)
+        assert done.returncode == 1
+        assert "is not on main" in done.stderr
+    assert output(repo) == ""
+
+
+OTHER = "0" * 40
+NOT_MERGED = {
+    "no pull request": None,
+    "still open": {"merged_at": None},
+    "merged as another commit": {"merge_commit_sha": OTHER},
+    "into another branch": {"base": {"ref": "dev", "repo": {"full_name": "o/r"}}},
+    "in another repo": {"base": {"ref": "main", "repo": {"full_name": "o/fork"}}},
+}
+
+
+@pytest.mark.parametrize("other", NOT_MERGED.values(), ids=NOT_MERGED)
+def test_a_commit_no_pull_request_was_merged_as_is_refused(
+    repo: Repo, other: dict[str, object] | None
+) -> None:
+    """The deploy job asks about its own commit; the plan about every one since the last deploy, as
+    they are all in what it deploys."""
+    pushed = repo.edit("README.md")
+    repo.github.pulls[pushed] = [] if other is None else [pull(pushed, **other)]
+    done = repo.cd("verify")
+    assert done.returncode == 1
+    assert "is not the merge of a pull request" in done.stderr
+    repo.edit(HELLO)
+    done = repo.cd("plan", "--live")
+    assert done.returncode == 1
+    assert pushed in done.stderr
+    assert output(repo) == ""
+    # looked at by a person and named as the start, it is no longer in the way
+    assert repo.planned(DEPLOY_FROM=pushed) == "hello-dev"
+
+
+def test_verify_fails_when_github_does_not_answer(repo: Repo) -> None:
+    repo.github.broken = True
+    assert repo.cd("verify").returncode == 1
+    assert output(repo) == ""
 
 
 # --- plan: what a change affects ---
@@ -311,6 +409,32 @@ def test_a_new_or_changed_unit_is_deployed(repo: Repo) -> None:
     repo.github.deployed = [git(repo.path, "rev-parse", "HEAD").strip()]
     repo.commit({"deploy/deploy.toml": toml.read_text() + "apply_vars = { go = true }\n"})
     assert repo.planned() == "other"
+
+
+def test_a_file_that_leaves_its_unit_is_deployed(repo: Repo) -> None:
+    """The gate makes one merge of a file's removal and its pattern's: nothing matches it then."""
+    toml = repo.path / "deploy" / "deploy.toml"
+    seeded = toml.read_text()
+    a, b = "deploy/files/a.conf", "deploy/files/b.conf"
+
+    def paths(names: str, manual: str = "") -> str:
+        text = seeded.replace('stage = "prod"', f'stage = "prod"\npaths = [{names}]')
+        return text.replace("manual = []", f"manual = [{manual}]")
+
+    both: dict[str, str | None] = {
+        "deploy/deploy.toml": paths('"files/a.conf", "files/b.conf"'),
+        a: "x",
+        b: "x",
+    }
+    repo.github.deployed = [repo.commit(both)]
+    repo.commit({"deploy/deploy.toml": paths('"files/a.conf"'), b: None})
+    assert repo.cd("check").returncode == 0
+    assert repo.planned() == "hello-prod"
+
+    repo.github.deployed = [git(repo.path, "rev-parse", "HEAD").strip()]
+    repo.commit({a: "changed"})  # its deploy failed
+    repo.commit({"deploy/deploy.toml": paths("", '"files/a.conf"')})
+    assert repo.planned() == "hello-prod"
 
 
 def test_a_deleted_or_oddly_named_file_counts(repo: Repo) -> None:
@@ -428,7 +552,7 @@ def test_only_a_push_to_main_reaches_the_runner_and_its_secrets(tmp_path: Path) 
     deploy = cd["jobs"]["apply"]
     assert deploy["runs-on"] == ["self-hosted", "estate"]
     assert deploy["environment"] == "deploy"
-    assert deploy["permissions"] == {"contents": "read"}
+    assert deploy["permissions"] == {"contents": "read", "pull-requests": "read"}
     settings = json.loads((out / ".github" / "repo-settings.json").read_text())
     assert settings["environments"]["deploy"] == {"branches": ["main"]}
     secret = [
@@ -438,12 +562,25 @@ def test_only_a_push_to_main_reaches_the_runner_and_its_secrets(tmp_path: Path) 
         if re.search(r"secrets\.(DEPLOY_SSH_KEY|OP_SERVICE_ACCOUNT_TOKEN)", json.dumps(spec))
     ]
     assert secret == [("cd.yml", "apply")]
-    # the guard against an old re-run comes before the first secret, and the key always goes
+    # each secret is one step's alone, those come after the check of the commit and only if it said
+    # so, and the key always goes
     steps = deploy["steps"]
-    guard = next(i for i, s in enumerate(steps) if "cd.py newest" in s.get("run", ""))
-    assert "secrets." not in json.dumps(steps[: guard + 1])
+    guard = next(i for i, s in enumerate(steps) if s.get("run") == "make deploy-verify")
+    assert steps[guard]["id"] == "verify"
+    secret_steps = [(i, s) for i, s in enumerate(steps) if "secrets." in json.dumps(s)]
+    assert [sorted(s["env"]) for _, s in secret_steps] == [
+        ["DEPLOY_SSH_KEY"],
+        ["ANSIBLE_PRIVATE_KEY_FILE", "OP_SERVICE_ACCOUNT_TOKEN", "UNIT"],
+    ]
+    for number, step in secret_steps:
+        assert number > guard
+        assert step["if"] == "steps.verify.outputs.go == 'yes'"
+    assert "env" not in deploy
     assert steps[-1]["if"] == "always()"
-    assert "rm -f" in steps[-1]["run"]
+    assert steps[-1]["run"] == 'rm -rf "$RUNNER_TEMP/deploy_key" logs/ansible-runs'
+    # what the next plan looks for in a run: cd.py's DEPLOYED
+    assert "needs.apply.outputs.result == 'success'" in cd["jobs"]["deployed"]["if"]
+    assert deploy["outputs"]["result"] == "${{ steps.deploy.outcome }}"
     for name, workflow in workflows.items():
         if name in {"cd.yml", "deploy.yml"}:
             for job in workflow["jobs"].values():
@@ -458,3 +595,134 @@ def test_only_a_push_to_main_reaches_the_runner_and_its_secrets(tmp_path: Path) 
 def test_the_runner_has_a_label_of_its_own(tmp_path: Path, label: str) -> None:
     with pytest.raises(ValueError, match="deploy_runner"):
         render(tmp_path / "p", stacks=["deploy"], deploy_runner=label)
+
+
+# --- the runner's own guard ---
+
+RUNNING = {
+    "GITHUB_REPOSITORY": "Richard-Lynch/demo-proj",
+    "GITHUB_EVENT_NAME": "push",
+    "GITHUB_REF": "refs/heads/main",
+    "GITHUB_WORKFLOW_REF": "Richard-Lynch/demo-proj/.github/workflows/cd.yml@refs/heads/main",
+}
+WORKFLOW = "Richard-Lynch/demo-proj/.github/workflows/"
+REFUSED = {
+    "a pull request": {
+        "GITHUB_EVENT_NAME": "pull_request",
+        "GITHUB_REF": "refs/pull/1/merge",
+        "GITHUB_WORKFLOW_REF": f"{WORKFLOW}cd.yml@refs/pull/1/merge",
+    },
+    "an edited cd.yml on a branch": {
+        "GITHUB_REF": "refs/heads/x",
+        "GITHUB_WORKFLOW_REF": f"{WORKFLOW}cd.yml@refs/heads/x",
+    },
+    "another workflow on main": {"GITHUB_WORKFLOW_REF": f"{WORKFLOW}x.yml@refs/heads/main"},
+    "a schedule": {"GITHUB_EVENT_NAME": "schedule"},
+    "another repo": {
+        "GITHUB_REPOSITORY": "Richard-Lynch/other",
+        "GITHUB_WORKFLOW_REF": "Richard-Lynch/other/.github/workflows/cd.yml@refs/heads/main",
+    },
+    "nothing said": dict.fromkeys(RUNNING, ""),
+}
+# As the runner's worker does: the hook, then the job's `if: always()` step whatever the hook said.
+WORKER = """
+import pathlib, subprocess, sys
+subprocess.run(["sh", sys.argv[1]], check=False)
+pathlib.Path(sys.argv[2]).touch()
+"""
+
+
+def work(rendered: Path, tmp_path: Path, **env: str) -> tuple[int, bool]:
+    """A worker's exit code with the hook, and whether it got to the job's step."""
+    hook, step = rendered / "deploy" / "runner" / "only-cd.sh", tmp_path / "step"
+    argv = [sys.executable, "-c", WORKER, str(hook), str(step)]
+    done = subprocess.run(argv, env=os.environ | env, check=False, timeout=30, capture_output=True)
+    return done.returncode, step.exists()
+
+
+def test_the_runner_takes_cd_on_main(rendered: Path, tmp_path: Path) -> None:
+    assert work(rendered, tmp_path, **RUNNING) == (0, True)
+
+
+@pytest.mark.parametrize("other", REFUSED.values(), ids=REFUSED)
+def test_a_refused_job_loses_its_worker(
+    rendered: Path, tmp_path: Path, other: dict[str, str]
+) -> None:
+    """A hook that only failed would leave the `if: always()` steps to run."""
+    assert work(rendered, tmp_path, **RUNNING | other) == (-signal.SIGKILL, False)
+
+
+# --- the credentials ---
+
+
+@pytest.fixture
+def play(repo: Repo, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> ModuleType:
+    """deploy/play.py, with a credentials file and a key that it accepts."""
+    spec = importlib.util.spec_from_file_location("play", repo.path / "deploy" / "play.py")
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, "play", module)
+    spec.loader.exec_module(module)
+    key, secrets = tmp_path / "key", tmp_path / "config" / "deploy.env"
+    key.touch()
+    secrets.parent.mkdir()
+    secrets.write_text(f"ANSIBLE_PRIVATE_KEY_FILE='{key}'\nOP_SERVICE_ACCOUNT_TOKEN='a b'\n")
+    secrets.chmod(0o600)
+    for name in ("IN_DEVCONTAINER", "GITHUB_ACTIONS"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("DEPLOY_CREDENTIALS", str(secrets))
+    monkeypatch.setenv("DEPLOY_STATE", str(tmp_path / "state"))
+    monkeypatch.setenv("ANSIBLE_COLLECTIONS_PATH", "/inherited")
+    return module
+
+
+def test_the_credentials_and_collections_are_outside_the_checkout(
+    play: ModuleType, tmp_path: Path
+) -> None:
+    env = play.credentials()
+    assert "a b" in env.values()
+    assert Path(env["ANSIBLE_COLLECTIONS_PATH"]).is_relative_to(tmp_path / "state")
+
+
+def test_credentials_that_others_can_read_are_refused(
+    play: ModuleType, repo: Repo, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    secrets = tmp_path / "config" / "deploy.env"
+    secrets.chmod(0o640)
+    with pytest.raises(play.Refused, match="chmod 600"):
+        play.credentials()
+    secrets.chmod(0o600)
+
+    # in the checkout, by its own path and behind a link that is outside
+    inside = repo.path / "deploy" / "deploy.env"
+    secrets.rename(inside)
+    link = tmp_path / "link.env"
+    link.symlink_to(inside)
+    for place in (inside, link):
+        monkeypatch.setenv("DEPLOY_CREDENTIALS", str(place))
+        with pytest.raises(play.Refused, match="which the devcontainer can read"):
+            play.credentials()
+
+    # a worktree's main checkout is mounted there too
+    inside.rename(secrets)
+    monkeypatch.setenv("DEPLOY_CREDENTIALS", str(secrets))
+    main = tmp_path / "main"
+    (main / ".git").mkdir(parents=True)
+    monkeypatch.setattr(play, "git", lambda *_: str(main / ".git"))
+    (tmp_path / "key").rename(main / "key")
+    secrets.write_text(f"ANSIBLE_PRIVATE_KEY_FILE='{main}/key'\nOP_SERVICE_ACCOUNT_TOKEN=x\n")
+    with pytest.raises(play.Refused, match=r"ANSIBLE_PRIVATE_KEY_FILE: .* is inside"):
+        play.credentials()
+
+
+# --- what Claude Code asks about ---
+
+
+def test_what_reaches_a_host_or_github_is_behind_a_prompt(tmp_path: Path) -> None:
+    out = render(tmp_path / "p", stacks=["deploy"], ask_targets=["seed", "deploy"])
+    permissions = json.loads((out / ".claude" / "settings.json").read_text())["permissions"]
+    asked = [rule for rule in permissions["ask"] if re.fullmatch(r"Bash\(make [\w-]+ \*\)", rule)]
+    names = ["seed", "deploy", "play", "repo-apply", "bootstrap"]
+    assert asked == [f"Bash(make {name} *)" for name in names]
+    assert "Read(~/.config/demo-proj/**)" in permissions["deny"]

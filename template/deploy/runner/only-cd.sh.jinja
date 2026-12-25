@@ -1,0 +1,21 @@
+#!/bin/sh
+# managed by template-core: the deploy runner's own guard (docs/template/deploy.md, "Guarding the
+# runner"). A copy of it on the runner, owned by root, is ACTIONS_RUNNER_HOOK_JOB_STARTED: it runs before
+# a job's first step, with the runner's own GITHUB_* and nothing of the job's `env:`.
+#
+# A hook that only fails does not stop a job: the runner goes on to each step with `if: always()`. So
+# a refused job loses the process that runs its steps, the hook's parent (Runner.Worker).
+repository="{{ repo_owner }}/{{ project_name }}"
+workflow="$repository/.github/workflows/cd.yml@refs/heads/main"
+
+if [ "$GITHUB_REPOSITORY" = "$repository" ] && [ "$GITHUB_EVENT_NAME" = push ] &&
+  [ "$GITHUB_REF" = refs/heads/main ] && [ "$GITHUB_WORKFLOW_REF" = "$workflow" ]; then
+  exit 0
+fi
+echo "refused: this runner takes only $workflow, on a push" >&2
+if kill -KILL "$PPID"; then
+  sleep 2 # it is gone before this script's end could tell it to go on
+  exit 1
+fi
+# It could not be killed, so never return: the job's steps would follow.
+while :; do sleep 60; done

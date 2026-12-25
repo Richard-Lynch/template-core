@@ -5,6 +5,7 @@ name = "deploy"
 requires = []
 # Paths outside deploy/ this layer may write (contract-tested).
 shared = [
+  ".claude/settings.json", # the targets behind a prompt, and the credentials it may not read
   ".github/CODEOWNERS",
   ".github/actionlint.yaml",
   ".github/repo-settings.json", # the `deploy` environment, which holds the credentials

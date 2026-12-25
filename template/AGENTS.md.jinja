@@ -86,7 +86,7 @@ frontmatter (a flat subset: `key: value` or `key: [a, b]`, one per line):
 {%- if 'deploy' in stacks %}
 - **Deploys** (`deploy/`): a merge deploys every unit of `deploy/deploy.toml` that it touches, once CD
   is on. Run a play only through `make play` or `make deploy`, never `ansible-playbook`; both reach
-  real hosts, so ask first. A failed deploy is fixed forward or by reverting the merge. Notes:
+  real hosts, so ask first. All that a play reads is in `deploy/`. A failed deploy is fixed forward or by reverting the merge. Notes:
   `docs/template/deploy.md`.
 {%- endif %}
 {%- if 'web' in stacks %}

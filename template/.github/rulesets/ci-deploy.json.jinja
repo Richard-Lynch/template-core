@@ -11,7 +11,8 @@
         "do_not_enforce_on_create": false,
         "strict_required_status_checks_policy": false,
         "required_status_checks": [
-          { "context": "deploy / make deploy-check (devcontainer)", "integration_id": 15368 }
+          { "context": "deploy / make deploy-check (devcontainer)", "integration_id": 15368 },
+          { "context": "runner guards (ansible-devkit)", "integration_id": 15368 }
         ]
       }
     }

@@ -6,10 +6,12 @@ deploy of a merge are the same command with the same configuration:
 
 - ansible.cfg is the only configuration: inherited ANSIBLE_* variables are dropped;
 - the SSH key (ANSIBLE_PRIVATE_KEY_FILE) and the 1Password token (OP_SERVICE_ACCOUNT_TOKEN) come
-  from deploy/.headless.env, this checkout's or else the main checkout's; in GitHub Actions from
-  the environment. A missing one is an error: there is no fallback to a desktop login;
+  from ~/.config/<project>/deploy.env; in GitHub Actions from the environment. A missing one is an
+  error: there is no fallback to a desktop login;
+- neither they nor the programs that get them are in the checkout, which the devcontainer writes
+  to: stack.mk keeps the venv and the collections under ~/.cache/<project>/ (DEPLOY_STATE);
 - host keys are checked against deploy/known_hosts;
-- requirements.yml's collections are in deploy/collections before the first play;
+- requirements.yml's collections are installed before the first play;
 - logs/ansible-runs/ gets the run's log, and runs.jsonl a line saying what ran, from which commit.
 
 A run counts as good only if ansible-playbook says so and its recap names a host where something
@@ -23,9 +25,9 @@ import os
 import re
 import secrets
 import shlex
-import shutil
 import subprocess
 import sys
+import tempfile
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -34,8 +36,8 @@ from pathlib import Path
 DEPLOY = Path(__file__).resolve().parent
 ROOT = DEPLOY.parent
 LOGS = ROOT / "logs" / "ansible-runs"
-HEADLESS = Path("deploy", ".headless.env")
 KEY, TOKEN = "ANSIBLE_PRIVATE_KEY_FILE", "OP_SERVICE_ACCOUNT_TOKEN"
+COLLECTIONS = "ANSIBLE_COLLECTIONS_PATH"
 # ansible's own ssh arguments, and the repo's host keys instead of the machine's
 SSH_ARGS = (
     "-C -o ControlMaster=auto -o ControlPersist=60s"
@@ -92,10 +94,17 @@ def git(*args: str) -> str:
     return done.stdout.strip() if done.returncode == 0 else ""
 
 
-def ansible_env(inherited: Mapping[str, str] = os.environ) -> dict[str, str]:
-    """An environment in which ansible.cfg is the only configuration of ansible."""
+def ansible_env(
+    inherited: Mapping[str, str] = os.environ, *, state: Path = DEPLOY
+) -> dict[str, str]:
+    """An environment in which ansible.cfg is the only configuration of ansible, and collections
+    come from ``state`` alone, a directory for each content of requirements.yml."""
     env = {k: v for k, v in inherited.items() if not k.startswith("ANSIBLE_")}
-    return env | {"ANSIBLE_CONFIG": str(DEPLOY / "ansible.cfg")}
+    wanted = hashlib.sha256((DEPLOY / "requirements.yml").read_bytes()).hexdigest()[:16]
+    return env | {
+        "ANSIBLE_CONFIG": str(DEPLOY / "ansible.cfg"),
+        COLLECTIONS: str(state / "collections" / wanted),
+    }
 
 
 def sourced(path: Path, inherited: Mapping[str, str]) -> dict[str, str]:
@@ -108,31 +117,44 @@ def sourced(path: Path, inherited: Mapping[str, str]) -> dict[str, str]:
     return dict(entry.split("=", 1) for entry in done.stdout.split("\0") if "=" in entry)
 
 
+def outside(name: str, path: Path) -> Path:
+    """The file ``path`` really is, refused in this checkout or its main one: the devcontainer has
+    both mounted, so whatever runs there could read it."""
+    real = path.expanduser().resolve()
+    if not real.is_file():
+        msg = f"{name}: there is no file {path} (docs/template/deploy.md)"
+        raise Refused(msg)
+    common = git("rev-parse", "--path-format=absolute", "--git-common-dir")
+    mounted = [ROOT, *([Path(common).resolve().parent] if common else [])]
+    if inside := [str(place) for place in mounted if real.is_relative_to(place)]:
+        msg = f"{name}: {real} is inside {inside[0]}, which the devcontainer can read: move it out"
+        raise Refused(msg)
+    return real
+
+
 def credentials() -> dict[str, str]:
     """The environment of a run: ansible_env plus the key and the token, both there."""
     if os.environ.get("IN_DEVCONTAINER") == "1":
         msg = "this runs on the host: the devcontainer has neither the SSH key nor the token"
         raise Refused(msg)
+    if "DEPLOY_STATE" not in os.environ:
+        msg = "run this through `make play` or `make deploy`, which say where its programs are"
+        raise Refused(msg)
     if in_actions():
         found, source = dict(os.environ), "the environment"
     else:
-        common = git("rev-parse", "--path-format=absolute", "--git-common-dir")
-        places = [ROOT / HEADLESS, *([Path(common).parent / HEADLESS] if common else [])]
-        path = next((place for place in places if place.is_file()), None)
-        if path is None:
-            msg = f"no {HEADLESS} here or in the main checkout (docs/template/deploy.md)"
+        path = outside("the credentials", Path(os.environ["DEPLOY_CREDENTIALS"]))
+        if path.stat().st_mode & 0o077:
+            msg = f"others can read {path}: chmod 600 it"
             raise Refused(msg)
         clean = {k: v for k, v in ansible_env().items() if k != TOKEN}
         found, source = sourced(path, clean), str(path)
     if missing := [name for name in (KEY, TOKEN) if not found.get(name)]:
         msg = f"{source} does not set {' and '.join(missing)}"
         raise Refused(msg)
-    key = Path(found[KEY]).expanduser()
-    if not key.is_file():
-        msg = f"{KEY} from {source} is not a file"
-        raise Refused(msg)
+    key = outside(KEY, Path(found[KEY]))
     known_hosts = shlex.quote(f"UserKnownHostsFile={DEPLOY / 'known_hosts'}")
-    return ansible_env(found) | {
+    return ansible_env(found, state=Path(os.environ["DEPLOY_STATE"])) | {
         KEY: str(key),
         TOKEN: found[TOKEN],
         "ANSIBLE_SSH_ARGS": f"{SSH_ARGS} -o {known_hosts}",
@@ -140,19 +162,24 @@ def credentials() -> dict[str, str]:
 
 
 def install_collections(env: Mapping[str, str]) -> None:
-    """requirements.yml's collections in deploy/collections, afresh whenever that file changes."""
-    requirements, target = DEPLOY / "requirements.yml", DEPLOY / "collections"
-    wanted = hashlib.sha256(requirements.read_bytes()).hexdigest()
-    mark = target / ".requirements"
-    if mark.is_file() and mark.read_text() == wanted:
+    """requirements.yml's collections where ``env`` has them, unless they are there: whole or not
+    at all, as the last step is a rename."""
+    target = Path(env[COLLECTIONS])
+    if target.is_dir():
         return
-    shutil.rmtree(target, ignore_errors=True)
-    target.mkdir()
-    argv = ["ansible-galaxy", "collection", "install", "-r", str(requirements), "-p", str(target)]
-    if subprocess.run(argv, env=dict(env), cwd=DEPLOY, check=False).returncode != 0:
-        msg = "installing requirements.yml's collections failed"
-        raise Refused(msg)
-    mark.write_text(wanted)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=target.parent) as scratch, plain_output():
+        new = Path(scratch) / "new"
+        new.mkdir()
+        argv = ["ansible-galaxy", "collection", "install", "-r", "requirements.yml", "-p", str(new)]
+        if subprocess.run(argv, env=dict(env), cwd=DEPLOY, check=False).returncode != 0:
+            msg = "installing requirements.yml's collections failed"
+            raise Refused(msg)
+        try:
+            new.rename(target)
+        except OSError:
+            if not target.is_dir():  # another run's, from the same file
+                raise
 
 
 @contextlib.contextmanager

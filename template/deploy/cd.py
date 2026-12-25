@@ -5,7 +5,7 @@
     cd.py lint           ansible-lint over what this branch changes, and the plays that use it
     cd.py plan           the units this branch affects, in the order a merge deploys them
     cd.py plan --live    in cd.yml: the units to deploy now, since the last deploy that worked
-    cd.py newest         in cd.yml: refuse the re-run of a commit that is no longer main's newest
+    cd.py verify         in cd.yml: this commit is main's newest and a merged pull request's
     cd.py deploy         UNIT="a b" [APPLY=1]: preview each unit; or deploy it, dev before prod
     cd.py report         in cd.yml: the issue about a failed run
 
@@ -20,6 +20,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import tomllib
 import urllib.error
 import urllib.parse
@@ -34,7 +35,11 @@ from play import DEPLOY, ROOT, Refused
 
 STAGES = ("dev", "prod")  # the order they deploy in
 NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
-NOTHING = "none"  # what `plan --live` answers for no unit: an empty answer is a mistake, not a plan
+# What `plan --live` answers for no unit, and for a commit that a newer one has overtaken. An empty
+# answer is a mistake, not a plan.
+NOTHING, SUPERSEDED = "none", "superseded"
+DEPLOYED = "deployed"  # the job of cd.yml that only a run which left nothing undone gets to
+PATIENCE = (5, 15)  # seconds: GitHub may not know a merge's pull request at once
 FULL_SHA = re.compile(r"[0-9a-f]{40}")
 UNITS, LOCK = "deploy.toml", "uv.lock"
 # What every unit is made from, so a change affects them all: the collections, ansible's settings,
@@ -43,13 +48,15 @@ SHARED = ("requirements.yml", "ansible.cfg", LOCK, "inventory/*")
 # What no unit is made from: the stack's own tools, the checks, and what ssh and git read.
 NOT_DEPLOYED = (
     "PURPOSE.md", "README.md", ".gitignore", ".ansible-lint", "play.py", "cd.py", "stack.mk",
-    "pyproject.toml", "known_hosts", UNITS, "tests/*",
+    "pyproject.toml", "known_hosts", UNITS, "tests/*", "runner/*",
 )  # fmt: skip
 FIELDS: dict[str, type] = {
     "stage": str, "playbook": str, "vars_file": str, "apply_vars": dict, "prove": str,
     "paths": list, "rollback": str,
 }  # fmt: skip
-RUNS = ("playbook", "vars_file", "apply_vars", "prove")  # a change to one of these is a deploy
+# A change to one of these is a deploy. `paths` too: a file that was removed, or that no unit has any
+# more, is in no list that could match it.
+RUNS = ("playbook", "vars_file", "apply_vars", "prove", "paths")
 TITLE = "A deploy failed"
 BOT = "github-actions[bot]"
 
@@ -89,7 +96,7 @@ def matches(path: str, patterns: Iterable[str]) -> bool:
 
 
 def unit_problems(name: str, entry: object) -> list[str]:
-    if not NAME.fullmatch(name) or name == NOTHING:
+    if not NAME.fullmatch(name) or name in {NOTHING, SUPERSEDED}:
         return ["its name must be lowercase letters, digits and dashes"]
     if not isinstance(entry, dict):
         return ["it must be a table"]
@@ -326,49 +333,93 @@ def summary(text: str) -> None:
             file.write(f"{text}\n")
 
 
-def newest() -> int:
-    """A re-run keeps its commit, and "Re-run failed jobs" keeps its plan too: of an old run, that
-    would put an old commit back over a newer one."""
+def current() -> bool:
+    """Whether the commit checked out here is main's newest. When a newer one is there, its own run
+    deploys both, so this one has nothing to do. A re-run is refused then: it keeps its commit, and
+    "Re-run failed jobs" its plan too, which would put an old commit back over a newer one."""
+    commit = os.environ["GITHUB_SHA"]
+    if git("rev-parse", "HEAD").strip() != commit:
+        msg = f"the commit checked out is not this run's, {commit}"
+        raise Refused(msg)
+    where = api(f"compare/{commit}...main?per_page=1")["status"]  # main, seen from the commit
+    if where == "identical":
+        return True
+    if where != "ahead":
+        msg = f"{commit} is not on main ({where})"
+        raise Refused(msg)
     if os.environ["GITHUB_RUN_ATTEMPT"] != "1":
-        tip = api("git/ref/heads/main")["object"]["sha"]
-        if tip != os.environ["GITHUB_SHA"]:
-            msg = "main has moved on since this run: re-run the newest cd run instead"
-            raise Refused(msg)
+        msg = "main has moved on since this run: re-run the newest cd run instead"
+        raise Refused(msg)
+    print("main has moved on: the newest commit's run deploys this one too")
+    summary("Nothing deployed here: main has moved on, and the newest commit's run does it.")
+    return False
+
+
+def merged(commit: str) -> None:
+    """Refuse a commit that no pull request into main was merged as."""
+    repo = os.environ["GITHUB_REPOSITORY"].lower()
+    for pause in (0, *PATIENCE):
+        time.sleep(pause)
+        for pull in api(f"commits/{commit}/pulls"):
+            into = pull["base"]
+            if (
+                pull["merged_at"]
+                and pull["merge_commit_sha"] == commit
+                and into["ref"] == "main"
+                and into["repo"]["full_name"].lower() == repo
+            ):
+                return
+    msg = f"{commit} is not the merge of a pull request into main, so it is not deployed"
+    raise Refused(msg)
+
+
+def verify() -> int:
+    """Before the deploy job reads a secret, whatever the plan said."""
+    if current():
+        merged(os.environ["GITHUB_SHA"])
+        output(go="yes")
     return 0
 
 
-def is_ancestor(old: str, new: str) -> bool:
-    argv = ["git", "-C", str(ROOT), "merge-base", "--is-ancestor", old, new]
-    done = subprocess.run(argv, capture_output=True, text=True, check=False)
-    if done.returncode not in {0, 1}:
-        msg = f"cannot compare {old} with {new}: {done.stderr.strip()}"
-        raise Refused(msg)
-    return done.returncode == 0
+def last_deployed() -> str:
+    """The commit of the newest run that left nothing undone, "" for none. A run that was overtaken
+    is a success to GitHub, but it never got to the job DEPLOYED."""
+    query = "branch=main&event=push&status=success&per_page=20"
+    for run in api(f"actions/workflows/cd.yml/runs?{query}")["workflow_runs"]:
+        jobs = api(f"actions/runs/{run['id']}/jobs?per_page=100")["jobs"]
+        if any(job["name"] == DEPLOYED and job["conclusion"] == "success" for job in jobs):
+            return run["head_sha"]
+    return ""
 
 
 def live() -> str:
-    """The commit that is deployed: the last one whose run succeeded, or DEPLOY_FROM if later."""
+    """The commit that is deployed: the last good run's, or DEPLOY_FROM if that is later."""
     base = os.environ["DEPLOY_FROM"]
     if not FULL_SHA.fullmatch(base):
         msg = f"the variable DEPLOY_FROM must be a full commit id, not {base!r}"
         raise Refused(msg)
-    query = "branch=main&event=push&status=success&per_page=1"
-    for run in api(f"actions/workflows/cd.yml/runs?{query}")["workflow_runs"]:
-        if not is_ancestor(run["head_sha"], base):
-            base = run["head_sha"]
-    if not is_ancestor(base, os.environ["GITHUB_SHA"]):
-        msg = f"{base} is deployed, and this older commit is not after it: re-run the newest cd run"
+    history = git("rev-list", "HEAD").split()  # newest first
+    known = [commit for commit in (last_deployed(), base) if commit in history]
+    if not known:
+        msg = (
+            f"neither the last good run's commit nor DEPLOY_FROM ({base}) is in main's history:"
+            " set DEPLOY_FROM to the commit that is live"
+        )
         raise Refused(msg)
-    return base
+    return min(known, key=history.index)
 
 
 def plan(*, from_live: bool) -> int:
     units, _ = load()
     if from_live:
-        newest()
+        if not current():
+            output(units=SUPERSEDED)
+            return 0
         base = live()
         print(f"deployed: {base}")
         commits = git("rev-list", "--first-parent", "--reverse", f"{base}..HEAD").split()
+        for commit in commits:  # a deploy is of the whole tree, so of every one of them
+            merged(commit)
         why = affected(units, [Change(f"{commit}^1", commit) for commit in commits])
     else:
         change = branch()
@@ -472,7 +523,7 @@ def report() -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(prog="cd.py", description=__doc__.partition("\n")[0])
-    actions = {"check": check, "lint": lint, "newest": newest, "deploy": deploy, "report": report}
+    actions = {"check": check, "lint": lint, "verify": verify, "deploy": deploy, "report": report}
     parser.add_argument("action", choices=[*actions, "plan"])
     parser.add_argument("--live", action="store_true", help="plan: since the last good deploy")
     args = parser.parse_args()

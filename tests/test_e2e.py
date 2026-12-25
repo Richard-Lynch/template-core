@@ -671,15 +671,24 @@ class Deploys:
         scratch = workspace.parent / "deployed"
         scratch.mkdir()
         (scratch / "key").touch()
-        headless = workspace / "deploy" / ".headless.env"
-        headless.write_text(
+        credentials = scratch / "home" / ".config" / "e2e-deploy" / "deploy.env"
+        credentials.parent.mkdir(parents=True)
+        credentials.write_text(
             f"ANSIBLE_PRIVATE_KEY_FILE='{scratch}/key'\nOP_SERVICE_ACCOUNT_TOKEN=none\n"
         )
+        credentials.chmod(0o600)
         for stage in ("dev", "prod"):
             variables = workspace / "deploy" / "apps" / f"hello-{stage}.yml"
             variables.write_text(variables.read_text().replace("/tmp/", f"{scratch}/"))  # ruff: ignore[hardcoded-temp-file] what the seed says
-        # its own venv: this repo's devcontainer, the host here, names one for its own tools
-        return cls(workspace, {"UV_PROJECT_ENVIRONMENT": str(scratch / "venv")}, scratch)
+        # an inherited venv and cache are never used: this repo's devcontainer, the host here, has
+        # both, and so does a shell that names the one the devcontainers share
+        env = {
+            "HOME": str(scratch / "home"),
+            "UV_PYTHON_INSTALL_DIR": host(workspace, "uv", "python", "dir").strip(),
+            "UV_PROJECT_ENVIRONMENT": str(scratch / "not-this-venv"),
+            "UV_CACHE_DIR": str(scratch / "not-this-cache"),
+        }
+        return cls(workspace, env, scratch)
 
     def run(self, unit: str, *argv: str, ok: bool = True, **env: str) -> str:
         return host(
@@ -742,12 +751,42 @@ def check_failed_deploys(deploys: Deploys) -> None:
         deploys.restore()
 
 
+def check_handlers_run_after_a_failure(deploys: Deploys) -> None:
+    """The next deploy finds nothing changed, so it would never do what the failed one notified."""
+    end = '        mode: "0644"\n'
+    failing = """      notify: Restart
+
+    - name: Fail once it is applied
+      ansible.builtin.fail:
+      when: not ansible_check_mode
+
+  handlers:
+    - name: Restart
+      ansible.builtin.file:
+        path: "{{ hello_path }}.restarted"
+        state: touch
+        mode: "0644"
+"""
+    deploys.edited("playbooks/hello.yml", end, end + failing)
+    output = deploys.run("hello-dev", "APPLY=1", ok=False)
+    assert "hello-dev: apply failed" in output, output[-4000:]
+    assert [path.name for path in deploys.scratch.glob("*.restarted")] == [
+        "hello-dev.txt.restarted"
+    ]
+    deploys.restore()
+
+
 def check_as_in_actions(deploys: Deploys) -> None:
     """The deploy job: credentials from its environment alone, the failed unit and step as outputs,
     and no line that ansible prints read as a workflow command."""
     out = deploys.scratch / "output"
-    actions = {"GITHUB_ACTIONS": "true", "GITHUB_OUTPUT": str(out)}
-    refused = deploys.run("hello-dev", ok=False, **actions)  # .headless.env is there, and not read
+    temporary = deploys.scratch / "runner-temp"
+    actions = {
+        "GITHUB_ACTIONS": "true",
+        "GITHUB_OUTPUT": str(out),
+        "RUNNER_TEMP": str(temporary),
+    }
+    refused = deploys.run("hello-dev", ok=False, **actions)  # deploy.env is there, and not read
     assert "the environment does not set ANSIBLE_PRIVATE_KEY_FILE and OP_SERVICE" in refused
     actions |= {
         "ANSIBLE_PRIVATE_KEY_FILE": str(deploys.scratch / "key"),
@@ -757,10 +796,10 @@ def check_as_in_actions(deploys: Deploys) -> None:
     deploys.edited("playbooks/hello.yml", "  tasks:\n", "  tasks:\n" + SAY)
     output = deploys.run("hello-dev", "APPLY=1", ok=False, **actions)
     assert out.read_text() == "unit=hello-dev\nstep=preview\n"
-    stopped = re.search(r"^::stop-commands::(\w+)$(.*?)^::\1::$", output, re.MULTILINE | re.DOTALL)
-    assert stopped is not None
-    assert "injected" in stopped[2]
-    assert "::error::" not in output.replace(stopped[2], "")
+    stopped = re.compile(r"^::stop-commands::(\w+)$(.*?)^::\1::$", re.MULTILINE | re.DOTALL)
+    assert "injected" in "".join(found[2] for found in stopped.finditer(output))
+    assert "::error::" not in stopped.sub("", output)
+    assert (temporary / "uv").is_dir()  # the job's own, which the runner empties
     deploys.restore()
 
 
@@ -838,7 +877,12 @@ def test_deploy(workspace: Path, capsys: pytest.CaptureFixture[str]) -> None:
     deploys.restore()
 
     check_failed_deploys(deploys)
+    check_handlers_run_after_a_failure(deploys)
     check_as_in_actions(deploys)
-    (workspace / "deploy" / ".headless.env").unlink()
-    assert "no deploy/.headless.env" in deploys.run("hello-dev", ok=False)
+    assert not list(deploys.scratch.glob("not-this-*"))
+    assert not (workspace / "deploy" / ".venv").exists()
+    home = deploys.scratch / "home"
+    assert list((home / ".cache" / "e2e-deploy" / "deploy").glob("**/venv/bin/ansible-playbook"))
+    (home / ".config" / "e2e-deploy" / "deploy.env").unlink()
+    assert "the credentials: there is no file" in deploys.run("hello-dev", ok=False)
     check_lint_follows_the_change(dc, workspace)

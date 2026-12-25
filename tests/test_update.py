@@ -104,6 +104,7 @@ ANSIBLE_SHARED = [
 ]
 DEPLOY_SHARED = [
     "deploy/*",
+    ".claude/settings.json",
     ".copier-answers.yml",
     "REPO.md",
     ".github/CODEOWNERS",
