@@ -1,0 +1,5 @@
+---
+# Seeded by template-core: an example role. Replace it with your own.
+- name: Say hello
+  ansible.builtin.debug:
+    var: hello_name

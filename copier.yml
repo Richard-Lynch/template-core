@@ -34,6 +34,12 @@ _exclude:
   - "{% if 'web' not in stacks %}/docs/template/web.md{% endif %}"
   - "{% if 'web' not in stacks %}/.github/workflows/web.yml{% endif %}"
   - "{% if 'web' not in stacks %}/.github/rulesets/ci-web.json{% endif %}"
+  - "{% if 'ansible' not in stacks %}/ansible{% endif %}"
+  - "{% if 'ansible' not in stacks %}/docs/template/ansible.md{% endif %}"
+  - "{% if 'ansible' not in stacks %}/.github/workflows/ansible.yml{% endif %}"
+  - "{% if 'ansible' not in stacks %}/.github/workflows/ansible-release.yml{% endif %}"
+  - "{% if 'ansible' not in stacks %}/.github/rulesets/ci-ansible.json{% endif %}"
+  - "{% if 'ansible' not in stacks %}/.github/workflows/runner-guards.yml{% endif %}"
   # python: app or library
   - "{% if kind != 'app' %}/python/src/{{ package_name }}/main.py{% endif %}"
   - "{% if kind != 'app' %}/python/src/{{ package_name }}/module.py{% endif %}"
@@ -137,6 +143,14 @@ _exclude:
   - "{% if _copier_operation == 'update' and 'web' not in reseed %}/web/src/main.tsx{% endif %}"
   - "{% if _copier_operation == 'update' and 'web' not in reseed %}/web/src/App.tsx{% endif %}"
   - "{% if _copier_operation == 'update' and 'web' not in reseed %}/web/src/App.test.tsx{% endif %}"
+  - "{% if _copier_operation == 'update' and 'ansible' not in reseed %}/ansible/galaxy.yml{% endif %}"
+  - "{% if _copier_operation == 'update' and 'ansible' not in reseed %}/ansible/meta/runtime.yml{% endif %}"
+  - "{% if _copier_operation == 'update' and 'ansible' not in reseed %}/ansible/.ansible-lint{% endif %}"
+  - "{% if _copier_operation == 'update' and 'ansible' not in reseed %}/ansible/README.md{% endif %}"
+  - "{% if _copier_operation == 'update' and 'ansible' not in reseed %}/ansible/CHANGELOG.md{% endif %}"
+  - "{% if _copier_operation == 'update' and 'ansible' not in reseed %}/ansible/roles{% endif %}"
+  - "{% if _copier_operation == 'update' and 'ansible' not in reseed %}/ansible/plugins{% endif %}"
+  - "{% if _copier_operation == 'update' and 'ansible' not in reseed %}/ansible/tests{% endif %}"
 
 # Seeded files: the project's from the first commit; a reseed never overwrites one that exists.
 _skip_if_exists:
@@ -177,6 +191,14 @@ _skip_if_exists:
   - /web/src/main.tsx
   - /web/src/App.tsx
   - /web/src/App.test.tsx
+  - /ansible/galaxy.yml
+  - /ansible/meta/runtime.yml
+  - /ansible/.ansible-lint
+  - /ansible/README.md
+  - /ansible/CHANGELOG.md
+  - /ansible/roles
+  - /ansible/plugins
+  - /ansible/tests
 
 _message_after_copy: |
   Next: `cd {{ _copier_conf.dst_path }} && make bootstrap` (git init, the devcontainer, the first
@@ -189,5 +211,7 @@ _message_after_copy: |
 !include template/copier.core.yml
 ---
 !include template/python/copier.python.yml
+---
+!include template/ansible/copier.ansible.yml
 ---
 !include template/web/copier.web.yml

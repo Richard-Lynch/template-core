@@ -35,6 +35,9 @@ make build               # sdist + wheel into python/dist/
 {%- if 'python' in stacks and has_docs %}
 make python-docs  # docs with live reload; `make urls` prints the address
 {%- endif %}
+{%- if 'ansible' in stacks %}
+make ansible-check  # the collection's gate: lint, static gates, sanity, unit tests, the Galaxy build
+{%- endif %}
 {%- if 'web' in stacks %}
 make web-test   # the web app's tests (its dev server runs whenever the devcontainer does)
 {%- endif %}

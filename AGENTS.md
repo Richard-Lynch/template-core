@@ -40,5 +40,8 @@ Rules for any agent working in template-core. Read [README.md](README.md) and
 - **Scripts are Python** (stdlib where possible); shell only where clearly better (D30). Config lives
   in config files, never in inline flags of hooks or scripts.
 - **Suppressions** name the rule and give a reason: `# ruff: ignore[rule-name] why`.
+- A generated repo passes every gate as generated, with no exception (no allow-list entry,
+  baseline, skip or exclude for a template file). When a gate and the template disagree, one of
+  them is fixed, never excepted (D188).
 - Conventional commits on a branch, landed by squash-merged PR (main is protected); record new
   decisions as new rows in DECISIONS.md.
