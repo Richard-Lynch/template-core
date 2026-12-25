@@ -450,3 +450,42 @@ def test_an_update_from_before_the_checks_block_passes_after_docs_index(tmp_path
     update(out, {"reseed": ["python"]})
     assert_exists(out, "python/changelog.d/README.md")
     assert (out / "python" / "CHANGELOG.md").read_text() == changelog
+
+
+# The last release whose weekly check was `.github/workflows/drift.yml`.
+BEFORE_TEMPLATE_DRIFT = "816286b6dd1a1bcdc7e1f495b5d3b3e6cc915327"
+DRIFT = ".github/workflows/drift.yml"
+
+
+def test_an_update_renames_the_drift_workflow(tmp_path: Path) -> None:
+    """`make update` ends with the renamed caller and without the old one.
+    https://github.com/Richard-Lynch/template-core/issues/423"""
+    repo = TemplateRepo.at(tmp_path / "template-core", BEFORE_TEMPLATE_DRIFT)
+    out = released_project(repo, tmp_path / "p", stacks=[])
+    assert_exists(out, DRIFT)
+    repo.release_working_tree("v1.1.0")
+
+    make(out, "update", "MAKE=make -n")
+
+    assert_no_conflicts(out)
+    assert_exists(out, ".github/workflows/template-drift.yml")
+    assert_absent(out, DRIFT)
+
+
+def test_a_repo_keeps_a_drift_workflow_of_its_own(
+    template_repo: TemplateRepo, tmp_path: Path
+) -> None:
+    """workflows-python's `drift.yml` is its product: taking the template, and then an update of
+    it, leaves the file alone. https://github.com/Richard-Lynch/template-core/issues/423"""
+    out = tmp_path / "p"
+    own = "name: reusable drift\non:\n  workflow_call:\njobs: {}\n"
+    (out / DRIFT).parent.mkdir(parents=True)
+    (out / DRIFT).write_text(own)
+    released_project(template_repo, out, stacks=[])
+    assert (out / DRIFT).read_text() == own
+    template_repo.release("v1.1.0", {"make/bridge.mk": template_repo.read("make/bridge.mk") + "\n"})
+
+    make(out, "update", "MAKE=make -n")
+
+    assert (out / DRIFT).read_text() == own
+    assert_exists(out, ".github/workflows/template-drift.yml")

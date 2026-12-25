@@ -1,0 +1,1 @@
+`ask_targets`, a list of make targets that Claude Code asks about before it runs them (https://github.com/Richard-Lynch/template-core/issues/425): `make update ARGS="-d ask_targets=[deploy]"`. Empty by default, which changes nothing. `docs/template/core.md`, which is new, says what the prompt can't catch.
