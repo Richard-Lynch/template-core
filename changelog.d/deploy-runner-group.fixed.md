@@ -1,1 +1,0 @@
-The `deploy` stack: `docs/template/deploy.md` was wrong about the runner group. GitHub documents the limit of a group to one workflow for Enterprise Cloud alone. **On the Team plan and on a personal account, leave CD off**: there the hook alone stands between a pushed branch and the runner, which is not enough for credentials that reach every host.

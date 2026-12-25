@@ -6,6 +6,19 @@ versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by 
 
 ## [Unreleased]
 
+## [2.6.1] - 2026-12-25
+
+Only a repo with the `deploy` stack changes: take it with `make update VERSION=v2.6.1` (Renovate opens
+the PR). The others have nothing to gain from it.
+
+Tagged on the maintenance branch `v2`, like v2.6.0. Its commit has the `full run` status from the
+branch's own CI.
+
+### Fixed
+
+- The `deploy` stack: two forms of an `op` answer that a deploy on GitHub Actions printed in clear are masked now: each part of a comma-separated answer (`op item get x --fields a,b`), also of a single quoted value with a comma in it, and a value that is quoted twice, such as `to_json` of JSON. (#450)
+- The `deploy` stack: `docs/template/deploy.md` was wrong about the runner group. GitHub documents the limit of a group to one workflow for Enterprise Cloud alone. **On the Team plan and on a personal account, leave CD off**: there the hook alone stands between a pushed branch and the runner, which is not enough for credentials that reach every host. (#450)
+
 ## [2.6.0] - 2026-12-25
 
 Take it with `make update VERSION=v2.6.0` (Renovate opens the PR). A repo that does not add the new
