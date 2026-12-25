@@ -38,7 +38,7 @@ def galaxy(url):
 if name == "curl" and "/artifacts/collections/" in line:
     if world["upload"]:
         world["did"].append("upload")
-        world["galaxy"] = world["digest"]
+        world["galaxy"] = world["serves"]
     else:
         code = 22
 elif name == "curl":
@@ -49,6 +49,7 @@ elif name == "curl":
 elif name == "jq":
     print(json.loads(pathlib.Path(argv[-1]).read_text()))
 elif name == "gh" and "matching-refs" in line:
+    assert '.ref == "refs/tags/v1.2.3"' in line  # the address also finds v1.2.30
     print("refs/tags/v1.2.3" if world["tag"] else "", end="")
 elif name == "gh" and "/git/refs" in line:
     if world["may_tag"] in ("anyone", os.environ["GH_TOKEN"]):
@@ -60,6 +61,7 @@ elif name == "gh" and "/commits/tags/" in line:
     print(world["tag"])
 elif name == "gh" and argv[:2] == ["release", "create"]:
     assert "--verify-tag" in argv
+    assert world["may_tag"] in ("anyone", os.environ["GH_TOKEN"])
     world["did"].append("release")
 path.write_text(json.dumps(world))
 sys.exit(code)
@@ -76,7 +78,7 @@ class Release:
         self.scratch = scratch
         self.values = {"secrets.GALAXY_API_KEY": "good", "vars.RELEASE_APP_ID": "1"}
         self.world: dict[str, object] = {
-            "did": [], "key": "good", "digest": DIGEST, "galaxy": None, "down": False,
+            "did": [], "key": "good", "serves": DIGEST, "galaxy": None, "down": False,
             "upload": True, "tag": None, "may_tag": "app",
         }  # fmt: skip
         (scratch / "bin").mkdir()
@@ -121,6 +123,11 @@ class Release:
             if not self.runs(step):
                 continue
             if "create-github-app-token" in step.get("uses", ""):
+                assert step["with"] == {
+                    "app-id": "${{ vars.RELEASE_APP_ID }}",
+                    "private-key": "${{ secrets.RELEASE_APP_PRIVATE_KEY }}",
+                    "permission-contents": "write",
+                }
                 self.values["steps.app.outputs.token"] = "app"
             if "run" not in step:
                 continue
@@ -198,6 +205,18 @@ def test_what_can_refuse_is_asked_before_the_tag(
     did, said = release.run()
     assert did == []
     assert why in said
+
+
+def test_a_changed_tarball_is_refused_before_the_tag(release: Release) -> None:
+    (release.scratch / "dist" / TARBALL).write_bytes(b"another")
+    assert release.run()[0] == []
+
+
+def test_no_release_when_galaxy_serves_another_tarball(release: Release) -> None:
+    release.world["serves"] = "another"
+    did, said = release.run()
+    assert did == ["tag", "upload"]
+    assert "Galaxy serves another" in said
 
 
 def test_a_run_again_finishes_what_a_failed_upload_left(release: Release) -> None:
