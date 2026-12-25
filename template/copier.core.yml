@@ -89,6 +89,7 @@ stacks:
   multiselect: true
   choices:
     "ansible: an Ansible collection in ansible/, released to Galaxy": ansible
+    "deploy: Ansible in deploy/ that deploys to real hosts on every merge": deploy
     "python: a Python app or library in python/": python
     "db: Postgres in db/ (with a python app: SQLAlchemy, Alembic, a repository port)": db
     "web: a React + TypeScript + Vite app in web/": web

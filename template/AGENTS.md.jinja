@@ -83,6 +83,12 @@ frontmatter (a flat subset: `key: value` or `key: [a, b]`, one per line):
 - **Ansible collection** (`ansible/`): `make ansible-check` is its gate, a merged change to
   `galaxy.yml`'s version its release. Notes: `docs/template/ansible.md`.
 {%- endif %}
+{%- if 'deploy' in stacks %}
+- **Deploys** (`deploy/`): a merge deploys every unit of `deploy/deploy.toml` that it touches, once CD
+  is on. Run a play only through `make play` or `make deploy`, never `ansible-playbook`; both reach
+  real hosts, so ask first. A failed deploy is fixed forward or by reverting the merge. Notes:
+  `docs/template/deploy.md`.
+{%- endif %}
 {%- if 'web' in stacks %}
 - **Web modules** (`web/src/modules/<name>/`) are hex: `domain/` (zod schemas) < `ports/` <
   `adapters/` (over the owned `src/common/http.ts`), `ui/` on the ports, fakes in `test/` for tests

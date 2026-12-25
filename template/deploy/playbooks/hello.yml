@@ -1,0 +1,11 @@
+---
+# Seeded by template-core: an example, yours to replace. One play, a unit per environment.
+- name: Hello
+  hosts: hello
+  gather_facts: false
+  tasks:
+    - name: Write the greeting
+      ansible.builtin.copy:
+        content: "{{ hello_greeting }}\n"
+        dest: "{{ hello_path }}"
+        mode: "0644"

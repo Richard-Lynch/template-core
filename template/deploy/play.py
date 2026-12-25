@@ -1,0 +1,252 @@
+# managed by template-core
+"""Run one play against real hosts, logged: `make play PLAYBOOK=deploy/playbooks/<play>.yml`.
+
+cd.py runs every play of a deploy through `run` here, so a play by hand, a deploy by hand and the
+deploy of a merge are the same command with the same configuration:
+
+- ansible.cfg is the only configuration: inherited ANSIBLE_* variables are dropped;
+- the SSH key (ANSIBLE_PRIVATE_KEY_FILE) and the 1Password token (OP_SERVICE_ACCOUNT_TOKEN) come
+  from deploy/.headless.env, this checkout's or else the main checkout's; in GitHub Actions from
+  the environment. A missing one is an error: there is no fallback to a desktop login;
+- host keys are checked against deploy/known_hosts;
+- requirements.yml's collections are in deploy/collections before the first play;
+- logs/ansible-runs/ gets the run's log, and runs.jsonl a line saying what ran, from which commit.
+
+A run counts as good only if ansible-playbook says so and its recap names a host where something
+ran: no host matched, and none reached, are failures. Stdlib only; ansible comes from uv.lock.
+"""
+
+import contextlib
+import hashlib
+import json
+import os
+import re
+import secrets
+import shlex
+import shutil
+import subprocess
+import sys
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+
+DEPLOY = Path(__file__).resolve().parent
+ROOT = DEPLOY.parent
+LOGS = ROOT / "logs" / "ansible-runs"
+HEADLESS = Path("deploy", ".headless.env")
+KEY, TOKEN = "ANSIBLE_PRIVATE_KEY_FILE", "OP_SERVICE_ACCOUNT_TOKEN"
+# ansible's own ssh arguments, and the repo's host keys instead of the machine's
+SSH_ARGS = (
+    "-C -o ControlMaster=auto -o ControlPersist=60s"
+    " -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null"
+)
+VARIABLE = re.compile(r"(?!ansible_)[a-z_][a-z0-9_]*")
+VALUE = re.compile(r"[A-Za-z0-9_.:/@-]*")
+HOST = re.compile(r"(\S+)\s+: ok=(\d+)\s+changed=(\d+)\s+unreachable=(\d+)\s+failed=(\d+)\s")
+
+
+class Refused(Exception):
+    """The run can't start, or can't be trusted; the message says why."""
+
+
+@dataclass(frozen=True)
+class Host:
+    """One host's line of the recap."""
+
+    ok: int
+    changed: int
+    unreachable: int
+    failed: int
+
+
+@dataclass
+class Result:
+    """What ansible-playbook said: its exit code and its recap (None: it never printed one)."""
+
+    returncode: int
+    recap: dict[str, Host] | None = field(default=None)
+
+    def problem(self, *, settled: bool = False) -> str:
+        """Why this run is a failure, or "". ``settled``: it may not have changed anything."""
+        hosts = self.recap or {}
+        if self.returncode != 0:
+            return f"ansible-playbook exited {self.returncode}"
+        if lost := [name for name, host in hosts.items() if host.unreachable or host.failed]:
+            return f"failed or unreachable: {', '.join(lost)}"
+        if not any(host.ok for host in hosts.values()):
+            return "nothing ran: the recap names no host with a finished task"
+        if settled and (moved := [name for name, host in hosts.items() if host.changed]):
+            return f"a second run still changes {', '.join(moved)}: the play is not idempotent"
+        return ""
+
+
+def in_actions() -> bool:
+    return os.environ.get("GITHUB_ACTIONS") == "true"
+
+
+def git(*args: str) -> str:
+    """Git's output in this repo, or "" if it fails."""
+    argv = ["git", "-C", str(ROOT), *args]
+    done = subprocess.run(argv, capture_output=True, text=True, check=False)
+    return done.stdout.strip() if done.returncode == 0 else ""
+
+
+def ansible_env(inherited: Mapping[str, str] = os.environ) -> dict[str, str]:
+    """An environment in which ansible.cfg is the only configuration of ansible."""
+    env = {k: v for k, v in inherited.items() if not k.startswith("ANSIBLE_")}
+    return env | {"ANSIBLE_CONFIG": str(DEPLOY / "ansible.cfg")}
+
+
+def sourced(path: Path, inherited: Mapping[str, str]) -> dict[str, str]:
+    """The environment after a shell has read ``path``."""
+    argv = ["bash", "-c", 'set -a && . "$1" && env -0', "headless", str(path)]
+    done = subprocess.run(argv, env=dict(inherited), capture_output=True, text=True, check=False)
+    if done.returncode != 0:
+        msg = f"reading {path} failed (exit {done.returncode})"
+        raise Refused(msg)
+    return dict(entry.split("=", 1) for entry in done.stdout.split("\0") if "=" in entry)
+
+
+def credentials() -> dict[str, str]:
+    """The environment of a run: ansible_env plus the key and the token, both there."""
+    if os.environ.get("IN_DEVCONTAINER") == "1":
+        msg = "this runs on the host: the devcontainer has neither the SSH key nor the token"
+        raise Refused(msg)
+    if in_actions():
+        found, source = dict(os.environ), "the environment"
+    else:
+        common = git("rev-parse", "--path-format=absolute", "--git-common-dir")
+        places = [ROOT / HEADLESS, *([Path(common).parent / HEADLESS] if common else [])]
+        path = next((place for place in places if place.is_file()), None)
+        if path is None:
+            msg = f"no {HEADLESS} here or in the main checkout (docs/template/deploy.md)"
+            raise Refused(msg)
+        clean = {k: v for k, v in ansible_env().items() if k != TOKEN}
+        found, source = sourced(path, clean), str(path)
+    if missing := [name for name in (KEY, TOKEN) if not found.get(name)]:
+        msg = f"{source} does not set {' and '.join(missing)}"
+        raise Refused(msg)
+    key = Path(found[KEY]).expanduser()
+    if not key.is_file():
+        msg = f"{KEY} from {source} is not a file"
+        raise Refused(msg)
+    known_hosts = shlex.quote(f"UserKnownHostsFile={DEPLOY / 'known_hosts'}")
+    return ansible_env(found) | {
+        KEY: str(key),
+        TOKEN: found[TOKEN],
+        "ANSIBLE_SSH_ARGS": f"{SSH_ARGS} -o {known_hosts}",
+    }
+
+
+def install_collections(env: Mapping[str, str]) -> None:
+    """requirements.yml's collections in deploy/collections, afresh whenever that file changes."""
+    requirements, target = DEPLOY / "requirements.yml", DEPLOY / "collections"
+    wanted = hashlib.sha256(requirements.read_bytes()).hexdigest()
+    mark = target / ".requirements"
+    if mark.is_file() and mark.read_text() == wanted:
+        return
+    shutil.rmtree(target, ignore_errors=True)
+    target.mkdir()
+    argv = ["ansible-galaxy", "collection", "install", "-r", str(requirements), "-p", str(target)]
+    if subprocess.run(argv, env=dict(env), cwd=DEPLOY, check=False).returncode != 0:
+        msg = "installing requirements.yml's collections failed"
+        raise Refused(msg)
+    mark.write_text(wanted)
+
+
+@contextlib.contextmanager
+def plain_output() -> Iterator[None]:
+    """In GitHub Actions, no line printed inside is a workflow command, whatever a host sends."""
+    token = secrets.token_hex(16)
+    if in_actions():
+        print(f"::stop-commands::{token}", flush=True)
+    try:
+        yield
+    finally:
+        if in_actions():
+            print(f"::{token}::", flush=True)
+
+
+def run(
+    playbook: Path, env: Mapping[str, str], variables: list[str], *, check: bool = False
+) -> Result:
+    """Run ``playbook`` with each of ``variables`` as an `-e`: its output shown, logged and read."""
+    LOGS.mkdir(parents=True, exist_ok=True)
+    started = datetime.now(UTC).strftime("%Y%m%dT%H%M%S.%fZ")
+    log = LOGS / f"{started}-{playbook.stem}.log"
+    options = [word for value in variables for word in ("-e", value)]
+    options += ["--check", "--diff"] if check else []
+    line = {
+        "timestamp": started,
+        "branch": git("rev-parse", "--abbrev-ref", "HEAD"),
+        "commit": git("rev-parse", "HEAD"),
+        "dirty": bool(git("status", "--porcelain")),
+        "playbook": str(playbook.relative_to(ROOT)),
+        "options": options,
+        "log": str(log.relative_to(ROOT)),
+    }
+    with (LOGS / "runs.jsonl").open("a") as runs:
+        runs.write(json.dumps(line) + "\n")
+    recap: dict[str, Host] | None = None
+    with (
+        plain_output(),
+        subprocess.Popen(
+            ["ansible-playbook", str(playbook), *options],
+            cwd=DEPLOY,
+            env=dict(env) | {"ANSIBLE_LOG_PATH": str(log), "PYTHONUNBUFFERED": "1"},
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            errors="replace",
+        ) as process,
+    ):
+        assert process.stdout is not None  # noqa: S101 it is a pipe
+        for text in process.stdout:
+            print(text, end="", flush=True)
+            if text.startswith("PLAY RECAP "):
+                recap = {}  # the last one is ansible's own: nothing a task prints comes after it
+            elif recap is not None and (host := HOST.match(text)):
+                recap[host[1]] = Host(*map(int, host.groups()[1:]))
+    return Result(process.returncode, recap)
+
+
+def chosen_playbook(value: str) -> Path:
+    path = (ROOT / value).resolve()
+    if not path.is_file() or DEPLOY / "playbooks" not in path.parents:
+        msg = f"PLAYBOOK must be a file under deploy/playbooks/, not {value!r}"
+        raise Refused(msg)
+    return path
+
+
+def extra(value: str) -> list[str]:
+    """EXTRA's `name=value` words as one JSON object: ansible splits `k=v` text again, so a quoted
+    value could smuggle in a second variable."""
+    pairs = {}
+    for word in value.split():
+        name, equals, text = word.partition("=")
+        if not equals or not VARIABLE.fullmatch(name) or not VALUE.fullmatch(text):
+            msg = f"EXTRA takes name=value with a plain value, and no ansible_*, not {word!r}"
+            raise Refused(msg)
+        pairs[name] = text
+    return [json.dumps(pairs)] if pairs else []
+
+
+def main() -> int:
+    try:
+        playbook = chosen_playbook(os.environ.get("PLAYBOOK", ""))
+        variables = extra(os.environ.get("EXTRA", ""))
+        env = credentials()
+        install_collections(env)
+    except Refused as error:
+        print(f"make play: {error}", file=sys.stderr)
+        return 2
+    result = run(playbook, env, variables, check=os.environ.get("CHECK") == "1")
+    if problem := result.problem():
+        print(f"make play: {problem}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -39,6 +39,7 @@ HEADERLESS = {
     ".mcp.json",
     ".github/repo-settings.json",
     ".github/rulesets/ci-ansible.json",
+    ".github/rulesets/ci-deploy.json",
     ".github/rulesets/ci-python.json",
     ".github/rulesets/main.json",
     ".github/rulesets/release-tag-creation.json",
@@ -303,6 +304,7 @@ RENOVATE_FILES = re.compile(
 # its own config (whose presets project.json5 turns off).
 RENOVATE_OWNS = {
     "ansible/pyproject.toml",
+    "deploy/pyproject.toml",
     ".copier-answers.yml",
     "python/pyproject.toml",
     "renovate.json5",

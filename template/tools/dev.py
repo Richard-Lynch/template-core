@@ -71,7 +71,7 @@ DEVKIT_VERIFIED = Path(".cache", "template-core", "devkit-verified")
 DEVKIT_TIMEOUT_S = 20
 # `dk repo apply` deletes every ruleset that no file declares. These alone it may delete without
 # being told: the template's own, of a stack that was removed.
-OWN_RULESETS = {"ci-ansible", "ci-python", "ci-web"}
+OWN_RULESETS = {"ci-ansible", "ci-deploy", "ci-python", "ci-web"}
 DELETE_RULESET = "--delete-ruleset"
 # Git may ask nobody for a login: no terminal, no askpass program (an editor sets one), no ssh one.
 GIT_NO_PROMPT = {"GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "", "SSH_ASKPASS_REQUIRE": "never"}

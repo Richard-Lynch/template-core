@@ -1,0 +1,2 @@
+# Seeded by template-core: yours. The SSH host keys of the hosts this repo deploys to: a host whose key
+# is not here is refused. Take each key from the host's console, not from `ssh-keyscan` alone.

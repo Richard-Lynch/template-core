@@ -1,0 +1,4 @@
+---
+# Seeded by template-core: an example, yours to replace.
+hello_greeting: Hello from prod
+hello_path: /tmp/hello-prod.txt

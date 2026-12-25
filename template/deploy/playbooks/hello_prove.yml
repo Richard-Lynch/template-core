@@ -1,0 +1,15 @@
+---
+# Seeded by template-core: an example, yours to replace. The proof that a deploy of hello.yml works: ask
+# the thing deployed, not Ansible.
+- name: Prove hello
+  hosts: hello
+  gather_facts: false
+  tasks:
+    - name: Read the greeting
+      ansible.builtin.slurp:
+        src: "{{ hello_path }}"
+      register: hello_written
+
+    - name: Compare it with the one asked for
+      ansible.builtin.assert:
+        that: hello_written.content | b64decode == hello_greeting ~ "\n"

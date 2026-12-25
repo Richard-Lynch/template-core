@@ -11,7 +11,7 @@
     "squash_merge_commit_title": "PR_TITLE"
   },
   "environments": {
-{%- set environments = (['release'] if 'ansible' in stacks else []) + (['testpypi', 'pypi'] if 'python' in stacks and kind == 'library' else []) %}
+{%- set environments = (['release'] if 'ansible' in stacks else []) + (['deploy'] if 'deploy' in stacks else []) + (['testpypi', 'pypi'] if 'python' in stacks and kind == 'library' else []) %}
 {%- for environment in environments %}
     "{{ environment }}": { "branches": ["main"] }{% if not loop.last %},{% endif %}
 {%- endfor %}

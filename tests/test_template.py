@@ -270,15 +270,27 @@ def test_renovate_presets_name_their_json5_file(project: Project) -> None:
             assert re.fullmatch(r"github>[\w.-]+/[\w.-]+:[\w-]+\.json5", preset), (path, preset)
 
 
+STACK_TARGETS = {
+    "ansible": {
+        "ansible-setup", "ansible-check", "ansible-lint", "ansible-sanity", "ansible-test",
+        "ansible-build", "ansible-upgrade", "ansible-add", "ansible-gates", "ansible-disclose",
+        "ansible-release-status", "ansible-release-notes",
+    },
+    "deploy": {
+        "play", "deploy", "deploy-setup", "deploy-check", "deploy-units", "deploy-lint",
+        "deploy-test", "deploy-plan", "deploy-upgrade", "deploy-add",
+    },
+}  # fmt: skip
+
+
 def expected_targets(project: Project) -> set[str]:
     want = {"bootstrap", "up", "down", "clean", "urls", "repo-check", "repo-apply", "help", "setup"}
     want |= {"check"}
     want |= {"lint", "fix", "test", "audit", "upgrade", "drift", "update", "docs-index"}
     want |= {"add-stack", "remove-stack", "check-core", "template-why", "friction", "regenerate"}
-    if project.ansible:
-        want |= {"ansible-setup", "ansible-check", "ansible-lint", "ansible-sanity", "ansible-test"}
-        want |= {"ansible-build", "ansible-upgrade", "ansible-add", "ansible-gates"}
-        want |= {"ansible-disclose", "ansible-release-status", "ansible-release-notes"}
+    stacks = answers(project.path)["stacks"]
+    assert isinstance(stacks, list)
+    want = want.union(*(STACK_TARGETS.get(str(stack), set()) for stack in stacks))
     if project.python:
         want |= {"python-check", "python-setup", "python-lint", "python-types", "python-test"}
         want |= {"python-fix"}
@@ -315,6 +327,7 @@ def test_make_is_the_one_entrypoint(project: Project) -> None:
     assert ("prek run --all-files python/" in dry_run) is project.python
     for command, wanted in (
         ("pyrefly check", project.python),
+        ("cd.py lint", project.deploy),
         ("run pytest", project.python),  # not "pytest": the ansible stack's commands name the path
         ("deptry src", project.python),
         ("zensical build", project.docs),
@@ -373,7 +386,8 @@ def test_a_ci_caller_and_required_checks_per_stack(project: Project) -> None:
     assert isinstance(stacks, list)
     checked = [s for s in stacks if s not in SERVICE_STACKS]
     other = {"ansible-disclose", "ansible-release", "docs", "release", "runner-guards"}
-    other |= {"template-drift"}
+    other |= {"cd", "template-drift"}
+    assert ("cd" in workflows) is project.deploy
     assert workflows - other == {"core", *checked}
     assert rulesets == {"main", "tags", *(f"ci-{s}" for s in checked)}
 
@@ -384,6 +398,10 @@ def test_a_ci_caller_and_required_checks_per_stack(project: Project) -> None:
     assert isinstance(main, list)
     (pull_request,) = [r for r in main if r["type"] == "pull_request"]
     assert pull_request["parameters"]["allowed_merge_methods"] == ["squash"]
+
+    if project.deploy:
+        want = ["deploy / make deploy-check (devcontainer)"]
+        assert required_checks(project, "ci-deploy") == want
 
     if project.python:
         python = caller(project, "python")
@@ -404,6 +422,7 @@ def test_a_ci_caller_and_required_checks_per_stack(project: Project) -> None:
     environments = read_json5(project.path / ".github" / "repo-settings.json")["environments"]
     publish = {"testpypi": {"branches": ["main"]}, "pypi": {"branches": ["main"]}}
     release = {"release": {"branches": ["main"]}} if project.ansible else {}
+    release |= {"deploy": {"branches": ["main"]}} if project.deploy else {}
     assert environments == release | (publish if project.library else {})
     # the collection's own release tags are protected where there is a collection, and only there
     tags = read_json5(project.path / ".github" / "rulesets" / "tags.json")["conditions"]
@@ -415,14 +434,15 @@ FULL_SHA = re.compile(r"^[\w./-]+@[0-9a-f]{40}$")
 
 
 @pytest.mark.parametrize("project", ALL, indirect=True)
-def test_the_runner_guards_come_with_the_ansible_stack(project: Project) -> None:
-    """D148, on the v2 line only with the ansible stack (main gives it to every repo):
+def test_the_runner_guards_come_with_the_ansible_and_deploy_stacks(project: Project) -> None:
+    """D148, on the v2 line only with these two stacks (main gives it to every repo):
     FORKGUARD-01/02 and LABTRIGGER-01 run on every PR and push to main, hosted, read-only, from
     ansible-devkit at the pinned release, over the repo's own workflows (the fleet's are trusted
     at their release tag)."""
     guards = project.path / ".github" / "workflows" / "runner-guards.yml"
-    assert guards.exists() is project.ansible
-    if not project.ansible:
+    wanted = project.ansible or project.deploy
+    assert guards.exists() is wanted
+    if not wanted:
         return
     workflow = load(guards)
     assert isinstance(workflow, dict)
@@ -450,7 +470,8 @@ def test_the_runner_guards_come_with_the_ansible_stack(project: Project) -> None
     owner, repo = const("github_owner"), const("workflows_repo")
     assert f'"{owner}/{repo}"' in config
     assert f'"{owner}/workflows-web"' in config
-    assert 'privileged_labels = ["lab"]' in config
+    labels = '["lab", "deploy"]' if project.deploy else '["lab"]'
+    assert f"privileged_labels = {labels}" in config
     assert 'unprivileged_labels = ["isolated"]' in config
 
 
