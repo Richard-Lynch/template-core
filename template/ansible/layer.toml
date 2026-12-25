@@ -12,6 +12,7 @@ shared = [
   ".github/rulesets/tags.json", # its release tag beside a python library (`ansible-v*`)
   ".github/rulesets/release-tag-creation.json",
   ".github/workflows/ansible.yml",
+  ".github/workflows/ansible-disclose.yml",
   ".github/workflows/ansible-release.yml",
   ".github/workflows/runner-guards.yml",
   "AGENTS.md",
@@ -26,6 +27,7 @@ root_owned = [
   ".github/rulesets/ci-ansible.json", # the ansible job's required check
   ".github/rulesets/release-tag-creation.json", # with `release_app_id`: who may create its release tag
   ".github/workflows/ansible.yml", # the ansible job (its CI caller)
+  ".github/workflows/ansible-disclose.yml", # the disclosure gate, as main has it
   ".github/workflows/ansible-release.yml", # the collection's release
   ".github/workflows/runner-guards.yml", # the runner guardrails ansible-devkit ran (core's in v3)
 ]

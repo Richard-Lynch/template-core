@@ -95,6 +95,7 @@ ANSIBLE_SHARED = [
     ".github/repo-settings.json",
     ".github/rulesets/ci-ansible.json",
     ".github/rulesets/tags.json",
+    ".github/workflows/ansible-disclose.yml",
     ".github/workflows/ansible-release.yml",
     ".github/workflows/ansible.yml",
     ".github/workflows/runner-guards.yml",

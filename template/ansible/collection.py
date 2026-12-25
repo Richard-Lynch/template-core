@@ -20,8 +20,9 @@ the repo's root everything else the template put there (TEMPLATE_PATHS).
 - `gates`: ansible-devkit's static checks of Ansible content (GATES), each over the same copy.
   What they need to know about the collection is its `devkit.toml`; without one, DEVKIT_TOML.
   Every gate runs; one finding fails.
-- `disclose`: ansible-devkit's disclosure gate over the commits this branch adds to the default
-  branch (on that branch, its last commit; every commit when there is none to compare with):
+- `disclose`: ansible-devkit's disclosure gate over the commits this branch, or the one that ends
+  at `--commit`, adds to the default branch (on that branch, its last commit; every commit when there
+  is none to compare with):
   private addresses, device MACs, email addresses and secret references have no place in a
   published collection's repo. Exemptions are read from `.disclose-allow` as the default branch
   has it, so a branch cannot widen its own.
@@ -50,7 +51,9 @@ WORKSPACE = Path(os.environ.get("ANSIBLE_WORKSPACE", "/tmp/ansible-workspace")) 
 # The managed hosts' Pythons, installed by uv beside the image's own, which its user cannot change.
 PYTHONS = Path(os.environ.get("ANSIBLE_PYTHONS_DIR", "/tmp/ansible-pythons"))  # noqa: S108
 STACK = Path(__file__).resolve().parent
-DEFAULT_BRANCH = "origin/main"  # what a branch is compared with (the workflows run on main too)
+# What a branch is compared with (the workflows run on main too). The full name: a tag called
+# `origin/main` would win over the short one, and could make a gate read nothing.
+DEFAULT_BRANCH = "refs/remotes/origin/main"
 DIST = STACK / "dist"
 OWN_FILES = {"collection.py", "stack.mk", "pyproject.toml", "uv.lock", "PURPOSE.md"}
 # Beside a collection at the repo's root: what the template put there (a test in template-core
@@ -358,21 +361,22 @@ def gates(root: Path) -> None:
         raise CollectionError(msg)
 
 
-def disclose(_root: Path) -> None:
+def disclose(_root: Path, commit: str = "HEAD") -> None:
     top = git("rev-parse", "--show-toplevel", cwd=STACK)
-    head = git("rev-parse", "HEAD", cwd=STACK)
+    head = git("rev-parse", "--verify", "--quiet", commit + "^{commit}", cwd=STACK)
     if not top or not head:
         msg = "git has no commit to read here (the disclosure gate reads commits, in a git repository)"
         raise CollectionError(msg)
     repo = Path(top)
     scope = ["--allow-missing", "secrets-cache", "--allow-missing", "trufflehog"]
-    since = git("merge-base", "HEAD", DEFAULT_BRANCH, cwd=repo)
+    since = git("merge-base", head, DEFAULT_BRANCH, cwd=repo)
+    allowed_at = DEFAULT_BRANCH  # as it is now, not where this branch left it
     if since == head:  # this is main itself: read the commit that was just merged
-        since = git("rev-parse", "--verify", "--quiet", "HEAD^", cwd=repo)
+        since = allowed_at = git("rev-parse", "--verify", "--quiet", f"{head}^", cwd=repo)
     with tempfile.TemporaryDirectory() as scratch:
         if since:
             scope += ["--since", since]
-            allow = git("show", f"{since}:.disclose-allow", cwd=repo)
+            allow = git("show", f"{allowed_at}:.disclose-allow", cwd=repo)
             if allow is not None:
                 (Path(scratch) / "allow").write_text(allow + "\n")
                 scope += ["--allow", f"{scratch}/allow"]
@@ -440,11 +444,14 @@ def main() -> int:
     parser.add_argument("action", choices=[*ACTIONS, *ON_PYTHONS, "status"])
     parser.add_argument("--pythons", nargs="*", default=[], help="sanity, units: the managed hosts' Pythons")
     parser.add_argument("--tag-prefix", default="v", help="status: the release tag before the version")
+    parser.add_argument("--commit", default="HEAD", help="disclose: the last commit to read")
     args = parser.parse_args()
     root = args.root.resolve()
     try:
         if args.action == "status":
             status(root, args.tag_prefix)
+        elif args.action == "disclose":
+            disclose(root, args.commit)
         elif args.action in ON_PYTHONS:
             ON_PYTHONS[args.action](root, args.pythons)
         else:
