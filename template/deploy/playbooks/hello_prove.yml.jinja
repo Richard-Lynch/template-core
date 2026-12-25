@@ -7,7 +7,7 @@
   tasks:
     - name: Read the greeting
       ansible.builtin.slurp:
-        src: "{{ hello_path }}"
+        src: {% raw %}"{{ hello_path }}"{% endraw %}
       register: hello_written
 
     - name: Compare it with the one asked for

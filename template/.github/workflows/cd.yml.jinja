@@ -38,7 +38,7 @@ jobs:
           DEPLOY_FROM: {% raw %}${{ vars.DEPLOY_FROM }}{% endraw %}
           GITHUB_TOKEN: {% raw %}${{ github.token }}{% endraw %}
 
-  deploy:
+  apply:
     needs: plan
     # `none` is the plan's answer for nothing to deploy; no answer at all is an error `make deploy` reports
     if: vars.DEPLOY_FROM != '' && needs.plan.outputs.units != 'none'
@@ -80,11 +80,11 @@ jobs:
         run: rm -f "$RUNNER_TEMP/deploy_key"
 
   report:
-    needs: [plan, deploy]
-    # A timed-out job counts as cancelled, and leaves a deploy half done like a failed one.
+    needs: [plan, apply]
+    # A job that was cancelled or ran out of time leaves a deploy half done, like a failed one.
     if: >-
       always() && vars.DEPLOY_FROM != ''
-      && (needs.plan.result == 'failure' || needs.deploy.result == 'failure' || needs.deploy.result == 'cancelled')
+      && (needs.plan.result == 'failure' || needs.apply.result == 'failure' || needs.apply.result == 'cancelled')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -96,6 +96,6 @@ jobs:
           persist-credentials: false
       - run: python3 deploy/cd.py report
         env:
-          FAILED_UNIT: {% raw %}${{ needs.deploy.outputs.unit }}{% endraw %}
-          FAILED_STEP: {% raw %}${{ needs.deploy.outputs.step }}{% endraw %}
+          FAILED_UNIT: {% raw %}${{ needs.apply.outputs.unit }}{% endraw %}
+          FAILED_STEP: {% raw %}${{ needs.apply.outputs.step }}{% endraw %}
           GITHUB_TOKEN: {% raw %}${{ github.token }}{% endraw %}

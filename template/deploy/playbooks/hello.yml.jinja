@@ -6,6 +6,6 @@
   tasks:
     - name: Write the greeting
       ansible.builtin.copy:
-        content: "{{ hello_greeting }}\n"
-        dest: "{{ hello_path }}"
+        content: {% raw %}"{{ hello_greeting }}\n"{% endraw %}
+        dest: {% raw %}"{{ hello_path }}"{% endraw %}
         mode: "0644"

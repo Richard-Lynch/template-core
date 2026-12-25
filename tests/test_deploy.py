@@ -419,13 +419,13 @@ def test_only_a_push_to_main_reaches_the_runner_and_its_secrets(tmp_path: Path) 
         for job, spec in workflow["jobs"].items()
         if "uses" not in spec and spec["runs-on"] != "ubuntu-latest"
     }
-    assert own == {("cd.yml", "deploy")}
+    assert own == {("cd.yml", "apply")}
     cd = workflows["cd.yml"]
     assert cd.get("on", cd.get(True)) == {"push": {"branches": ["main"]}}
     assert cd["concurrency"] == {"group": "cd", "cancel-in-progress": False}
     # off: every job is skipped, so nothing waits and nothing is red
     assert all("vars.DEPLOY_FROM != ''" in job["if"] for job in cd["jobs"].values())
-    deploy = cd["jobs"]["deploy"]
+    deploy = cd["jobs"]["apply"]
     assert deploy["runs-on"] == ["self-hosted", "estate"]
     assert deploy["environment"] == "deploy"
     assert deploy["permissions"] == {"contents": "read"}
@@ -437,7 +437,7 @@ def test_only_a_push_to_main_reaches_the_runner_and_its_secrets(tmp_path: Path) 
         for job, spec in workflow["jobs"].items()
         if re.search(r"secrets\.(DEPLOY_SSH_KEY|OP_SERVICE_ACCOUNT_TOKEN)", json.dumps(spec))
     ]
-    assert secret == [("cd.yml", "deploy")]
+    assert secret == [("cd.yml", "apply")]
     # the guard against an old re-run comes before the first secret, and the key always goes
     steps = deploy["steps"]
     guard = next(i for i, s in enumerate(steps) if "cd.py newest" in s.get("run", ""))
