@@ -536,7 +536,8 @@ def test_a_ci_caller_and_required_checks_per_stack(project: Project) -> None:
     stacks = answers(project.path)["stacks"]
     assert isinstance(stacks, list)
     checked = [s for s in stacks if s not in SERVICE_STACKS]
-    other = {"ansible-disclose", "ansible-release", "docs", "drift", "release", "runner-guards"}
+    other = {"ansible-disclose", "ansible-release", "docs", "release", "runner-guards"}
+    other |= {"template-drift"}
     assert workflows - other == {"core", *checked}
     assert rulesets == {"main", "tags", *(f"ci-{s}" for s in checked)}
 
@@ -593,7 +594,7 @@ def test_repo_md_lists_the_required_checks(project: Project) -> None:
 @pytest.mark.parametrize("project", ALL, indirect=True)
 def test_the_drift_workflow_checks_the_rulesets(project: Project) -> None:
     """#116 (D142): weekly, read-only, the pinned dk run as the host runs it; actions by SHA."""
-    workflow = load(project.path / ".github" / "workflows" / "drift.yml")
+    workflow = load(project.path / ".github" / "workflows" / "template-drift.yml")
     assert isinstance(workflow, dict)
     triggers = workflow.get("on", workflow.get(True))
     assert isinstance(triggers, dict)

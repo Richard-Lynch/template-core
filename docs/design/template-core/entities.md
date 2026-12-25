@@ -234,7 +234,7 @@ a wire format. The current set is `rest`, `mcp`, `package`, `cli`, `web-app`, `d
   `scripted` today, with verbs and tests; most name a skill, and four (`create-repo`, `upgrade-deps`,
   `develop-locally`, `db.backup`) have none yet. The `checklist` type (steps and a verification, no skill) exists
   for one-offs but has no member. Each lifecycle declares its out-of-band steps, and its parts are the CI
-  workflows that run it (`release.yml`, `docs.yml`, `drift.yml`). The numbered ones are L1–L4, L9a–L9d, L11–L14;
+  workflows that run it (`release.yml`, `docs.yml`, `template-drift.yml`). The numbered ones are L1–L4, L9a–L9d, L11–L14;
   v3 adds the missing lifecycles, and `core.add-module` (L2) and `python.example-off` (L9c) cover every half and
   layer.
 - **Out-of-band step.** Where it happens, the exact values, and a check verb where one can exist (the Renovate
