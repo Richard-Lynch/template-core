@@ -3,10 +3,11 @@
 
 ROOT is the collection's directory (the one with galaxy.yml). ansible-test only works inside
 `ansible_collections/<namespace>/<name>/`, so `lint`, `sanity`, `units` and `build` run on a copy
-of the files git knows (tracked, and new ones it does not ignore) at that path under WORKSPACE,
-with the collections galaxy.yml depends on installed beside it from Galaxy. The template's own
-tooling is not the collection's content and is left out of the copy: this stack's files, and
-beside a collection at the repo's root everything else the template put there (TEMPLATE_PATHS).
+of the files git knows (tracked, and new ones it does not ignore; `build` takes the tracked ones
+only, so a local file never reaches Galaxy) at that path under WORKSPACE, with the collections
+galaxy.yml depends on installed beside it from Galaxy. The template's own tooling is not the
+collection's content and is left out of the copy: this stack's files, and beside a collection at
+the repo's root everything else the template put there (TEMPLATE_PATHS).
 
 - `lint`: ansible-lint.
 - `sanity`: `ansible-test sanity` on this interpreter, in ansible-test's own venv. A test that it
@@ -174,13 +175,13 @@ def own_ignores(copy: Path, root: Path) -> None:
             ignores.write_text("".join(own))
 
 
-def workspace(root: Path, *, install: bool = True) -> tuple[Path, dict[str, str]]:
+def workspace(root: Path, *, install: bool = True, new_files: bool = True) -> tuple[Path, dict[str, str]]:
     """A fresh copy of the collection where ansible-test accepts it, and its dependencies."""
     namespace, name, _version = identity(root)
     copy = WORKSPACE / "ansible_collections" / namespace / name
     shutil.rmtree(copy, ignore_errors=True)
     listed = subprocess.run(  # noqa: S603
-        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],  # noqa: S607
+        ["git", "ls-files", "-z", "--cached", *(["--others", "--exclude-standard"] if new_files else [])],  # noqa: S607
         cwd=root, capture_output=True, text=True, check=True,
     ).stdout  # fmt: skip
     for file in filter(None, listed.split("\0")):
@@ -192,6 +193,9 @@ def workspace(root: Path, *, install: bool = True) -> tuple[Path, dict[str, str]
             target = copy / file
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, target, follow_symlinks=False)
+    if not (copy / "galaxy.yml").is_file():
+        msg = "git does not track galaxy.yml: `git add` the collection first (only tracked files are built)"
+        raise CollectionError(msg)
     own_ignores(copy, root)
     env = {"ANSIBLE_COLLECTIONS_PATH": str(WORKSPACE)}
     if install and (wanted := dependencies(root)):
@@ -230,7 +234,7 @@ def units(root: Path) -> None:
 
 def build(root: Path) -> None:
     namespace, name, version = identity(root, release=True)
-    copy, env = workspace(root)
+    copy, env = workspace(root, new_files=False)
     shutil.rmtree(DIST, ignore_errors=True)
     run("ansible-galaxy", "collection", "build", "--output-path", str(DIST), cwd=copy, env=env)
     tarball = DIST / f"{namespace}-{name}-{version}.tar.gz"
