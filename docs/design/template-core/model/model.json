@@ -834,13 +834,6 @@
           "excludes": []
         },
         {
-          "path": "gitleaks.base.toml",
-          "ownership": "owned",
-          "purpose": "gitleaks' rules, bar a citation id",
-          "when": [],
-          "excludes": []
-        },
-        {
           "path": "typos.base.toml",
           "ownership": "owned",
           "purpose": "",
