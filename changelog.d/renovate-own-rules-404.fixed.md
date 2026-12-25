@@ -1,1 +1,0 @@
-A repo's own Renovate rules have a documented place: a `renovate.json` that extends the template's `renovate.json5`, so the repo's `packageRules` come last and win, and the template's own config still applies (`docs/template/ansible.md` in a repo with the ansible stack). A repo that has a `renovate.json` without that `extends` turns the template's config off: add it.
