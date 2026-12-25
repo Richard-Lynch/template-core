@@ -6,9 +6,33 @@ versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by 
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-25
+
+Take it with `make update VERSION=v2.5.0` (Renovate opens the PR). Every repo gets the renamed weekly
+check, the new workflows-python tag, `docs/template/core.md` and one new answer, `ask_targets: []`. A
+collection with `release_app_id` runs `make repo-apply` on main after the merge.
+
+One rendered file changes its name (`drift.yml`, below); nothing else is removed. Like v2.4.0 this
+release is tagged on the maintenance branch `v2`, not on main, whose next release is v3.0.0. Its commit
+has the `full run` status from the branch's own CI.
+
+### Added
+
+- `ask_targets`, a list of make targets that Claude Code asks about before it runs them (https://github.com/Richard-Lynch/template-core/issues/425): `make update ARGS="-d ask_targets=[deploy]"`. Empty by default, which changes nothing. `docs/template/core.md`, which is new, says what the prompt can't catch. (#436)
+- `docs/template/core.md` shows how a repo exempts identifiers that gitleaks takes for API keys, by their shape and in one file only, in a `.gitleaks.toml` of its own (https://github.com/Richard-Lynch/template-core/issues/432). The scan itself is unchanged. (#436)
+
+### Changed
+
+- The weekly drift check is now `.github/workflows/template-drift.yml`, so a repo can have a `drift.yml` of its own, as workflows-python does (https://github.com/Richard-Lynch/template-core/issues/423). `make update` removes the old file. If you had replaced the template's `drift.yml` with a workflow of your own, the update removes that too: restore it with `git checkout HEAD -- .github/workflows/drift.yml` before you commit. (#436)
+
+### Fixed
+
+- The core check passes in a repo whose name starts with a dot, such as `.github` (https://github.com/Richard-Lynch/template-core/issues/422): the shared workflows are workflows-python v4.0.1, or v4.0.2 for a repo in the organisation. (#436)
+- `make` and the git hooks no longer take a second devcontainer of the same folder (`.devcontainer/<name>/`) for the template's own and fail with "Dev container not found" (https://github.com/Richard-Lynch/template-core/issues/424). Such a second one still joins the checkout's compose project: `docs/template/core.md` says where to put it instead. (#436)
+
 ### Security
 
-- With `admin_bypass: false` a repo's admins can no longer create a release tag by hand: `release-tag-creation` names the release App alone (https://github.com/Richard-Lynch/template-core/issues/437). A repo that wants them to answers `admin_bypass: true`. Run `make repo-apply` on `main` after the update.
+- With `admin_bypass: false` a repo's admins can no longer create a release tag by hand: `release-tag-creation` names the release App alone (https://github.com/Richard-Lynch/template-core/issues/437). A repo that wants them to answers `admin_bypass: true`. Run `make repo-apply` on `main` after the update. (#439)
 
 ## [2.4.0] - 2026-12-25
 
