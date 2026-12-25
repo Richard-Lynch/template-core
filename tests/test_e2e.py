@@ -883,6 +883,15 @@ def check_shellcheck(dc: Devcontainer, workspace: Path) -> None:
     script.parent.rmdir()
 
 
+# Compiles and imports on 3.11; what it calls came with 3.13.
+LATE = """import copy
+
+
+def new() -> object:
+    return copy.replace
+"""
+
+
 def check_older_pythons(dc: Devcontainer, workspace: Path) -> None:
     """D197: code that only the devcontainer's Python takes fails the gate, in a module_utils file
     (shipped to the managed host), by its syntax and by what it imports."""
@@ -894,8 +903,22 @@ def check_older_pythons(dc: Devcontainer, workspace: Path) -> None:
             dc.exec("make", "ansible-sanity")
         what = "compile" if test == "syntax" else "import"
         assert f'test "{what}" on Python 3.11' in str(refused.value)
-    shared.unlink()
-    shared.parent.rmdir()
+    # a unit test of it runs there too: this passes on the devcontainer's Python alone
+    shared.write_text(LATE)
+    test = workspace / "ansible" / "tests" / "unit" / "plugins" / "module_utils" / "test_shared.py"
+    test.parent.mkdir(parents=True)
+    galaxy = (workspace / "ansible" / "galaxy.yml").read_text()
+    names = [
+        re.findall(rf"^{key}: (\w+)$", galaxy, re.MULTILINE)[0] for key in ("namespace", "name")
+    ]
+    package = ".".join(["ansible_collections", *names, "plugins.module_utils.shared"])
+    test.write_text(f"import {package} as shared\n\n\ndef test_new():\n    assert shared.new()\n")
+    with pytest.raises(pytest.fail.Exception, match="has no attribute 'replace'") as refused:
+        dc.exec("make", "ansible-test")
+    assert "Python 3.11" in str(refused.value)
+    for path in (test, shared):
+        path.unlink()
+        path.parent.rmdir()
 
 
 def check_disclosure(dc: Devcontainer, workspace: Path) -> None:

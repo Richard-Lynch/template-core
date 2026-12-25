@@ -805,6 +805,16 @@ def test_a_collection_is_tested_on_its_hosts_pythons(
     (tmp_path / "tests" / "unit").mkdir(parents=True)
     collection.units(tmp_path, ["3.11", own])
     assert [argv[4] for argv in ran] == [own, "3.11"]
+    # ansible-test picks a managed host's tests by their path: with modules, some must be there
+    unit = tmp_path / "tests" / "unit"
+    for file in (tmp_path / "plugins" / "modules" / "thing.py", unit / "test_thing.py"):
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.touch()
+    with pytest.raises(collection.CollectionError, match=r"Move the modules' own: test_thing\.py"):
+        collection.units(tmp_path, ["3.11", own])
+    (unit / "plugins" / "modules").mkdir(parents=True)
+    (unit / "test_thing.py").rename(unit / "plugins" / "modules" / "test_thing.py")
+    collection.units(tmp_path, ["3.11", own])
 
 
 @pytest.mark.parametrize("project", ALL, indirect=True)

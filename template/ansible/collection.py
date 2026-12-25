@@ -69,6 +69,7 @@ GATES = (
     "molecule-verify", "no-tracked-ignored", "defaults-resolved", "regex-anchors", "dependencies",
     "diff-leak",
 )  # fmt: skip
+ON_TARGET = ("modules", "module_utils")  # what of plugins/ runs on the managed host
 FIELD = r"^{key}:\s*[\"']?([^\"'\s#]+)[\"']?\s*(?:#.*)?$"
 VERSION = re.compile(r"\d+\.\d+\.\d+")
 # ansible-test's warning when it skips a sanity test for want of its program (it then exits 0)
@@ -259,10 +260,30 @@ def sanity(root: Path, pythons: list[str]) -> None:
         )  # fmt: skip
 
 
+def refuse_unrun_tests(root: Path) -> None:
+    """Fail when no unit test of the modules is where ansible-test looks for one.
+
+    On a Python that only a managed host has, it runs the tests in ON_TARGET alone, by their path, and
+    skips all others with a warning.
+    """
+    code = [f for name in ON_TARGET for f in (root / "plugins" / name).rglob("*.py")]
+    tests = {f.relative_to(root / "tests" / "unit") for f in (root / "tests" / "unit").rglob("test_*.py")}
+    placed = [test for test in tests if test.parts[0] == "plugins" and test.parts[1] in ON_TARGET]
+    elsewhere = sorted(str(test) for test in tests if test.parts[0] != "plugins")
+    if any(f.name != "__init__.py" for f in code) and elsewhere and not placed:
+        msg = (
+            "the collection has modules, and ansible-test would run none of its unit tests on a managed"
+            " host's Python: it runs those in tests/unit/plugins/modules/ and"
+            f" tests/unit/plugins/module_utils/ there. Move the modules' own: {', '.join(elsewhere)}"
+        )
+        raise CollectionError(msg)
+
+
 def units(root: Path, pythons: list[str]) -> None:
     if not (root / "tests" / "unit").is_dir():
         print("no tests/unit: nothing to run")
         return
+    refuse_unrun_tests(root)
     on_ansible_core()
     copy, env = workspace(root)
     env |= installed(others(pythons))
