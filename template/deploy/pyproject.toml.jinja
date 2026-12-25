@@ -1,0 +1,21 @@
+# managed by template-core, 3-way merged on `make update`: the tools, locked in uv.lock. No package.
+# `dependencies` is what a deploy runs with: a change of their locked versions affects every unit
+# (cd.py). Add a Python package that a play needs on the controller there. The `dev` group is the
+# checks' only: a new ansible-lint deploys nothing.
+[project]
+name = "{{ project_name }}-deploy-tools"
+version = "0"
+requires-python = ">=3.12"
+dependencies = [
+  "ansible-core>=2.19",
+]
+
+[dependency-groups]
+dev = [
+  "ansible-lint>=25.1",
+]
+
+[tool.uv]
+package = false
+required-version = ">=0.13"
+exclude-newer = "{{ cooldown_days }} days" # cooldown; equals renovate minimumReleaseAge (D2)

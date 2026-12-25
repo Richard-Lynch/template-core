@@ -1,0 +1,30 @@
+# The deploy layer's declaration: only what copier and a render can't tell (plan.md §4, §7b).
+# An Ansible repo that deploys on every merge. No compose service. Its one question (the runner's
+# label) is no axis: any valid label renders the same files.
+name = "deploy"
+requires = []
+# Paths outside deploy/ this layer may write (contract-tested).
+shared = [
+  ".claude/settings.json", # the targets behind a prompt, and the credentials it may not read
+  ".github/CODEOWNERS",
+  ".github/actionlint.yaml",
+  ".github/repo-settings.json", # the `deploy` environment, which holds the credentials
+  ".github/rulesets/ci-deploy.json",
+  ".github/workflows/cd.yml",
+  ".github/workflows/deploy.yml",
+  ".github/workflows/runner-guards.yml", # the runner's label, in the core's guards
+  "REPO.md",
+  "docs/template/README.md", # the layer docs index lists it (D150)
+  "docs/template/deploy.md",
+  "docs/template/lifecycles.md",
+  "renovate.json5",
+]
+# Root files that belong to this layer (owned by it, not by the core).
+root_owned = [
+  ".github/actionlint.yaml", # the runner's label
+  ".github/rulesets/ci-deploy.json", # the deploy check
+  ".github/workflows/cd.yml", # the deploy of every merge
+  ".github/workflows/deploy.yml", # the pull request's checks
+]
+
+[axes]

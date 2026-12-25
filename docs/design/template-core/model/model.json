@@ -1361,6 +1361,20 @@
       "not_used": {}
     },
     {
+      "id": "deploy",
+      "title": "deploy",
+      "summary": "An Ansible repo that deploys on every merge (#374). Its ports are still to design.",
+      "status": "planned",
+      "since": null,
+      "issue": 374,
+      "parts": [],
+      "directory": "deploy/",
+      "language": "YAML (Ansible)",
+      "toolchain": "to design",
+      "not_offered": {},
+      "not_used": {}
+    },
+    {
       "id": "web-next",
       "title": "web-next",
       "summary": "Not a stack: server rendering becomes web_serving: ssr inside web (Q3); see #39.",
@@ -1715,6 +1729,23 @@
         "ansible.build"
       ],
       "release": "git tag",
+      "has_modules": false,
+      "offers": []
+    },
+    {
+      "id": "deploy.units",
+      "title": "units",
+      "summary": "Units that deploy to real hosts.",
+      "status": "planned",
+      "since": null,
+      "issue": null,
+      "parts": [],
+      "stack": "deploy",
+      "name": "units",
+      "artifacts": [
+        "deploy.build"
+      ],
+      "release": "every merge to main",
       "has_modules": false,
       "offers": []
     }
@@ -2455,6 +2486,17 @@
       "parts": [],
       "stack": "ansible",
       "destination": "git tag"
+    },
+    {
+      "id": "deploy.build",
+      "title": "deploy build",
+      "summary": "The units a merge touches, applied.",
+      "status": "planned",
+      "since": null,
+      "issue": null,
+      "parts": [],
+      "stack": "deploy",
+      "destination": "the managed hosts"
     }
   ],
   "workloads": [
@@ -4144,6 +4186,21 @@
       "parts": [],
       "when": [],
       "owner": "ansible.build",
+      "cls": "layer",
+      "role": "build",
+      "host": false,
+      "v2_name": null
+    },
+    {
+      "id": "deploy-build",
+      "title": "deploy-build",
+      "summary": "Build the deploy artifact (planned).",
+      "status": "planned",
+      "since": null,
+      "issue": null,
+      "parts": [],
+      "when": [],
+      "owner": "deploy.build",
       "cls": "layer",
       "role": "build",
       "host": false,
@@ -5846,6 +5903,35 @@
         "stacks": {
           "ansible": {
             "kind": "ansible.roles",
+            "offers": [],
+            "uses": {},
+            "off": [],
+            "example": true
+          }
+        },
+        "services": []
+      },
+      "e2e": false
+    },
+    {
+      "id": "deploy-repo",
+      "title": "deploy-repo",
+      "summary": "An Ansible repo that deploys on every merge.",
+      "status": "planned",
+      "since": null,
+      "issue": null,
+      "parts": [],
+      "purpose": "An Ansible repo that deploys on every merge.",
+      "differs": "Units, not an app (#374).",
+      "real_repo": null,
+      "target_repo": null,
+      "selection": {
+        "parameters": {
+          "project_name": "deploy-repo"
+        },
+        "stacks": {
+          "deploy": {
+            "kind": "deploy.units",
             "offers": [],
             "uses": {},
             "off": [],

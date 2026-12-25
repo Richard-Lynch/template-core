@@ -3,6 +3,9 @@
 {%- if 'ansible' in stacks %}
 /ansible/ {{ codeowners }}
 {%- endif %}
+{%- if 'deploy' in stacks %}
+/deploy/ {{ codeowners }}
+{%- endif %}
 {%- if 'python' in stacks %}
 /python/ {{ codeowners }}
 {%- endif %}

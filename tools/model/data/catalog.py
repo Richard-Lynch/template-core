@@ -286,4 +286,11 @@ PROFILES = (
         sel(("ansible", StackChoice(kind="ansible.roles"))),
         target="ansible-mac",
     ),
+    p(
+        "deploy-repo",
+        PL,
+        "An Ansible repo that deploys on every merge.",
+        "Units, not an app (#374).",
+        sel(("deploy", StackChoice(kind="deploy.units"))),
+    ),
 )

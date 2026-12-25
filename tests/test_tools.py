@@ -724,6 +724,24 @@ def test_apply_never_deletes_a_ruleset_it_was_not_told_to(
     assert {path.split("?")[0] for path in live_rulesets} == {"repos/o/r/rulesets"}
 
 
+def test_a_make_targets_args_are_split_as_a_shell_does_and_run_by_none(
+    dev: ModuleType, pinned: Pinned, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A ruleset's name may have spaces: `ARGS="--delete-ruleset 'release tags'"`."""
+    got: list[list[str]] = []
+    monkeypatch.setattr(dev, "host_dk", got.append)
+    monkeypatch.setenv("ARGS", "--delete-ruleset 'release tags' $(id) ; id")
+    dev.main(["--with-args", "dk", "repo", "apply"])
+    dev.main(["dk", "repo", "check"])  # only when it is asked to
+    assert got == [
+        ["repo", "apply", "--delete-ruleset", "release tags", "$(id)", ";", "id"],
+        ["repo", "check"],
+    ]
+    monkeypatch.setenv("ARGS", "'open")
+    with pytest.raises(dev.DevError, match="ARGS: No closing quotation"):
+        dev.main(["--with-args", "dk", "repo", "apply"])
+
+
 def test_apply_prints_each_ruleset_it_deletes(
     dev: ModuleType,
     pinned: Pinned,

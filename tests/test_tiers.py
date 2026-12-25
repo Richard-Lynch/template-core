@@ -58,7 +58,7 @@ def test_every_tier_is_generated_once_per_combination() -> None:
     tiers = set().union(*(c.tiers for c in chosen))
     assert tiers == {"default", "single", "all-but-one", "pairwise", "all", "pr"}
     assert sum(1 for c in chosen if "all" in c.tiers) == 1
-    assert len(chosen) <= 40, "the fast suite renders every combination"
+    assert len(chosen) <= 41, "the fast suite renders every combination"
 
 
 def test_single_changes_one_axis_from_the_defaults() -> None:
@@ -68,7 +68,7 @@ def test_single_changes_one_axis_from_the_defaults() -> None:
     assert any(c.answers.get("python_example") is False for c in singles)
 
 
-@pytest.mark.parametrize("stack", ["db", "web"])
+@pytest.mark.parametrize("stack", ["db", "deploy", "web"])
 def test_a_stack_without_python_is_rendered_and_fully_linted(stack: str) -> None:
     """A stack without python (Postgres or a web app for a repo of another stack) is rendered and
     gets the full lint."""

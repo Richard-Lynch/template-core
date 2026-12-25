@@ -87,6 +87,13 @@ ANSIBLE = _stack(
     "Ansible roles for machine config (#45). Its ports are still to design.",
     45,
 )
+DEPLOY = _stack(
+    "deploy",
+    "deploy",
+    "YAML (Ansible)",
+    "An Ansible repo that deploys on every merge (#374). Its ports are still to design.",
+    374,
+)
 WEB_NEXT = Stack(
     id="web-next",
     title="web-next",
@@ -98,12 +105,13 @@ WEB_NEXT = Stack(
     directory="web-next/",
 )
 
-STACKS = (IOS, ANDROID, ANSIBLE, WEB_NEXT)
+STACKS = (IOS, ANDROID, ANSIBLE, DEPLOY, WEB_NEXT)
 
 PACKAGE_KINDS = (
     _kind("ios", "app", "A native iOS app.", "TestFlight / App Store", ("ios-app",)),
     _kind("android", "app", "A native Android app.", "Play Store", ("android-app",)),
     _kind("ansible", "roles", "A collection of roles.", "git tag"),
+    _kind("deploy", "units", "Units that deploy to real hosts.", "every merge to main"),
 )
 
 CAPABILITIES = (_app("ios", "iOS", "ios-app"), _app("android", "Android", "android-app"))
@@ -113,6 +121,7 @@ ARTIFACTS = (
     _artifact("ios", "An app build.", "TestFlight"),
     _artifact("android", "An app bundle.", "Play Console"),
     _artifact("ansible", "An Ansible collection.", "git tag"),
+    _artifact("deploy", "The units a merge touches, applied.", "the managed hosts"),
 )
 
 VERBS = tuple(
@@ -125,5 +134,5 @@ VERBS = tuple(
         role=VerbRole.BUILD,
         status=PLANNED,
     )
-    for s in ("ios", "android", "ansible")
+    for s in ("ios", "android", "ansible", "deploy")
 )

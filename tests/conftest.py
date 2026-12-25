@@ -63,6 +63,11 @@ class Project:
         return isinstance(stacks, list) and "ansible" in stacks
 
     @property
+    def deploy(self) -> bool:
+        stacks = self.answer("stacks")
+        return isinstance(stacks, list) and "deploy" in stacks
+
+    @property
     def web(self) -> bool:
         stacks = self.answer("stacks")
         return isinstance(stacks, list) and "web" in stacks

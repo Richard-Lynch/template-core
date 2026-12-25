@@ -43,7 +43,7 @@ jobs:
           [workflow_fork_guard]
           trusted_reusable_repos = ["{{ shared_owner }}/{{ workflows_repo }}", "{{ shared_owner }}/workflows-web"]
           [lab_triggers]
-          privileged_labels = ["lab"]
+          privileged_labels = ["lab"{% if 'deploy' in stacks and deploy_runner != 'lab' %}, "{{ deploy_runner }}"{% endif %}]
           unprivileged_labels = ["isolated"]
           EOF
       - name: FORKGUARD-01/02

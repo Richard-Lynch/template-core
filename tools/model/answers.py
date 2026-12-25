@@ -233,6 +233,7 @@ V2_KEYS: dict[str, str] = {
     "has_docs": "true -> python_offers: docs-site",
     "python_example": "python_example",
     "web_example": "web_example",
+    "deploy_runner": "(not in the v3 model yet: https://github.com/Richard-Lynch/template-core/issues/374)",
     "galaxy_namespace": "(not in the v3 model yet: https://github.com/Richard-Lynch/template-core/issues/45)",
     "collection_name": "(not in the v3 model yet: https://github.com/Richard-Lynch/template-core/issues/45)",
     "reseed": "(hidden, never stored: unchanged)",

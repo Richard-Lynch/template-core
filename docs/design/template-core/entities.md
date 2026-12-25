@@ -119,8 +119,8 @@ The types, in build order (abstract bases in brackets):
 - **Core.** Defines the composite verbs, holds the core gate and the repo's one required check (§2.6), and
   declares its areas and config dirs; nothing undeclared sits at the top level. Project targets live in
   `project.mk`, a seed. Its dev services are `dev` and the on-demand `minio` stand-in (§2.3).
-- **Stack.** An independent directory with one language and toolchain: python, web; planned ios, android and
-  ansible; `web-next` is **refused** (Q3: SSR becomes `web_serving: ssr` inside web, #39). A supported stack has
+- **Stack.** An independent directory with one language and toolchain: python, web; planned ios, android,
+  ansible and deploy; `web-next` is **refused** (Q3: SSR becomes `web_serving: ssr` inside web, #39). A supported stack has
   the standard verbs `<s>-setup|check|lint|types|test|fix|audit|upgrade|add`, a gate, a skill `template-<s>`, a
   Renovate manager for its lockfile, at least one package kind, and an example module (B). It declares **every
   interface**: a port, or n/a with a reason (`not_offered`, `not_used`). Planned stacks declare only their
@@ -457,7 +457,7 @@ data is `tools/model/data/catalog.py`; `make model` writes each profile's manife
 | services  | `db-only` (e2e)                                                                                                    |
 | web       | `spa`, `static-site`, `web-db`, `full-stack` (e2e), `full-stack-db` (app-any-deck), `ui-on-vendor-plus-mcp`        |
 | deferred  | `ssr-app` (web with `web_serving: ssr`, Q3)                                                                        |
-| planned   | `ios-client`, `android-client`, `ansible-role` (target: ansible-mac)                                               |
+| planned   | `ios-client`, `android-client`, `ansible-role` (target: ansible-mac), `deploy-repo`                                |
 
 `library-db` and `web-db` keep an unbound db with no runner; in `web-db` the browser never connects to it.
 app-generic-mcp adopts only once the template is stable (Q22): until then, the e2e profiles and app-any-deck
