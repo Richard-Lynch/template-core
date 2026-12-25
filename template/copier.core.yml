@@ -57,7 +57,7 @@ admin_bypass:
   default: false
 ask_targets:
   type: yaml
-  help: Make targets Claude Code must ask before it runs, as a list, e.g. [deploy, repo-apply] (docs/template/core.md)
+  help: Make targets Claude Code must ask before it runs, as a list, e.g. [deploy,repo-apply] (docs/template/core.md)
   default: []
   validator: "{% if ask_targets is string or ask_targets is mapping or ask_targets is not iterable or ask_targets | map('string') | map('regex_search', '^[A-Za-z0-9][A-Za-z0-9._-]*$') | reject('string') | list %}a list of make target names (letters, digits, dots, dashes, underscores){% endif %}"
 # --- derived from `repo_owner`: never asked, never stored (D193) ---
