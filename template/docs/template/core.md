@@ -272,6 +272,22 @@ one if it needs those services:
 
 Start it with `devcontainer up --workspace-folder <name>`. Both then run side by side.
 
+## The secret scan
+
+gitleaks looks for secrets in what you commit (the hook) and in every commit (`make check-core`), with
+its own rules. `gitleaks.base.toml` takes one shape out of its `generic-api-key` rule: a citation id, such
+as `brannock1995-absorbed-ratio-hold10`. The rule would report one in any field called `key`.
+
+- **A finding that is no secret:** put its fingerprint in `.gitleaksignore`, one a line
+  (`gitleaks git --redact --verbose` in the devcontainer prints it).
+- **Rules of your own:** a `.gitleaks.toml` at the root is used instead of the template's file, which the
+  template never writes. Start it with the template's, or you lose the exception above:
+
+  ```toml
+  [extend]
+  path = "gitleaks.base.toml"
+  ```
+
 ## Renovate rules of your own
 
 `renovate.json5` is the template's: never edit it. Rules of your own go in a `renovate.json` at the

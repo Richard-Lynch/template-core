@@ -392,6 +392,13 @@
       "excludes": []
     },
     {
+      "path": "gitleaks.base.toml",
+      "ownership": "owned",
+      "owner": "core",
+      "purpose": "gitleaks' rules, bar a citation id",
+      "excludes": []
+    },
+    {
       "path": "logs/PURPOSE.md",
       "ownership": "owned",
       "owner": "core",

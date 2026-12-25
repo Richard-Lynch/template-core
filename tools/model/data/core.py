@@ -208,6 +208,7 @@ CORE = Core(
         owned(".hadolint.yaml"),
         owned(".pre-commit-config.yaml", "the core's prek hooks"),
         owned("renovate.json5"),
+        owned("gitleaks.base.toml", "gitleaks' rules, bar a citation id"),
         owned("typos.base.toml"),
         seeded("_typos.toml"),
         owned("zizmor.yml"),

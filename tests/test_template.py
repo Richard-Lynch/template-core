@@ -9,14 +9,17 @@ import ast
 import itertools
 import json
 import os
+import random
 import re
 import shutil
+import string
 import subprocess
 import sys
 import tempfile
 import textwrap
 import tomllib
 import types
+import uuid
 from collections.abc import Callable
 from pathlib import Path
 
@@ -118,6 +121,7 @@ def test_expected_files(project: Project) -> None:
         ".github/workflows/ci.yml": False,  # one caller per stack (#35)
         ".github/workflows/python.yml": project.python,
         "typos.base.toml": True,
+        "gitleaks.base.toml": True,
         "_typos.toml": True,
         # python
         "python": project.python,
@@ -1681,3 +1685,111 @@ def test_a_repo_puts_its_own_make_targets_behind_a_prompt(tmp_path: Path) -> Non
 def test_an_ask_target_is_a_target_name(tmp_path: Path, bad: object) -> None:
     with pytest.raises(ValueError, match="a list of make target names"):
         render(tmp_path / "p", stacks=[], ask_targets=bad)
+
+
+# Made up, in the shape of https://github.com/Richard-Lynch/template-core/issues/432.
+CITATIONS = (
+    "brannock1995-absorbed-ratio-hold10",
+    "brannock1995-absorbed-ratio-hold20-thc0p0175",
+    "ostrava2010-kettle-hardwood-200c",
+    "ostrava2020-kettle-thc-mouthpiece-10cups",
+    "linden2024-thc-dhvap-298k-correlation-gc",
+)
+LOWER = string.ascii_lowercase
+ALNUM = LOWER + string.digits
+
+
+def planted() -> dict[str, str]:
+    """Lines with a secret, by what it is. Made here, so that no scan of this repo finds one."""
+    pick = random.Random(432)  # ruff: ignore[suspicious-non-cryptographic-random-usage] fakes, the same in every run
+
+    def some(alphabet: str, length: int) -> str:
+        return "".join(pick.choices(alphabet, k=length))
+
+    word = string.ascii_letters + string.digits
+    slack = f"{some(string.digits, 12)}-{some(string.digits, 12)}-{some(word, 24)}"
+    pem = "PRIVATE KEY-----"
+    values = {
+        "a random key": some(word, 40),
+        "hex": some("0123456789abcdef", 32),
+        "a uuid": str(uuid.UUID(int=pick.getrandbits(128))),
+        "base36 groups": "-".join(some(ALNUM, 6) for _ in range(4)),
+        "a word, then base36": f"prod-{some(ALNUM, 24)}",
+        "a citation, then base36": f"{CITATIONS[0]}-{some(ALNUM, 20)}",
+        "a citation, then a uuid": f"ostrava2016-{uuid.UUID(int=pick.getrandbits(128))}",
+        "a year, then base36": f"prod2024-{some(ALNUM, 20)}",
+        "a year, then base36 groups": "prod2024-" + "-".join(some(ALNUM, 5) for _ in range(4)),
+        "a year, then letters": f"prod2024-{some(LOWER, 20)}",
+        "a year, then groups of letters": "prod2024-" + "-".join(some(LOWER, 8) for _ in range(3)),
+        "a year, words, then base36": f"prod2024-ratio-kettle-{some(ALNUM, 16)}",
+        "letters, then a year": f"{some(LOWER, 20)}2024-ratio-kettle",
+        "a citation in capitals": CITATIONS[1].upper(),
+    }
+    return {name: f'"key": "{value}"' for name, value in values.items()} | {
+        "AWS": f'id = "AKIA{some(string.ascii_uppercase + "234567", 16)}"',
+        "GitHub": f'"key": "ghp_{some(word, 36)}"',
+        "Slack": f'"key": "xoxb-{slack}"',
+        "a private key": f"-----BEGIN {pem}\n{some(word, 64)}\n{some(word, 64)}\n-----END {pem}",
+        "a citation beside a secret": f'"key": "{CITATIONS[0]}", "token": "{some(word, 40)}"',
+    }
+
+
+def leaks(out: Path, text: str) -> tuple[bool, bool]:
+    """Whether the commit hook and the gate each refuse ``text``, by the real gitleaks."""
+    (out / "data.json").write_text(text + "\n")
+    git(out, "add", "data.json")
+    env = devcontainer_env(out)
+    argv = ["prek", "run", "gitleaks"]
+    hook = subprocess.run(argv, cwd=out, env=env, capture_output=True, text=True, check=False)
+    commit(out, "data")
+    gate = make(out, "check-core", "--assume-old=lint-core", check=False)
+    git(out, "reset", "--hard", "--quiet", "HEAD~")
+    for output in (hook.stdout + hook.stderr, gate):  # it ran, and judged: not another failure
+        assert ("no leaks found" in output) or ("leaks found: " in output) or not hook.returncode
+    return hook.returncode != 0, "leaks found: " in gate
+
+
+def test_citation_ids_are_no_secrets_and_every_secret_still_is(tmp_path: Path) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/432, in the hook and in the gate."""
+    out = render(tmp_path / "p", stacks=[])
+    commit(out, "copier copy")
+    citations = "\n".join(f'"key": "{one}"' for one in CITATIONS)
+    default = ["gitleaks", "stdin", "--no-banner"]
+    plain = subprocess.run(default, input=citations, capture_output=True, text=True, check=False)
+    assert f"leaks found: {len(CITATIONS)}" in plain.stderr  # gitleaks alone reports every one
+
+    assert leaks(out, citations) == (False, False)
+    missed = {
+        what: found
+        for what, line in planted().items()
+        if (found := leaks(out, line)) != (True, True)
+    }
+    assert not missed, "(hook, gate) that found it"
+
+
+def test_a_repos_own_gitleaks_files_keep_working(tmp_path: Path) -> None:
+    """A repo's .gitleaks.toml is the config, as before, and takes the template's by extending it;
+    .gitleaksignore goes on naming findings."""
+    out = render(tmp_path / "p", stacks=[])
+    commit(out, "copier copy")
+    citation, secret = f'"key": "{CITATIONS[0]}"', planted()["a random key"]
+    own = out / ".gitleaks.toml"
+
+    own.write_text("[extend]\nuseDefault = true\n")
+    commit(out, "a config of our own")
+    assert leaks(out, citation) == (True, True)
+
+    ours = "[[allowlists]]\ntargetRules = ['generic-api-key']\nregexes = ['^ours-']\n"
+    own.write_text(f"[extend]\npath = 'gitleaks.base.toml'\n\n{ours}")
+    commit(out, "ours over the template's")
+    mine = secret.replace(': "', ': "ours-')
+    assert leaks(out, f"{citation}\n{mine}") == (False, False)
+    assert leaks(out, secret) == (True, True)
+
+    own.unlink()
+    (out / "data.json").write_text(f"{secret}\n")
+    sha = commit(out, "a finding in history")
+    ignored = f"{sha}:data.json:generic-api-key:1\n"
+    assert "leaks found: 1" in make(out, "check-core", "--assume-old=lint-core", check=False)
+    (out / ".gitleaksignore").write_text(ignored)
+    assert "no leaks found" in make(out, "check-core", "--assume-old=lint-core")

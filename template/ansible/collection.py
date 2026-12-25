@@ -62,7 +62,8 @@ TEMPLATE_PATHS = (
     ".claude", ".copier-answers.yml", ".devcontainer", ".editorconfig", ".gitattributes", ".githooks",
     ".github", ".hadolint.yaml", ".mcp.json", ".pre-commit-config.yaml", "AGENTS.md", "CLAUDE.md",
     "Makefile", "REPO.md", "_typos.toml", "compose.yaml", "data", "docs/PURPOSE.md", "docs/template",
-    "logs", "make", "project.mk", "renovate.json5", "tools", "typos.base.toml", "zizmor.yml", STACK.name,
+    "gitleaks.base.toml", "logs", "make", "project.mk", "renovate.json5", "tools", "typos.base.toml",
+    "zizmor.yml", STACK.name,
 )  # fmt: skip
 # ansible-devkit's checks of Ansible content. Its others are not run: the core's runner-guards.yml
 # runs workflow-fork-guard and lab-triggers, and the rest check an estate repo's rulebook, Home

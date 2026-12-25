@@ -18,7 +18,10 @@ include $(filter-out $(LAYER_MK) make/%,$(sort $(wildcard $(addsuffix *.mk,$(dir
 include make/bridge.mk
 
 ifeq ($(IN_DEVCONTAINER),1)
-.PHONY: setup check check-core lint fix test audit upgrade
+.PHONY: setup check check-core secrets-staged lint fix test audit upgrade
+
+# gitleaks reads a repo's own .gitleaks.toml by itself; without one it gets the template's config.
+GITLEAKS := gitleaks git --redact --no-banner $(if $(wildcard .gitleaks.toml),,--config gitleaks.base.toml)
 
 setup: $(LAYER_SETUP) ## install every layer's dependencies and the git hooks (postCreate)
 	@:
@@ -27,7 +30,11 @@ check: $(LAYER_CHECK) ## the gate: everything CI checks (the core's and each lay
 	@:
 
 check-core: lint-core $(LAYER_CHECK_CORE) ## the core's gate (CI's core job, full history): its lint, the layers' history checks, then gitleaks over every commit
-	gitleaks git --redact --no-banner
+	$(GITLEAKS)
+
+# What is being committed (the pre-commit hook), with the same config.
+secrets-staged:
+	$(GITLEAKS) --pre-commit --staged
 
 # This project's own end-to-end checks (`SMOKE_CHECKS += e2e` in project.mk) run in a required CI job:
 # the app's smoke job (`make smoke`), after its own check, or the core's job in a repo without an app.
