@@ -106,6 +106,7 @@ def test_expected_files(project: Project) -> None:
         ".github/workflows/ci.yml": False,  # one caller per stack (#35)
         ".github/workflows/python.yml": project.python,
         "typos.base.toml": True,
+        "docs/template/core.md": True,
         "_typos.toml": True,
         # python
         "python": project.python,
