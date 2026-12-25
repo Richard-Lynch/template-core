@@ -226,3 +226,37 @@ changes files on disk, not what is already staged.
 
 `make` alone lists every target, each layer's included. [lifecycles.md](lifecycles.md) maps each
 lifecycle to its target and skill.
+
+## Renovate rules of your own
+
+`renovate.json5` is the template's: never edit it. Rules of your own go in a `renovate.json` at the
+repo's root, which the template never writes. Renovate reads only the first config file it finds, and
+`renovate.json` comes before `renovate.json5`, so yours extends the template's by the repo's own name:
+
+```json
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["github><owner>/<repo>:renovate.json5"],
+  "packageRules": [
+    {
+      "description": "Nothing merges itself unless a rule below says so.",
+      "matchPackageNames": ["/.*/"],
+      "automerge": false
+    },
+    {
+      "description": "GitHub's own actions: a patch at least 5 days old merges itself on green checks.",
+      "matchManagers": ["github-actions"],
+      "matchPackageNames": ["actions/**"],
+      "matchUpdateTypes": ["patch"],
+      "minimumReleaseAge": "5 days",
+      "automerge": true
+    }
+  ]
+}
+```
+
+- Your `packageRules` come after the shared preset's and the template's, and a later rule wins, so
+  yours have the last word. The two above are an example: write what your repo needs.
+- Keep the `extends` line. Without it nothing of the template's applies: Renovate opens PRs against
+  template-owned files, and template releases stop arriving.
+- Leave `ignorePaths` out: a list of yours replaces the template's instead of adding to it.
