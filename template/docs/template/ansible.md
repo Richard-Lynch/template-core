@@ -25,7 +25,8 @@ How the ansible stack (`ansible/`: one Ansible collection) is checked, built and
 - ansible-test only works inside `ansible_collections/<namespace>/<name>/`, so each target runs on
   a copy of the files git knows (tracked, and new files it does not ignore) under
   `/tmp/ansible-workspace`, with the collections `galaxy.yml` depends on installed beside it from
-  Galaxy. A file `.gitignore` lists is not checked and not built.
+  Galaxy. A file `.gitignore` lists is not checked and not built. `make ansible-build` takes tracked
+  files only: `git add` a new role to build it, and a stray local file never reaches the tarball.
 - The checks run on the devcontainer's Python. ansible-lint, the gates and the build use the locked
   tools; sanity and the unit tests run on the ansible-core versions of `ANSIBLE_CORE_VERSIONS`, each
   laid over the locked tools at its newest patch release (inside the cooldown, not in `uv.lock`).
