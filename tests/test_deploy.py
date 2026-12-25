@@ -28,7 +28,11 @@ from tests.kit.render import commit, git, render
 HELLO, PROD = "deploy/apps/hello-dev.yml", "deploy/apps/hello-prod.yml"
 BOTH = "hello-dev hello-prod"
 LATER = "e" * 40  # the commit of the newest run
-APPROVAL = {"required_approving_review_count": 1, "dismiss_stale_reviews_on_push": True}
+APPROVAL = {
+    "required_approving_review_count": 1,
+    "dismiss_stale_reviews_on_push": True,
+    "require_last_push_approval": True,
+}
 LOCK = """
 [[package]]
 name = "ansible-core"
@@ -421,6 +425,10 @@ NO_APPROVAL = {
     "other rules only": [{"type": "deletion"}, {"type": "required_status_checks"}],
     "no approval": [APPROVAL | {"required_approving_review_count": 0}],
     "kept after a push": [APPROVAL | {"dismiss_stale_reviews_on_push": False}],
+    "by whoever pushed last": [APPROVAL | {"require_last_push_approval": False}],
+    "a rule that does not say who": [
+        {name: value for name, value in APPROVAL.items() if name != "require_last_push_approval"}
+    ],
     "each half in another rule": [
         APPROVAL | {"required_approving_review_count": 0},
         APPROVAL | {"dismiss_stale_reviews_on_push": False},
