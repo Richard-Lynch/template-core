@@ -1474,7 +1474,11 @@ def test_a_pull_request_cannot_change_its_disclosure_gate(tmp_path: Path) -> Non
     assert isinstance(workflow, dict)
     triggers = workflow.get("on", workflow.get(True))
     assert isinstance(triggers, dict)
-    assert set(triggers) == {"pull_request_target", "push"}
+    types = ["opened", "synchronize", "reopened", "edited"]
+    assert triggers == {
+        "pull_request_target": {"branches": ["main"], "types": types},
+        "push": {"branches": ["main"]},
+    }
     assert workflow["permissions"] == {"contents": "read"}
     (job,) = workflow["jobs"].values()
     declared = read_json5(out / ".github" / "rulesets" / "ci-ansible.json")
@@ -1485,8 +1489,18 @@ def test_a_pull_request_cannot_change_its_disclosure_gate(tmp_path: Path) -> Non
     for never in ("secrets.", "github.token", "GH_TOKEN", "git checkout", "git merge"):
         assert never not in text
     (checkout,) = [s for s in job["steps"] if "checkout" in s.get("uses", "")]
-    assert checkout["with"] == {"ref": "main", "fetch-depth": 0, "persist-credentials": False}
+    assert checkout["with"] == {
+        "ref": "refs/heads/main",
+        "fetch-depth": 0,
+        "persist-credentials": False,
+    }
     assert all(FULL_SHA.fullmatch(s["uses"]) for s in job["steps"] if "uses" in s)
+    # what is fetched, and what is read, is the pull request's head: `github.sha` is main's there
+    head = "${{ github.event.pull_request.head.sha || github.sha }}"
+    fetch, gate = (s for s in job["steps"] if "HEAD_SHA" in s.get("env", {}))
+    assert (fetch["env"]["HEAD_SHA"], gate["env"]["HEAD_SHA"]) == (head, head)
+    assert fetch["run"].endswith('origin "$HEAD_SHA"')
+    assert gate["run"].rstrip().endswith('disclose --commit "$HEAD_SHA"')
     assert all("${{" not in s["run"] for s in job["steps"] if "run" in s)  # no injection
     # the scanner is the devcontainer's: the step finds the pin in the Dockerfile
     (pin,) = [s["run"] for s in job["steps"] if "docker cp" in s.get("run", "")]
@@ -1516,6 +1530,7 @@ def test_the_disclosure_gate_reads_a_commit_it_never_checks_out(
     allow.write_text("op-ref notes.txt main has it now\n")
     now = commit(out)
     git(out, "update-ref", "refs/remotes/origin/main", "main")
+    git(out, "tag", "origin/main", head)  # a tag wins over a remote branch's short name
     source = out / "ansible" / "collection.py"
     collection = types.ModuleType("collection")
     collection.__file__ = str(source)

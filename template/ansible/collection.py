@@ -45,7 +45,9 @@ from pathlib import Path
 
 WORKSPACE = Path(os.environ.get("ANSIBLE_WORKSPACE", "/tmp/ansible-workspace"))  # noqa: S108
 STACK = Path(__file__).resolve().parent
-DEFAULT_BRANCH = "origin/main"  # what a branch is compared with (the workflows run on main too)
+# What a branch is compared with (the workflows run on main too). The full name: a tag called
+# `origin/main` would win over the short one, and could make a gate read nothing.
+DEFAULT_BRANCH = "refs/remotes/origin/main"
 DIST = STACK / "dist"
 OWN_FILES = {"collection.py", "layer.mk", "pyproject.toml", "uv.lock", "PURPOSE.md"}
 # Beside a collection at the repo's root: what the template put there (a test in template-core
