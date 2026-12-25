@@ -22,7 +22,7 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from tests.conftest import DEFAULT_ANSWERS, Project, params
-from tests.kit.answers import answers, assert_no_conflicts, assert_one_answers_file
+from tests.kit.answers import answers, assert_answers, assert_no_conflicts, assert_one_answers_file
 from tests.kit.docs import assert_docs_check
 from tests.kit.files import assert_text, load
 from tests.kit.gate import assert_lint_clean, assert_targets, devcontainer_env, make
@@ -906,6 +906,7 @@ def test_claude_code_config(project: Project) -> None:
     assert isinstance(permissions, dict)
     assert "Bash(make:*)" in permissions["allow"]
     assert "Read(./.env)" in permissions["deny"]
+    assert set(permissions) == {"allow", "deny"}  # no `ask_targets`, so no prompt
     if "mcp" in project.interfaces:
         servers = read_json5(project.path / ".mcp.json")["mcpServers"]
         assert isinstance(servers, dict)
@@ -1234,3 +1235,42 @@ def test_a_repos_admins_and_release_app_may_bypass_its_rulesets(tmp_path: Path) 
     }
     git(out, "init", "--quiet")
     assert_docs_check(out)
+
+
+def asks(rules: list[str], command: str) -> bool:
+    """Whether one of the ``Bash(...)`` rules matches, as Claude Code documents it: `*` is any text,
+    and a rule whose one `*` is a trailing ` *` matches the bare command too.
+    https://code.claude.com/docs/en/permissions#wildcard-patterns"""
+    for rule in rules:
+        pattern = rule.removeprefix("Bash(").removesuffix(")")
+        if pattern.count("*") == 1 and command == pattern.removesuffix(" *"):
+            return True
+        if re.fullmatch(".*".join(map(re.escape, pattern.split("*"))), command, re.DOTALL):
+            return True
+    return False
+
+
+def test_a_repo_puts_its_own_make_targets_behind_a_prompt(tmp_path: Path) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/425: `ask` outranks `make:*`, which
+    stays. The forms that no rule can catch are in docs/template/core.md."""
+    out = render(tmp_path / "p", stacks=[], ask_targets=["deploy", "org-apply"])
+    permissions = json.loads((out / ".claude" / "settings.json").read_text())["permissions"]
+    assert "Bash(make:*)" in permissions["allow"]
+    rules = permissions["ask"]
+    for command in (
+        "make deploy",
+        "make deploy ARGS=--check",
+        "make check deploy",
+        "make -C sub deploy ARGS=x",
+        "make ARGS=x org-apply",
+    ):
+        assert asks(rules, command), command
+    for command in ("make", "make check", "make deploy-status", "make redeploy", "make -n check"):
+        assert not asks(rules, command), command
+    assert_answers(out, ask_targets=["deploy", "org-apply"])
+
+
+@pytest.mark.parametrize("bad", ["deploy", ["two words"], ["*"], ["x)"], {"deploy": True}], ids=str)
+def test_an_ask_target_is_a_target_name(tmp_path: Path, bad: object) -> None:
+    with pytest.raises(ValueError, match="a list of make target names"):
+        render(tmp_path / "p", stacks=[], ask_targets=bad)

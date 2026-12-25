@@ -5,6 +5,33 @@
 What every repo from template-core has, whatever its stacks. [lifecycles.md](lifecycles.md) maps each
 operation to its `make` target.
 
+## Make targets Claude Code must ask about
+
+`.claude/settings.json` lets Claude Code run every `make` target without asking. If some of yours
+change things outside the repo (a deploy, an organisation's settings, secrets), name them:
+
+```sh
+make update ARGS="-d ask_targets=[deploy,org-apply]"
+```
+
+The answer is kept in `.copier-answers.yml`; to change it, give the whole list again (`[]` for none).
+Each name becomes [`permissions.ask` rules](https://code.claude.com/docs/en/permissions), which win over
+the `make:*` that allows the rest. They catch `make deploy`, `make deploy ARGS=...` and the name
+anywhere after `make` (`make check deploy`, `make -C dir deploy`), after `&&` or an `A=b` in front too.
+Claude Code then asks in every mode, auto mode included; where nobody can answer, the call is refused.
+
+The rules read the command's text, so they are a prompt for the usual forms and no security boundary.
+They don't catch:
+
+- another target that runs the named one: name that one too;
+- a name that isn't written out as it is: `make "deploy"`, `make $TARGET`;
+- make started by something else: `sh -c "make deploy"`, `uv run make deploy`, `/usr/bin/make deploy`,
+  a script;
+- the command that the recipe runs.
+
+They also ask when the name is only a word in an argument (`make test ARGS="-k deploy -x"`). What must
+never happen by mistake needs a guard of its own: a credential that isn't there, or a CI environment.
+
 ## A second devcontainer
 
 `make` and the git hooks use the devcontainer of `.devcontainer/devcontainer.json`, and take no other one

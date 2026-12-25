@@ -1,3 +1,6 @@
+{#- Make targets behind a prompt: the repo's own, then each stack's, added here as
+    `+ (['play'] if 'deploy' in stacks else [])`. -#}
+{%- set ask = ask_targets -%}
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "permissions": {
@@ -13,6 +16,15 @@
       "Bash(git log:*)",
       "Bash(git show:*)"
     ],
+{%- if ask %}
+    "ask": [
+{%- for target in ask | unique %}
+      "Bash(make {{ target }} *)",
+      "Bash(make * {{ target }})",
+      "Bash(make * {{ target }} *)"{{ "," if not loop.last }}
+{%- endfor %}
+    ],
+{%- endif %}
     "deny": ["Read(./.env)", "Read(./.env.*)", "Read(./**/.env)"]
   }{% if 'python' in stacks and kind == 'app' and 'mcp' in interfaces %},
   "enabledMcpjsonServers": ["{{ project_name }}"]{% endif %}
