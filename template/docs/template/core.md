@@ -53,15 +53,32 @@ Start it with `devcontainer up --workspace-folder <name>`. Both then run side by
 ## The secret scan
 
 gitleaks looks for secrets in what you commit (the hook) and in every commit (`make check-core`), with
-its own rules. `gitleaks.base.toml` takes one shape out of its `generic-api-key` rule: a citation id, such
-as `brannock1995-absorbed-ratio-hold10`. The rule would report one in any field called `key`.
+its own rules. The template exempts nothing. Two files at the repo's root are yours to add, and the
+template never writes them:
 
-- **A finding that is no secret:** put its fingerprint in `.gitleaksignore`, one a line
+- **For a single finding that is no secret:** put its fingerprint in `.gitleaksignore`, one a line
   (`gitleaks git --redact --verbose` in the devcontainer prints it).
-- **Rules of your own:** a `.gitleaks.toml` at the root is used instead of the template's file, which the
-  template never writes. Start it with the template's, or you lose the exception above:
+- **For a data file full of them:** exempt their shape, in that file only, in `.gitleaks.toml`. For
+  example, gitleaks takes a citation id such as `author1995-some-measurement` for an API key when its
+  field is called `key`:
 
-  ```toml
-  [extend]
-  path = "gitleaks.base.toml"
-  ```
+```toml
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Citation ids, such as author1995-some-measurement"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^path/to/citations\.json$''']
+regexTarget = "secret"
+regexes = ['''^[a-z]+(19|20)[0-9]{2}(-[a-z0-9]{1,12})+$''']
+```
+
+Change the path and the shape, and keep the rest. Without `useDefault` gitleaks has no rules. Without
+`condition = "AND"` the path or the shape is enough by itself. Without `targetRules` it applies to every
+rule. Anchor both patterns with `^` and `$`; the path is from the repo's root.
+
+**What it misses:** a real secret in a listed file whose whole value has that shape, such as a passphrase
+of a word with a year and more lowercase words. So list only files that hold no secrets, and keep the
+shape narrow: the limit of 12 here is what still catches a long random token after a citation id.

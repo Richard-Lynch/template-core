@@ -14,11 +14,8 @@ include $(sort $(wildcard */stack.mk))
 include make/bridge.mk
 
 ifeq ($(IN_DEVCONTAINER),1)
-.PHONY: setup setup-core check check-core secrets-staged lint lint-core fix test audit upgrade drift update docs-index
+.PHONY: setup setup-core check check-core lint lint-core fix test audit upgrade drift update docs-index
 .PHONY: add-stack remove-stack template-why regenerate
-
-# gitleaks reads a repo's own .gitleaks.toml by itself; without one it gets the template's config.
-GITLEAKS := gitleaks git --redact --no-banner $(if $(wildcard .gitleaks.toml),,--config gitleaks.base.toml)
 
 setup: setup-core $(STACK_SETUP) ## install every stack's dependencies and the git hooks (postCreate)
 
@@ -28,11 +25,7 @@ setup-core:
 check: check-core $(STACK_CHECK) ## the gate: everything CI checks (the core's and each stack's)
 
 check-core: lint-core $(STACK_CHECK_CORE) ## the core's gate (CI's core job, full history): its lint, the stacks' history checks, then gitleaks over every commit
-	$(GITLEAKS)
-
-# What is being committed (the pre-commit hook), with the same config.
-secrets-staged:
-	$(GITLEAKS) --pre-commit --staged
+	gitleaks git --redact --no-banner
 
 lint: lint-core $(STACK_LINT) ## every prek hook over every file (each stack's too), then each stack's lint
 
