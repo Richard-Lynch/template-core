@@ -851,6 +851,30 @@ UNSEALED = """
 """
 
 
+UNQUOTED = "#!/bin/sh\nls $1\n"
+
+
+def check_shellcheck(dc: Devcontainer, workspace: Path) -> None:
+    """D194, https://github.com/Richard-Lynch/template-core/issues/397: ansible-test's shellcheck
+    test really runs (a bad script in a role fails sanity, the corrected one passes), and where its
+    program is missing the gate fails instead of skipping the test."""
+    script = workspace / "ansible" / "roles" / "hello" / "files" / "hello.sh"
+    script.parent.mkdir()
+    script.write_text(UNQUOTED)
+    with pytest.raises(pytest.fail.Exception, match=r"hello\.sh:2:\d+: SC2086"):
+        dc.exec("make", "ansible-sanity")
+    script.write_text(UNQUOTED.replace("$1", '"$1"'))
+    passed = dc.exec("make", "ansible-sanity")
+    assert 'Running sanity test "shellcheck"' in passed
+    assert "Required program" not in passed
+    dc.exec("sudo", "mv", "/usr/local/bin/shellcheck", "/usr/local/bin/shellcheck.away")
+    with pytest.raises(pytest.fail.Exception, match="shellcheck not installed here"):
+        dc.exec("make", "ansible-sanity")
+    dc.exec("sudo", "mv", "/usr/local/bin/shellcheck.away", "/usr/local/bin/shellcheck")
+    script.unlink()
+    script.parent.rmdir()
+
+
 def check_disclosure(dc: Devcontainer, workspace: Path) -> None:
     """D189: the disclosure gate fails a commit with a real secret reference, reads what a branch
     adds to origin/main with the exemptions main has (never the branch's own), and on main reads
@@ -932,4 +956,5 @@ def test_ansible(workspace: Path) -> None:
     with pytest.raises(pytest.fail.Exception, match="rootfs-seal failed"):
         dc.exec("make", "ansible-gates")
     tasks.write_text(tasks.read_text().replace(UNSEALED, ""))
+    check_shellcheck(dc, workspace)
     check_disclosure(dc, workspace)

@@ -12,6 +12,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import textwrap
 import tomllib
@@ -850,6 +851,24 @@ def test_a_root_collection_s_lists_name_only_its_own_files_in_the_copy(project: 
             "entries": {ours: 1},
             "reasons": {ours: "a b c"},
         }
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
+def test_a_sanity_test_skipped_for_want_of_its_program_fails(project: Project) -> None:
+    """D194: ansible-test only warns, and exits 0, when a sanity test's program is missing."""
+    if not project.ansible:
+        return
+    collection = stack_module(project)
+
+    def sanity(script: str) -> None:
+        collection.run_every_test(sys.executable, "-c", script, cwd=project.path, env={})
+
+    warning = """print('WARNING: Required program "pwsh" not found.')"""
+    sanity("print('all good')")
+    with pytest.raises(collection.CollectionError, match="pwsh not installed here"):
+        sanity(warning)
+    with pytest.raises(collection.CollectionError, match="exit 3"):
+        sanity(f"{warning}; raise SystemExit(3)")
 
 
 # What ansible-devkit's disclosure gate reads as a reference to a 1Password item (its `op-ref`).

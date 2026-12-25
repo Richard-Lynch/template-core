@@ -54,6 +54,17 @@ def test_image_tool_pins_match_the_lock() -> None:
         assert pinned == locked[package], f"{arg}={pinned} but uv.lock has {locked[package]}"
 
 
+def test_actionlint_checks_the_scripts_in_workflows(tmp_path: Path) -> None:
+    """D194: actionlint says nothing when it has no shellcheck, so the image has to have it."""
+    workflow = tmp_path / "x.yml"
+    workflow.write_text(
+        "on: push\njobs:\n  x:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ls $HOME\n"
+    )
+    argv = ["actionlint", str(workflow)]
+    done = subprocess.run(argv, capture_output=True, text=True, check=False)
+    assert "SC2086" in done.stdout, done.stdout + done.stderr
+
+
 def test_the_hooks_typos_and_ruff_skip_the_same_archive() -> None:
     """None can read another's list. https://github.com/Richard-Lynch/template-core/issues/335"""
     hooks = yaml.safe_load((TEMPLATE / ".pre-commit-config.yaml").read_text())
