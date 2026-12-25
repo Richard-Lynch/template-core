@@ -17,8 +17,8 @@ How the ansible stack (`ansible/`: one Ansible collection) is checked, built and
   | --- | --- |
   | `make ansible-lint` | ansible-lint with your `.ansible-lint` |
   | `make ansible-gates` | ansible-devkit's static checks of roles, plugins and molecule scenarios (below) |
-  | `make ansible-sanity` | `ansible-test sanity` on each ansible-core it tests (your `tests/sanity/ignore-*.txt` apply) |
-  | `make ansible-test` | `ansible-test units` over `tests/unit/` on each of them; nothing without it |
+  | `make ansible-sanity` | `ansible-test sanity` on each ansible-core it tests, and its compile and import tests on the managed hosts' Pythons (your `tests/sanity/ignore-*.txt` apply) |
+  | `make ansible-test` | `ansible-test units` over `tests/unit/` on each of them and on those Pythons; nothing without it |
   | `make ansible-build` | `ansible-galaxy collection build` into `ansible/dist/`, with its sha256 |
   | `make ansible-release-notes` | `CHANGELOG.md` has the section of `galaxy.yml`'s version |
 
@@ -27,13 +27,29 @@ How the ansible stack (`ansible/`: one Ansible collection) is checked, built and
   `/tmp/ansible-workspace`, with the collections `galaxy.yml` depends on installed beside it from
   Galaxy. A file `.gitignore` lists is not checked and not built. `make ansible-build` takes tracked
   files only: `git add` a new role to build it, and a stray local file never reaches the tarball.
-- The checks run on the devcontainer's Python. ansible-lint, the gates and the build use the locked
+- The checks run on the devcontainer's Python, and what runs on a managed host on that host's too
+  (below). ansible-lint, the gates and the build use the locked
   tools; sanity and the unit tests run on the ansible-core versions of `ANSIBLE_CORE_VERSIONS`, each
   laid over the locked tools at its newest patch release (inside the cooldown, not in `uv.lock`).
 
 - ansible-test skips a sanity test whose program is not installed, with only a warning. Here that
   fails `make ansible-sanity`. The devcontainer has `shellcheck`, for your `*.sh` files; it has no
   PowerShell, which a `*.ps1` file needs.
+
+## The Pythons of the managed hosts
+
+A module runs on the managed host's Python, which is older than the devcontainer's. `ANSIBLE_PYTHONS`
+in `ansible/layer.mk` lists them: 3.11 (Debian 12), 3.12 (Ubuntu 24.04) and 3.13 (Debian 13). On each,
+`make ansible-sanity` runs ansible-test's `compile` and `import` tests and `make ansible-test` runs
+the unit tests. On one that ansible-core's controller does not support (3.11), ansible-test runs only the
+tests in `tests/unit/plugins/modules/` and `tests/unit/plugins/module_utils/`, whatever the others test: put
+your modules' tests there. `make ansible-test` fails when a collection with modules has unit tests and all
+are beside `tests/unit/plugins/`. The other sanity tests give the same answer on every Python and run once.
+uv installs the interpreters when a check first needs them.
+
+If your collection manages a host with another Python, set the whole list in `project.mk`
+(`ANSIBLE_PYTHONS := 3.9 3.11 3.12 3.13`). ansible-test refuses a version its ansible-core does not support.
+A `python_requires` in your `tests/config.yml` narrows all of this: `controller` leaves the older ones out.
 
 ## The static gates and the disclosure gate
 
