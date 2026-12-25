@@ -12,7 +12,11 @@ the repo's root everything else the template put there (TEMPLATE_PATHS).
 - `lint`: ansible-lint.
 - `sanity`: `ansible-test sanity` on this interpreter, in ansible-test's own venv. A test that it
   skips because the test's program is not installed fails: ansible-test itself only warns.
-- `units`: `ansible-test units` the same way; nothing to do without tests/unit.
+  Then its compile and import tests on each of `--pythons`, the managed hosts': what a module
+  must do there is parse and import.
+- `units`: `ansible-test units` the same way, on this interpreter and on each of `--pythons`;
+  nothing to do without tests/unit. On a Python that ansible-core's controller does not support,
+  ansible-test runs the tests of modules and module_utils only.
 - `gates`: ansible-devkit's static checks of Ansible content (GATES), each over the same copy.
   What they need to know about the collection is its `devkit.toml`; without one, DEVKIT_TOML.
   Every gate runs; one finding fails.
@@ -44,6 +48,8 @@ import urllib.request
 from pathlib import Path
 
 WORKSPACE = Path(os.environ.get("ANSIBLE_WORKSPACE", "/tmp/ansible-workspace"))  # noqa: S108
+# The managed hosts' Pythons, installed by uv beside the image's own, which its user cannot change.
+PYTHONS = Path(os.environ.get("ANSIBLE_PYTHONS_DIR", "/tmp/ansible-pythons"))  # noqa: S108
 STACK = Path(__file__).resolve().parent
 # What a branch is compared with (the workflows run on main too). The full name: a tag called
 # `origin/main` would win over the short one, and could make a gate read nothing.
@@ -66,6 +72,7 @@ GATES = (
     "molecule-verify", "no-tracked-ignored", "defaults-resolved", "regex-anchors", "dependencies",
     "diff-leak",
 )  # fmt: skip
+ON_TARGET = ("modules", "module_utils")  # what of plugins/ runs on the managed host
 FIELD = r"^{key}:\s*[\"']?([^\"'\s#]+)[\"']?\s*(?:#.*)?$"
 VERSION = re.compile(r"\d+\.\d+\.\d+")
 # ansible-test's warning when it skips a sanity test for want of its program (it then exits 0)
@@ -210,9 +217,33 @@ def python() -> str:
     return f"{sys.version_info.major}.{sys.version_info.minor}"
 
 
+def installed(pythons: list[str]) -> dict[str, str]:
+    """The environment in which ansible-test finds ``pythons``, each installed by uv if it isn't."""
+    if not pythons:
+        return {}
+    uv = {"UV_PYTHON_INSTALL_DIR": str(PYTHONS), "UV_PYTHON_PREFERENCE": "only-managed"}
+    run("uv", "python", "install", "--no-bin", *pythons, cwd=STACK, env=uv)
+    found = [os.environ["PATH"]]  # first: `python` stays this venv's
+    for version in pythons:
+        done = subprocess.run(  # noqa: S603
+            ["uv", "python", "find", "--no-project", version],  # noqa: S607
+            cwd=STACK, env=os.environ | uv, capture_output=True, text=True, check=False,
+        )  # fmt: skip
+        if done.returncode:
+            msg = f"uv installed no Python {version}: {done.stderr.strip()}"
+            raise CollectionError(msg)
+        found.append(str(Path(done.stdout.strip()).parent))
+    return {"PATH": os.pathsep.join(found)}
+
+
 def on_ansible_core() -> None:
     """Say which ansible-core this run is on: `make ansible-sanity` runs once for each it tests."""
     print(f"ansible-core {importlib.metadata.version('ansible-core')}", flush=True)
+
+
+def others(pythons: list[str]) -> list[str]:
+    """``pythons`` without this interpreter's version, which is always tested."""
+    return [version for version in pythons if version != python()]
 
 
 def lint(root: Path) -> None:
@@ -220,19 +251,47 @@ def lint(root: Path) -> None:
     run("ansible-lint", cwd=copy, env=env)
 
 
-def sanity(root: Path) -> None:
+def sanity(root: Path, pythons: list[str]) -> None:
     on_ansible_core()
     copy, env = workspace(root)
+    env |= installed(others(pythons))
     run_every_test("ansible-test", "sanity", "--venv", "--python", python(), "--color", cwd=copy, env=env)
+    for version in others(pythons):
+        run_every_test(
+            "ansible-test", "sanity", "--venv", "--python", version, "--test", "compile", "--test", "import",
+            "--color", cwd=copy, env=env,
+        )  # fmt: skip
 
 
-def units(root: Path) -> None:
+def refuse_unrun_tests(root: Path) -> None:
+    """Fail when no unit test of the modules is where ansible-test looks for one.
+
+    On a Python that only a managed host has, it runs the tests in ON_TARGET alone, by their path, and
+    skips all others with a warning.
+    """
+    code = [f for name in ON_TARGET for f in (root / "plugins" / name).rglob("*.py")]
+    tests = {f.relative_to(root / "tests" / "unit") for f in (root / "tests" / "unit").rglob("test_*.py")}
+    placed = [test for test in tests if test.parts[0] == "plugins" and test.parts[1] in ON_TARGET]
+    elsewhere = sorted(str(test) for test in tests if test.parts[0] != "plugins")
+    if any(f.name != "__init__.py" for f in code) and elsewhere and not placed:
+        msg = (
+            "the collection has modules, and ansible-test would run none of its unit tests on a managed"
+            " host's Python: it runs those in tests/unit/plugins/modules/ and"
+            f" tests/unit/plugins/module_utils/ there. Move the modules' own: {', '.join(elsewhere)}"
+        )
+        raise CollectionError(msg)
+
+
+def units(root: Path, pythons: list[str]) -> None:
     if not (root / "tests" / "unit").is_dir():
         print("no tests/unit: nothing to run")
         return
+    refuse_unrun_tests(root)
     on_ansible_core()
     copy, env = workspace(root)
-    run("ansible-test", "units", "--venv", "--python", python(), "--color", cwd=copy, env=env)
+    env |= installed(others(pythons))
+    for version in [python(), *others(pythons)]:
+        run("ansible-test", "units", "--venv", "--python", version, "--color", cwd=copy, env=env)
 
 
 def build(root: Path) -> None:
@@ -374,15 +433,16 @@ def notes(root: Path) -> None:
 
 
 ACTIONS = {
-    "lint": lint, "sanity": sanity, "units": units, "gates": gates, "disclose": disclose,
-    "build": build, "notes": notes,
+    "lint": lint, "gates": gates, "disclose": disclose, "build": build, "notes": notes,
 }  # fmt: skip
+ON_PYTHONS = {"sanity": sanity, "units": units}
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("root", type=Path, help="the collection's directory (galaxy.yml's)")
-    parser.add_argument("action", choices=[*ACTIONS, "status"])
+    parser.add_argument("action", choices=[*ACTIONS, *ON_PYTHONS, "status"])
+    parser.add_argument("--pythons", nargs="*", default=[], help="sanity, units: the managed hosts' Pythons")
     parser.add_argument("--tag-prefix", default="v", help="status: the release tag before the version")
     parser.add_argument("--commit", default="HEAD", help="disclose: the last commit to read")
     args = parser.parse_args()
@@ -392,6 +452,8 @@ def main() -> int:
             status(root, args.tag_prefix)
         elif args.action == "disclose":
             disclose(root, args.commit)
+        elif args.action in ON_PYTHONS:
+            ON_PYTHONS[args.action](root, args.pythons)
         else:
             ACTIONS[args.action](root)
     except CollectionError as error:
