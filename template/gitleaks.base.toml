@@ -1,0 +1,19 @@
+# managed by template-core: gitleaks' own rules, bar one shape that is no secret. The core's hook and
+# `make check-core` use it, unless the repo has a .gitleaks.toml of its own (docs/template/core.md).
+[extend]
+useDefault = true
+
+[[rules]]
+id = "generic-api-key"
+
+# A citation id: an author, a year, two to four words, then at most two measures (`hold10`, `200c`,
+# `thc0p0175`) and two more words, all in lowercase and joined by hyphens. Only this rule, and only when
+# that is the whole value. A word here has a vowel in every four letters (or is two or three consonants),
+# which hex, base36 and most runs of random letters don't. gitleaks never reports a value without a
+# digit, so it is the year and the measures that make it look at these.
+# https://github.com/Richard-Lynch/template-core/issues/432
+[[rules.allowlists]]
+description = "A citation id, such as an author and a year followed by words"
+regexes = [
+  '''^[b-df-hj-np-tv-xz]{0,4}(?:[aeiouy]{1,3}[b-df-hj-np-tv-xz]{1,3}){1,5}[aeiouy]{0,2}(?:19|20)[0-9]{2}(?:-(?:[b-df-hj-np-tv-xz]{2,3}|[b-df-hj-np-tv-xz]{0,3}(?:[aeiouy]{1,2}[b-df-hj-np-tv-xz]{1,3}){1,4}[aeiouy]{0,2})){2,4}(?:-(?:[a-z]{1,4}[0-9]{1,2}|[0-9]{1,3}[a-z]{1,5}|[a-z]{1,3}[0-9]p[0-9]{1,4})){0,2}(?:-(?:[b-df-hj-np-tv-xz]{2,3}|[b-df-hj-np-tv-xz]{0,3}(?:[aeiouy]{1,2}[b-df-hj-np-tv-xz]{1,3}){1,4}[aeiouy]{0,2})){0,2}$''',
+]
