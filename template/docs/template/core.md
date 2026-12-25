@@ -226,3 +226,41 @@ changes files on disk, not what is already staged.
 
 `make` alone lists every target, each layer's included. [lifecycles.md](lifecycles.md) maps each
 lifecycle to its target and skill.
+
+## Renovate rules of your own
+
+`renovate.json5` is the template's: never edit it. Rules of your own go in a `renovate.json` at the
+repo's root, which the template never writes. Renovate reads only the first config file it finds, and
+`renovate.json` comes before `renovate.json5`, so yours extends the template's by the repo's own name:
+
+```json
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["github><owner>/<repo>:renovate.json5"],
+  "packageRules": [
+    {
+      "description": "No update of a package merges itself unless a rule below says so.",
+      "matchPackageNames": ["/.*/"],
+      "automerge": false
+    },
+    {
+      "description": "GitHub's own actions: a patch at least 5 days old merges itself on green checks.",
+      "matchManagers": ["github-actions"],
+      "matchPackageNames": ["actions/**"],
+      "matchUpdateTypes": ["patch"],
+      "minimumReleaseAge": "5 days",
+      "automerge": true
+    }
+  ]
+}
+```
+
+- Your `packageRules` come after the shared preset's and the template's, and a later rule wins, so
+  yours win over both. The two above are an example: write what your repo needs.
+- **Adding the file to a repo that Renovate already runs on?** Renovate can remember which config
+  file it used, and go on with `renovate.json5` for as long as that exists. After the merge, look at
+  "Repository config" in the next job's log: until its `fileName` is `renovate.json`, your rules are
+  not in force. A repo whose `renovate.json` Renovate already used is not affected.
+- Keep the `extends` line. Without it nothing of the template's applies: Renovate opens PRs against
+  template-owned files, and template releases stop arriving.
+- Leave `ignorePaths` out: a list of yours replaces the template's instead of adding to it.

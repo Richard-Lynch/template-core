@@ -136,6 +136,7 @@ them.
 - A sanity failure is fixed, or ignored in `tests/sanity/ignore-<ansible-core version>.txt` with
   the reason as a comment.
 - Dependencies on other collections are ranges in `galaxy.yml` (`">=1.0.0,<2.0.0"`), never a
-  `requirements.yml` only CI reads. Renovate widens a range when a release falls outside it.
+  `requirements.yml` only CI reads. Renovate widens a range when a release falls outside it, in a PR
+  that never merges itself. Rules of your own go in `renovate.json` (docs/template/core.md).
 - A gate's finding is fixed in the role. A `devkit.toml` holds facts about the collection, not
   switches; `.disclose-allow` is for a fixture that cannot be written with a reserved example.
