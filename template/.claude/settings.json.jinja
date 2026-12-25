@@ -21,11 +21,14 @@
 {%- for target in ask | unique %}
       "Bash(make {{ target }} *)",
       "Bash(make * {{ target }})",
-      "Bash(make * {{ target }} *)"{{ "," if not loop.last }}
+      "Bash(make * {{ target }} *)"{{ "," if not loop.last or 'deploy' in stacks }}
 {%- endfor %}
+{%- if 'deploy' in stacks %}
+      "Bash(uv run *deploy/*)"
+{%- endif %}
     ],
 {%- endif %}
-    "deny": ["Read(./.env)", "Read(./.env.*)", "Read(./**/.env)"{% if 'deploy' in stacks %}, "Read(~/.config/{{ project_name }}/**)"{% endif %}]
+    "deny": ["Read(./.env)", "Read(./.env.*)", "Read(./**/.env)"{% if 'deploy' in stacks %}, "Read(./**/*.env)", "Read(~/.config/{{ project_name }}/**)"{% endif %}]
   }{% if 'python' in stacks and kind == 'app' and 'mcp' in interfaces %},
   "enabledMcpjsonServers": ["{{ project_name }}"]{% endif %}
 }

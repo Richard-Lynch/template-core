@@ -94,11 +94,10 @@ def git(*args: str) -> str:
     return done.stdout.strip() if done.returncode == 0 else ""
 
 
-def ansible_env(
-    inherited: Mapping[str, str] = os.environ, *, state: Path = DEPLOY
-) -> dict[str, str]:
+def ansible_env(inherited: Mapping[str, str] = os.environ) -> dict[str, str]:
     """An environment in which ansible.cfg is the only configuration of ansible, and collections
-    come from ``state`` alone, a directory for each content of requirements.yml."""
+    come from DEPLOY_STATE alone, a directory for each content of requirements.yml."""
+    state = Path(os.environ.get("DEPLOY_STATE", DEPLOY))
     env = {k: v for k, v in inherited.items() if not k.startswith("ANSIBLE_")}
     wanted = hashlib.sha256((DEPLOY / "requirements.yml").read_bytes()).hexdigest()[:16]
     return env | {
@@ -154,7 +153,7 @@ def credentials() -> dict[str, str]:
         raise Refused(msg)
     key = outside(KEY, Path(found[KEY]))
     known_hosts = shlex.quote(f"UserKnownHostsFile={DEPLOY / 'known_hosts'}")
-    return ansible_env(found, state=Path(os.environ["DEPLOY_STATE"])) | {
+    return ansible_env(found) | {
         KEY: str(key),
         TOKEN: found[TOKEN],
         "ANSIBLE_SSH_ARGS": f"{SSH_ARGS} -o {known_hosts}",

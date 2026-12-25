@@ -7,6 +7,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -24,6 +25,7 @@ from tests.kit.render import commit, git, render
 
 HELLO, PROD = "deploy/apps/hello-dev.yml", "deploy/apps/hello-prod.yml"
 BOTH = "hello-dev hello-prod"
+LATER = "e" * 40  # the commit of the newest run
 LOCK = """
 [[package]]
 name = "ansible-core"
@@ -63,7 +65,9 @@ class GitHub:
         default_factory=list
     )  # those that deployed nothing: main had moved
     main: str = "identical"  # main's newest commit, seen from the one that is asked about
-    newest: int = 7  # the newest run's id; the run that asks is 7
+    ahead: int = 1  # by how many commits, when it is ahead; the API lists one, LATER
+    # cd.yml's runs on main; the one that asks is 7
+    runs: list[tuple[int, str]] = field(default_factory=lambda: [(7, "its own")])
     pulls: dict[str, list[dict[str, object]]] = field(default_factory=dict)  # by commit
     issues: list[dict[str, object]] = field(default_factory=list)
     broken: bool = False
@@ -72,7 +76,7 @@ class GitHub:
 
     def answer(self, path: str) -> object:
         if "/actions/workflows/cd.yml/runs" in path and "status=" not in path:
-            return {"workflow_runs": [{"id": self.newest}]}
+            return {"workflow_runs": [{"id": n, "head_sha": sha} for n, sha in self.runs]}
         if "/actions/workflows/cd.yml/runs" in path:
             runs = enumerate(self.deployed)
             return {"workflow_runs": [{"id": number, "head_sha": sha} for number, sha in runs]}
@@ -81,7 +85,8 @@ class GitHub:
             last = {"name": "deployed", "conclusion": "success" if done else "skipped"}
             return {"jobs": [{"name": "plan", "conclusion": "success"}, last]}
         if "/compare/" in path:
-            return {"status": self.main}
+            ahead = [{"sha": LATER}] if self.main == "ahead" else []
+            return {"status": self.main, "total_commits": self.ahead, "commits": ahead}
         if found := re.search(r"/commits/(\w+)/pulls", path):
             return self.pulls.get(found[1], [pull(found[1])])
         return self.issues
@@ -281,7 +286,8 @@ def output(repo: Repo) -> str:
 
 def test_an_old_commit_never_goes_over_a_newer_one(repo: Repo) -> None:
     repo.edit(HELLO)
-    repo.github.main, repo.github.newest = "ahead", 8
+    repo.github.main = "ahead"
+    repo.github.runs.insert(0, (8, LATER))
     # "Re-run failed jobs" runs the deploy job alone, on its old plan: the guard is in both
     for action in (("plan", "--live"), ("verify",)):
         done = repo.cd(*action, GITHUB_RUN_ATTEMPT="2")
@@ -293,7 +299,8 @@ def test_an_old_commit_never_goes_over_a_newer_one(repo: Repo) -> None:
 def test_a_run_that_main_overtook_deploys_nothing_and_is_no_base(repo: Repo) -> None:
     """Its commit's changes are still to be deployed, though GitHub calls the run a success."""
     overtaken = repo.edit(HELLO)
-    repo.github.main, repo.github.newest = "ahead", 8
+    repo.github.main = "ahead"
+    repo.github.runs.insert(0, (8, LATER))
     assert repo.planned() == "superseded"
     done = repo.cd("verify")  # main moved between the plan and the deploy job
     assert done.returncode == 0
@@ -305,14 +312,41 @@ def test_a_run_that_main_overtook_deploys_nothing_and_is_no_base(repo: Repo) -> 
     assert repo.planned() == "hello-dev"
 
 
-@pytest.mark.parametrize("newest", [7, 6], ids=["none", "GitHub's list is behind"])
-def test_a_newer_commit_that_started_no_run_stops_nothing(repo: Repo, newest: int) -> None:
+@pytest.mark.parametrize("last", ["queued after it", "created before it"])
+def test_a_later_commits_run_overtakes_whatever_its_id(repo: Repo, last: str) -> None:
+    """GitHub doesn't promise that two merges' runs are created in the merges' order: by the ids,
+    the older commit would be deployed over the newer one."""
+    repo.edit(HELLO)
+    repo.github.main = "ahead"
+    repo.github.runs.append((8 if last == "queued after it" else 6, LATER))
+    assert repo.planned() == "superseded"
+    assert repo.cd("verify").returncode == 0
+    assert "go=" not in output(repo)
+
+
+def test_a_newer_commit_that_started_no_run_stops_nothing(repo: Repo) -> None:
     """`[skip ci]`: were this run to leave it to the newer one, neither would be deployed."""
     repo.edit(HELLO)
-    repo.github.main, repo.github.newest = "ahead", newest
+    repo.github.main = "ahead"
+    repo.github.runs.append((8, "f" * 40))  # an earlier commit's
     assert repo.planned() == "hello-dev"
     assert repo.cd("verify").returncode == 0
     assert output(repo).endswith("go=yes\n")
+
+
+@pytest.mark.parametrize("missing", ["its own run", "a later commit"])
+def test_when_a_later_run_cannot_be_ruled_out_the_run_fails(repo: Repo, missing: str) -> None:
+    repo.edit(HELLO)
+    repo.github.main = "ahead"
+    if missing == "its own run":
+        repo.github.runs.clear()
+    else:
+        repo.github.ahead = 101
+    for action in (("plan", "--live"), ("verify",)):
+        done = repo.cd(*action)
+        assert done.returncode == 1
+        assert "don't show whether a later commit has a run" in done.stderr
+    assert output(repo) == ""
 
 
 def test_the_newest_run_may_be_run_again(repo: Repo) -> None:
@@ -502,6 +536,104 @@ def test_the_gate_refuses_a_wrong_deploy_toml(repo: Repo, old: str, new: str, pr
     done = repo.cd("check")
     assert done.returncode == 1
     assert problem in done.stderr
+
+
+RUNNER = "[self-hosted, deploy]"
+
+
+def workflow(on: str, runs_on: str = RUNNER) -> str:
+    return f"name: x\non: {on}\njobs:\n  a:\n    runs-on: {runs_on}\n    steps: [{{run: id}}]\n"
+
+
+@pytest.mark.parametrize(
+    "runs_on", [RUNNER, "deploy", "{group: x, labels: [deploy]}", "${{ inputs.x || 'deploy' }}"]
+)
+def test_the_gate_leaves_the_runner_to_cd(repo: Repo, runs_on: str) -> None:
+    """A push to main too: LABTRIGGER-01 lets that one through."""
+    path = repo.path / ".github" / "workflows" / "other.yaml"
+    path.write_text(workflow("{push: {branches: [main]}}", runs_on))
+    done = repo.cd("check")
+    assert done.returncode == 1
+    assert "other.yaml: job 'a' names the deploy runner" in done.stderr
+    path.write_text(workflow("{workflow_dispatch: }", "deploy-tools"))  # another label
+    assert repo.cd("check").returncode == 0
+
+
+PUSH = "  push:\n    branches: [main]\n"
+
+
+@pytest.mark.parametrize(
+    "triggers",
+    [
+        PUSH + "    tags: ['v*']\n",
+        PUSH.replace("[main]", "[main, dev]"),
+        "  push:\n",
+        PUSH + "  repository_dispatch:\n",
+        PUSH + "  workflow_run:\n    workflows: [core]\n",
+        PUSH + "  workflow_dispatch:\n",
+        PUSH + "  schedule:\n    - cron: '0 0 * * *'\n",
+        PUSH + "  pull_request:\n",
+    ],
+)
+def test_the_gate_keeps_cd_to_a_push_to_main(repo: Repo, triggers: str) -> None:
+    """What a leaked key that can write the contents can start: tags, branches, dispatches."""
+    path = repo.path / ".github" / "workflows" / "cd.yml"
+    text = path.read_text()
+    assert PUSH in text
+    path.write_text(text.replace(PUSH, triggers))
+    done = repo.cd("check")
+    assert done.returncode == 1
+    assert "cd.yml: it must start on a push to main" in done.stderr
+
+
+# --- what lies around in the checkout ---
+
+
+def importable(repo: Repo) -> subprocess.CompletedProcess[str]:
+    argv = [sys.executable, "-I", "deploy/importable.py"]
+    return subprocess.run(argv, cwd=repo.path, capture_output=True, text=True, check=False)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "json.py",
+        "yaml.pyc",
+        "tomllib.cpython-314-darwin.so",
+        "library/ping.py",
+        "library/__pycache__/ping.py",
+        "collections/x.py",  # ignored by git
+        "a\nb.py",
+    ],
+)
+def test_an_untracked_file_that_python_would_load_is_refused(repo: Repo, name: str) -> None:
+    assert importable(repo).returncode == 0
+    path = repo.path / "deploy" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.touch()
+    done = importable(repo)
+    assert done.returncode == 1
+    assert ascii(f"deploy/{name}") in done.stderr
+
+
+def test_what_hides_such_a_file_is_refused_too(repo: Repo, tmp_path: Path) -> None:
+    link = repo.path / "deploy" / "json"
+    link.symlink_to(tmp_path)
+    assert importable(repo).returncode == 1
+    link.unlink()
+    git(repo.path, "init", "--quiet", "deploy/nested")
+    commit(repo.path / "deploy" / "nested", "x")
+    assert importable(repo).returncode == 1
+    shutil.rmtree(repo.path / "deploy" / "nested")
+
+    # a new play, and what the devcontainer's Python compiled, are no reason to stop
+    (repo.path / "deploy" / "playbooks" / "new.yml").touch()
+    compiled = repo.path / "deploy" / "__pycache__"
+    compiled.mkdir()
+    (compiled / "play.cpython-314.pyc").touch()
+    assert importable(repo).returncode == 0
+    (repo.path / ".git").rename(tmp_path / "gone")  # git can't say
+    assert importable(repo).returncode == 1
 
 
 def test_the_gate_wants_a_unit_for_every_file(repo: Repo) -> None:
@@ -739,4 +871,5 @@ def test_what_reaches_a_host_or_github_is_behind_a_prompt(tmp_path: Path) -> Non
     asked = [rule for rule in permissions["ask"] if re.fullmatch(r"Bash\(make [\w-]+ \*\)", rule)]
     names = ["seed", "deploy", "play", "repo-apply", "bootstrap"]
     assert asked == [f"Bash(make {name} *)" for name in names]
-    assert "Read(~/.config/demo-proj/**)" in permissions["deny"]
+    assert permissions["ask"][-1] == "Bash(uv run *deploy/*)"
+    assert {"Read(~/.config/demo-proj/**)", "Read(./**/*.env)"} <= set(permissions["deny"])

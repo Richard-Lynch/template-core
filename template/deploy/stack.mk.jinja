@@ -16,7 +16,8 @@ DEPLOY_HOST_ENV := DEPLOY_CREDENTIALS='$(HOME)/.config/{{ project_name }}/deploy
 	DEPLOY_STATE='$(DEPLOY_CACHE)/deploy$(CURDIR)' UV_CACHE_DIR='$(DEPLOY_CACHE)/uv' \
 	UV_PROJECT_ENVIRONMENT='$(DEPLOY_CACHE)/deploy$(CURDIR)/venv' \
 	PYTHONPYCACHEPREFIX='$(DEPLOY_CACHE)/deploy$(CURDIR)/pycache'
-DEPLOY_HOST_PYTHON := $(DEPLOY_HOST_ENV) uv run --quiet --locked --no-dev --project deploy python
+DEPLOY_HOST_UV := $(DEPLOY_HOST_ENV) uv run --quiet --locked --no-dev --project deploy python
+DEPLOY_HOST_PYTHON := $(DEPLOY_HOST_UV) -I deploy/importable.py && $(DEPLOY_HOST_UV)
 
 play: ## host: run one play, logged: PLAYBOOK=deploy/playbooks/hello.yml [EXTRA='name=value'] [CHECK=1]
 	@$(DEPLOY_HOST_PYTHON) deploy/play.py
@@ -29,7 +30,7 @@ deploy-verify: ## host: what cd.yml asks before it reads a secret: is this the n
 
 ifeq ($(IN_DEVCONTAINER),1)
 # Its own venv: /opt/venv is the python stack's.
-DEPLOY_UV := UV_PROJECT_ENVIRONMENT=/tmp/deploy-venv uv --directory deploy
+DEPLOY_UV := DEPLOY_STATE=/tmp/deploy UV_PROJECT_ENVIRONMENT=/tmp/deploy-venv uv --directory deploy
 STACK_SETUP += deploy-setup
 STACK_CHECK += deploy-check
 STACK_TEST += deploy-test

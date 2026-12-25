@@ -47,15 +47,16 @@ UNITS, LOCK = "deploy.toml", "uv.lock"
 SHARED = ("requirements.yml", "ansible.cfg", LOCK, "inventory/*")
 # What no unit is made from: the stack's own tools, the checks, and what ssh and git read.
 NOT_DEPLOYED = (
-    "PURPOSE.md", "README.md", ".gitignore", ".ansible-lint", "play.py", "cd.py", "stack.mk",
+    "PURPOSE.md", "README.md", ".gitignore", ".ansible-lint", "play.py", "cd.py", "importable.py",
+    "stack.mk",
     "pyproject.toml", "known_hosts", UNITS, "tests/*", "runner/*",
 )  # fmt: skip
 FIELDS: dict[str, type] = {
     "stage": str, "playbook": str, "vars_file": str, "apply_vars": dict, "prove": str,
     "paths": list, "rollback": str,
 }  # fmt: skip
-# A change to one of these is a deploy. `paths` too: a file that was removed, or that no unit has any
-# more, is in no list that could match it.
+# A change to one of these is a deploy. `paths` too: a file that was removed, or that no unit has
+# any more, is in no list that could match it.
 RUNS = ("playbook", "vars_file", "apply_vars", "prove", "paths")
 TITLE = "A deploy failed"
 BOT = "github-actions[bot]"
@@ -145,8 +146,27 @@ def load() -> tuple[list[Unit], list[str]]:
     return sorted(units, key=lambda unit: STAGES.index(unit.stage)), manual
 
 
+def runner_problems() -> list[str]:
+    """The workflows other than cd.yml that name the deploy runner, and cd.yml if anything but a
+    push to main starts it: that code would run on the machine that reaches the hosts."""
+    import yaml  # ansible-core's: only this check needs it, and `plan` has the stdlib alone
+
+    folder, found = ROOT / ".github" / "workflows", []
+    cd = yaml.safe_load((folder / "cd.yml").read_text())
+    labels = [label for label in cd["jobs"]["apply"]["runs-on"] if label != "self-hosted"]
+    named = re.compile("|".join(rf"(?<![\w-]){re.escape(label)}(?![\w-])" for label in labels))
+    if cd.get("on", cd.get(True)) != {"push": {"branches": ["main"]}}:  # YAML reads `on` as true
+        found.append("cd.yml: it must start on a push to main and on nothing else")
+    for path in sorted([*folder.glob("*.yml"), *folder.glob("*.yaml")]):
+        for name, job in (yaml.safe_load(path.read_text()) or {}).get("jobs", {}).items():
+            if path.name != "cd.yml" and named.search(json.dumps(job.get("runs-on", ""))):
+                found.append(f"{path.name}: job {name!r} names the deploy runner: only cd.yml may")
+    return [f".github/workflows/{problem}" for problem in found]
+
+
 def check() -> int:
-    """Every file a unit names is there, every pattern matches one, every file has a unit."""
+    """Every file a unit names is there, every pattern matches one, every file has a unit; and only
+    cd.yml has the runner."""
     units, manual = load()
     files = listed("ls-files", "--cached", "--others", "--exclude-standard")
     files = {name for name in files if (DEPLOY / name).is_file()}
@@ -169,8 +189,8 @@ def check() -> int:
         if not matches(name, (*SHARED, *NOT_DEPLOYED, *manual))
         and not any(unit.uses(name) for unit in units)
     ]
-    if problems:
-        raise Refused("\n".join(f"{UNITS}: {problem}" for problem in problems))
+    if problems := [f"{UNITS}: {problem}" for problem in problems] + runner_problems():
+        raise Refused("\n".join(problems))
     print(f"{UNITS}: {len(units)} unit(s), every file accounted for")
     return 0
 
@@ -334,22 +354,29 @@ def summary(text: str) -> None:
 
 
 def current() -> bool:
-    """Whether this run is the one to deploy: main's newest commit is its own, or has started no run
-    (`[skip ci]`). When a newer run is there it deploys both, so this one has nothing to do. A re-run
+    """Whether this run is the one to deploy: main's newest commit is its own, or no later commit has
+    a run (`[skip ci]` starts none). When one has, it deploys both, so this one has nothing to do. A re-run
     is refused then: it keeps its commit, and "Re-run failed jobs" its plan too, which would put an
     old commit back over a newer one."""
     commit = os.environ["GITHUB_SHA"]
     if git("rev-parse", "HEAD").strip() != commit:
         msg = f"the commit checked out is not this run's, {commit}"
         raise Refused(msg)
-    where = api(f"compare/{commit}...refs/heads/main?per_page=1")["status"]  # main, seen from the commit
-    if where == "identical":
+    main = api(f"compare/{commit}...refs/heads/main?per_page=100")
+    if main["status"] == "identical":
         return True
-    if where != "ahead":
-        msg = f"{commit} is not on main ({where})"
+    if main["status"] != "ahead":
+        msg = f"{commit} is not on main ({main['status']})"
         raise Refused(msg)
-    runs = api("actions/workflows/cd.yml/runs?branch=main&event=push&per_page=1")["workflow_runs"]
-    if not any(run["id"] > int(os.environ["GITHUB_RUN_ID"]) for run in runs):
+    later = {one["sha"] for one in main["commits"]}
+    query = "branch=main&event=push&per_page=100"
+    runs = api(f"actions/workflows/cd.yml/runs?{query}")["workflow_runs"]
+    own = int(os.environ["GITHUB_RUN_ID"])
+    if len(later) != main["total_commits"] or own not in {run["id"] for run in runs}:
+        msg = "main has moved on, and GitHub's lists don't show whether a later commit has a run"
+        raise Refused(msg)
+    # By commit, not by id: two merges' runs may be created in the other order.
+    if not any(run["head_sha"] in later for run in runs):
         return True
     if os.environ["GITHUB_RUN_ATTEMPT"] != "1":
         msg = "main has moved on since this run: re-run the newest cd run instead"

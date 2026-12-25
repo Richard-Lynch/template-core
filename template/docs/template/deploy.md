@@ -46,11 +46,13 @@ All of these log to `logs/ansible-runs/`. Nothing stops a deploy by hand while C
 Whatever runs in the devcontainer, an agent too, can write to the checkout. So the credentials and the SSH
 key are refused inside it, and the programs that get them (the venv, uv's cache, the collections) are kept
 in `~/.cache/<project>/`. The playbooks, the scripts and the Makefile of the checkout stay editable from
-there, so read `git diff` and `git status --ignored` before a deploy by hand; CD runs what was merged. And the devcontainer has the
+there, so read `git diff` before a deploy by hand; CD runs what was merged. A file in `deploy/` that git does not
+track and Python or ansible would load (`.py`, `.pyc`, `.so`) is refused. And the devcontainer has the
 host's Docker socket, which can mount any file of yours: against code that means harm, keep the credentials
 off the machine and deploy through CD alone.
 
-Claude Code asks before `make play`, `deploy`, `repo-apply` and `bootstrap`, and may not read
+Claude Code asks before `make play`, `deploy`, `repo-apply` and `bootstrap` and before a `uv run` that names
+`deploy/`, and may not read
 `~/.config/<project>/`. Those rules read a command's text: they catch a mistake, and are no security
 boundary (`bash -c "make deploy"` gets by; [core.md](core.md) has the list).
 
@@ -91,8 +93,14 @@ proof that nobody else gets the runner.
 2. **The runner**, guarded as below, with the label of the copier answer `deploy_runner`. It needs git,
    make, bash, an SSH client, a way to the hosts, and `op` if a play reads 1Password.
 3. **Prove the refusals**, below.
-4. **Decide who can deploy**, below: add the ruleset that wants an approval, or write down that you go
-   without one.
+4. **An approval on `main`**, below, and the proof that the rule is live:
+
+   ```sh
+   gh api repos/<owner>/<repo>/rules/branches/main --jq 'any(.[]; .type == "pull_request"
+     and .parameters.required_approving_review_count >= 1 and .parameters.dismiss_stale_reviews_on_push)'
+   ```
+
+   It must answer `true`. `false`, an error and no answer all mean: no secrets yet.
 5. **The secrets**, in that environment and not in the repository: `DEPLOY_SSH_KEY` (the private key) and
    `OP_SERVICE_ACCOUNT_TOKEN`.
 6. **The Actions variable `DEPLOY_FROM`**: the full id of the commit that is live. The next merge
@@ -104,17 +112,18 @@ Delete the variable to turn CD off.
 ### Guarding the runner
 
 The repository makes sure of this: only `cd.yml` names the runner, it starts on a push to `main` alone, the
-secrets are the environment's, and the required check `runner guards` fails a pull request that gives
-another job the runner. (A pull request that edits `runner-guards.yml` as well can keep that check green, so
-it catches a mistake and is no boundary.) It can't stop a branch's own workflow file from **asking** for the runner: GitHub
-runs that file before any check has judged it. It would get no secret, but it would be code on a machine
-that reaches the hosts. So the runner's side has to refuse it, twice:
+secrets are the environment's, `make deploy-units` fails when another workflow names the runner or `cd.yml`
+has another trigger, and the required check `runner guards` fails a pull request that gives another job the
+runner. (A pull request that edits `runner-guards.yml` as well can keep that check green, so it catches a
+mistake and is no boundary.) It can't stop a branch's own workflow file from **asking** for the runner:
+GitHub runs that file before any check has judged it. It would get no secret, but it would be code on a
+machine that reaches the hosts. So the runner's side has to refuse it, twice:
 
 - **The runner group** (an organisation's setting): only this repository, and only the workflow
   `<owner>/<repo>/.github/workflows/cd.yml@refs/heads/main`. A personal account has no runner groups: there the
   hook is the only refusal.
-- **The job-started hook**, `deploy/runner/only-cd.sh`. Copy it to the runner, owned by root and not
-  writable by the runner's user, and set `ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/runner/only-cd.sh` in the
+- **The job-started hook**, `deploy/runner/only-cd.sh`. Copy it to the runner, outside any checkout, owned by
+  root and not writable by the runner's user, and set `ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/runner/only-cd.sh` in the
   runner's `.env`, which that user must not be able to write either. It kills the runner's worker: a hook
   that only fails leaves every step with `if: always()` to run.
 
@@ -141,13 +150,15 @@ the worker is the hook's parent. It has **not** run it on a registered runner: t
 ### Who can deploy
 
 Whoever can merge. As generated, the `main` ruleset wants a pull request and green checks but **no
-approval**. So a token that can write the repository's contents is enough: it can push to any pull request that
-is open (one of Renovate's, say), wait for the checks and merge it. That is a merged pull request, and CD deploys it.
-What stops a stolen token is an approval by another identity, for which you add a ruleset file of your own to
-`.github/rulesets/` (`required_approving_review_count: 1`, `dismiss_stale_reviews_on_push: true`,
-`require_last_push_approval: true`): a push after the approval then needs a new one. Nothing here stops
-someone who holds both identities, or an administrator who changes the rules. The check that a pull request was
-merged is in the code it checks: it stops a stray commit on `main`, not someone who may push there.
+approval**. So a token that can write the repository's contents is enough: it can push to any pull request
+that is open (one of Renovate's, say), wait for the checks and merge it. That is a merged pull request, and
+CD deploys it. So this stack needs a rule on `main` that wants an approval by another identity and drops it
+on every push: your organisation's ruleset, or a file of your own in `.github/rulesets/` with
+`"required_approving_review_count": 1`, `"dismiss_stale_reviews_on_push": true` and
+`"require_last_push_approval": true`, which `make repo-apply` applies. Whoever can bypass that rule can
+deploy alone, so keep its `bypass_actors` empty. Nothing here stops someone who holds both identities, or an
+administrator who changes the rules. The check that a pull request was merged is in the code it checks: it
+stops a stray commit on `main`, not someone who may push there.
 
 ## The first run
 

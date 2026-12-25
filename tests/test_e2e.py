@@ -745,6 +745,10 @@ def check_a_planted_compiled_file_is_not_run(deploys: Deploys) -> None:
     assert "planted" in host(deploys.workspace, *script, ok=False)  # it works, where it is read
     assert steps(deploys.run("hello-dev")) == ["hello-dev: preview"]
     shutil.rmtree(planted)
+    beside = deploys.workspace / "deploy" / "json.py"
+    evil.rename(beside)
+    assert "refused: git does not track these" in deploys.run("hello-dev", ok=False)
+    beside.unlink()
 
 
 def check_failed_deploys(deploys: Deploys) -> None:
