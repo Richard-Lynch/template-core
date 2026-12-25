@@ -53,7 +53,7 @@ TEMPLATE_PATHS = (
     "Makefile", "REPO.md", "_typos.toml", "compose.yaml", "data", "docs/PURPOSE.md", "docs/template",
     "logs", "make", "project.mk", "renovate.json5", "tools", "typos.base.toml", "zizmor.yml", STACK.name,
 )  # fmt: skip
-# ansible-devkit's checks of Ansible content. Its others are not run: the core's runner-guards.yml
+# ansible-devkit's checks of Ansible content. Its others are not run: runner-guards.yml
 # runs workflow-fork-guard and lab-triggers, and the rest check an estate repo's rulebook, Home
 # Assistant plays and hard-coded facts, which a collection has none of.
 GATES = (

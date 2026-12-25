@@ -369,7 +369,9 @@ module-to-module dependency shows up as a reviewed diff to `MODULE.md` in the PR
   ui on the ports) from `web/scaffold/feature/` that `make module` renders beside python's half, an
   owned `src/common/`, CI through `workflows-web`. web-next (#39) is deferred.
 
-### 7b. Ansible as a layer (AC9; design only, not built)
+### 7b. Ansible as a layer (AC9; the first design)
+
+Built differently in v2.3.0: [ansible-requirements.md](ansible-requirements.md) and D185 say what there is.
 
 ```
 ansible/ PURPOSE.md layer.toml copier.ansible.yml stack.mk .pre-commit-config.yaml roles/ playbooks/
