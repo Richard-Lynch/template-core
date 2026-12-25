@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 REPO = "Richard-Lynch/template-core"
-STACKS = ("python", "db", "web", "infra", "ansible")
+STACKS = ("python", "db", "web", "infra", "ansible", "deploy")
 SECTION = re.compile(r"^## Paths\s*\n(.*?)(?=^## |\Z)", re.MULTILINE | re.DOTALL)
 FIELDS = "number,title,body,comments,createdAt,url"
 

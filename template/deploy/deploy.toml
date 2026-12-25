@@ -1,0 +1,19 @@
+# Seeded by template-core: yours. The units: what deploys on its own, and from which files.
+# Paths are relative to deploy/. docs/template/deploy.md has every field; `make deploy-units` checks
+# this file, `make deploy-plan` lists the units your branch affects.
+
+# Files that no merge deploys: plays run by hand (`make play`), and whatever else no unit uses.
+manual = []
+
+[units.hello-dev]
+stage = "dev" # every affected dev unit is deployed and proven before any prod one
+playbook = "playbooks/hello.yml"
+vars_file = "apps/hello-dev.yml"
+prove = "playbooks/hello_prove.yml"
+
+[units.hello-prod]
+stage = "prod"
+playbook = "playbooks/hello.yml"
+vars_file = "apps/hello-prod.yml"
+prove = "playbooks/hello_prove.yml"
+rollback = "Nothing: the greeting is one file, which a revert writes again."

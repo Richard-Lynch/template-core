@@ -1,0 +1,6 @@
+---
+# Seeded by template-core: yours. The collections the plays use, each at an exact version (Renovate
+# bumps them). Installed into deploy/collections. A change here affects every unit.
+#   - name: community.general
+#     version: 12.1.0
+collections: []

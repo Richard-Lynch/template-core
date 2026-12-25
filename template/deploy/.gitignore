@@ -1,0 +1,5 @@
+# managed by template-core
+# the installed collections, ansible-lint's cache
+/collections/
+/.ansible/
+__pycache__/

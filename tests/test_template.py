@@ -283,21 +283,27 @@ def test_renovate_presets_name_their_json5_file(project: Project) -> None:
             assert re.fullmatch(r"github>[\w.-]+/[\w.-]+:[\w-]+\.json5", preset), (path, preset)
 
 
+STACK_TARGETS = {
+    "ansible": {
+        "ansible-setup", "ansible-check", "ansible-lint", "ansible-sanity", "ansible-test",
+        "ansible-build", "ansible-upgrade", "ansible-add", "ansible-gates", "ansible-disclose",
+        "ansible-release-status", "ansible-release-notes",
+    },
+    "deploy": {
+        "play", "deploy", "deploy-setup", "deploy-check", "deploy-units", "deploy-lint",
+        "deploy-test", "deploy-plan", "deploy-upgrade", "deploy-add", "deploy-verify",
+    },
+}  # fmt: skip
+
+
 def expected_targets(project: Project) -> set[str]:
     want = {"bootstrap", "up", "down", "clean", "urls", "repo-check", "repo-apply", "help", "setup"}
     want |= {"check", "run"}
     want |= {"lint", "fix", "test", "audit", "upgrade", "drift", "update", "docs-index"}
     want |= {"add-stack", "remove-stack", "check-core", "template-why", "friction", "regenerate"}
-    if project.ansible:
-        want |= {"ansible-setup", "ansible-check", "ansible-lint", "ansible-sanity", "ansible-test"}
-        want |= {
-            "ansible-build",
-            "ansible-upgrade",
-            "ansible-add",
-            "ansible-gates",
-            "ansible-disclose",
-        }
-        want |= {"ansible-release-status", "ansible-release-notes"}
+    stacks = answers(project.path)["stacks"]
+    assert isinstance(stacks, list)
+    want = want.union(*(STACK_TARGETS.get(str(stack), set()) for stack in stacks))
     if project.python:
         want |= {"python-check", "python-setup", "python-lint", "python-types", "python-test"}
         want |= {"python-fix"}
@@ -334,6 +340,7 @@ def test_make_is_the_one_entrypoint(project: Project) -> None:
     assert ("prek_lint.py python/" in dry_run) is project.python
     for command, wanted in (
         ("pyrefly check", project.python),
+        ("cd.py lint", project.deploy),
         ("run pytest", project.python),  # not "pytest": the ansible stack's commands name the path
         ("deptry src", project.python),
         ("zensical build", project.docs),
@@ -364,7 +371,7 @@ def test_every_layer_feeds_the_same_composites(project: Project) -> None:
     (the core's in make/) has a layer.mk feeding its gate to LAYER_CHECK; no stack.mk is left."""
     composites = (TEMPLATE / "template" / "Makefile").read_text()
     assert (project.path / "Makefile").read_text() == composites
-    present = {"make", *(s for s in ("ansible", "python", "web") if getattr(project, s))}
+    present = {"make", *(s for s in ("ansible", "deploy", "python", "web") if getattr(project, s))}
     have = {path.parent.name: path.read_text() for path in project.path.glob("*/layer.mk")}
     assert set(have) == present
     for layer, text in have.items():
@@ -539,7 +546,8 @@ def test_a_ci_caller_and_required_checks_per_stack(project: Project) -> None:
     assert isinstance(stacks, list)
     checked = [s for s in stacks if s not in SERVICE_STACKS]
     other = {"ansible-disclose", "ansible-release", "docs", "release", "runner-guards"}
-    other |= {"template-drift"}
+    other |= {"cd", "template-drift"}
+    assert ("cd" in workflows) is project.deploy
     assert workflows - other == {"core", *checked}
     assert rulesets == {"main", "tags", *(f"ci-{s}" for s in checked)}
 
@@ -550,6 +558,13 @@ def test_a_ci_caller_and_required_checks_per_stack(project: Project) -> None:
     assert isinstance(main, list)
     (pull_request,) = [r for r in main if r["type"] == "pull_request"]
     assert pull_request["parameters"]["allowed_merge_methods"] == ["squash"]
+
+    if project.deploy:
+        required = ["deploy / make deploy-check (devcontainer)", "runner guards (ansible-devkit)"]
+        guards = load(project.path / ".github" / "workflows" / "runner-guards.yml")
+        assert isinstance(guards, dict)
+        assert guards["jobs"]["runner-guards"]["name"] == required[1]
+        assert required_checks(project, "ci-deploy") == required
 
     if project.python:
         python = caller(project, "python")
@@ -570,6 +585,7 @@ def test_a_ci_caller_and_required_checks_per_stack(project: Project) -> None:
     environments = read_json5(project.path / ".github" / "repo-settings.json")["environments"]
     publish = {"testpypi": {"branches": ["main"]}, "pypi": {"branches": ["main"]}}
     release = {"release": {"branches": ["main"]}} if project.ansible else {}
+    release |= {"deploy": {"branches": ["main"]}} if project.deploy else {}
     assert environments == release | (publish if project.library else {})
 
 
@@ -644,7 +660,8 @@ def test_the_runner_guards_run_on_every_repo(project: Project) -> None:
     owner, repo = const("github_owner"), const("workflows_repo")
     assert f'"{owner}/{repo}"' in config
     assert f'"{owner}/workflows-web"' in config
-    assert 'privileged_labels = ["lab"]' in config
+    labels = '["lab", "deploy"]' if project.deploy else '["lab"]'
+    assert f"privileged_labels = {labels}" in config
     assert 'unprivileged_labels = ["isolated"]' in config
 
 
@@ -677,7 +694,9 @@ def test_a_library_releases_from_changelog_fragments(project: Project) -> None:
     assert_text(readme, "Seeded by template-core", "make fragment", "no-changelog")
     assert_text(project.path / "python" / "CHANGELOG.md", "changelog.d/", "make release-pr")
     release_pr = make(project.path, "--dry-run", "release-pr", "ARGS=--dry-run")
-    assert 'tools/dev.py dk release pr --lock "uv lock --directory python" --dry-run' in release_pr
+    assert (
+        'tools/dev.py --with-args dk release pr --lock "uv lock --directory python"' in release_pr
+    )
     fragment = make(project.path, "--dry-run", "fragment", "TYPE=fixed", "TEXT=it's $x")
     assert 'dk release fragment "$FRAGMENT_TYPE" "$FRAGMENT_TEXT"' in fragment
     missing = make(project.path, "--dry-run", "fragment", "TYPE=fixed", check=False)
@@ -1188,7 +1207,8 @@ def test_claude_code_config(project: Project) -> None:
     assert isinstance(permissions, dict)
     assert "Bash(make:*)" in permissions["allow"]
     assert "Read(./.env)" in permissions["deny"]
-    assert set(permissions) == {"allow", "deny"}  # no `ask_targets`, so no prompt
+    if not project.deploy:
+        assert set(permissions) == {"allow", "deny"}  # no `ask_targets`, so no prompt
     if "mcp" in project.interfaces:
         servers = read_json5(project.path / ".mcp.json")["mcpServers"]
         assert isinstance(servers, dict)
@@ -1744,3 +1764,51 @@ def test_the_documented_gitleaks_exemption_is_as_narrow_as_it_says(tmp_path: Pat
     }
     found = {what: leaks(out, *where) for what, where in planted.items()}
     assert found == dict.fromkeys(planted, (True, True)), "(hook, gate) that reported it"
+
+
+HOSTILE = (
+    "x; touch pwned",
+    "$(touch pwned)",
+    "$(shell touch pwned)",
+    "`touch pwned`",
+    "'; touch pwned; '",
+    '"; touch pwned; "',
+    "x\ntouch pwned",
+    "--delete-ruleset 'a name with spaces'",
+)
+# Each target that runs on the host with a value from the command line, and what it reads.
+HOST_VALUES = {
+    "bootstrap": "ARGS", "repo-apply": "ARGS", "release-pr": "ARGS", "friction": "FILE",
+    "deploy": "UNIT", "play": "EXTRA", "check": "ARGS",
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("target", HOST_VALUES)
+def test_a_value_on_the_command_line_runs_nothing_on_the_host(tmp_path: Path, target: str) -> None:
+    """Neither make nor the recipe's shell expands it. python3 and uv are stand-ins that write down
+    what they got: nothing here reaches Docker, GitHub or a host."""
+    out = render(tmp_path / "p", stacks=["python", "deploy"], kind="library")
+    stubs, said = tmp_path / "bin", tmp_path / "said.json"
+    stubs.mkdir()
+    note = "json.dump([sys.argv[1:], dict(os.environ)], open(os.environ['SAID'], 'w'))"
+    for name in ("python3", "uv"):
+        (stubs / name).write_text(f"#!{sys.executable}\nimport json, os, sys\n{note}\n")
+        (stubs / name).chmod(0o755)
+    env = {"PATH": f"{stubs}:/usr/bin:/bin", "HOME": str(tmp_path), "SAID": str(said)}
+    name = HOST_VALUES[target]
+    for value in HOSTILE:
+        argv = ["make", target, f"{name}={value}"]
+        done = subprocess.run(argv, cwd=out, env=env, capture_output=True, check=False)
+        if target == "check" and "\n" in value:  # the bridge can't quote one: an error, and no run
+            assert done.returncode != 0
+            assert not said.exists()
+            assert not (out / "pwned").exists()
+            continue
+        assert done.returncode == 0, done.stderr
+        got, seen = json.loads(said.read_text())
+        said.unlink()
+        assert not (out / "pwned").exists(), value
+        if target == "check":  # sent on to the devcontainer's make
+            assert got == ["tools/dev.py", "run", "make", "check", f"ARGS={value}"]
+        else:
+            assert seen[name] == value

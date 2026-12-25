@@ -16,6 +16,9 @@ its target and skill.
 {%- if 'db' in stacks %}
 | [db](db.md) | The db stack - Postgres for this checkout's devcontainer, and how the app reaches it. |
 {%- endif %}
+{%- if 'deploy' in stacks %}
+| [deploy](deploy.md) | The deploy stack - the Ansible that deploys, the units it deploys, and the deploy of every merge. |
+{%- endif %}
 {%- if 'python' in stacks %}
 | [python](python.md) | The python stack - the package, its tests, its tool config and its make targets. |
 {%- endif %}

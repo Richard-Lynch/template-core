@@ -1,0 +1,41 @@
+# managed by template-core: the deploy stack's checks (the required one: .github/rulesets/ci-deploy.json).
+# GitHub-hosted, no secret, no host reached: the deploy itself is cd.yml, on a push to main.
+# The logic lives in {{ shared_owner }}/{{ workflows_repo }}, called by exact tag (OD-6).
+name: deploy
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: {% raw %}${{ github.workflow }}-${{ github.ref }}{% endraw %}
+  cancel-in-progress: true
+jobs:
+  deploy:
+    uses: {{ shared_owner }}/{{ workflows_repo }}/.github/workflows/python.yml@{{ shared_workflows_ref }}
+    # The ceiling the called workflow declares (its image-cache job writes packages); with
+    # `image: false` that job never runs here, and every job that does keeps read-only tokens.
+    permissions:
+      contents: read
+      packages: write
+      pull-requests: read # workflows-python's gate job asks for it (the core's fragments check)
+    with:
+      target: deploy-check # deploy.toml, ansible-lint with its syntax check, deploy/tests
+      audit: "" # the tools are no shipped dependency
+      image: false # the core's caller pushes the devcontainer image
+      fetch-depth: 0 # lints what the pull request changes: it needs main to compare with
+
+  preview:
+    name: what a merge deploys
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: python3 deploy/cd.py plan # on the run's page: the units, their order and their steps
