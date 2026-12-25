@@ -5,7 +5,8 @@
     cd.py lint           ansible-lint over what this branch changes, and the plays that use it
     cd.py plan           the units this branch affects, in the order a merge deploys them
     cd.py plan --live    in cd.yml: the units to deploy now, since the last deploy that worked
-    cd.py verify         in cd.yml: this run is the newest, and its commit a merged pull request's
+    cd.py verify         in cd.yml: this run is the newest, its commit a merged pull request's, and
+                         main's rules want an approval
     cd.py deploy         UNIT="a b" [APPLY=1]: preview each unit; or deploy it, dev before prod
     cd.py report         in cd.yml: the issue about a failed run
 
@@ -404,10 +405,28 @@ def merged(commit: str) -> None:
     raise Refused(msg)
 
 
+def approved() -> None:
+    """Refuse unless main's rules, as they are now, want an approval that a push takes back: without
+    it, whoever can write to the repo can merge, and so deploy, alone."""
+    for rule in api("rules/branches/main?per_page=100"):
+        wants = rule.get("parameters", {}) if rule["type"] == "pull_request" else {}
+        if (
+            wants.get("required_approving_review_count", 0) >= 1
+            and wants.get("dismiss_stale_reviews_on_push") is True
+        ):
+            return
+    msg = (
+        "no rule on main wants an approval that a new push dismisses, so nothing is deployed"
+        " (docs/template/deploy.md, Who can deploy)"
+    )
+    raise Refused(msg)
+
+
 def verify() -> int:
     """Before the deploy job reads a secret, whatever the plan said."""
     if current():
         merged(os.environ["GITHUB_SHA"])
+        approved()
         output(go="yes")
     return 0
 
@@ -505,23 +524,24 @@ def deploy() -> int:
     if not names or set(names) - set(known):
         msg = f"UNIT must be one or more of: {', '.join(known)}"
         raise Refused(msg)
-    env = play.credentials()
-    play.install_collections(env)
+    credentials = play.credentials()
+    play.install_collections(credentials)
     summary(f"## {'Deploy' if apply else 'Preview'}\n")
     summary("| Unit | Step | Result |\n| --- | --- | --- |")
-    for unit in (unit for unit in units if unit.name in names):
-        for step in steps_of(unit, apply=apply):
-            title = f"{unit.name}: {step.name}"
-            print(f"::group::{title}" if play.in_actions() else f"== {title}", flush=True)
-            result = play.run(DEPLOY / step.playbook, env, step.variables, check=step.check)
-            if play.in_actions():
-                print("::endgroup::", flush=True)
-            problem = result.problem(settled=step.settled)
-            summary(f"| `{unit.name}` | {step.name} | {'**failed**' if problem else 'ok'} |")
-            if problem:
-                output(unit=unit.name, step=step.name)
-                msg = f"{title} failed: {problem}. Nothing after it ran"
-                raise Refused(msg)
+    with play.private_directory(credentials) as env:
+        for unit in (unit for unit in units if unit.name in names):
+            for step in steps_of(unit, apply=apply):
+                title = f"{unit.name}: {step.name}"
+                print(f"::group::{title}" if play.in_actions() else f"== {title}", flush=True)
+                result = play.run(DEPLOY / step.playbook, env, step.variables, check=step.check)
+                if play.in_actions():
+                    print("::endgroup::", flush=True)
+                problem = result.problem(settled=step.settled)
+                summary(f"| `{unit.name}` | {step.name} | {'**failed**' if problem else 'ok'} |")
+                if problem:
+                    output(unit=unit.name, step=step.name)
+                    msg = f"{title} failed: {problem}. Nothing after it ran"
+                    raise Refused(msg)
     print(f"{'deployed' if apply else 'previewed'}: {', '.join(n for n in known if n in names)}")
     return 0
 

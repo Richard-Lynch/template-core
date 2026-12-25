@@ -824,6 +824,43 @@ def check_as_in_actions(deploys: Deploys) -> None:
     assert "::error::" not in stopped.sub("", output)
     assert (temporary / "uv").is_dir()  # the job's own, which the runner empties
     deploys.restore()
+    check_no_secret_in_the_log_of_actions(deploys, actions)
+
+
+def check_no_secret_in_the_log_of_actions(deploys: Deploys, actions: dict[str, str]) -> None:
+    """A preview names what would change, without its diff, and a failing task that prints what a
+    pretend `op` answered prints ***."""
+    op = deploys.scratch / "bin" / "op"
+    op.parent.mkdir()
+    value = 'it\'s \\"planted\\" ' + "and long " * 20 + "to the end"
+    op.write_text(f"""#!/bin/sh\ncat <<'E'\n{{"fields": [{{"value": "{value}"}}]}}\nE\n""")
+    op.chmod(0o700)
+    end = '        mode: "0644"\n'
+    failing = """
+    - name: Print it
+      ansible.builtin.fail:
+        msg: "{{ item.fields[0].value }}"
+      vars:
+        item: "{{ lookup('ansible.builtin.pipe', 'op item get x --format json') | from_json }}"
+"""
+    settings = deploys.workspace / "deploy" / "ansible.cfg"
+    good = settings.read_text()
+    settings.write_text(f"{good}\n[diff]\nalways = True\n")
+    deploys.edited("playbooks/hello.yml", end, end + failing)
+    path = {"PATH": f"{op.parent}{os.pathsep}{os.environ['PATH']}"}
+    by_hand = deploys.run("hello-dev", ok=False, **path)
+    assert "+++ after" in by_hand
+    assert "planted" in by_hand
+    output = deploys.run("hello-dev", ok=False, **path, **actions)
+    assert "hello-dev: preview failed" in output
+    assert "changed: [localhost]" in output
+    assert "Print it" in output
+    assert "***" in output
+    for shown in ("+++ after", "planted", "and long", "to the end"):
+        assert shown not in output, output[-4000:]
+    assert not [*deploys.scratch.rglob("tmp-*")]
+    settings.write_text(good)
+    deploys.restore()
 
 
 def check_lint_follows_the_change(dc: Devcontainer, workspace: Path) -> None:

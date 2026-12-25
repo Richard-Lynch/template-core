@@ -12,6 +12,8 @@ deploy of a merge are the same command with the same configuration:
   to: stack.mk keeps the venv and the collections under ~/.cache/<project>/ (DEPLOY_STATE);
 - host keys are checked against deploy/known_hosts;
 - requirements.yml's collections are installed before the first play;
+- DEPLOY_TMP is a directory of the run's own, for what a play must not leave behind;
+- in GitHub Actions there is no diff, and what `op` answered is printed as ***;
 - logs/ansible-runs/ gets the run's log, and runs.jsonl a line saying what ran, from which commit.
 
 A run counts as good only if ansible-playbook says so and its recap names a host where something
@@ -25,6 +27,8 @@ import os
 import re
 import secrets
 import shlex
+import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -38,6 +42,16 @@ ROOT = DEPLOY.parent
 LOGS = ROOT / "logs" / "ansible-runs"
 KEY, TOKEN = "ANSIBLE_PRIVATE_KEY_FILE", "OP_SERVICE_ACCOUNT_TOKEN"
 COLLECTIONS = "ANSIBLE_COLLECTIONS_PATH"
+TMP = "DEPLOY_TMP"
+# `op` for a play in GitHub Actions: the real one, its answer kept where Mask finds it, and only then
+# passed on
+OP = """#!/bin/sh
+umask 077
+said=$(mktemp {folder}/XXXXXXXX) || exit 1
+{op} "$@" > "$said"
+status=$?
+mv "$said" "$said.said" && cat "$said.said" && exit "$status"
+"""
 # ansible's own ssh arguments, and the repo's host keys instead of the machine's
 SSH_ARGS = (
     "-C -o ControlMaster=auto -o ControlPersist=60s"
@@ -160,6 +174,69 @@ def credentials() -> dict[str, str]:
     }
 
 
+@contextlib.contextmanager
+def private_directory(env: Mapping[str, str]) -> Iterator[dict[str, str]]:
+    """``env`` with DEPLOY_TMP, a new directory outside the checkout that only this user can read. It
+    is gone afterwards, also when a signal ends the run."""
+
+    def stop(number: int, _frame: object) -> None:
+        for each in before:  # nothing interrupts the clean-up
+            signal.signal(each, signal.SIG_IGN)
+        sys.exit(128 + number)
+
+    state = Path(os.environ["DEPLOY_STATE"])
+    state.mkdir(parents=True, exist_ok=True)
+    stops = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+    before = {number: signal.getsignal(number) for number in stops}
+    for number in stops:
+        signal.signal(number, stop)
+    try:
+        with tempfile.TemporaryDirectory(prefix="tmp-", dir=state) as tmp:
+            new = dict(env) | {TMP: tmp}
+            if in_actions() and (op := shutil.which("op", path=env.get("PATH"))):
+                wrapper = Path(tmp) / "op" / "op"
+                wrapper.parent.mkdir()
+                folder = shlex.quote(str(wrapper.parent))
+                wrapper.write_text(OP.format(folder=folder, op=shlex.quote(op)))
+                wrapper.chmod(0o700)
+                new["PATH"] = f"{wrapper.parent}{os.pathsep}{env['PATH']}"
+            yield new
+    finally:
+        for number, handler in before.items():
+            signal.signal(number, handler)
+
+
+class Mask:
+    """Replaces what `op` answered so far, in this run, by ***. GitHub's own ::add-mask:: is no use to
+    a play: nothing it prints is a workflow command (plain_output)."""
+
+    def __init__(self, env: Mapping[str, str]) -> None:
+        self.folder = Path(env[TMP]) / "op"
+        self.read: set[Path] = set()
+        self.words: set[str] = set()
+        self.pattern: re.Pattern[str] | None = None
+
+    def learn(self, said: str) -> None:
+        """Each line of the answer and of each value in it, as is and as JSON, YAML and Python quote
+        it. A line of under 4 characters stays: without it a log could not be read."""
+        texts: list[object] = [said]
+        with contextlib.suppress(ValueError):  # not JSON: `op read`
+            json.loads(said, object_hook=lambda d: texts.extend((d.get("value"), d.get("totp"))))
+        lines = {line.strip() for text in texts if text for line in str(text).splitlines()}
+        for line in (line for line in lines if len(line) >= 4):  # noqa: PLR2004 said above
+            quoted = (json.dumps(line), json.dumps(line, ensure_ascii=False), repr(line))
+            self.words.update((line, line.replace("'", "''"), *(q[1:-1] for q in quoted)))
+
+    def __call__(self, text: str) -> str:
+        if new := set(self.folder.glob("*.said")) - self.read:
+            for answer in new:
+                self.learn(answer.read_text(errors="replace"))
+            self.read |= new
+            longest_first = sorted(self.words, key=len, reverse=True)
+            self.pattern = re.compile("|".join(map(re.escape, longest_first)) or "(?!)")
+        return self.pattern.sub("***", text) if self.pattern else text
+
+
 def install_collections(env: Mapping[str, str]) -> None:
     """requirements.yml's collections where ``env`` has them, unless they are there: whole or not
     at all, as the last step is a rename."""
@@ -197,12 +274,21 @@ def plain_output() -> Iterator[None]:
 def run(
     playbook: Path, env: Mapping[str, str], variables: list[str], *, check: bool = False
 ) -> Result:
-    """Run ``playbook`` with each of ``variables`` as an `-e`: its output shown, logged and read."""
+    """Run ``playbook`` with each of ``variables`` as an `-e`: its output shown, logged and read. A
+    check in GitHub Actions names what would change, without the diff: that can show a secret."""
     LOGS.mkdir(parents=True, exist_ok=True)
     started = datetime.now(UTC).strftime("%Y%m%dT%H%M%S.%fZ")
     log = LOGS / f"{started}-{playbook.stem}.log"
     options = [word for value in variables for word in ("-e", value)]
-    options += ["--check", "--diff"] if check else []
+    options += ["--check"] if check else []
+    options += ["--diff"] if check and not in_actions() else []
+    settings = {"ANSIBLE_LOG_PATH": str(log), "PYTHONUNBUFFERED": "1"}
+    if in_actions():  # no diff whatever ansible.cfg says, and no value split over two lines
+        settings |= {
+            "ANSIBLE_DIFF_ALWAYS": "false",
+            "ANSIBLE_CALLBACK_YAML_LINE_WIDTH": "no-break",
+        }
+    masked = Mask(env)
     line = {
         "timestamp": started,
         "branch": git("rev-parse", "--abbrev-ref", "HEAD"),
@@ -220,7 +306,7 @@ def run(
         subprocess.Popen(
             ["ansible-playbook", str(playbook), *options],
             cwd=DEPLOY,
-            env=dict(env) | {"ANSIBLE_LOG_PATH": str(log), "PYTHONUNBUFFERED": "1"},
+            env=dict(env) | settings,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -228,12 +314,20 @@ def run(
         ) as process,
     ):
         assert process.stdout is not None  # noqa: S101 it is a pipe
-        for text in process.stdout:
-            print(text, end="", flush=True)
-            if text.startswith("PLAY RECAP "):
-                recap = {}  # the last one is ansible's own: nothing a task prints comes after it
-            elif recap is not None and (host := HOST.match(text)):
-                recap[host[1]] = Host(*map(int, host.groups()[1:]))
+        try:
+            for text in process.stdout:
+                print(masked(text), end="", flush=True)
+                if text.startswith("PLAY RECAP "):
+                    recap = {}  # the last one is ansible's own: nothing a task prints comes after it
+                elif recap is not None and (host := HOST.match(text)):
+                    recap[host[1]] = Host(*map(int, host.groups()[1:]))
+        except BaseException:  # a signal: ansible stops first, or it would go on without us
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+            raise
     return Result(process.returncode, recap)
 
 
@@ -262,12 +356,13 @@ def main() -> int:
     try:
         playbook = chosen_playbook(os.environ.get("PLAYBOOK", ""))
         variables = extra(os.environ.get("EXTRA", ""))
-        env = credentials()
-        install_collections(env)
+        base = credentials()
+        install_collections(base)
     except Refused as error:
         print(f"make play: {error}", file=sys.stderr)
         return 2
-    result = run(playbook, env, variables, check=os.environ.get("CHECK") == "1")
+    with private_directory(base) as env:
+        result = run(playbook, env, variables, check=os.environ.get("CHECK") == "1")
     if problem := result.problem():
         print(f"make play: {problem}", file=sys.stderr)
         return 1

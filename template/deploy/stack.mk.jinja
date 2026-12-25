@@ -25,7 +25,7 @@ play: ## host: run one play, logged: PLAYBOOK=deploy/playbooks/hello.yml [EXTRA=
 deploy: ## host: preview a unit of deploy/deploy.toml; with APPLY=1 deploy it as a merge does (preview, apply, a second run without changes, proof): UNIT=hello-dev [APPLY=1]
 	@$(DEPLOY_HOST_PYTHON) deploy/cd.py deploy
 
-deploy-verify: ## host: what cd.yml asks before it reads a secret: is this the newest run, and its commit the merge of a pull request?
+deploy-verify: ## host: what cd.yml asks before it reads a secret: is this the newest run, its commit the merge of a pull request, and an approval required on main?
 	@$(DEPLOY_HOST_PYTHON) deploy/cd.py verify
 
 ifeq ($(IN_DEVCONTAINER),1)

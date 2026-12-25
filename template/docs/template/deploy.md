@@ -12,7 +12,7 @@ A merge to `main` deploys every unit it affects (`.github/workflows/cd.yml`), on
 
 | Step | What runs |
 | --- | --- |
-| preview | the play in check mode with a diff; for a unit with `apply_vars`, the play without them |
+| preview | the play in check mode, with a diff if you run it by hand; for a unit with `apply_vars`, the play without them |
 | apply | the play, with its `apply_vars` |
 | second run | the same again; it must report `changed=0` |
 | proof | the `prove` play, if the unit has one |
@@ -26,7 +26,8 @@ waiting run that a newer merge replaced or overtook, are deployed by the next on
 starts no run, because of `[skip ci]` or because a workflow's own token made it, is deployed by the next.)
 
 Only what a pull request merged is deployed: the plan asks GitHub about each of those commits, and the
-deploy job about its own before it reads a secret. A commit that got onto `main` another way stops
+deploy job about its own before it reads a secret. That job also stops unless the rules on `main` want an
+approval that a new push dismisses. A commit that got onto `main` another way stops
 CD. Look at it, then set `DEPLOY_FROM` to it, once it is deployed by hand or needs no deploy.
 
 `make deploy-plan` lists what your branch affects; the pull request's `deploy` run shows the same on its
@@ -47,9 +48,12 @@ Whatever runs in the devcontainer, an agent too, can write to the checkout. So t
 key are refused inside it, and the programs that get them (the venv, uv's cache, the collections) are kept
 in `~/.cache/<project>/`. The playbooks, the scripts and the Makefile of the checkout stay editable from
 there, so read `git diff` before a deploy by hand; CD runs what was merged. A file in `deploy/` that git does not
-track and Python or ansible would load (`.py`, `.pyc`, `.so`) is refused. And the devcontainer has the
-host's Docker socket, which can mount any file of yours: against code that means harm, keep the credentials
-off the machine and deploy through CD alone.
+track and Python or ansible would load (`.py`, `.pyc`, `.so`) is refused.
+
+**Code in the devcontainer can still reach this machine's deploy credentials.** Every devcontainer has the
+host's Docker socket, those of repos that only deploy too, and with it a container can mount any
+file of yours. That is a decision, not an oversight. The above stops mistakes, not code that means harm: for
+that, keep the credentials off the machine and deploy through CD alone.
 
 Claude Code asks before `make play`, `deploy`, `repo-apply` and `bootstrap` and before a `uv run` that names
 `deploy/`, and may not read
@@ -79,8 +83,15 @@ rollback = "Restore the database."    # optional: what a revert alone does not u
 - `make deploy-units` fails on a file that is not there, a pattern that matches nothing, and a file that no
   unit uses. A play run by hand goes in `manual`.
 - A new host needs its key in `deploy/known_hosts`. Host keys are always checked.
-- A diff ends up in the log, which everyone can read if the repo is public: a task that handles a
-  secret needs `no_log: true`.
+- **A task that handles a secret needs `no_log: true`**: everyone can read the log of a public repo. As a
+  second net, GitHub Actions gets no `--diff` output (the preview still names each task that would change; a
+  task's own `diff: true` does print), and whatever `op` answered during the deploy is printed as `***`. That
+  covers the lines of a value of 4 characters or more, as they are and quoted, and nothing a play makes from it,
+  such as its base64. By hand nothing is masked.
+- **`DEPLOY_TMP`** is a directory for a play's temporary files on the machine it runs from, such as a cache of
+  credentials: `lookup('env', 'DEPLOY_TMP')`. Each `make play` and `make deploy` gets a new one, outside
+  the checkout and readable by you alone, for all its steps. It is removed at the end, also after a failure
+  or a signal (not after `kill -9`; in CD the job's last step removes it then).
 - To retire a unit, merge a play that removes the thing first, and the unit's deletion after it.
 
 ## Turning CD on
@@ -100,7 +111,8 @@ proof that nobody else gets the runner.
      and .parameters.required_approving_review_count >= 1 and .parameters.dismiss_stale_reviews_on_push)'
    ```
 
-   It must answer `true`. `false`, an error and no answer all mean: no secrets yet.
+   It must answer `true`. `false`, an error and no answer all mean: no secrets yet. Every deploy asks
+   again before it reads a secret, and stops unless the answer is `true`.
 5. **The secrets**, in that environment and not in the repository: `DEPLOY_SSH_KEY` (the private key) and
    `OP_SERVICE_ACCOUNT_TOKEN`.
 6. **The Actions variable `DEPLOY_FROM`**: the full id of the commit that is live. The next merge
