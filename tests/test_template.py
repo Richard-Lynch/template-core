@@ -817,7 +817,9 @@ def test_a_library_releases_from_changelog_fragments(project: Project) -> None:
     assert_text(readme, "Seeded by template-core", "make fragment", "no-changelog")
     assert_text(project.path / "python" / "CHANGELOG.md", "changelog.d/", "make release-pr")
     release_pr = make(project.path, "--dry-run", "release-pr", "ARGS=--dry-run")
-    assert 'tools/dev.py dk release pr --lock "uv lock --directory python" --dry-run' in release_pr
+    assert (
+        'tools/dev.py --with-args dk release pr --lock "uv lock --directory python"' in release_pr
+    )
     fragment = make(project.path, "--dry-run", "fragment", "TYPE=fixed", "TEXT=it's $x")
     assert 'dk release fragment "$FRAGMENT_TYPE" "$FRAGMENT_TEXT"' in fragment
     missing = make(project.path, "--dry-run", "fragment", "TYPE=fixed", check=False)

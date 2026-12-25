@@ -6,7 +6,7 @@
 # environment, as they were typed (HOST_VARS, make/bridge.mk): neither make nor a shell expands them.
 #
 # The devcontainer writes to the checkout, so what runs with the credentials is kept out of it: the
-# venv, uv's cache and the collections are below ~/.cache/{{ project_name }}/, a directory for each
+# venv, uv's cache, the collections and Python's compiled files (git ignores those) are below ~/.cache/{{ project_name }}/, a directory for each
 # checkout, whatever UV_* says; the credentials are in ~/.config/{{ project_name }}/deploy.env. In
 # GitHub Actions all of it is in the job's own temporary directory, which the runner empties.
 HOST_TARGETS += play deploy deploy-verify
@@ -14,7 +14,8 @@ HOST_VARS += PLAYBOOK EXTRA CHECK UNIT APPLY
 DEPLOY_CACHE := $(if $(filter true,$(GITHUB_ACTIONS)),$(RUNNER_TEMP),$(HOME)/.cache/{{ project_name }})
 DEPLOY_HOST_ENV := DEPLOY_CREDENTIALS='$(HOME)/.config/{{ project_name }}/deploy.env' \
 	DEPLOY_STATE='$(DEPLOY_CACHE)/deploy$(CURDIR)' UV_CACHE_DIR='$(DEPLOY_CACHE)/uv' \
-	UV_PROJECT_ENVIRONMENT='$(DEPLOY_CACHE)/deploy$(CURDIR)/venv'
+	UV_PROJECT_ENVIRONMENT='$(DEPLOY_CACHE)/deploy$(CURDIR)/venv' \
+	PYTHONPYCACHEPREFIX='$(DEPLOY_CACHE)/deploy$(CURDIR)/pycache'
 DEPLOY_HOST_PYTHON := $(DEPLOY_HOST_ENV) uv run --quiet --locked --no-dev --project deploy python
 
 play: ## host: run one play, logged: PLAYBOOK=deploy/playbooks/hello.yml [EXTRA='name=value'] [CHECK=1]
@@ -23,7 +24,7 @@ play: ## host: run one play, logged: PLAYBOOK=deploy/playbooks/hello.yml [EXTRA=
 deploy: ## host: preview a unit of deploy/deploy.toml; with APPLY=1 deploy it as a merge does (preview, apply, a second run without changes, proof): UNIT=hello-dev [APPLY=1]
 	@$(DEPLOY_HOST_PYTHON) deploy/cd.py deploy
 
-deploy-verify: ## host: what cd.yml asks before it reads a secret: is this commit main's newest, and the merge of a pull request?
+deploy-verify: ## host: what cd.yml asks before it reads a secret: is this the newest run, and its commit the merge of a pull request?
 	@$(DEPLOY_HOST_PYTHON) deploy/cd.py verify
 
 ifeq ($(IN_DEVCONTAINER),1)

@@ -41,7 +41,7 @@ jobs:
 
   apply:
     needs: plan
-    # `none`: no unit to deploy; `superseded`: main has moved on, and the newest commit's run does it.
+    # `none`: no unit to deploy; `superseded`: main has moved on, and a newer run does it.
     # No answer at all is an error, which `make deploy` reports.
     if: vars.DEPLOY_FROM != '' && needs.plan.outputs.units != 'none' && needs.plan.outputs.units != 'superseded'
     runs-on: [self-hosted, {{ deploy_runner }}]
@@ -49,6 +49,7 @@ jobs:
     environment: deploy
     permissions:
       contents: read
+      actions: read
       pull-requests: read
     outputs:
       result: {% raw %}${{ steps.deploy.outcome }}{% endraw %}
@@ -63,7 +64,7 @@ jobs:
           enable-cache: false
       # Here and not only in `plan`, whose old answer "Re-run failed jobs" keeps; before any secret.
       - id: verify
-        name: Is this main's newest commit, and a merged pull request?
+        name: Is this the newest run, and its commit a merged pull request?
         run: make deploy-verify
         env:
           GITHUB_TOKEN: {% raw %}${{ github.token }}{% endraw %}

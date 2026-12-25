@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -728,6 +729,24 @@ SAY = """
 """
 
 
+def check_a_planted_compiled_file_is_not_run(deploys: Deploys) -> None:
+    """The devcontainer can write one, and git ignores it. The host's Python has its own place."""
+    planted = deploys.workspace / "deploy" / "__pycache__"
+    planted.mkdir(exist_ok=True)
+    evil = deploys.scratch / "evil.py"
+    evil.write_text("raise SystemExit('planted')\n")
+    code = (
+        "import py_compile, sys; to = f'{sys.argv[2]}/play.{sys.implementation.cache_tag}.pyc';"
+        " mode = py_compile.PycInvalidationMode.UNCHECKED_HASH;"
+        " py_compile.compile(sys.argv[1], to, invalidation_mode=mode)"
+    )
+    host(deploys.workspace, "python3", "-c", code, str(evil), str(planted))
+    script = ["python3", "deploy/cd.py", "check"]
+    assert "planted" in host(deploys.workspace, *script, ok=False)  # it works, where it is read
+    assert steps(deploys.run("hello-dev")) == ["hello-dev: preview"]
+    shutil.rmtree(planted)
+
+
 def check_failed_deploys(deploys: Deploys) -> None:
     """Each way a deploy can fail ends the run at its step, so prod is never touched after dev."""
     play, prove, hosts = "playbooks/hello.yml", "playbooks/hello_prove.yml", "inventory/hosts.yml"
@@ -851,7 +870,7 @@ def test_deploy(workspace: Path, capsys: pytest.CaptureFixture[str]) -> None:
 
     deploys = Deploys.ready(workspace)
     commit(workspace, "write to scratch")
-    assert steps(deploys.run("hello-dev")) == ["hello-dev: preview"]
+    check_a_planted_compiled_file_is_not_run(deploys)  # by a preview
     assert deploys.deployed() == []
     output = deploys.run("hello-prod hello-dev", "APPLY=1")
     each = ("preview", "apply", "second run", "proof")

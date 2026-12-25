@@ -22,8 +22,8 @@ reached and a play that ran nowhere are failures too. A failed run opens an issu
 the open one, with the unit, the step, the run and how to roll back.
 
 A run deploys what every commit since the last good run touched. So the units of a failed run, and of a
-waiting run that a newer merge replaced or overtook, are deployed by the next one. (A merge whose
-message has `[skip ci]` starts no run: the next merge deploys it.)
+waiting run that a newer merge replaced or overtook, are deployed by the next one. (A merge that
+starts no run, because of `[skip ci]` or because a workflow's own token made it, is deployed by the next.)
 
 Only what a pull request merged is deployed: the plan asks GitHub about each of those commits, and the
 deploy job about its own before it reads a secret. A commit that got onto `main` another way stops
@@ -46,7 +46,7 @@ All of these log to `logs/ansible-runs/`. Nothing stops a deploy by hand while C
 Whatever runs in the devcontainer, an agent too, can write to the checkout. So the credentials and the SSH
 key are refused inside it, and the programs that get them (the venv, uv's cache, the collections) are kept
 in `~/.cache/<project>/`. The playbooks, the scripts and the Makefile of the checkout stay editable from
-there, so read `git diff` before a deploy by hand; CD runs what was merged. And the devcontainer has the
+there, so read `git diff` and `git status --ignored` before a deploy by hand; CD runs what was merged. And the devcontainer has the
 host's Docker socket, which can mount any file of yours: against code that means harm, keep the credentials
 off the machine and deploy through CD alone.
 
@@ -91,9 +91,11 @@ proof that nobody else gets the runner.
 2. **The runner**, guarded as below, with the label of the copier answer `deploy_runner`. It needs git,
    make, bash, an SSH client, a way to the hosts, and `op` if a play reads 1Password.
 3. **Prove the refusals**, below.
-4. **The secrets**, in that environment and not in the repository: `DEPLOY_SSH_KEY` (the private key) and
+4. **Decide who can deploy**, below: add the ruleset that wants an approval, or write down that you go
+   without one.
+5. **The secrets**, in that environment and not in the repository: `DEPLOY_SSH_KEY` (the private key) and
    `OP_SERVICE_ACCOUNT_TOKEN`.
-5. **The Actions variable `DEPLOY_FROM`**: the full id of the commit that is live. The next merge
+6. **The Actions variable `DEPLOY_FROM`**: the full id of the commit that is live. The next merge
    deploys what every commit after it touched. Later runs start from the last good one; set it again
    only to skip ahead to a commit you deployed by hand, or after a forced push to `main`.
 
@@ -103,7 +105,8 @@ Delete the variable to turn CD off.
 
 The repository makes sure of this: only `cd.yml` names the runner, it starts on a push to `main` alone, the
 secrets are the environment's, and the required check `runner guards` fails a pull request that gives
-another job the runner. It can't stop a branch's own workflow file from **asking** for the runner: GitHub
+another job the runner. (A pull request that edits `runner-guards.yml` as well can keep that check green, so
+it catches a mistake and is no boundary.) It can't stop a branch's own workflow file from **asking** for the runner: GitHub
 runs that file before any check has judged it. It would get no secret, but it would be code on a machine
 that reaches the hosts. So the runner's side has to refuse it, twice:
 
@@ -138,11 +141,13 @@ the worker is the hook's parent. It has **not** run it on a registered runner: t
 ### Who can deploy
 
 Whoever can merge. As generated, the `main` ruleset wants a pull request and green checks but **no
-approval**, so an agent whose token can open and merge a pull request can deploy its own change. What stops
-a stolen token is an approval by another identity, for which you add a ruleset file of your own to
+approval**. So a token that can write the repository's contents is enough: it can push to any pull request that
+is open (one of Renovate's, say), wait for the checks and merge it. That is a merged pull request, and CD deploys it.
+What stops a stolen token is an approval by another identity, for which you add a ruleset file of your own to
 `.github/rulesets/` (`required_approving_review_count: 1`, `dismiss_stale_reviews_on_push: true`,
 `require_last_push_approval: true`): a push after the approval then needs a new one. Nothing here stops
-someone who holds both identities, or an administrator who changes the rules.
+someone who holds both identities, or an administrator who changes the rules. The check that a pull request was
+merged is in the code it checks: it stops a stray commit on `main`, not someone who may push there.
 
 ## The first run
 

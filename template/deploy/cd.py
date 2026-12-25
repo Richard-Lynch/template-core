@@ -5,7 +5,7 @@
     cd.py lint           ansible-lint over what this branch changes, and the plays that use it
     cd.py plan           the units this branch affects, in the order a merge deploys them
     cd.py plan --live    in cd.yml: the units to deploy now, since the last deploy that worked
-    cd.py verify         in cd.yml: this commit is main's newest and a merged pull request's
+    cd.py verify         in cd.yml: this run is the newest, and its commit a merged pull request's
     cd.py deploy         UNIT="a b" [APPLY=1]: preview each unit; or deploy it, dev before prod
     cd.py report         in cd.yml: the issue about a failed run
 
@@ -334,24 +334,28 @@ def summary(text: str) -> None:
 
 
 def current() -> bool:
-    """Whether the commit checked out here is main's newest. When a newer one is there, its own run
-    deploys both, so this one has nothing to do. A re-run is refused then: it keeps its commit, and
-    "Re-run failed jobs" its plan too, which would put an old commit back over a newer one."""
+    """Whether this run is the one to deploy: main's newest commit is its own, or has started no run
+    (`[skip ci]`). When a newer run is there it deploys both, so this one has nothing to do. A re-run
+    is refused then: it keeps its commit, and "Re-run failed jobs" its plan too, which would put an
+    old commit back over a newer one."""
     commit = os.environ["GITHUB_SHA"]
     if git("rev-parse", "HEAD").strip() != commit:
         msg = f"the commit checked out is not this run's, {commit}"
         raise Refused(msg)
-    where = api(f"compare/{commit}...main?per_page=1")["status"]  # main, seen from the commit
+    where = api(f"compare/{commit}...refs/heads/main?per_page=1")["status"]  # main, seen from the commit
     if where == "identical":
         return True
     if where != "ahead":
         msg = f"{commit} is not on main ({where})"
         raise Refused(msg)
+    runs = api("actions/workflows/cd.yml/runs?branch=main&event=push&per_page=1")["workflow_runs"]
+    if not any(run["id"] > int(os.environ["GITHUB_RUN_ID"]) for run in runs):
+        return True
     if os.environ["GITHUB_RUN_ATTEMPT"] != "1":
         msg = "main has moved on since this run: re-run the newest cd run instead"
         raise Refused(msg)
-    print("main has moved on: the newest commit's run deploys this one too")
-    summary("Nothing deployed here: main has moved on, and the newest commit's run does it.")
+    print("main has moved on: the newer run deploys this commit too")
+    summary("Nothing deployed here: main has moved on, and the newer run does it.")
     return False
 
 
@@ -360,7 +364,7 @@ def merged(commit: str) -> None:
     repo = os.environ["GITHUB_REPOSITORY"].lower()
     for pause in (0, *PATIENCE):
         time.sleep(pause)
-        for pull in api(f"commits/{commit}/pulls"):
+        for pull in api(f"commits/{commit}/pulls?per_page=100"):
             into = pull["base"]
             if (
                 pull["merged_at"]

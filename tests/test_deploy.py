@@ -63,6 +63,7 @@ class GitHub:
         default_factory=list
     )  # those that deployed nothing: main had moved
     main: str = "identical"  # main's newest commit, seen from the one that is asked about
+    newest: int = 7  # the newest run's id; the run that asks is 7
     pulls: dict[str, list[dict[str, object]]] = field(default_factory=dict)  # by commit
     issues: list[dict[str, object]] = field(default_factory=list)
     broken: bool = False
@@ -70,6 +71,8 @@ class GitHub:
     sent: list[tuple[str, dict[str, str]]] = field(default_factory=list)
 
     def answer(self, path: str) -> object:
+        if "/actions/workflows/cd.yml/runs" in path and "status=" not in path:
+            return {"workflow_runs": [{"id": self.newest}]}
         if "/actions/workflows/cd.yml/runs" in path:
             runs = enumerate(self.deployed)
             return {"workflow_runs": [{"id": number, "head_sha": sha} for number, sha in runs]}
@@ -278,7 +281,7 @@ def output(repo: Repo) -> str:
 
 def test_an_old_commit_never_goes_over_a_newer_one(repo: Repo) -> None:
     repo.edit(HELLO)
-    repo.github.main = "ahead"
+    repo.github.main, repo.github.newest = "ahead", 8
     # "Re-run failed jobs" runs the deploy job alone, on its old plan: the guard is in both
     for action in (("plan", "--live"), ("verify",)):
         done = repo.cd(*action, GITHUB_RUN_ATTEMPT="2")
@@ -290,7 +293,7 @@ def test_an_old_commit_never_goes_over_a_newer_one(repo: Repo) -> None:
 def test_a_run_that_main_overtook_deploys_nothing_and_is_no_base(repo: Repo) -> None:
     """Its commit's changes are still to be deployed, though GitHub calls the run a success."""
     overtaken = repo.edit(HELLO)
-    repo.github.main = "ahead"
+    repo.github.main, repo.github.newest = "ahead", 8
     assert repo.planned() == "superseded"
     done = repo.cd("verify")  # main moved between the plan and the deploy job
     assert done.returncode == 0
@@ -300,6 +303,16 @@ def test_a_run_that_main_overtook_deploys_nothing_and_is_no_base(repo: Repo) -> 
     repo.github.main = "identical"
     repo.github.deployed = repo.github.overtaken = [overtaken]
     assert repo.planned() == "hello-dev"
+
+
+@pytest.mark.parametrize("newest", [7, 6], ids=["none", "GitHub's list is behind"])
+def test_a_newer_commit_that_started_no_run_stops_nothing(repo: Repo, newest: int) -> None:
+    """`[skip ci]`: were this run to leave it to the newer one, neither would be deployed."""
+    repo.edit(HELLO)
+    repo.github.main, repo.github.newest = "ahead", newest
+    assert repo.planned() == "hello-dev"
+    assert repo.cd("verify").returncode == 0
+    assert output(repo).endswith("go=yes\n")
 
 
 def test_the_newest_run_may_be_run_again(repo: Repo) -> None:
@@ -552,7 +565,8 @@ def test_only_a_push_to_main_reaches_the_runner_and_its_secrets(tmp_path: Path) 
     deploy = cd["jobs"]["apply"]
     assert deploy["runs-on"] == ["self-hosted", "estate"]
     assert deploy["environment"] == "deploy"
-    assert deploy["permissions"] == {"contents": "read", "pull-requests": "read"}
+    reads = ("actions", "contents", "pull-requests")
+    assert deploy["permissions"] == dict.fromkeys(reads, "read")
     settings = json.loads((out / ".github" / "repo-settings.json").read_text())
     assert settings["environments"]["deploy"] == {"branches": ["main"]}
     secret = [
