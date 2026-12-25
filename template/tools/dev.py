@@ -107,6 +107,10 @@ DEVKIT_USES = 2  # of that variable's name, the pin and the install: another cou
 # of a repo's content, and not mounted in the devcontainer (the git dir is).
 DEVKIT_VERIFIED = Path(".cache", "template-core", "devkit-verified")
 DEVKIT_TIMEOUT_S = 20
+# `dk repo apply` deletes every ruleset that no file declares. These alone it may delete without
+# being told: the template's own, of a stack that was removed.
+OWN_RULESETS = {"ci-ansible", "ci-python", "ci-web"}
+DELETE_RULESET = "--delete-ruleset"
 # Git may ask nobody for a login: no terminal, no askpass program (an editor sets one), no ssh one.
 GIT_NO_PROMPT = {"GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "", "SSH_ASKPASS_REQUIRE": "never"}
 # For Docker to answer one simple question. A healthy one took up to 30 s on an overloaded Mac, and
@@ -1410,12 +1414,57 @@ def devkit_tag(tag: str) -> str | None:
     raise DevError(msg)
 
 
+def undeclared_rulesets() -> dict[str, str]:
+    """The repo's own live rulesets that no file in .github/rulesets/ declares: name -> API path."""
+    folder = ROOT / ".github" / "rulesets"
+    if not folder.is_dir():
+        return {}  # `dk` deletes none then
+    declared = {json.loads(path.read_text())["name"] for path in folder.glob("*.json")}
+    repo = capture("gh", "repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner")
+    path = f"repos/{repo}/rulesets"
+    live = json.loads(capture("gh", "api", f"{path}?includes_parents=false&per_page=100"))
+    return {one["name"]: f"{path}/{one['id']}" for one in live if one["name"] not in declared}
+
+
+def keep_rulesets(args: list[str]) -> list[str]:
+    """``args`` for `dk repo apply`, once each ruleset it would delete is one it was told to.
+
+    A repo may have rules that the template knows nothing of, such as who creates its release tags,
+    and GitHub keeps no copy of a deleted one. So an apply that would delete one stops before it
+    changes anything, unless `--delete-ruleset <name>` names it; then its JSON is printed first.
+    """
+    rest, told = args[:2], []
+    options = iter(args[2:])
+    for option in options:
+        if option == DELETE_RULESET:
+            told.append(next(options, ""))
+        else:
+            rest.append(option)
+    undeclared = undeclared_rulesets()
+    if wrong := [name for name in told if name not in undeclared]:
+        msg = f"{DELETE_RULESET}: no undeclared ruleset {', '.join(map(repr, wrong))} on GitHub"
+        raise DevError(msg)
+    if unasked := sorted(undeclared.keys() - OWN_RULESETS - set(told)):
+        msg = (
+            "nothing applied: GitHub has rulesets that no file in .github/rulesets/ declares, and"
+            f" this would delete them: {', '.join(map(repr, unasked))}. Declare each in a file"
+            " there, with its bypass_actors, or name it to delete it:"
+            f" ARGS=\"{DELETE_RULESET} '<name>'\""
+        )
+        raise DevError(msg)
+    for name in sorted(undeclared):
+        note(f"deleting the ruleset {name!r}, which was: {capture('gh', 'api', undeclared[name])}")
+    return rest
+
+
 def host_dk(args: list[str]) -> None:
     """Run `dk` on the host through uvx, at the dev image's pin (cached after the first run)."""
     if not shutil.which("uvx"):
         msg = "needs uv (uvx) on the host"
         raise DevError(msg)
     source = f"git+{DEVKIT_CORE}@{devkit_ref()}#subdirectory=python"
+    if args[:2] == ["repo", "apply"]:
+        args = keep_rulesets(args)
     os.execvp("uvx", ["uvx", "--from", source, "--python", "3.14", "dk", *args])
 
 

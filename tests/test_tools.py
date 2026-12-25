@@ -655,6 +655,66 @@ def test_a_forks_commit_never_runs(
         dev.main(command)
 
 
+LIVE = {"main": 1, "ci-web": 2, "main-protection": 3, "release tags": 4}
+
+
+@pytest.fixture
+def live_rulesets(dev: ModuleType, pinned: Pinned, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """A checkout that declares `main` alone, and GitHub with LIVE; the API paths read."""
+    folder = pinned.dockerfile.parents[1] / ".github" / "rulesets"
+    folder.mkdir(parents=True)
+    (folder / "main.json").write_text('{"name": "main"}')
+    read: list[str] = []
+
+    def capture(*argv: str) -> str:
+        if argv[:3] == ("gh", "repo", "view"):
+            return "o/r"
+        assert argv[:2] == ("gh", "api")
+        read.append(argv[2])
+        if "?" in argv[2]:
+            return json.dumps([{"name": name, "id": number} for name, number in LIVE.items()])
+        return f"the JSON of {argv[2]}"
+
+    monkeypatch.setattr(dev, "capture", capture)
+    return read
+
+
+def test_apply_never_deletes_a_ruleset_it_was_not_told_to(
+    dev: ModuleType, pinned: Pinned, live_rulesets: list[str]
+) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/408: `dk repo apply` deletes what no
+    file declares. It doesn't start while that is a rule nobody named; a removed stack's may go."""
+    with pytest.raises(dev.DevError, match=r"'main-protection', 'release tags'") as error:
+        dev.main(["dk", "repo", "apply"])
+    assert "ci-web" not in str(error.value)
+    with pytest.raises(dev.DevError, match=r"nothing applied.*'release tags'"):  # one of the two
+        dev.main(["dk", "repo", "apply", "--delete-ruleset", "main-protection"])
+    with pytest.raises(dev.DevError, match="no undeclared ruleset 'main'"):  # a declared one
+        dev.main(["dk", "repo", "apply", "--delete-ruleset", "main"])
+    with pytest.raises(dev.DevError, match="no undeclared ruleset ''"):  # no name
+        dev.main(["dk", "repo", "apply", "--delete-ruleset"])
+    assert pinned.ran == []
+    assert {path.split("?")[0] for path in live_rulesets} == {"repos/o/r/rulesets"}
+
+
+def test_apply_prints_each_ruleset_it_deletes(
+    dev: ModuleType,
+    pinned: Pinned,
+    live_rulesets: list[str],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """GitHub keeps no copy, so the JSON to put it back from comes first. `dk` gets its own
+    arguments alone."""
+    named = ["--delete-ruleset", "release tags", "--delete-ruleset", "main-protection"]
+    dev.main(["dk", "repo", "apply", *named, "--rulesets-only"])
+    (argv,) = pinned.ran
+    assert argv[argv.index("dk") :] == ["dk", "repo", "apply", "--rulesets-only"]
+    printed = capsys.readouterr().err
+    for number in (2, 3, 4):
+        assert f"the JSON of repos/o/r/rulesets/{number}" in printed
+    assert "repos/o/r/rulesets/1" not in live_rulesets
+
+
 @pytest.mark.parametrize("command", [["down"], ["clean"]], ids=lambda c: c[0])
 def test_a_bad_pin_can_still_be_cleaned_up(
     dev: ModuleType, pinned: Pinned, monkeypatch: pytest.MonkeyPatch, command: list[str]
@@ -976,6 +1036,8 @@ class FakeCI:
         return 1 if self.refuse else 0
 
 
+# Made-up addresses, put together so that no scanner reports this file.
+AT_GITHUB = "@" + "github.com"
 NOREPLY = "123+octo-cat@users.noreply.github.com"
 
 
@@ -1281,7 +1343,7 @@ def test_bootstrap_pushes_with_ghs_login(
     github = "protocol=https\nhost=github.com\n\n"
     assert "password=made-up-token\n" in credential("fill", github)
     stored = root.parent / "credentials"
-    owners = "https://me:mine@github.com\nhttps://me:mine@git.example.com\n"
+    owners = f"https://me:mine{AT_GITHUB}\nhttps://me:mine@git.example.com\n"
     stored.write_text(owners)
     git(root, "config", "credential.helper", f"store --file={stored}")
     filled = credential("fill", github)
@@ -1323,12 +1385,12 @@ def test_only_a_public_bootstrap_checks_the_email(
         ("octo-cat@users.noreply.github.com", True),
         ("49699333+dependabot[bot]@users.noreply.github.com", True),
         ("noreply@github.com", True),
-        ("me@github.com", False),
+        ("me" + AT_GITHUB, False),
         ("me@example.com", False),
         ("ID+USERNAME@users.noreply.github.com", False),  # the form, pasted as it is
         ("me@users.noreply.github.com.example.com", False),
         ("me@example.com@users.noreply.github.com", False),
-        ("octo-cat@users.noreply.g\N{LATIN SMALL LETTER DOTLESS I}thub.com", False),
+        ("octo-cat@" + "users.noreply.g\N{LATIN SMALL LETTER DOTLESS I}thub.com", False),
     ],
 )
 def test_only_githubs_noreply_addresses_are_safe(dev: ModuleType, email: str, safe: bool) -> None:

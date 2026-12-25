@@ -42,6 +42,7 @@ HEADERLESS = {
     ".github/rulesets/ci-ansible.json",
     ".github/rulesets/ci-python.json",
     ".github/rulesets/main.json",
+    ".github/rulesets/release-tag-creation.json",
     ".github/rulesets/tags.json",
     ".github/rulesets/ci-web.json",
     "python/.python-version",
