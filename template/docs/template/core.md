@@ -239,7 +239,7 @@ repo's root, which the template never writes. Renovate reads only the first conf
   "extends": ["github><owner>/<repo>:renovate.json5"],
   "packageRules": [
     {
-      "description": "Nothing merges itself unless a rule below says so.",
+      "description": "No update of a package merges itself unless a rule below says so.",
       "matchPackageNames": ["/.*/"],
       "automerge": false
     },
@@ -256,7 +256,11 @@ repo's root, which the template never writes. Renovate reads only the first conf
 ```
 
 - Your `packageRules` come after the shared preset's and the template's, and a later rule wins, so
-  yours have the last word. The two above are an example: write what your repo needs.
+  yours win over both. The two above are an example: write what your repo needs.
+- **Adding the file to a repo that Renovate already runs on?** Renovate can remember which config
+  file it used, and go on with `renovate.json5` for as long as that exists. After the merge, look at
+  "Repository config" in the next job's log: until its `fileName` is `renovate.json`, your rules are
+  not in force. A repo whose `renovate.json` Renovate already used is not affected.
 - Keep the `extends` line. Without it nothing of the template's applies: Renovate opens PRs against
   template-owned files, and template releases stop arriving.
 - Leave `ignorePaths` out: a list of yours replaces the template's instead of adding to it.
