@@ -1305,6 +1305,13 @@ def test_the_documented_gitleaks_exemption_is_as_narrow_as_it_says(tmp_path: Pat
     made_up = "brannock1995-absorbed-ratio-hold10"
     citation = f'"key": "{made_up}"'
     assert leaks(out, listed, citation) == (True, True)  # what the exemption is for
+    words = "winter2024-purple-monkey-dishwasher"
+    for name in ("password", "secret", "token", "api_key", "passwd"):  # no exemption of our own
+        line = f'{name} = "{words}"'
+        argv = ["gitleaks", "stdin", "--no-banner", "--exit-code=3"]
+        stock = subprocess.run(argv, cwd=tmp_path, input=line, text=True, check=False).returncode
+        assert stock in {0, 3}
+        assert leaks(out, "settings.py", line) == (stock == 3, stock == 3), name
 
     docs = (out / "docs" / "template" / "core.md").read_text()
     section = docs.partition("\n## The secret scan\n")[2]
