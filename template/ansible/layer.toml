@@ -10,6 +10,7 @@ shared = [
   ".github/repo-settings.json", # the `release` environment its release publishes from
   ".github/rulesets/ci-ansible.json",
   ".github/workflows/ansible.yml",
+  ".github/workflows/ansible-disclose.yml",
   ".github/workflows/ansible-release.yml",
   "REPO.md",
   "docs/template/README.md", # the layer docs index lists it (D150)
@@ -21,6 +22,7 @@ shared = [
 root_owned = [
   ".github/rulesets/ci-ansible.json", # the ansible job's required check
   ".github/workflows/ansible.yml", # the ansible job (its CI caller)
+  ".github/workflows/ansible-disclose.yml", # the disclosure gate, as main has it
   ".github/workflows/ansible-release.yml", # the collection's release
 ]
 

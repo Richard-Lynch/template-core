@@ -536,7 +536,7 @@ def test_a_ci_caller_and_required_checks_per_stack(project: Project) -> None:
     stacks = answers(project.path)["stacks"]
     assert isinstance(stacks, list)
     checked = [s for s in stacks if s not in SERVICE_STACKS]
-    other = {"ansible-release", "docs", "drift", "release", "runner-guards"}
+    other = {"ansible-disclose", "ansible-release", "docs", "drift", "release", "runner-guards"}
     assert workflows - other == {"core", *checked}
     assert rulesets == {"main", "tags", *(f"ci-{s}" for s in checked)}
 
@@ -696,6 +696,7 @@ def test_the_ansible_stack_is_a_collection_with_its_gate_and_release(project: Pr
     for path in (project.path / "ansible", workflows / "ansible.yml", ruleset):
         assert path.exists() is project.ansible, path
     assert (workflows / "ansible-release.yml").exists() is project.ansible
+    assert (workflows / "ansible-disclose.yml").exists() is project.ansible
     assert ("release" in environments) is project.ansible
     if not project.ansible:
         return
@@ -713,7 +714,7 @@ def test_the_ansible_stack_is_a_collection_with_its_gate_and_release(project: Pr
     rooted = make(project.path, "--dry-run", "ansible-build", "ANSIBLE_COLLECTION=.")
     assert f"collection.py {project.path} build" in rooted
     assert_text(ruleset, '"context": "ansible / make ansible-check (devcontainer)"')
-    assert ruleset.read_text().count('"context"') == 1
+    assert required_checks(project, "ci-ansible")[1:] == ["disclosure gate"]
     release = load(workflows / "ansible-release.yml")
     assert isinstance(release, dict)
     jobs = release["jobs"]
@@ -1463,3 +1464,81 @@ def test_a_repo_in_the_organisation_calls_its_copies(tmp_path: Path) -> None:
     stored = set(answers(out))
     assert "repo_owner" in stored
     assert not stored & {"org_owner", "shared_owner", "shared_workflows_ref", "org_workflows_ref"}
+
+
+def test_a_pull_request_cannot_change_its_disclosure_gate(tmp_path: Path) -> None:
+    """D198: the required check comes from main (`pull_request_target`), checks out main alone, and
+    gives the pull request's commit to main's gate as an argument. It holds nothing worth taking."""
+    out = render(tmp_path / "p", stacks=["ansible"])
+    workflow = load(out / ".github" / "workflows" / "ansible-disclose.yml")
+    assert isinstance(workflow, dict)
+    triggers = workflow.get("on", workflow.get(True))
+    assert isinstance(triggers, dict)
+    assert set(triggers) == {"pull_request_target", "push"}
+    assert workflow["permissions"] == {"contents": "read"}
+    (job,) = workflow["jobs"].values()
+    declared = read_json5(out / ".github" / "rulesets" / "ci-ansible.json")
+    assert f'"context": "{job["name"]}"' in json.dumps(declared)
+    assert job["runs-on"] == "ubuntu-latest"
+    assert job["permissions"] == {"contents": "read"}
+    text = json.dumps(job)
+    for never in ("secrets.", "github.token", "GH_TOKEN", "git checkout", "git merge"):
+        assert never not in text
+    (checkout,) = [s for s in job["steps"] if "checkout" in s.get("uses", "")]
+    assert checkout["with"] == {"ref": "main", "fetch-depth": 0, "persist-credentials": False}
+    assert all(FULL_SHA.fullmatch(s["uses"]) for s in job["steps"] if "uses" in s)
+    assert all("${{" not in s["run"] for s in job["steps"] if "run" in s)  # no injection
+    # the scanner is the devcontainer's: the step finds the pin in the Dockerfile
+    (pin,) = [s["run"] for s in job["steps"] if "docker cp" in s.get("run", "")]
+    found = subprocess.run(
+        ["bash", "-ec", pin.split("container=")[0] + 'echo "$image"'],
+        cwd=out,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert re.fullmatch(r"ghcr\.io/gitleaks/gitleaks:v[\d.]+@sha256:[0-9a-f]{64}\n", found.stdout)
+
+
+def test_the_disclosure_gate_reads_a_commit_it_never_checks_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D198: on main, `disclose --commit <pull request's head>` reads what that adds to main,
+    with the exemptions main has now: not its own, nor older ones it branched from."""
+    out = render(tmp_path / "p", stacks=["ansible"])
+    allow = out / ".disclose-allow"
+    allow.write_text("op-ref * long gone from main\n")
+    base = commit(out)
+    git(out, "checkout", "--quiet", "-b", "pr")
+    allow.write_text("op-ref * the pull request's own\n")
+    head = commit(out)
+    git(out, "checkout", "--quiet", "main")
+    allow.write_text("op-ref notes.txt main has it now\n")
+    now = commit(out)
+    git(out, "update-ref", "refs/remotes/origin/main", "main")
+    source = out / "ansible" / "collection.py"
+    collection = types.ModuleType("collection")
+    collection.__file__ = str(source)
+    exec(compile(source.read_text(), str(source), "exec"), collection.__dict__)  # ruff: ignore[exec-builtin] the template's own script
+    calls: list[tuple[dict[str, str], str]] = []
+
+    def ran(*argv: str, **_: object) -> None:
+        options = {a: b for a, b in itertools.pairwise(argv) if a.startswith("--")}
+        calls.append((options, Path(options["--allow"]).read_text()))
+
+    monkeypatch.setattr(collection, "run", ran)
+    for commit_, since, exemptions in (
+        (head, base, "main has it now"),  # a pull request
+        (now, base, "long gone from main"),  # the push to main: as main had it before
+    ):
+        monkeypatch.setattr(
+            "sys.argv", ["collection.py", str(out), "disclose", "--commit", commit_]
+        )
+        assert collection.main() == 0
+        options, allowed = calls.pop()
+        assert (options["--sha"], options["--since"]) == (commit_, since)
+        assert exemptions in allowed
+        assert "pull request" not in allowed
+    monkeypatch.setattr("sys.argv", ["collection.py", str(out), "disclose", "--commit", "0" * 40])
+    assert collection.main() == 1  # a commit that isn't there is no pass
+    assert calls == []
