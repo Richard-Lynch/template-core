@@ -57,6 +57,9 @@ dev = [
   "import-linter>=2.17",
 {%- endif %}
   "inline-snapshot>=0.37",
+{%- if kind == 'app' %}
+  "opentelemetry-api>=1.46", # tests/test_telemetry.py imports opentelemetry.logs
+{%- endif %}
   "pyrefly>=1.5",
   "pytest>=9.2",
   "pytest-cov>=7.1",
