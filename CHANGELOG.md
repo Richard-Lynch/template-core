@@ -14,9 +14,11 @@ entry below has the details.
    expects that text.
 2. **An app with a database:** edit `modules/common/adapters/db.py` and `main.py`, so that the app
    doesn't start without `DATABASE_URL` and its errors don't show a statement's values. First check that
-   every deployment sets the variable.
+   every deployment sets the variable, as a plain `postgresql://` address with the special characters in
+   its password percent-encoded.
 3. **Every app:** add `hide_input_in_errors=True` to each settings class of yours. An integration
-   module also takes `BaseUrl` in its `settings.py`.
+   module also takes `BaseUrl` in its `settings.py`, which refuses an address that is empty, isn't http
+   or https, or has an unescaped `@` after the host.
 4. **A `python/conftest.py` of your own and no database:** the update shows a conflict there. Keep both
    parts.
 5. **`web/package.json`:** if you took newer versions than the template's, the update can show a
@@ -24,6 +26,12 @@ entry below has the details.
 6. **Checks of your own over the template's files:** `tools/dev.py` is much longer, so a linter or a
    test of yours that reads `tools/` can find something new. A ruff of your own without `preview` doesn't
    read the template's `# ruff: ignore[...]` comments and reports S108 there.
+7. **A `smoke` recipe of your own in `project.mk`:** it now runs after the template's check instead of
+   replacing it. If the app can't start with only `DATABASE_URL`, take the recipe out and give the app
+   made-up settings in `python/smoke.toml`.
+8. **Advisories you accepted in `web/pnpm-workspace.yaml`:** the template's `auditConfig` block is gone.
+   Put your own under `audit.ignore`, each line ending in `# revisit YYYY-MM-DD: why`.
+9. **Files not yet in git:** `make check` and `make lint` now lint them too, so one that passed can fail.
 
 ### Added
 
