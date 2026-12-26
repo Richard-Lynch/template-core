@@ -1,4 +1,4 @@
-# managed by template-core: the ansible stack's targets. The root Makefile includes every */layer.mk;
+# managed by template-core: the ansible stack's targets. The root Makefile includes every */stack.mk;
 # this one feeds the composites (`make setup`, `check`, `test`, `upgrade`). `make lint` stays the
 # offline hooks: ansible-lint needs the collection's dependencies from Galaxy, so it is in the gate.
 # Stack-internal targets are `ansible-*`; `ansible-check` is CI's ansible job.
@@ -19,11 +19,11 @@ ANSIBLE_RUN = $(ANSIBLE_UV) run python collection.py $(abspath $(ANSIBLE_COLLECT
 # The same on each ansible-core of the list, laid over the locked tools: $(call ANSIBLE_RUN_ON,<action>)
 ANSIBLE_RUN_ON = $(if $(strip $(ANSIBLE_CORE_VERSIONS)),,$(error ANSIBLE_CORE_VERSIONS is empty: nothing would be tested))set -e; for core in $(ANSIBLE_CORE_VERSIONS); do \
 	$(ANSIBLE_UV) run --with "ansible-core==$$core.*" python collection.py $(abspath $(ANSIBLE_COLLECTION)) $(1) $(if $(strip $(ANSIBLE_PYTHONS)),--pythons $(ANSIBLE_PYTHONS),$(error ANSIBLE_PYTHONS is empty: the managed hosts' Pythons would not be tested)); done
-LAYER_SETUP += ansible-setup
-LAYER_CHECK += ansible-check
-LAYER_CHECK_CORE += ansible-disclose
-LAYER_TEST += ansible-test
-LAYER_UPGRADE += ansible-upgrade
+STACK_SETUP += ansible-setup
+STACK_CHECK += ansible-check
+STACK_CHECK_CORE += ansible-disclose
+STACK_TEST += ansible-test
+STACK_UPGRADE += ansible-upgrade
 
 .PHONY: ansible-setup ansible-check ansible-lint ansible-sanity ansible-test ansible-build
 .PHONY: ansible-gates ansible-disclose

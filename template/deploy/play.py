@@ -9,7 +9,7 @@ deploy of a merge are the same command with the same configuration:
   from ~/.config/<project>/deploy.env; in GitHub Actions from the environment. A missing one is an
   error: there is no fallback to a desktop login;
 - neither they nor the programs that get them are in the checkout, which the devcontainer writes
-  to: layer.mk keeps the venv and the collections under ~/.cache/<project>/ (DEPLOY_STATE);
+  to: stack.mk keeps the venv and the collections under ~/.cache/<project>/ (DEPLOY_STATE);
 - host keys are checked against deploy/known_hosts;
 - requirements.yml's collections are installed before the first play;
 - DEPLOY_TMP is a directory of the run's own, for what a play must not leave behind, and

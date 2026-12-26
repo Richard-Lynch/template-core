@@ -1,6 +1,6 @@
 # Progress: step 2 (the foundation) and step 13 (devkit-core)
 
-This is the v2 record. Current status (2026-12-13): v2 is shipped at v2.0.5; v3 is in design on PR #96 (see [entities.md](entities.md)).
+This is the v2 record. Current status (2026-12-13): v2 is shipped at v2.0.5; v3 is in design on the `v3` branch (see [entities.md](https://github.com/Richard-Lynch/template-core/blob/v3/docs/design/template-core/entities.md)).
 
 PR #31 (`feat/v2-foundation`). Gate: `make check` 413 passed, 2 skipped (65s, 125s on a loaded
 machine); `make e2e` 4 passed; CI (check, audit, e2e) green. Decisions: DECISIONS.md D69–D82.

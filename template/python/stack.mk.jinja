@@ -1,4 +1,4 @@
-# managed by template-core: the python stack's targets. The root Makefile includes every */layer.mk;
+# managed by template-core: the python stack's targets. The root Makefile includes every */stack.mk;
 # this one feeds the composites (`make setup`, `lint`, `check`, `fix`, `test`, `audit`, `upgrade`).
 # Stack-internal targets are `python-*`; lifecycle and CI verbs keep their plain names.
 {%- if kind == 'library' %}
@@ -10,19 +10,19 @@ release-pr: ## host: open or update the one release PR (release/next, rebuilt fr
 
 ifeq ($(IN_DEVCONTAINER),1)
 UV := uv --directory python
-LAYER_SETUP += python-setup
-LAYER_PREK += python/
-LAYER_LINT += python-lint
-LAYER_CHECK += python-check
-LAYER_FIX += python-fix
-LAYER_TEST += python-test
-LAYER_AUDIT += python-audit
-LAYER_UPGRADE += python-upgrade
+STACK_SETUP += python-setup
+STACK_PREK += python/
+STACK_LINT += python-lint
+STACK_CHECK += python-check
+STACK_FIX += python-fix
+STACK_TEST += python-test
+STACK_AUDIT += python-audit
+STACK_UPGRADE += python-upgrade
 {%- if kind == 'library' %}
-LAYER_CHECK_CORE += python-fragments
+STACK_CHECK_CORE += python-fragments
 {%- endif %}
 {%- if kind == 'app' and 'db' in stacks %}
-LAYER_SETUP += db-migrate
+STACK_SETUP += db-migrate
 {%- endif %}
 
 .PHONY: python-setup python-check python-lint python-types python-test python-fix python-audit
@@ -57,7 +57,7 @@ python-lint: ## python: its prek hooks (ruff, import rules, ...) over python/, a
 python-types: ## python: pyrefly
 	$(UV) run pyrefly check
 
-# With ARGS, coverage is measured but not held to the floor (FLOOR_OFF: make/layer.mk).
+# With ARGS, coverage is measured but not held to the floor (FLOOR_OFF: make/core.mk).
 PYTEST = pytest $(if $(FLOOR_OFF),--cov-fail-under=0) $(ARGS)
 # Each run's coverage data goes in a new directory, removed at the end: a run stopped early (`-x`)
 # leaves data files behind, and pytest-cov deletes those beside its own, a running run's too. Not with
@@ -127,7 +127,7 @@ example-off: ## python: remove the hello example for good, web's half too if the
 {%- if 'db' in stacks %}
 	$(UV) run alembic heads > /dev/null
 {%- endif %}
-	copier update --defaults --vcs-ref :current: --data python_example=false $(if $(wildcard web/layer.mk),--data web_example=false)
+	copier update --defaults --vcs-ref :current: --data python_example=false $(if $(wildcard web/stack.mk),--data web_example=false)
 	dk module remove hello
 {%- if 'db' in stacks %}
 	@$(UV) run alembic heads > /dev/null 2>&1 || { git checkout HEAD -- $(EXAMPLE_REVISION) && \

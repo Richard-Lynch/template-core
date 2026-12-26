@@ -4,7 +4,7 @@
 The devcontainer writes to the checkout, and `git diff` shows none of these: a `json.py` beside the
 scripts, a module in `library/`. `make play` and `make deploy` run this before the script that reads
 the credentials, as `python -I`, which itself looks for no module here. Compiled files in
-`__pycache__/` are let through: PYTHONPYCACHEPREFIX has Python look elsewhere (layer.mk).
+`__pycache__/` are let through: PYTHONPYCACHEPREFIX has Python look elsewhere (stack.mk).
 """
 
 import subprocess

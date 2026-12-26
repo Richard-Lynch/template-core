@@ -39,7 +39,7 @@ How the ansible stack (`ansible/`: one Ansible collection) is checked, built and
 ## The Pythons of the managed hosts
 
 A module runs on the managed host's Python, which is older than the devcontainer's. `ANSIBLE_PYTHONS`
-in `ansible/layer.mk` lists them: 3.11 (Debian 12), 3.12 (Ubuntu 24.04) and 3.13 (Debian 13). On each,
+in `ansible/stack.mk` lists them: 3.11 (Debian 12), 3.12 (Ubuntu 24.04) and 3.13 (Debian 13). On each,
 `make ansible-sanity` runs ansible-test's `compile` and `import` tests and `make ansible-test` runs
 the unit tests. On one that ansible-core's controller does not support (3.11), ansible-test runs only the
 tests in `tests/unit/plugins/modules/` and `tests/unit/plugins/module_utils/`, whatever the others test: put
@@ -86,7 +86,7 @@ Both are ansible-devkit's, at the release `ansible/uv.lock` pins; no workflow of
 
 ## Moving to another ansible-core
 
-`ANSIBLE_CORE_VERSIONS` in `ansible/layer.mk` is the list sanity and the unit tests run on. It
+`ANSIBLE_CORE_VERSIONS` in `ansible/stack.mk` is the list sanity and the unit tests run on. It
 holds one version: the one the collection's callers run. To move to the next, expand and contract:
 
 1. **Expand.** Add the new version beside the old in `project.mk`, one line:

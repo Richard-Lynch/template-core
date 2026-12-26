@@ -1,4 +1,4 @@
-# managed by template-core: the deploy stack's targets. The root Makefile includes every */layer.mk;
+# managed by template-core: the deploy stack's targets. The root Makefile includes every */stack.mk;
 # this one feeds the composites (`make setup`, `check`, `test`, `upgrade`). Stack-internal targets are
 # `deploy-*`; `deploy-check` is CI's deploy job.
 # `play` and `deploy` reach real hosts. They run on the host: the devcontainer has neither the SSH key
@@ -31,10 +31,10 @@ deploy-verify: ## host: what cd.yml asks before it reads a secret: is this the n
 ifeq ($(IN_DEVCONTAINER),1)
 # Its own venv: /opt/venv is the python stack's.
 DEPLOY_UV := DEPLOY_STATE=/tmp/deploy UV_PROJECT_ENVIRONMENT=/tmp/deploy-venv uv --directory deploy
-LAYER_SETUP += deploy-setup
-LAYER_CHECK += deploy-check
-LAYER_TEST += deploy-test
-LAYER_UPGRADE += deploy-upgrade
+STACK_SETUP += deploy-setup
+STACK_CHECK += deploy-check
+STACK_TEST += deploy-test
+STACK_UPGRADE += deploy-upgrade
 
 .PHONY: deploy-setup deploy-check deploy-units deploy-lint deploy-test deploy-plan deploy-upgrade deploy-add
 

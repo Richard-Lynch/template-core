@@ -89,7 +89,7 @@ def warn_left_out(args: list[str], names: list[bytes]) -> None:
             some = ", ".join(new[:3])
             print(f"Warning: the lint of {layer} leaves out its {len(new)} new file(s): see {some}")
             print(
-                f"  In its recipe ({layer}layer.mk or project.mk), replace `prek run --all-files`"
+                f"  In its recipe ({layer}stack.mk or project.mk), replace `prek run --all-files`"
             )
             print("  with `python3 make/prek_lint.py`.")
 

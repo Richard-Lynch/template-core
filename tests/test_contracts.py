@@ -133,21 +133,19 @@ def test_every_pattern_is_anchored() -> None:
             assert not bare or bare.startswith("/"), f"{key}: {pattern}"
 
 
-def test_every_layer_has_a_layer_mk_and_no_stack_mk_is_left() -> None:
-    """#140: each layer's make file is `<layer>/layer.mk` (the core's `make/layer.mk`), and the
-    lists are LAYER_*: nothing in template/ names a stack.mk or a STACK_* list."""
+def test_every_stack_has_a_stack_mk_and_the_lists_keep_their_names() -> None:
+    """D204: a repo's `project.mk` appends to the STACK_* lists, and make says nothing about a list
+    nobody reads. So a v2 release keeps those names, and `<stack>/stack.mk`."""
     source = TEMPLATE / "template"
-    names = {p.name.removesuffix(".jinja") for p in source.rglob("*.mk*")}
-    assert "stack.mk" not in names
-    # db's verbs still live in python's (https://github.com/Richard-Lynch/template-core/issues/141)
-    for layer in ("make", *(name for name in layers() if name != "db")):
-        assert any((source / layer / name).is_file() for name in ("layer.mk", "layer.mk.jinja"))
-    stale = [
+    # db's verbs live in python's
+    for layer in (name for name in layers() if name != "db"):
+        assert any((source / layer / name).is_file() for name in ("stack.mk", "stack.mk.jinja"))
+    renamed = [
         str(path.relative_to(source))
         for path in source.rglob("*")
-        if path.is_file() and re.search(r"STACK_|stack\.mk", path.read_text(errors="ignore"))
+        if path.is_file() and re.search(r"LAYER_[A-Z]|layer\.mk", path.read_text(errors="ignore"))
     ]
-    assert not stale
+    assert not renamed
 
 
 def header_problems(project: Project, path: str, seeded: pathspec.PathSpec) -> list[str]:

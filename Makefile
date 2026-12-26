@@ -35,7 +35,7 @@ test-plan: ## host: what this branch's changes have to run under the testing pol
 	@python3 tools/select_tests.py --base "$(BASE)" $(ARGS)
 
 ifeq ($(IN_DEVCONTAINER),1)
-.PHONY: setup check check-full fix lint types test test-selected test-full e2e audit dogfood model render upgrade fragment fragments
+.PHONY: setup check check-full fix lint types test test-selected test-full e2e audit dogfood render upgrade fragment fragments
 
 setup: ## install dependencies and the git hooks (the devcontainer's postCreateCommand)
 	uv sync --all-groups
@@ -85,9 +85,6 @@ audit: ## known vulnerabilities in the locked dependencies (the reusable workflo
 
 dogfood: ## copy the files shared with generated repos from a fresh render; regenerate hello and the lifecycle docs; fetch the shared workflows at a new pin
 	uv run python -m tools.dogfood
-
-model: ## export the entity model (tools/model) to docs/design/template-core/model/: JSON, schema, types, manifests
-	uv run python -m tools.model
 
 render: ## render a sample into .render/<name>: ARGS="kind=library has_docs=false"
 	uv run python tools/render.py $(ARGS)

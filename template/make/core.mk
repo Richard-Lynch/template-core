@@ -1,10 +1,10 @@
 # managed by template-core: the core's targets. The root Makefile includes this file first, then
-# every other */layer.mk; like each of them, it feeds the composites (`make setup`, `lint`, `check`)
-# through the LAYER_* lists. Its leaf targets end in `-core`; the repo-wide verbs keep plain names.
+# every */stack.mk; like each of them, it feeds the composites (`make setup`, `lint`, `check`)
+# through the STACK_* lists. Its leaf targets end in `-core`; the repo-wide verbs keep plain names.
 ifeq ($(IN_DEVCONTAINER),1)
-LAYER_SETUP += setup-core
-LAYER_LINT += lint-core
-LAYER_CHECK += check-core
+STACK_SETUP += setup-core
+STACK_LINT += lint-core
+STACK_CHECK += check-core
 
 .PHONY: setup-core lint-core docs-index drift update regenerate template-why add-stack remove-stack
 
@@ -12,7 +12,7 @@ LAYER_CHECK += check-core
 # applied. Everything else keeps it: no ARGS, `make check`, a make run by another make, and ARGS from
 # the environment or project.mk (but the host's bridge passes those on as if typed). TYPED_GOALS, the
 # bridge's, can only add goals, and MAKELEVEL a number that is no target: neither turns the floor off.
-FLOOR_OFF = $(and $(filter command,$(origin ARGS)),$(strip $(ARGS)),$(if $(filter-out test test-on $(LAYER_TEST),$(MAKECMDGOALS) $(TYPED_GOALS) $(filter-out 0,$(MAKELEVEL))),,yes))
+FLOOR_OFF = $(and $(filter command,$(origin ARGS)),$(strip $(ARGS)),$(if $(filter-out test test-on $(STACK_TEST),$(MAKECMDGOALS) $(TYPED_GOALS) $(filter-out 0,$(MAKELEVEL))),,yes))
 FLOOR_NOTE = $(if $(FLOOR_OFF),@echo "ARGS was given: the coverage floor was not applied; \`make check\` applies it")
 
 setup-core:
@@ -21,7 +21,7 @@ setup-core:
 # The core's prek hooks over every file git doesn't ignore, new ones included (each layer's prek
 # project runs in its own lint).
 lint-core:
-	python3 make/prek_lint.py $(addprefix --skip ,$(LAYER_PREK))
+	python3 make/prek_lint.py $(addprefix --skip ,$(STACK_PREK))
 	dk docs check
 
 docs-index: ## rewrite REPO.md's index and required-checks table from every PURPOSE.md, MODULE.md and ruleset (`make lint` fails if stale)
