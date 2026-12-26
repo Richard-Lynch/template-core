@@ -18,7 +18,7 @@ from {{ package_name }} import __version__
 from {{ package_name }}.module import Module
 from {{ package_name }}.registry import build_modules
 
-app = typer.Typer(no_args_is_help=True)
+app = typer.Typer(no_args_is_help=True, pretty_exceptions_show_locals=False)
 
 
 @app.callback()

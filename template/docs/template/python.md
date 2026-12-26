@@ -155,6 +155,23 @@ from `tests/live.py`: without the variable the test is skipped, and the summary 
 Fakes are for tests only. In the app a credential is a `Settings` field with no default, so a
 missing one fails at startup, never by quietly using a fake.
 
+## Error traces leave out local variables (apps)
+
+An error's trace has each frame's file, line and function, and the message, but no local variables:
+they can hold tokens and personal data. That covers what structlog logs (JSON or console, in the
+app, a command or the worker), what goes to Logfire, and a command that crashes. Importing
+`observability.py` does it, so the app, `cli.py` and `worker.py` import it before your modules. What
+can still show a value:
+
+- The exception's own message and notes, and what you log yourself.
+- A value written in the source: the console and a crash quote the lines around the error.
+- A job's arguments, which the worker logs when the job fails.
+- FastAPI's debug page (`FastAPI(debug=True)`, which the template never sets).
+- structlog configured by you: your call replaces these defaults, and one made before the import
+  keeps structlog's own. Use `structlog.configure()`: after the import, `configure_once()` only warns.
+- Code that starts another way, such as a script that imports a service, or a migration: import
+  `observability` first there.
+
 ## Background jobs (the `worker` interface)
 
 `worker` needs the db stack: the queue is procrastinate's, in Postgres (its tables are an Alembic

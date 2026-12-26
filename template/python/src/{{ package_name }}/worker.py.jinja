@@ -19,6 +19,10 @@ from importlib import resources
 import procrastinate
 from alembic.script import ScriptDirectory
 
+# Before project code, which can log: it makes structlog's defaults safe.
+from {{ package_name }} import observability  # ruff: ignore[unused-import] imported for that
+
+# isort: split
 import {{ package_name }}.modules
 from {{ package_name }}.modules.common.adapters.db import (
     DatabaseSettings,
