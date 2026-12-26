@@ -200,8 +200,10 @@ def check() -> int:
 
 
 def git(*args: str) -> str:
-    """Git's output in deploy/. A failure stops: it must never read as "nothing changed"."""
-    argv = ["git", "-C", str(DEPLOY), *args]
+    """Git's output in deploy/, always from the checkout's own repository (`.git` is a file in a
+    linked worktree). A failure stops: it must never read as "nothing changed"."""
+    here = (f"--git-dir={ROOT / '.git'}", f"--work-tree={ROOT}")
+    argv = ["git", "-C", str(DEPLOY), *here, *args]
     done = subprocess.run(argv, capture_output=True, text=True, errors="replace", check=False)
     if done.returncode != 0:
         msg = f"git {args[0]} failed: {done.stderr.strip()}"
