@@ -38,7 +38,8 @@ All of these log to `logs/ansible-runs/`. Nothing stops a deploy by hand while C
 `make play` and `make deploy` run on the host and need uv, and `~/.config/<project>/deploy.env` (`chmod
 600`), a shell file that sets:
 
-- `ANSIBLE_PRIVATE_KEY_FILE`: the path of the SSH key;
+- `ANSIBLE_PRIVATE_KEY_FILE`: the path of the SSH key, a private key without a passphrase: ssh agents
+  (1Password's too) are not asked. An `IdentityFile` that your `~/.ssh/config` has for the host is still offered;
 - `OP_SERVICE_ACCOUNT_TOKEN`: a 1Password service account's token. Plays that read 1Password need the
   `op` program as well.
 
