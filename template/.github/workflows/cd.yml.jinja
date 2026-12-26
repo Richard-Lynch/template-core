@@ -1,4 +1,52 @@
-# managed by template-core: every merge is deployed, by the self-hosted runner `{{ deploy_runner }}`
+{% if deploy_service %}# managed by template-core: every merge is deployed, by a deploy service (`deploy_service`,
+# docs/template/deploy.md). Triggered by a push to main and nothing else.
+#
+# The runner `{{ deploy_runner }}` holds no credential and gets no code from here: `deploy-client` asks the
+# service to deploy this repository's main, and waits. The service has the credentials, finds out what
+# to deploy by itself, and goes on when this job is stopped.
+#
+# Off until the Actions variable DEPLOY_FROM is set: without it every job is skipped.
+name: cd
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: cd
+  cancel-in-progress: false
+jobs:
+  apply: # not `deploy`: that is the required check's job, in deploy.yml
+    if: vars.DEPLOY_FROM != ''
+    runs-on: [self-hosted, {{ deploy_runner }}]
+    timeout-minutes: 300 # it also waits for a deploy that is going on
+    permissions: {}
+    outputs:
+      unit: {% raw %}${{ steps.deploy.outputs.unit }}{% endraw %}
+      step: {% raw %}${{ steps.deploy.outputs.step }}{% endraw %}
+    steps:
+      - id: deploy
+        run: deploy-client "${GITHUB_REPOSITORY#*/}"
+
+  report:
+    needs: apply
+    if: >-
+      always() && vars.DEPLOY_FROM != ''
+      && (needs.apply.result == 'failure' || needs.apply.result == 'cancelled')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write # the issue about the failure
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 deploy/cd.py report
+        env: # what the client said: report checks both
+          FAILED_UNIT: {% raw %}${{ needs.apply.outputs.unit }}{% endraw %}
+          FAILED_STEP: {% raw %}${{ needs.apply.outputs.step }}{% endraw %}
+          GITHUB_TOKEN: {% raw %}${{ github.token }}{% endraw %}{% else %}# managed by template-core: every merge is deployed, by the self-hosted runner `{{ deploy_runner }}`
 # (docs/template/deploy.md). Triggered by a push to main and nothing else: a pull request, another
 # branch or a run by hand never gets here, and the `deploy` environment gives its secrets to main only.
 #
@@ -119,4 +167,4 @@ jobs:
         env:
           FAILED_UNIT: {% raw %}${{ needs.apply.outputs.unit }}{% endraw %}
           FAILED_STEP: {% raw %}${{ needs.apply.outputs.step }}{% endraw %}
-          GITHUB_TOKEN: {% raw %}${{ github.token }}{% endraw %}
+          GITHUB_TOKEN: {% raw %}${{ github.token }}{% endraw %}{% endif %}

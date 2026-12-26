@@ -101,7 +101,7 @@ rollback = "Restore the database."    # optional: what a revert alone does not u
 ## Turning CD on
 
 Off is the default: every job of `cd.yml` is skipped. **Leave it off unless your plan is GitHub Enterprise
-Cloud** ("Guarding the runner", below, says why). Turn it on in this order; the secrets come after the
+Cloud** ("Guarding the runner", below, says why) **or a service of yours deploys** ("A deploy service"). Turn it on in this order; the secrets come after the
 proof that nobody else gets the runner.
 
 1. **Settings.** `make repo-apply` creates the `deploy` environment, which gives its secrets to `main` only,
@@ -130,8 +130,9 @@ Delete the variable to turn CD off.
 ### Guarding the runner
 
 The repository makes sure of this: only `cd.yml` names the runner, it starts on a push to `main` alone, the
-secrets are the environment's, `make deploy-units` fails when another workflow names the runner or `cd.yml`
-has another trigger, and the required check `runner guards` fails a pull request that gives another job the
+secrets are the environment's, `make deploy-units` fails when any other job asks for something else than a
+literal GitHub-hosted label (`ubuntu-latest`; no expression, group or `self-hosted`) or `cd.yml` has another
+trigger, and the required check `runner guards` fails a pull request that gives another job the
 runner. (A pull request that edits `runner-guards.yml` as well can keep that check green, so it catches a
 mistake and is no boundary.) It can't stop a branch's own workflow file from **asking** for the runner:
 GitHub runs that file before any check has judged it. It would get no secret, but it would be code on a
@@ -155,6 +156,22 @@ credentials that reach every host. `make deploy` from your machine works without
 Give each job a fresh runner (`--ephemeral`, in a new machine or container), for this repository alone.
 What one job leaves on a runner, the next one runs. A runner that dies in the middle of a job keeps the key
 file until its disk is gone or the next job starts.
+
+### A deploy service
+
+With the copier answer `deploy_service: true`, `cd.yml` deploys nothing itself. Its job `apply` runs
+`deploy-client <repo>` on the runner, without a checkout, a token's permission or a secret. The client
+asks a service of yours to deploy `main`, and waits. So the runner needs no credential and no way to the hosts:
+a branch's code that gets it can only ask for a deploy of `main`. That makes CD usable without the runner
+group's limit to a workflow; still give each job a fresh runner. template-core has neither the client nor the service. They have to do this:
+
+- **The client** exits with 0 when all of `main` is deployed. For a unit that failed it writes `unit=<name>` and
+  `step=<step>` to `$GITHUB_OUTPUT`; `report` puts them in the issue, unless they don't look like such names.
+- **The service** has the credentials. It takes the commit from GitHub and never from the client, checks what
+  "Who can deploy", below, asks for, and keeps its own record of what is live. Stopping the job, or its limit
+  of 5 hours, does not stop the service.
+
+`DEPLOY_FROM` only turns this on: any value does. The secrets and the `deploy` environment above are not used.
 
 ### Proving the refusals
 
