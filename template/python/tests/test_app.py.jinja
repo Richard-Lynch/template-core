@@ -4,6 +4,8 @@ Seeded by template-core: yours.
 """
 
 import json
+import subprocess
+import sys
 
 import pytest
 import structlog
@@ -119,6 +121,74 @@ def test_observability_filters_below_the_level(capsys: pytest.CaptureFixture[str
     out = capsys.readouterr().out
     assert "shown" in out
     assert "hidden" not in out
+
+
+@pytest.mark.parametrize("as_json", [True, False])
+def test_a_logged_error_has_its_traceback_but_no_local_variables(
+    capsys: pytest.CaptureFixture[str], *, as_json: bool
+) -> None:
+    def fails_holding_a_value() -> None:
+        held = "made-up-value".upper()  # upper: a traceback quotes this line
+        raise ValueError(len(held))
+
+    observability.configure(service="test", json=as_json)
+    try:
+        fails_holding_a_value()
+    except ValueError:
+        structlog.get_logger().exception("failed")
+    out = capsys.readouterr().out
+    assert "fails_holding_a_value" in out
+    assert "ValueError" in out
+    assert "MADE-UP-VALUE" not in out
+
+
+# A new process without rich, where structlog would pick better-exceptions (a stand-in here).
+WITHOUT_RICH = """
+import sys, types
+better = types.ModuleType("better_exceptions")
+better.format_exception = lambda kind, error, trace: [repr(trace.tb_frame.f_locals)]
+sys.modules.update(rich=None, better_exceptions=better)
+import structlog
+from {{ package_name }} import observability
+
+def fails():
+    held = "made-up-value".upper()
+    try:
+        raise ValueError(len(held))
+    except ValueError:
+        structlog.get_logger().exception("failed")
+
+fails()
+observability.configure(service="test", json=False)
+fails()
+"""
+
+
+def test_without_rich_a_logged_error_has_no_local_variables() -> None:
+    script = [sys.executable, "-c", WITHOUT_RICH]
+    # ruff: ignore[subprocess-without-shell-equals-true] this interpreter, on the script above
+    out = subprocess.run(script, capture_output=True, text=True, check=True).stdout
+    assert out.count("ValueError: 13") == 2
+    assert "MADE-UP-VALUE" not in out
+
+
+# A new process that configures structlog itself, then imports the app's modules.
+CONFIGURED_FIRST = """
+import structlog
+renderer = structlog.dev.ConsoleRenderer()
+chosen, formatter = iter([renderer]), renderer.exception_formatter
+structlog.configure(processors=chosen)
+import {{ package_name }}.module
+assert structlog.get_config()["processors"] is chosen
+assert list(chosen) == [renderer]
+assert renderer.exception_formatter is formatter
+"""
+
+
+def test_the_projects_own_logging_configuration_is_left_alone() -> None:
+    script = [sys.executable, "-c", CONFIGURED_FIRST]
+    # ruff: ignore[subprocess-without-shell-equals-true] this interpreter, on the script above
+    subprocess.run(script, check=True)
 {%- if 'mcp' in interfaces %}
 
 

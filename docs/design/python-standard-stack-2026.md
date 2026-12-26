@@ -1705,6 +1705,12 @@ import sys
 import logfire
 import structlog
 
+# An error's local variables can hold secrets, and structlog prints them by default.
+TRACEBACKS = structlog.processors.ExceptionRenderer(
+    structlog.tracebacks.ExceptionDictTransformer(show_locals=False)
+)
+CONSOLE = structlog.dev.ConsoleRenderer(exception_formatter=structlog.dev.plain_traceback)
+
 
 def configure(*, service: str, level: str = "INFO", json: bool | None = None) -> None:
     """Configure logging + tracing. Call once, first thing in the entrypoint."""
@@ -1722,9 +1728,9 @@ def configure(*, service: str, level: str = "INFO", json: bool | None = None) ->
             structlog.processors.add_log_level,
             structlog.processors.TimeStamper(fmt="iso", utc=True),
             structlog.processors.StackInfoRenderer(),
-            structlog.processors.dict_tracebacks if json else structlog.dev.set_exc_info,
+            TRACEBACKS if json else structlog.dev.set_exc_info,
             logfire.StructlogProcessor(),  # must come before the renderer
-            structlog.processors.JSONRenderer() if json else structlog.dev.ConsoleRenderer(),
+            structlog.processors.JSONRenderer() if json else CONSOLE,
         ],
         wrapper_class=structlog.make_filtering_bound_logger(logging.getLevelName(level)),
         cache_logger_on_first_use=True,
