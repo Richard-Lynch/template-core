@@ -1,5 +1,5 @@
 # managed by template-core
-"""What the ansible stack's make targets run (ansible/layer.mk): `collection.py ROOT ACTION`.
+"""What the ansible stack's make targets run (ansible/stack.mk): `collection.py ROOT ACTION`.
 
 ROOT is the collection's directory (the one with galaxy.yml). ansible-test only works inside
 `ansible_collections/<namespace>/<name>/`, so `lint`, `sanity`, `units` and `build` run on a copy
@@ -55,7 +55,7 @@ STACK = Path(__file__).resolve().parent
 # `origin/main` would win over the short one, and could make a gate read nothing.
 DEFAULT_BRANCH = "refs/remotes/origin/main"
 DIST = STACK / "dist"
-OWN_FILES = {"collection.py", "layer.mk", "pyproject.toml", "uv.lock", "PURPOSE.md"}
+OWN_FILES = {"collection.py", "stack.mk", "pyproject.toml", "uv.lock", "PURPOSE.md"}
 # Beside a collection at the repo's root: what the template put there (a test in template-core
 # holds the list to a rendered repo). README.md, .gitignore and docs/ of your own are the collection's.
 TEMPLATE_PATHS = (

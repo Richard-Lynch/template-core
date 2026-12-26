@@ -1,7 +1,7 @@
 # managed by template-core: the one entrypoint's plumbing (D63). Every repo includes this file
 # unchanged. `make <target>` is the only command people, Claude Code, CI, hooks and docs use:
 # - host-only targets (HOST_TARGETS) run here: they act on this checkout's containers or on GitHub
-#   as you; a layer adds its own with `HOST_TARGETS += ...` in its layer.mk;
+#   as you; a layer adds its own with `HOST_TARGETS += ...` in its stack.mk;
 # - every other target, run on the host, re-runs itself in this checkout's devcontainer
 #   (tools/dev.py starts it if needed, and rebuilds it first if its config changed); inside the
 #   devcontainer (IN_DEVCONTAINER=1) it runs directly. With IS_HEADLESS_HOOK=1 in the environment (a
@@ -70,7 +70,7 @@ ifneq ($(IN_DEVCONTAINER),1)
 FORWARD := $(or $(filter-out $(HOST_TARGETS),$(MAKECMDGOALS)),help)
 FORWARD_VARS := ARGS PYTHON VERSION ALIAS NAME DESCRIPTION MODULE STACK MSG REV DB KIND WORKER FILE TYPE TEXT TYPED_GOALS
 # Each goal runs in a make of its own, which has to know if it was not the only one typed, or was run
-# by another make (the level, a number): make/layer.mk's FLOOR_OFF.
+# by another make (the level, a number): make/core.mk's FLOOR_OFF.
 TYPED_GOALS := $(MAKECMDGOALS) $(filter-out 0,$(MAKELEVEL))
 TYPED_GOALS := $(if $(word 2,$(TYPED_GOALS)),$(TYPED_GOALS))
 Q := '

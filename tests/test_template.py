@@ -95,7 +95,7 @@ def test_expected_files(project: Project) -> None:
         # core, always
         "Makefile": True,
         "make/bridge.mk": True,
-        "make/layer.mk": True,  # the core's verbs, a layer like any other (#140)
+        "make/core.mk": True,  # the core's verbs
         "make/prek_lint.py": True,  # the hooks take new files too (D171)
         "project.mk": True,
         "compose.yaml": True,
@@ -123,8 +123,8 @@ def test_expected_files(project: Project) -> None:
         "_typos.toml": True,
         # python
         "python": project.python,
-        "python/layer.mk": project.python,
-        "web/layer.mk": project.web,
+        "python/stack.mk": project.python,
+        "web/stack.mk": project.web,
         "python/PURPOSE.md": project.python,
         "docs/template/python.md": project.python,
         "python/ruff.base.toml": project.python,
@@ -366,19 +366,17 @@ def test_make_is_the_one_entrypoint(project: Project) -> None:
 
 
 @pytest.mark.parametrize("project", ALL, indirect=True)
-def test_every_layer_feeds_the_same_composites(project: Project) -> None:
-    """#140: the Makefile is the composites only, the same in every profile; each layer present
-    (the core's in make/) has a layer.mk feeding its gate to LAYER_CHECK; no stack.mk is left."""
+def test_every_stack_feeds_the_same_composites(project: Project) -> None:
+    """The Makefile is the composites only, the same in every profile; the core's make/core.mk and
+    each stack present's stack.mk feed their gate to STACK_CHECK."""
     composites = (TEMPLATE / "template" / "Makefile").read_text()
     assert (project.path / "Makefile").read_text() == composites
-    present = {"make", *(s for s in ("ansible", "deploy", "python", "web") if getattr(project, s))}
-    have = {path.parent.name: path.read_text() for path in project.path.glob("*/layer.mk")}
+    present = {s for s in ("ansible", "deploy", "python", "web") if getattr(project, s)}
+    have = {path.parent.name: path.read_text() for path in project.path.glob("*/stack.mk")}
     assert set(have) == present
-    for layer, text in have.items():
-        gate = "check-core" if layer == "make" else f"{layer}-check"
-        assert f"LAYER_CHECK += {gate}\n" in text, layer
-        assert "STACK_" not in text, layer
-    assert not list(project.path.glob("*/stack.mk"))
+    assert "STACK_CHECK += check-core\n" in (project.path / "make" / "core.mk").read_text()
+    for stack, text in have.items():
+        assert f"STACK_CHECK += {stack}-check\n" in text, stack
 
 
 FLOOR_NOTE = "the coverage floor was not applied"
@@ -500,16 +498,6 @@ def test_the_goals_typed_decide_about_the_coverage_floor(tmp_path: Path) -> None
     for stale in ({"MAKELEVEL": "1"}, {"TYPED_GOALS": "lint"}):
         assert not floor_off("--dry-run", "python-test", env=inside | stale), stale
     assert not floor_off("--dry-run", "check", env=inside | {"TYPED_GOALS": "python-test"})
-
-
-def test_a_binding_s_make_file_joins_the_composites(tmp_path: Path) -> None:
-    """#140: a port's binding (`<layer>/<port>.mk`, rendered only while the port is on) is included
-    after the layers' files and feeds the same lists; a `.mk` file in the core's make/ is not."""
-    out = render(tmp_path / "p", stacks=["web"])
-    probe = "LAYER_CHECK += web-probe\nweb-probe:\n\t@echo probed\n"
-    (out / "web" / "probe.mk").write_text(f"ifeq ($(IN_DEVCONTAINER),1)\n{probe}endif\n")
-    (out / "make" / "stray.mk").write_text("$(error make/ is the core's, not a binding)\n")
-    assert "echo probed" in make(out, "--dry-run", "check")
 
 
 def caller(project: Project, name: str) -> dict[str, object]:
@@ -727,7 +715,7 @@ def test_the_ansible_stack_is_a_collection_with_its_gate_and_release(project: Pr
     assert (galaxy["namespace"], galaxy["name"]) == ("richard_lynch", "demo_proj")
     assert environments["release"] == {"branches": ["main"]}
     # the stack's own tooling is never in the tarball
-    assert {"collection.py", "layer.mk", "pyproject.toml", "uv.lock"} <= set(galaxy["build_ignore"])
+    assert {"collection.py", "stack.mk", "pyproject.toml", "uv.lock"} <= set(galaxy["build_ignore"])
     gate = make(project.path, "--dry-run", "ansible-check")
     for action in ("lint", "gates", "sanity", "units", "build", "notes"):
         assert f"collection.py {project.path / 'ansible'} {action}" in gate, action
@@ -1095,7 +1083,7 @@ def test_compose_stack_services(project: Project) -> None:
         )
         # It starts once `make setup` has synced the venv, not once its script exists (#76).
         assert worker["command"][-1].startswith("until [ -f /opt/venv/.synced ]")
-        stack = (project.path / "python" / "layer.mk").read_text()
+        stack = (project.path / "python" / "stack.mk").read_text()
         assert "SYNCED := $(UV_PROJECT_ENVIRONMENT)/.synced" in stack
         assert (
             "\trm -f $(SYNCED)\n\t$(UV) sync --all-groups --compile-bytecode\n\ttouch $(SYNCED)\n"
@@ -1147,7 +1135,7 @@ def test_only_the_install_compiles_bytecode(project: Project) -> None:
     installs in the venv's volume; Python itself writes none, or it would land in the checkout. As
     a variable, uv would also check every installed file on each `uv run`."""
     if project.python:
-        setup = (project.path / "python" / "layer.mk").read_text()
+        setup = (project.path / "python" / "stack.mk").read_text()
         assert setup.count("$(UV) sync --all-groups --compile-bytecode\n") == 1
         assert setup.count("$(UV) sync") == 1
     image = (project.path / ".devcontainer" / "Dockerfile").read_text()

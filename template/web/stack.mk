@@ -1,17 +1,17 @@
-# managed by template-core: the web stack's targets. The root Makefile includes every */layer.mk;
+# managed by template-core: the web stack's targets. The root Makefile includes every */stack.mk;
 # this one feeds the composites (`make setup`, `lint`, `check`, `fix`, `test`, `audit`, `upgrade`).
 # Stack-internal targets are `web-*`; each is one of workflows-web's jobs too (`web-lint`, ...).
 # The dev server is compose's `web` service (web/services.yaml): `make urls` for its address.
 ifeq ($(IN_DEVCONTAINER),1)
 PNPM := pnpm --dir web
-LAYER_SETUP += web-setup
-LAYER_PREK += web/
-LAYER_LINT += web-lint
-LAYER_CHECK += web-check
-LAYER_FIX += web-fix
-LAYER_TEST += web-test
-LAYER_AUDIT += web-audit
-LAYER_UPGRADE += web-upgrade
+STACK_SETUP += web-setup
+STACK_PREK += web/
+STACK_LINT += web-lint
+STACK_CHECK += web-check
+STACK_FIX += web-fix
+STACK_TEST += web-test
+STACK_AUDIT += web-audit
+STACK_UPGRADE += web-upgrade
 
 .PHONY: web-setup web-check web-lint web-types web-test web-build web-fix web-audit web-upgrade web-add
 .PHONY: web-example-off
@@ -27,7 +27,7 @@ web-lint: ## web: its prek hooks (Prettier, ESLint with the module layers, the l
 web-types: ## web: tsc
 	$(PNPM) exec tsc
 
-# With ARGS, coverage is measured but not held to the floor (FLOOR_OFF: make/layer.mk).
+# With ARGS, coverage is measured but not held to the floor (FLOOR_OFF: make/core.mk).
 web-test: ## web: Vitest + coverage; with Vitest's arguments, no coverage floor: ARGS="src/App.test.tsx"; 50 times more: ARGS="src/App.test.tsx --repeats=50"
 	$(PNPM) exec vitest run --coverage $(if $(FLOOR_OFF),--coverage.thresholds=false) $(ARGS)
 	$(FLOOR_NOTE)

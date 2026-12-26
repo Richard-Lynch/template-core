@@ -54,7 +54,7 @@ SHARED = ("requirements.yml", "ansible.cfg", LOCK, "inventory/*")
 # What no unit is made from: the stack's own tools, the checks, and what ssh and git read.
 NOT_DEPLOYED = (
     "PURPOSE.md", "README.md", ".gitignore", ".ansible-lint", "play.py", "cd.py", "importable.py",
-    "layer.mk",
+    "stack.mk",
     "pyproject.toml", "known_hosts", UNITS, "tests/*", "runner/*",
 )  # fmt: skip
 FIELDS: dict[str, type] = {

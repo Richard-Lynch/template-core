@@ -848,7 +848,7 @@ def test_db_alone(workspace: Path, tmp_path: Path) -> None:
     assert "db: open" in dc.exec("python3", "-c", POSTGRES_UP)
 
 
-ANSIBLE_CORE = "2.21"  # ANSIBLE_CORE_VERSIONS in template/ansible/layer.mk
+ANSIBLE_CORE = "2.21"  # ANSIBLE_CORE_VERSIONS in template/ansible/stack.mk
 OLDER_ANSIBLE_CORE = "2.20"
 UNSEALED = """
 - name: Unseal the root filesystem with nothing to seal it again
@@ -992,7 +992,7 @@ def test_ansible(workspace: Path) -> None:
     assert "roles/hello/tasks/main.yml" in shipped
     assert not shipped & {
         "collection.py",
-        "layer.mk",
+        "stack.mk",
         "pyproject.toml",
         "uv.lock",
     }  # the stack's own

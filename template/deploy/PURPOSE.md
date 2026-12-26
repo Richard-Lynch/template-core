@@ -4,7 +4,7 @@ name: deploy
 purpose: The deploy stack - the Ansible that deploys, the units it deploys, and the deploy of every merge.
 owner: template
 committed: true
-contents: [deploy.toml, playbooks/, apps/, inventory/, tests/, play.py, cd.py, importable.py, runner/, ansible.cfg, layer.mk]
+contents: [deploy.toml, playbooks/, apps/, inventory/, tests/, play.py, cd.py, importable.py, runner/, ansible.cfg, stack.mk]
 ---
 
 # deploy
@@ -13,7 +13,7 @@ The deploy layer of template-core: an Ansible repo that deploys. Who owns what h
 
 - **template (owned, updated by `make update`):** `play.py` (runs a play), `cd.py` (what a change
   deploys, and how), `importable.py` (what may not lie around when they run), `runner/` (the deploy
-  runner's own guard), `layer.mk`, `.gitignore`; `ansible.cfg` and `pyproject.toml` are 3-way merged, so
+  runner's own guard), `stack.mk`, `.gitignore`; `ansible.cfg` and `pyproject.toml` are 3-way merged, so
   you may add to them.
 - **seeded (yours from the first commit):** `deploy.toml` (the units), `requirements.yml` (pinned
   collections), `known_hosts`, `.ansible-lint`, and the `hello` example in `playbooks/`, `apps/`,

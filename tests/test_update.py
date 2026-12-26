@@ -111,17 +111,17 @@ DEPLOY_SHARED = [
 ]
 # Per stack: a seed and an owned file that must arrive with it, and what it may change.
 STACKS = {
-    "deploy": (("deploy/deploy.toml", "deploy/layer.mk"), DEPLOY_SHARED),
+    "deploy": (("deploy/deploy.toml", "deploy/stack.mk"), DEPLOY_SHARED),
     "python": (
         (
             "python/ruff.toml",
             "python/src/demo_proj/main.py",
-            "python/layer.mk",
+            "python/stack.mk",
             "python/src/demo_proj/modules/hello/MODULE.md",
         ),
         PYTHON_SHARED,
     ),
-    "web": (("web/eslint.config.js", "web/src/App.tsx", "web/layer.mk"), WEB_SHARED),
+    "web": (("web/eslint.config.js", "web/src/App.tsx", "web/stack.mk"), WEB_SHARED),
 }
 
 
@@ -333,7 +333,7 @@ def test_a_stack_added_by_a_plain_update_lacks_its_seeds(
     """Why `make add-stack` is the only way to add a stack: a bare update skips the seeds."""
     out = released_project(template_repo, tmp_path / "p", stacks=[])
     update(out, {"stacks": ["python"]}, vcs_ref="v1.0.0")
-    assert_exists(out, "python/ruff.base.toml", "python/layer.mk")
+    assert_exists(out, "python/ruff.base.toml", "python/stack.mk")
     assert_absent(out, "python/ruff.toml", "python/src/demo_proj/main.py")
 
 
@@ -597,26 +597,25 @@ def test_a_root_conftest_arrives_and_never_replaces_the_projects_own(
         assert_no_conflicts(out)
 
 
-# The last release with each stack's `stack.mk` and the STACK_* lists (#140).
-BEFORE_LAYER_MK = "v2.1.0"
-
-
-def test_an_update_from_stack_mk_moves_every_layer_to_layer_mk(tmp_path: Path) -> None:
-    """#140: taking the release replaces each `stack.mk` with `layer.mk` (owned: copier deletes the
-    old file) and adds the core's `make/layer.mk`; the composites still run every layer's gate."""
-    repo = TemplateRepo.at(tmp_path / "template-core", BEFORE_LAYER_MK)
+def test_a_check_on_a_stack_list_in_project_mk_survives_the_update(tmp_path: Path) -> None:
+    """D204: `project.mk` is the project's, so an update can't rename a list in it, and make says
+    nothing about a list nobody reads: the project's check would drop out of the gate."""
+    repo = TemplateRepo.at(tmp_path / "template-core", "v2.1.0")
     out = released_project(repo, tmp_path / "p", stacks=["python", "web"])
-    assert_exists(out, "python/stack.mk", "web/stack.mk")
+    own = "ifeq ($(IN_DEVCONTAINER),1)\nSTACK_CHECK += own-check\nown-check:\n\t@echo own\nendif\n"
+    with (out / "project.mk").open("a") as project_mk:
+        project_mk.write(own)
+    commit(out, "the project's own check")
+    assert "echo own" in make(out, "--dry-run", "check")
     repo.release_working_tree("v1.1.0")
 
     update(out)
     commit(out, "take v1.1.0")
 
     assert_no_conflicts(out)
-    assert_absent(out, "python/stack.mk", "web/stack.mk")
-    assert_exists(out, "make/layer.mk", "python/layer.mk", "web/layer.mk")
+    assert_exists(out, "make/core.mk", "python/stack.mk", "web/stack.mk")
     dry_run = make(out, "--dry-run", "check")
-    for command in ("gitleaks git", "pyrefly check", "exec vitest run"):
+    for command in ("echo own", "gitleaks git", "pyrefly check", "exec vitest run"):
         assert command in dry_run, command
 
 
