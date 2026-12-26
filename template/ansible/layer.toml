@@ -9,6 +9,7 @@ shared = [
   ".github/CODEOWNERS",
   ".github/repo-settings.json", # the `release` environment its release publishes from
   ".github/rulesets/ci-ansible.json",
+  ".github/rulesets/tags.json", # its release tag beside a python library (`ansible-v*`)
   ".github/rulesets/release-tag-creation.json",
   ".github/workflows/ansible.yml",
   ".github/workflows/ansible-disclose.yml",

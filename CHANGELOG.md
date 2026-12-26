@@ -3,22 +3,229 @@
 The template's releases: `v*` tags on main. Generated repos move to one with
 `make update VERSION=vX.Y.Z`. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by their tags' commits.
-PRs add fragments to `changelog.d/` (`make fragment`); `make release-pr` writes each section (D146).
 
 ## [Unreleased]
 
-A library that scoped `make api-check` by overriding it in `project.mk` (#119's workaround) can
-drop the override and name its API modules in `python/pyproject.toml` instead:
-`[tool.devkit] api = ["pkg.cli", ...]`.
+## [2.7.0] - 2026-12-26
+
+Take it with `make update VERSION=v2.7.0` (Renovate opens the PR). A repo with the `deploy` stack
+changes (below). One with the python stack gets one more case in `tests/test_outbound.py`, which
+checks that an integration's error logs without the URL or the answer (#462); nothing else changes
+for it. **Before you take it, check your workflows:** if a job of yours has
+`runs-on: ${{ matrix.os }}` or a runner of its own, change it to a literal GitHub-hosted label first,
+or `make deploy-units` fails (under Changed). The new answer `deploy_service` is off by default:
+without it `cd.yml` stays as it is.
+
+Tagged on the maintenance branch `v2`, like v2.6.3. Its commit has the `full run` status from the
+branch's own CI.
 
 ### Added
 
-- **`make api-check` can be scoped, and a break can be declared** (#119): `[tool.devkit] api` in
-  `python/pyproject.toml` names the modules that are the package's API (the header lists it as
-  the project's to edit). A break passes when `[project].version` has a major above the tag, or
-  when a `breaking` or `removed` fragment names each broken object's dotted path. See
-  `docs/template/python.md`, "The API check". Needs devkit-core v0.9.0 or later in the dev image
-  (the v0.9.1 pin bump).
+- The `deploy` stack: with the new answer `deploy_service: true`, `cd.yml` asks a deploy service of yours to deploy, through a runner without credentials, and deploys nothing itself (`docs/template/deploy.md`, A deploy service). Off by default, which leaves `cd.yml` as it is. (#464)
+
+### Changed
+
+- The `deploy` stack: `make deploy-units` fails when any job but `cd.yml`'s deploy asks for something else than a literal GitHub-hosted label (https://github.com/Richard-Lynch/template-core/issues/449). Until now an expression, a runner group and a bare `self-hosted` got past it. **If a workflow of yours has `runs-on: ${{ matrix.os }}` or a runner of its own, change it before you take this release:** the check has no exceptions, except a job that calls a reusable workflow, which is not judged. (#464)
+
+## [2.6.3] - 2026-12-26
+
+**Take it if your app logs errors:** until now the log of an error held the value of every local
+variable, passwords and tokens among them. `make update VERSION=v2.6.3` (Renovate opens the PR) stops
+that, but cleans no log you already have: the first entry says what to do about those. An app with an
+integration changes its ids by hand (the second entry). A repo with neither the python nor the
+`deploy` stack has nothing to gain from it.
+
+Tagged on the maintenance branch `v2`, like v2.6.2. Its commit has the `full run` status from the
+branch's own CI.
+
+### Fixed
+
+- **An app's log no longer shows local variables when it logs an error** (https://github.com/Richard-Lynch/template-core/issues/224). Until now a logged error listed the value of every local variable in every frame of its trace, in the JSON log, on the console and in what went to Logfire, for the app, its commands and the worker. A password, token or personal data held in a local variable was written there in clear, and `raise ... from None` did not prevent it. **Take this update if your app logs errors, and treat the logs you already have as holding secrets:** the update does not clean them. Find out who can read them, delete what you don't need, and replace any credential that appears in them. The trace keeps its files, lines, functions and message. The update does this for an existing repo (`observability.py`, `module.py`, `worker.py`). structlog you configure yourself is left as it is: pass `show_locals=False` to your own formatter, and use `structlog.configure()`, since `configure_once()` now only warns. A script or migration that logs errors should import `observability` first. **One optional line by hand:** `cli.py` is yours, and a command that crashes already hides them with Typer 0.23 or later (the template asks for 0.29). To say so whatever the version, write `app = typer.Typer(no_args_is_help=True, pretty_exceptions_show_locals=False)`. `docs/template/python.md` lists what can still show a value. (#460)
+- An integration's errors no longer quote the URL or the answer, and an id of `.` or `..` can't change the path (https://github.com/Richard-Lynch/template-core/issues/456). `translate`'s messages have the method, the host and the status or kind of failure; the update brings this. The original error is in `__context__`, no longer in `__cause__`. **In an existing integration module, change the ids by hand:** in `adapters/http.py`, import `path_segment` from `outbound.http` and write `{path_segment(item_id, ERRORS)}` for `{quote(item_id, safe='')}`. An empty id, `.` and `..` are then the port's not-found error, and no request is made. So that its tests check this, take the id test in `contract.py` and `vendor` in `test_contract.py` from `python/scaffold/integration/tests/`. (#458)
+- The `deploy` stack: `deploy/cd.py`'s git reads the checkout's own repository only. (#457)
+
+## [2.6.2] - 2026-12-26
+
+Only a repo with the `deploy` stack changes: take it with `make update VERSION=v2.6.2` (Renovate opens
+the PR). The others have nothing to gain from it. Before you take it, set `require_last_push_approval`
+in the ruleset that wants the approval on `main`, or every deploy is refused.
+
+Tagged on the maintenance branch `v2`, like v2.6.1. Its commit has the `full run` status from the
+branch's own CI.
+
+### Changed
+
+- The `deploy` stack: CD also stops, before it reads a secret, unless the rule on `main` that wants an approval has `require_last_push_approval`, so nobody can push to a pull request, approve that push and deploy it alone (https://github.com/Richard-Lynch/template-core/issues/447). **Set it in your organisation's or repo's ruleset before you take this release, or every deploy is refused** (`docs/template/deploy.md`, Who can deploy). (#448)
+
+### Fixed
+
+- The `deploy` stack: a deploy no longer offers the keys of an SSH agent, such as your own in 1Password's (https://github.com/Richard-Lynch/template-core/issues/452). `ANSIBLE_PRIVATE_KEY_FILE` therefore has to be a private key without a passphrase; one that only your agent could open no longer works. (#448)
+
+## [2.6.1] - 2026-12-25
+
+Only a repo with the `deploy` stack changes: take it with `make update VERSION=v2.6.1` (Renovate opens
+the PR). The others have nothing to gain from it.
+
+Tagged on the maintenance branch `v2`, like v2.6.0. Its commit has the `full run` status from the
+branch's own CI.
+
+### Fixed
+
+- The `deploy` stack: two forms of an `op` answer that a deploy on GitHub Actions printed in clear are masked now: each part of a comma-separated answer (`op item get x --fields a,b`), also of a single quoted value with a comma in it, and a value that is quoted twice, such as `to_json` of JSON. (#450)
+- The `deploy` stack: `docs/template/deploy.md` was wrong about the runner group. GitHub documents the limit of a group to one workflow for Enterprise Cloud alone. **On the Team plan and on a personal account, leave CD off**: there the hook alone stands between a pushed branch and the runner, which is not enough for credentials that reach every host. (#450)
+
+## [2.6.0] - 2026-12-25
+
+Take it with `make update VERSION=v2.6.0` (Renovate opens the PR). A repo that does not add the new
+stack gets a safer `make/bridge.mk` and `tools/dev.py`, and nothing in its rulesets changes.
+
+Like v2.5.0 this release is tagged on the maintenance branch `v2`, not on main, whose next release is
+v3.0.0. Its commit has the `full run` status from the branch's own CI.
+
+### Added
+
+- A new stack, `deploy`: Ansible in `deploy/` that deploys to real hosts on every merge (https://github.com/Richard-Lynch/template-core/issues/374). `deploy/deploy.toml` says what deploys on its own; a merge previews, applies, runs again without changes and proves each unit it touches, dev before prod, on a self-hosted runner that no other workflow may use. It is off until the repo sets the Actions variable `DEPLOY_FROM`. Add it with `make add-stack STACK=deploy`, then read `docs/template/deploy.md`. (#438)
+- The new stack's secrets: a deploy on GitHub Actions no longer prints diffs, and prints what `op` answered as `***`. Every run gives its plays a private directory, `DEPLOY_TMP`, and removes it at the end, also after a failure or a signal; `OP_CREDENTIALS_CACHE_FILE` names a file in it for the credentials cache of `richard_lynch.common.onepassword_cached`. **CD stops, before it reads a secret, unless the rules on `main` want an approval that a new push dismisses**: add that rule first (`docs/template/deploy.md`, Who can deploy). (#444)
+
+### Changed
+
+- In every repo, `make` targets that run on the host (`bootstrap`, `repo-apply`, `friction`, `release-pr`) now take `ARGS` and `FILE` through the environment, so nothing in a value is run; quotes in them work as before, but a default for one in `project.mk` that names another variable now arrives unexpanded. (#438)
+
+## [2.5.0] - 2026-12-25
+
+Take it with `make update VERSION=v2.5.0` (Renovate opens the PR). Every repo gets the renamed weekly
+check, the new workflows-python tag, `docs/template/core.md` and one new answer, `ask_targets: []`. A
+collection with `release_app_id` runs `make repo-apply` on main after the merge.
+
+One rendered file changes its name (`drift.yml`, below); nothing else is removed. Like v2.4.0 this
+release is tagged on the maintenance branch `v2`, not on main, whose next release is v3.0.0. Its commit
+has the `full run` status from the branch's own CI.
+
+### Added
+
+- `ask_targets`, a list of make targets that Claude Code asks about before it runs them (https://github.com/Richard-Lynch/template-core/issues/425): `make update ARGS="-d ask_targets=[deploy]"`. Empty by default, which changes nothing. `docs/template/core.md`, which is new, says what the prompt can't catch. (#436)
+- `docs/template/core.md` shows how a repo exempts identifiers that gitleaks takes for API keys, by their shape and in one file only, in a `.gitleaks.toml` of its own (https://github.com/Richard-Lynch/template-core/issues/432). The scan itself is unchanged. (#436)
+
+### Changed
+
+- The weekly drift check is now `.github/workflows/template-drift.yml`, so a repo can have a `drift.yml` of its own, as workflows-python does (https://github.com/Richard-Lynch/template-core/issues/423). `make update` removes the old file. If you had replaced the template's `drift.yml` with a workflow of your own, the update removes that too: restore it with `git checkout HEAD -- .github/workflows/drift.yml` before you commit. (#436)
+
+### Fixed
+
+- The core check passes in a repo whose name starts with a dot, such as `.github` (https://github.com/Richard-Lynch/template-core/issues/422): the shared workflows are workflows-python v4.0.1, or v4.0.2 for a repo in the organisation. (#436)
+- `make` and the git hooks no longer take a second devcontainer of the same folder (`.devcontainer/<name>/`) for the template's own and fail with "Dev container not found" (https://github.com/Richard-Lynch/template-core/issues/424). Such a second one still joins the checkout's compose project: `docs/template/core.md` says where to put it instead. (#436)
+
+### Security
+
+- With `admin_bypass: false` a repo's admins can no longer create a release tag by hand: `release-tag-creation` names the release App alone (https://github.com/Richard-Lynch/template-core/issues/437). A repo that wants them to answers `admin_bypass: true`. Run `make repo-apply` on `main` after the update. (#439)
+
+## [2.4.0] - 2026-12-25
+
+Take it with `make update VERSION=v2.4.0` (Renovate opens the PR). A repo without the ansible stack
+gets a safer `make repo-apply` (`make/bridge.mk`, `tools/dev.py`), its line in `lifecycles.md`, a line
+in the `template-update` skill and one new answer, `admin_bypass: false`; its rulesets stay as they are.
+
+A collection, in this order:
+
+- Take the update beside its old workflows, with the answers that keep its rules (`release_app_id`,
+  `admin_bypass`) and a file for any other ruleset of its own, and merge it. `make ansible-test` may ask
+  you to move the modules' unit tests to `tests/unit/plugins/modules/` and
+  `tests/unit/plugins/module_utils/`: on 3.11, ansible-test runs no others.
+- On main, `make repo-apply`. It stops at each ruleset that no file declares: name it with
+  `--delete-ruleset` if the template's replaces it. The template's checks, `disclosure gate` among them,
+  are required from here on, so a PR that was open needs a new commit for them to run.
+- Then remove the old workflows in a PR of its own.
+
+This release is tagged on the maintenance branch `v2` (v2.3.1 plus these changes), not on main, whose
+next release is v3.0.0. Its commit has the `full run` status from the branch's own CI, which renders
+every combination and runs every end-to-end test.
+
+### Added
+
+- Ansible: the required check `disclosure gate` (`ansible-disclose.yml`) judges a pull request with `main`'s workflow, scanner, pins and exemptions, so a pull request can no longer turn its own disclosure gate off (https://github.com/Richard-Lynch/template-core/issues/382). When you take this release, merge the update first and run `make repo-apply` after it: GitHub can only run the workflow once it is on `main`. (#427)
+- A collection's gate tests it on the Pythons of the hosts it manages: `make ansible-sanity` runs ansible-test's compile and import tests, and `make ansible-test` the unit tests, on 3.11, 3.12 and 3.13 beside the devcontainer's 3.14. A module that a host's older Python cannot parse or import now fails the gate: fix the module. Another list is `ANSIBLE_PYTHONS` in `project.mk` (`docs/template/ansible.md`). (#421)
+
+### Fixed
+
+- **`make repo-apply` no longer deletes a ruleset it doesn't know** (https://github.com/Richard-Lynch/template-core/issues/408): it stops, with nothing changed, when GitHub has one that no file in `.github/rulesets/` declares. `ARGS="--delete-ruleset <name>"` deletes it, printing its JSON first. Two new questions declare the rules of a repo that comes from ansible-devkit: `release_app_id` (only that GitHub App and the admins create release tags) and `admin_bypass` (the admins may bypass the rulesets; off by default). (#429)
+
+## [2.3.1] - 2026-12-25
+
+Take it with `make update VERSION=v2.3.1` (Renovate opens the PR). A repo without the ansible stack
+gets two changed files, `.devcontainer/Dockerfile` (shellcheck) and `tools/dev.py` (the pin check);
+its dev container is rebuilt once.
+
+**shellcheck now really runs, so scripts that passed may fail.** In a collection `make ansible-sanity`
+checks its `*.sh` files; known so far: ansible-collection-gaming's `dst-shard.sh` (SC2329, where an
+ignore of SC2317 becomes unnecessary) and ansible-collection-monitoring's `wan-egress-ip-metrics.sh`
+(SC2337). In every repo actionlint checks the `run:` scripts of workflows. Fix the script.
+
+A collection, after taking it:
+
+- Before `make repo-apply`, commit any ruleset of its own (such as `release-tag-creation`, bypass
+  actors included) as a file in `.github/rulesets/`: repo-apply deletes those no file declares.
+- A `renovate.json` of its own extends `github><owner>/<repo>:renovate.json5` and keeps its
+  `packageRules`; `docs/template/ansible.md` shows it.
+
+This release is tagged on the maintenance branch `v2` (v2.3.0 plus these changes), not on main, whose
+next release is v3.0.0. Its commit has the `full run` status from the branch's own CI, which renders
+every combination and runs every end-to-end test.
+
+### Fixed
+
+- A collection's release can no longer leave a version on Galaxy without its tag: `ansible-release.yml` checks Galaxy and its key, creates the tag, and only then uploads. In a repo whose rules restrict who creates release tags, the App those rules let through does it: `RELEASE_APP_ID` and `RELEASE_APP_PRIVATE_KEY` in the release environment (`docs/template/ansible.md`). That environment is now `release`, not `galaxy`, as in the collections that release through ansible-devkit: run `make repo-apply`, after committing any ruleset of the repo's own to `.github/rulesets/` (it deletes those no file declares), and if you have set `GALAXY_API_KEY` in `galaxy`, set it in `release`. (#412)
+- `make ansible-build` packs only the files git tracks. It also took new files that `.gitignore` does not name, so a local `.env`, key or notes file in the checkout went into the Galaxy tarball. CI builds from a clean checkout: its releases were not affected. (#416)
+- A repo's own Renovate rules have a documented place: a `renovate.json` that extends the template's `renovate.json5`, so the repo's `packageRules` come last and win, and the template's own config still applies (`docs/template/ansible.md` in a repo with the ansible stack). A repo that has a `renovate.json` without that `extends` turns the template's config off: add it. (#415)
+- The devcontainer has `shellcheck`, which two gates were skipping without failing (https://github.com/Richard-Lynch/template-core/issues/397). `make ansible-sanity` now checks a collection's `*.sh` files, and fails when ansible-test skips a test because its program is not installed. In every repo, actionlint (`make lint`) now checks the `run:` scripts of your workflows too, so a script of your own may get a finding: fix the script. (#406)
+
+### Security
+
+- **The devkit-core pin is proven before it runs** (https://github.com/Richard-Lynch/template-core/issues/203): GitHub serves a fork's commits through the original repo's URL, so a commit pinned in `.devcontainer/Dockerfile` could have been a fork's. `tools/dev.py` now asks devkit-core that the commit is its release tag's before it builds or starts the dev container, or runs `dk` on the host, and stops if it isn't. An unedited pin needs no change. The first `make` with a new pin needs the network once; the answer is kept in `~/.cache/template-core/devkit-verified`. (#407)
+
+## [2.3.0] - 2026-12-25
+
+Take it with `make update VERSION=v2.3.0` (Renovate opens the PR). A repo without the ansible stack
+gets one change: `ARGS=` on the sub-makes in `Makefile` and its stacks' `stack.mk`. If this update
+is given `ARGS="-d ..."`, the recipe that takes it is still the old one: when it ends in a pytest
+error, the files are updated, and `make check` by itself is the gate.
+
+To add an Ansible collection: `make add-stack STACK=ansible` on a clean tree, then
+`docs/template/ansible.md`; after merging, `make repo-apply`.
+
+This release is tagged on the maintenance branch `v2` (v2.2.0 plus these changes), not on main,
+whose next release is v3.0.0. Its commit has the `full run` status from the branch's own CI, which
+renders every combination and runs every end-to-end test.
+
+### Added
+
+- An ansible stack: `stacks` takes `ansible`, which puts an Ansible collection in `ansible/` (or beside one kept at the repo's root, with `ANSIBLE_COLLECTION := .` in `project.mk`) with its gate and its release to Galaxy. `make ansible-check` is its one required check: ansible-lint, ansible-devkit's static gates, `ansible-test sanity` and `units` on each of `ANSIBLE_CORE_VERSIONS`, and the Galaxy build; `make check-core` gains its disclosure gate. `ansible-release.yml` publishes `galaxy.yml`'s version once, and only when the repo sets the variable `GALAXY_PUBLISH`. Add it with `make add-stack STACK=ansible`; a repo without it renders as before. Details: `docs/template/ansible.md`. Backported from main (https://github.com/Richard-Lynch/template-core/pull/380, https://github.com/Richard-Lynch/template-core/pull/386, https://github.com/Richard-Lynch/template-core/pull/391). (#399)
+
+### Fixed
+
+- `make update ARGS=...` no longer ends in an error after a good update (https://github.com/Richard-Lynch/template-core/issues/189): `ARGS` went on to the gate's pytest, which then ran no tests. Every recipe that runs the gate or setup again (`update`, `regenerate`, `upgrade`, `example-off`, `web-example-off`) clears it. The update that takes this release still runs the old recipe: if it fails in pytest, run `make check` by itself. (#398)
+
+## [2.2.0] - 2026-12-24
+
+Take it with `make update VERSION=v2.2.0` (Renovate opens the PR). A repo with the default answers
+gets no change but two new keys in `.copier-answers.yml` (`repo_owner`, `codeowners`).
+
+A repo that moved to the organisation code-is-magic runs, once:
+
+```sh
+make update VERSION=v2.2.0 ARGS="-d repo_owner=code-is-magic -d codeowners=@code-is-magic/maintainers"
+```
+
+Pass both answers: `codeowners` is stored, so it does not follow a later change of `repo_owner`.
+REPO.md is a seed, so its `owner:` line stays as it is: edit it by hand. `make bootstrap` still
+creates a new repo under your own account whatever `repo_owner` says.
+
+This release is tagged on the maintenance branch `v2` (v2.1.0 plus this change), not on main, whose
+next release is v3.0.0. Its commit has the `full run` status from the branch's own CI, which
+renders every combination and runs every end-to-end test.
+
+### Added
+
+- A repo names the account it lives under with `repo_owner` (default `Richard-Lynch`) and its code owner with `codeowners` (default `@Richard-Lynch`, or `@<repo_owner>/maintainers` elsewhere). A repo in the organisation code-is-magic (`repo_owner: code-is-magic`) also calls the organisation's copies of the shared workflows at their own tags, extends its Renovate preset and trusts its tags in `zizmor.yml`, all from that one answer; a repo with the defaults renders as before. A repo that moves runs `make update ARGS="-d repo_owner=code-is-magic -d codeowners=@code-is-magic/maintainers"` once. (#394)
 
 ## [2.1.0] - 2026-12-13
 
