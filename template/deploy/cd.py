@@ -406,18 +406,19 @@ def merged(commit: str) -> None:
 
 
 def approved() -> None:
-    """Refuse unless main's rules, as they are now, want an approval that a push takes back: without
-    it, whoever can write to the repo can merge, and so deploy, alone."""
+    """Refuse unless main's rules, as they are now, want an approval that a push takes back, and by
+    someone other than who pushed last: without it, one identity can merge, and so deploy, alone."""
     for rule in api("rules/branches/main?per_page=100"):
         wants = rule.get("parameters", {}) if rule["type"] == "pull_request" else {}
         if (
             wants.get("required_approving_review_count", 0) >= 1
             and wants.get("dismiss_stale_reviews_on_push") is True
+            and wants.get("require_last_push_approval") is True
         ):
             return
     msg = (
-        "no rule on main wants an approval that a new push dismisses, so nothing is deployed"
-        " (docs/template/deploy.md, Who can deploy)"
+        "no rule on main wants an approval that a new push dismisses and whoever pushed last can't"
+        " give, so nothing is deployed (docs/template/deploy.md, Who can deploy)"
     )
     raise Refused(msg)
 

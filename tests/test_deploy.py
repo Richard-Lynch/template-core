@@ -4,9 +4,11 @@ What a deploy itself does, with a real ansible-playbook, is tests/test_e2e.py::t
 """
 
 import importlib.util
+import itertools
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -28,7 +30,11 @@ from tests.kit.render import commit, git, render
 HELLO, PROD = "deploy/apps/hello-dev.yml", "deploy/apps/hello-prod.yml"
 BOTH = "hello-dev hello-prod"
 LATER = "e" * 40  # the commit of the newest run
-APPROVAL = {"required_approving_review_count": 1, "dismiss_stale_reviews_on_push": True}
+APPROVAL = {
+    "required_approving_review_count": 1,
+    "dismiss_stale_reviews_on_push": True,
+    "require_last_push_approval": True,
+}
 LOCK = """
 [[package]]
 name = "ansible-core"
@@ -421,6 +427,10 @@ NO_APPROVAL = {
     "other rules only": [{"type": "deletion"}, {"type": "required_status_checks"}],
     "no approval": [APPROVAL | {"required_approving_review_count": 0}],
     "kept after a push": [APPROVAL | {"dismiss_stale_reviews_on_push": False}],
+    "by whoever pushed last": [APPROVAL | {"require_last_push_approval": False}],
+    "a rule that does not say who": [
+        {name: value for name, value in APPROVAL.items() if name != "require_last_push_approval"}
+    ],
     "each half in another rule": [
         APPROVAL | {"required_approving_review_count": 0},
         APPROVAL | {"dismiss_stale_reviews_on_push": False},
@@ -878,6 +888,13 @@ def test_the_credentials_and_collections_are_outside_the_checkout(
     env = play.credentials()
     assert "a b" in env.values()
     assert Path(env["ANSIBLE_COLLECTIONS_PATH"]).is_relative_to(tmp_path / "state")
+
+
+def test_no_key_of_an_ssh_agent_is_offered(play: ModuleType) -> None:
+    """The owner's agent may hold keys of their own, which a deploy has no use for."""
+    args = shlex.split(play.credentials()["ANSIBLE_SSH_ARGS"])
+    options = {value for flag, value in itertools.pairwise(args) if flag == "-o"}
+    assert {"IdentitiesOnly=yes", "IdentityAgent=none"} <= options
 
 
 def test_credentials_that_others_can_read_are_refused(
