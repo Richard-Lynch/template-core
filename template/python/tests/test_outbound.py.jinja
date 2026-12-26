@@ -3,8 +3,11 @@
 managed by template-core, with the code it tests.
 """
 
+from traceback import format_exception
+
 import httpx2
 import pytest
+from pydantic import TypeAdapter
 
 from {{ package_name }}.outbound.errors import (
     Errors,
@@ -17,8 +20,11 @@ from {{ package_name }}.outbound.http import (
     DEFAULT_TIMEOUT,
     USER_AGENT,
     make_client,
+    path_segment,
     translate,
 )
+
+HIDDEN = "made-up-value"
 
 
 class ProbeError(OutboundError):
@@ -96,8 +102,8 @@ async def test_an_error_status_is_the_ports_error_of_its_kind(
             async with translate(ERRORS):
                 (await client.get("/items/1")).raise_for_status()
     assert type(caught.value) is raised
-    assert isinstance(caught.value.__cause__, httpx2.HTTPStatusError)
-    assert str(status) in str(caught.value)
+    assert isinstance(caught.value.__context__, httpx2.HTTPStatusError)
+    assert str(caught.value) == f"GET api.example: HTTP {status}"
 
 
 @pytest.mark.parametrize(
@@ -117,7 +123,18 @@ async def test_a_timeout_or_connection_failure_is_unavailable(
         with pytest.raises(ProbeUnavailableError) as caught:
             async with translate(ERRORS):
                 await client.get("/items/1")
-    assert caught.value.__cause__ is failure
+    assert caught.value.__context__ is failure
+
+
+@pytest.mark.anyio
+async def test_a_failure_raised_without_a_request_is_translated_too() -> None:
+    async def fail() -> None:
+        async with translate(ERRORS):
+            msg = "slow"
+            raise httpx2.ReadTimeout(msg)
+
+    with pytest.raises(ProbeUnavailableError, match="request: ReadTimeout"):
+        await fail()
 
 
 @pytest.mark.anyio
@@ -128,7 +145,61 @@ async def test_an_unreadable_answer_is_the_ports_base_error() -> None:
             async with translate(ERRORS):
                 (await client.get("/items/1")).json()
     assert type(caught.value) is ProbeError
-    assert isinstance(caught.value.__cause__, ValueError)
+    assert isinstance(caught.value.__context__, ValueError)
+
+
+@pytest.mark.parametrize(
+    ("outcome", "message"),
+    [
+        (httpx2.Response(503, text=HIDDEN), "GET api.example: HTTP 503"),
+        (httpx2.Response(302, headers={"Location": HIDDEN}), "GET api.example: HTTP 302"),
+        (httpx2.RemoteProtocolError(HIDDEN), "GET api.example: RemoteProtocolError"),
+        (httpx2.Response(200, text=HIDDEN), "unreadable answer: JSONDecodeError"),
+        (httpx2.Response(200, json=HIDDEN), "unreadable answer: ValidationError"),
+    ],
+    ids=["status", "redirect", "transport", "not-json", "invalid"],
+)
+@pytest.mark.anyio
+async def test_a_failure_says_what_failed_but_never_the_url_or_the_answer(
+    outcome: httpx2.Response | httpx2.TransportError, message: str
+) -> None:
+    """Not in the message, and not in the traceback, which a log has."""
+
+    def handler(_: httpx2.Request) -> httpx2.Response:
+        if isinstance(outcome, httpx2.Response):
+            return outcome
+        raise outcome
+
+    async def call() -> None:
+        base_url = f"https://{HIDDEN}:{HIDDEN}@api.example/{HIDDEN}"
+        async with (
+            make_client(base_url, transport=httpx2.MockTransport(handler)) as client,
+            translate(ERRORS),
+        ):
+            response = await client.get("/items", params={"key": HIDDEN})
+            TypeAdapter(int).validate_python(response.raise_for_status().json())
+
+    with pytest.raises(ProbeError) as caught:
+        await call()
+    assert str(caught.value) == message
+    assert HIDDEN not in "".join(format_exception(caught.value))
+
+
+@pytest.mark.parametrize(
+    ("value", "segment"),
+    [("a/b", b"a%2Fb"), ("../x", b"..%2Fx"), ("%2e%2e", b"%252e%252e"), ("a?b", b"a%3Fb")],
+)
+@pytest.mark.anyio
+async def test_a_path_segment_arrives_as_one_segment(value: str, segment: bytes) -> None:
+    async with make_client("https://api.example/v1") as client:
+        request = client.build_request("GET", f"/items/{path_segment(value, ERRORS)}")
+    assert request.url.raw_path == b"/v1/items/" + segment
+
+
+@pytest.mark.parametrize("value", ["", ".", ".."], ids=["empty", "dot", "dots"])
+def test_a_value_that_cant_be_a_segment_is_not_found(value: str) -> None:
+    with pytest.raises(ProbeNotFoundError, match="no request made"):
+        path_segment(value, ERRORS)
 
 
 @pytest.mark.anyio

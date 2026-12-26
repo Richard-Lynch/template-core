@@ -2,11 +2,13 @@
 
 managed by template-core. Every client is built by ``make_client``, so each has a timeout and this
 app's User-Agent (D17; ast-grep checks the timeout); ``translate`` turns whatever httpx2 or the
-answer's parsing raises into the integration's own errors (``outbound.errors``).
+answer's parsing raises into the integration's own errors (``outbound.errors``); ``path_segment``
+puts an id in a request's path.
 """
 
 from collections.abc import AsyncGenerator, Mapping
 from contextlib import asynccontextmanager
+from urllib.parse import quote
 
 import httpx2
 
@@ -43,13 +45,34 @@ def make_client(
     )
 
 
+def path_segment(value: str, errors: Errors) -> str:
+    """Escape ``value`` (an id, say) to be exactly one segment of a request's path.
+
+    Args:
+        value: The unescaped text; ``/``, ``%``, ``?`` and the like are escaped.
+        errors: The integration's classes (its port's ``ERRORS``).
+
+    Raises:
+        NotFoundError: The port's subclass, for an empty value, ``.`` and ``..``. No escape makes
+            them a segment: they name the collection or another path, so nothing has such an id.
+    """
+    if value in {"", ".", ".."}:
+        msg = f"no request made: {value!r} can't be a segment of a path"
+        raise errors.not_found(msg)
+    return quote(value, safe="")
+
+
 @asynccontextmanager
 async def translate(errors: Errors) -> AsyncGenerator[None]:
-    """Raise one of ``errors`` for any failure inside, chained to the original.
+    """Raise one of ``errors`` for any failure inside.
 
     Call ``response.raise_for_status()`` inside, so an error status is translated too: by
     ``Errors.for_status``. A timeout or a connection failure is unavailable; a body that doesn't
     parse or validate (``ValueError``: JSON and pydantic's errors are ones) is ``errors.base``.
+
+    The message has the method, the host and what failed, but no text of the original, which can
+    quote the URL or the answer. The original is the error's ``__context__``, for a debugger or a
+    caller; ``from None`` keeps it out of tracebacks, logs and traces.
 
     Args:
         errors: The integration's classes (its port's ``ERRORS``).
@@ -58,17 +81,26 @@ async def translate(errors: Errors) -> AsyncGenerator[None]:
         Nothing: wrap the adapter's requests and its parsing of the answers.
 
     Raises:
-        OutboundError: The port's subclass for the failure, from the httpx2 or parsing error.
+        OutboundError: The port's subclass for the failure.
     """
     try:
         yield
     except httpx2.HTTPStatusError as error:
         status = error.response.status_code
-        msg = f"{error.request.url}: HTTP {status}"
-        raise errors.for_status(status)(msg) from error
+        msg = f"{_request(error)}: HTTP {status}"
+        raise errors.for_status(status)(msg) from None
     except httpx2.TransportError as error:  # timeouts, connection and protocol failures
-        msg = f"{type(error).__name__}: {error}"
-        raise errors.unavailable(msg) from error
+        msg = f"{_request(error)}: {type(error).__name__}"
+        raise errors.unavailable(msg) from None
     except ValueError as error:
-        msg = f"unreadable answer: {error}"
-        raise errors.base(msg) from error
+        msg = f"unreadable answer: {type(error).__name__}"
+        raise errors.base(msg) from None
+
+
+def _request(error: httpx2.HTTPError) -> str:
+    """The request's method and host; not its path, which can hold a token or personal data."""
+    try:
+        request = error.request
+    except RuntimeError:  # raised outside a client, so without a request
+        return "request"
+    return f"{request.method} {request.url.netloc.decode()}"
