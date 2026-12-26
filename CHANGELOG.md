@@ -6,6 +6,25 @@ versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by 
 
 ## [2.8.0] - 2026-12-26
 
+**Before you update.** The update runs by itself; these are the things it can't do for you. Each one's
+entry below has the details.
+
+1. **MCP tools:** a client no longer sees the text of an unexpected error. A tool whose message has to
+   reach the client must raise `ToolError` (or `ResourceError`, `PromptError`), and so must a test that
+   expects that text.
+2. **An app with a database:** edit `modules/common/adapters/db.py` and `main.py`, so that the app
+   doesn't start without `DATABASE_URL` and its errors don't show a statement's values. First check that
+   every deployment sets the variable.
+3. **Every app:** add `hide_input_in_errors=True` to each settings class of yours. An integration
+   module also takes `BaseUrl` in its `settings.py`.
+4. **A `python/conftest.py` of your own and no database:** the update shows a conflict there. Keep both
+   parts.
+5. **`web/package.json`:** if you took newer versions than the template's, the update can show a
+   conflict there. Keep the newer ones.
+6. **Checks of your own over the template's files:** `tools/dev.py` is much longer, so a linter or a
+   test of yours that reads `tools/` can find something new. A ruff of your own without `preview` doesn't
+   read the template's `# ruff: ignore[...]` comments and reports S108 there.
+
 ### Added
 
 - **Runner guardrails in every repo**, no longer only with the ansible or deploy stack (D148, https://github.com/Richard-Lynch/IaaC/issues/936):
@@ -287,8 +306,6 @@ versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by 
   create before `module.py` is imported isn't covered. A server that sets `mask_error_details` itself
   keeps its choice, and so does `FASTMCP_MASK_ERROR_DETAILS`. `docs/template/python.md` lists what can
   still pass. (#478)
-
-## [Unreleased]
 
 ## [2.7.0] - 2026-12-26
 
