@@ -1,6 +1,6 @@
 # Changelog
 
-The template's releases: `v*` tags on main. Generated repos move to one with
+The template's releases: `v*` tags on main (v2.2.0 to v2.7.0 on the branch `v2`, now retired). Generated repos move to one with
 `make update VERSION=vX.Y.Z`. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by their tags' commits.
 

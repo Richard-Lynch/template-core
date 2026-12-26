@@ -7,7 +7,7 @@ Compose, the make bridge, hooks, CI callers, rulesets, Renovate, Claude Code con
 `ansible/` and `deploy/`). It owns the tooling; each repo owns its code. A new template tag reaches every repo as a
 Renovate PR, and that repo's CI decides whether it merges. (It was `template-python-app` until v2.)
 
-**Status:** `main` is the v2 line, and every v2 release is tagged on it. The v3 design and its code are on
+**Status:** `main` is the v2 line, and v2 releases are tagged on it (v2.2.0 to v2.7.0 were on a branch `v2`). The v3 design and its code are on
 the [`v3`](https://github.com/Richard-Lynch/template-core/tree/v3) branch (D204).
 
 | ID  | Read                                                     | For                                                      |
