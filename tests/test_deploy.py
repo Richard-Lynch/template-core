@@ -643,6 +643,41 @@ def test_the_gate_keeps_cd_to_a_push_to_main(repo: Repo, triggers: str) -> None:
     assert "cd.yml: it must start on a push to main" in done.stderr
 
 
+# --- the repository that git reads ---
+
+
+@pytest.mark.parametrize("linked", [False, True], ids=["checkout", "linked-worktree"])
+def test_git_reads_the_checkouts_own_repository_only(
+    repo: Repo, tmp_path: Path, *, linked: bool
+) -> None:
+    files = {"HEAD": "ref: refs/heads/other\n", "config": "[test]\n\tother = yes\n"}
+    files |= {"refs/keep": "", "objects/keep": ""}
+    repo.commit({f"deploy/{name}": text for name, text in files.items()})
+    root = repo.path
+    if linked:
+        root = tmp_path / "linked"
+        git(repo.path, "worktree", "add", "--quiet", str(root))
+
+    def ask(*args: str) -> subprocess.CompletedProcess[str]:
+        code = "import sys, cd; print(cd.git(*sys.argv[1:]), end='')"
+        return subprocess.run(
+            [sys.executable, "-c", code, *args],
+            cwd=root / "deploy",
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    where = ("rev-parse", "--absolute-git-dir")
+    assert ask(*where).stdout == git(root, *where)
+    assert "test.other" not in ask("config", "--list").stdout
+    assert ask("ls-files", "deploy.toml").stdout == "deploy.toml\n"  # still relative to deploy/
+    (root / ".git").rename(tmp_path / "gone")
+    done = ask(*where)
+    assert done.returncode != 0
+    assert "git rev-parse failed" in done.stderr
+
+
 # --- what lies around in the checkout ---
 
 
