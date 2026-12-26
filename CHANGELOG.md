@@ -6,6 +6,25 @@ versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by 
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-12-26
+
+Only a repo with the `deploy` stack changes: take it with `make update VERSION=v2.7.0` (Renovate opens
+the PR). The others have nothing to gain from it. **Before you take it, check your workflows:** if a
+job of yours has `runs-on: ${{ matrix.os }}` or a runner of its own, change it to a literal
+GitHub-hosted label first, or `make deploy-units` fails (the first entry). The new answer
+`deploy_service` is off by default: without it `cd.yml` stays as it is.
+
+Tagged on the maintenance branch `v2`, like v2.6.3. Its commit has the `full run` status from the
+branch's own CI.
+
+### Changed
+
+- The `deploy` stack: `make deploy-units` fails when any job but `cd.yml`'s deploy asks for something else than a literal GitHub-hosted label (https://github.com/Richard-Lynch/template-core/issues/449). Until now an expression, a runner group and a bare `self-hosted` got past it. **If a workflow of yours has `runs-on: ${{ matrix.os }}` or a runner of its own, change it before you take this release:** the check has no exceptions. (#464)
+
+### Added
+
+- The `deploy` stack: with the new answer `deploy_service: true`, `cd.yml` asks a deploy service of yours to deploy, through a runner without credentials, and deploys nothing itself (`docs/template/deploy.md`, A deploy service). Off by default, which leaves `cd.yml` as it is. (#464)
+
 ## [2.6.3] - 2026-12-26
 
 **Take it if your app logs errors:** until now the log of an error held the value of every local
