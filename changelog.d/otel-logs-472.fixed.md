@@ -1,0 +1,1 @@
+The python stack (an app): `tests/test_telemetry.py` imports `get_logger` from `opentelemetry.logs`, since OpenTelemetry 1.46 deprecates `opentelemetry._logs` and the warning failed the tests (https://github.com/Richard-Lynch/template-core/issues/472). The dev group asks for `opentelemetry-api>=1.46`; `make update` brings both.
