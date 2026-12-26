@@ -6,5 +6,5 @@ template-core that the repo was rendered from (`_src_path` in `.copier-answers.y
 it. A repo rendered from a directory, or from a template under another name, is refused with
 `_src_path is not template-core on GitHub`: file the issue by hand in the template's repo. A repo
 rendered from `gh:Richard-Lynch/template-core` sees no change. The dev image rebuilds onto it on
-the next `make`. v0.10.1 changes only how template-core itself is
-released.
+the next `make`. v0.10.1 changes only how template-core itself
+is released.
