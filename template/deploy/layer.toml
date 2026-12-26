@@ -1,6 +1,6 @@
 # The deploy layer's declaration: only what copier and a render can't tell (plan.md §4, §7b).
-# An Ansible repo that deploys on every merge. No compose service. Its one question (the runner's
-# label) is no axis: any valid label renders the same files.
+# An Ansible repo that deploys on every merge. No compose service. Its questions are no axes: any valid
+# runner label renders the same files, and `deploy_service` changes cd.yml alone (tests/test_deploy.py).
 name = "deploy"
 requires = []
 # Paths outside deploy/ this layer may write (contract-tested).

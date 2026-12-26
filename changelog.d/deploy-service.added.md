@@ -1,0 +1,1 @@
+The `deploy` stack: with the new answer `deploy_service: true`, `cd.yml` asks a deploy service of yours to deploy, through a runner without credentials, and deploys nothing itself (`docs/template/deploy.md`, A deploy service). Off by default, which leaves `cd.yml` as it is.
