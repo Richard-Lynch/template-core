@@ -6,6 +6,23 @@ versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by 
 
 ## [Unreleased]
 
+## [2.6.2] - 2026-12-26
+
+Only a repo with the `deploy` stack changes: take it with `make update VERSION=v2.6.2` (Renovate opens
+the PR). The others have nothing to gain from it. Before you take it, set `require_last_push_approval`
+in the ruleset that wants the approval on `main`, or every deploy is refused.
+
+Tagged on the maintenance branch `v2`, like v2.6.1. Its commit has the `full run` status from the
+branch's own CI.
+
+### Changed
+
+- The `deploy` stack: CD also stops, before it reads a secret, unless the rule on `main` that wants an approval has `require_last_push_approval`, so nobody can push to a pull request, approve that push and deploy it alone (https://github.com/Richard-Lynch/template-core/issues/447). **Set it in your organisation's or repo's ruleset before you take this release, or every deploy is refused** (`docs/template/deploy.md`, Who can deploy). (#448)
+
+### Fixed
+
+- The `deploy` stack: a deploy no longer offers the keys of an SSH agent, such as your own in 1Password's (https://github.com/Richard-Lynch/template-core/issues/452). `ANSIBLE_PRIVATE_KEY_FILE` therefore has to be a private key without a passphrase; one that only your agent could open no longer works. (#448)
+
 ## [2.6.1] - 2026-12-25
 
 Only a repo with the `deploy` stack changes: take it with `make update VERSION=v2.6.1` (Renovate opens
