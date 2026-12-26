@@ -7,3 +7,9 @@ deploy_runner:
   default: deploy
   when: "{{ 'deploy' in stacks }}"
   validator: "{% if not (deploy_runner | regex_search('^[a-z][a-z0-9-]*$')) or deploy_runner in ['self-hosted', 'isolated'] or (deploy_runner | regex_search('^(ubuntu|macos|windows)-')) %}a runner label of its own: lowercase letters, digits and dashes, not a GitHub-hosted label{% endif %}"
+
+deploy_service:
+  type: bool
+  help: A deploy service of yours deploys, and cd.yml only asks it to (docs/template/deploy.md, "A deploy service")
+  default: false
+  when: "{{ 'deploy' in stacks }}"
