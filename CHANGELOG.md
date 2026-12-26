@@ -4,6 +4,290 @@ The template's releases: `v*` tags on main (v2.2.0 to v2.7.0 on the branch `v2`,
 `make update VERSION=vX.Y.Z`. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by their tags' commits.
 
+## [2.8.0] - 2026-12-26
+
+### Added
+
+- **Runner guardrails in every repo**, no longer only with the ansible or deploy stack (D148, https://github.com/Richard-Lynch/IaaC/issues/936):
+  `.github/workflows/runner-guards.yml` runs ansible-devkit's `devkit check workflow-fork-guard`
+  (FORKGUARD-01/02) and `devkit check lab-triggers` (LABTRIGGER-01) on every PR and push to main,
+  hosted and read-only, from ansible-devkit at the `ansible_devkit_ref` constant. It is not a
+  required check, and there is nothing to do on update. A repo whose own workflows select a
+  self-hosted runner gets findings to fix. (#201)
+- **Per-layer docs with a generated index** (https://github.com/Richard-Lynch/template-core/issues/143,
+  D150): `docs/template/README.md` (owned) lists the layers this repo has (the core, and each stack
+  or service), each with a one-line summary and a link to its doc; `docs/template/core.md`, the
+  core's, now covers the whole core. Each layer's doc now opens with how to work in it and its rules for agents, which moved
+  out of the seeded README.md and AGENTS.md: a new repo's README.md and AGENTS.md describe only the
+  core and link the index, so they stay true after `make add-stack` or `make remove-stack`. Your
+  existing README.md and AGENTS.md are seeds and keep their text; to adopt the new shape, replace
+  their per-stack lines and sections with a link to `docs/template/README.md`. (#204)
+- **An app can get `DATABASE_URL` from a secret file, and your code can ask for the address**
+  (https://github.com/Richard-Lynch/template-core/issues/246,
+  https://github.com/Richard-Lynch/template-core/issues/251). Without the variable, the server, the
+  worker, the migrations and the commands read `/run/secrets/DATABASE_URL`, where Docker mounts a
+  service's secrets, so the password isn't in the container's environment. The variable wins, and
+  with neither the app stops and names both. `app_database_url()` gives the checked address, from
+  either, as SQLAlchemy's `URL`, which prints `***` for the password. `docs/template/db.md` has a
+  compose example. **In an existing repo, change yours by hand if you want either:** `db.py` is yours,
+  and without the edit it works as before. First make the edit for
+  https://github.com/Richard-Lynch/template-core/issues/281, if you haven't: this one replaces the two
+  lines it gives for `DatabaseSettings` and keeps the rest. Then, in `modules/common/adapters/db.py`,
+  import `Path` from pathlib, `PydanticBaseSettingsSource` and `SecretsSettingsSource` from
+  pydantic_settings, and `URL` and `make_url` from sqlalchemy. Put `SECRETS_DIR` above
+  `DatabaseSettings`, replace the class's `model_config` and `database_url` with these and the method,
+  add the function at the end of the file, and let `make_engine` take one (`url: str | URL`):
+
+  ```python
+  SECRETS_DIR = Path("/run/secrets")
+
+
+      model_config = SettingsConfigDict(
+          frozen=True,
+          extra="ignore",
+          hide_input_in_errors=True,
+          title=f"variable DATABASE_URL or file {SECRETS_DIR / 'DATABASE_URL'}, for DatabaseSettings",
+      )
+      database_url: PostgresDsn = Field(validation_alias="DATABASE_URL", repr=False)
+
+      @classmethod
+      def settings_customise_sources(
+          cls,
+          settings_cls: type[BaseSettings],
+          init_settings: PydanticBaseSettingsSource,
+          env_settings: PydanticBaseSettingsSource,
+          dotenv_settings: PydanticBaseSettingsSource,
+          file_secret_settings: PydanticBaseSettingsSource,
+      ) -> tuple[PydanticBaseSettingsSource, ...]:
+          del file_secret_settings  # it warns when the directory is missing
+          sources = (init_settings, env_settings, dotenv_settings)
+          if "DATABASE_URL" in env_settings() or not SECRETS_DIR.is_dir():
+              return sources
+          return (*sources, SecretsSettingsSource(settings_cls, SECRETS_DIR, case_sensitive=True))
+
+
+  def app_database_url() -> URL:
+      return make_url(DatabaseSettings().sqlalchemy_url)
+  ``` (#345)
+- **An app has a switch that keeps its traces, metrics and logs on the machine**
+  (https://github.com/Richard-Lynch/template-core/issues/284). The default is unchanged: the server
+  sends them when its environment has a Logfire credential or an OTLP endpoint. To stop that for one
+  environment, set `<PACKAGE>_EXPORT_TELEMETRY=false` (your package's name in capitals): the update
+  brings it, with nothing to edit. **To stop it for the project, change the call in your `main.py`:**
+
+  ```python
+          observability.configure(service=SERVICE, level=settings.log_level, export_telemetry=False)
+  ```
+
+  The variable wins over the code, and a value that isn't a boolean stops the app at startup.
+  `docs/template/python.md` lists everything that makes an app send. (#347)
+- **One test, many times**, to hunt a flaky one: `make python-test ARGS="<test id> --count=50 -x"`, with the new dev dependency pytest-repeat. `make update` adds it to `python/uv.lock`; on a Renovate PR run `make setup`. Commit the lockfile. Web has it built in: `make web-test ARGS="<file> --repeats=50"`. (#350)
+- A Claude Code hook, or any other caller that can't wait, can set `IS_HEADLESS_HOOK=1`: a make target that runs in the devcontainer, and `make up`, then fails within a few seconds with one line when the devcontainer isn't up and current, instead of starting it or building its image, which can take minutes. git's own hooks refuse the commit or push in that case. `docs/template/core.md` has an example hook. Without the variable nothing changes. (#352)
+- `make run ARGS="python logs/x.py"` runs a one-off command or script in the devcontainer, from the repo's root, with the stack's own environment. A `run` target of your own in `project.mk` still wins. `docs/template/core.md` covers quoting and where scratch scripts go. (#361)
+- Pass a setting from the host to a target in the devcontainer: `FORWARD_ENV += E2E_PORT` in `project.mk`, then `E2E_PORT=4173 make <target>` or `make <target> E2E_PORT=4173`. Until now the bridge dropped it without a word. An existing repo adds the line itself: `project.mk` is seeded, so an update does not change it. `docs/template/core.md` has the details. (#366)
+- Give a target a secret from 1Password: `SECRET_API_KEY := op://vault/item/field` and `SECRETS_FOR_sync := API_KEY` in `project.mk`. `make sync` on the host asks `op` for it and the target has `API_KEY` in its environment for that run; the value is in no file, argument or output. CI sets the variable from its own secrets and never needs `op`; a project that declares nothing needs no 1Password. `docs/template/core.md` says what can still see a secret and what not to do. (#366)
+- The MCP bridge can send your app a Bearer token: name it in `project.mk` (`SECRET_DEV_MCP_TOKEN := op://...` and `SECRETS_FOR_mcp := DEV_MCP_TOKEN`). 1Password is asked when a session first uses the app, or never if the variable is set. See docs/template/python.md. (#381)
+- A project adds its own end-to-end check to a required CI job with one line in `project.mk`: `SMOKE_CHECKS += e2e` (`docs/template/core.md`). It runs after `make smoke`'s own check, or in `make check-core` in a repo without a python app. `smoke: e2e` still works, but a `smoke` recipe in `project.mk` now runs after the template's check and no longer replaces it. If yours replaced it on purpose, because the app can't start with only `DATABASE_URL`, take it out and give the app made-up settings in `python/smoke.toml` instead (`docs/template/python.md`, https://github.com/Richard-Lynch/template-core/issues/268). `make example-off` turns `web_example` off too, so no second run is needed; if yours is already off and `web_example` is still true, run `make web-example-off` once. (https://github.com/Richard-Lynch/template-core/issues/278) (#383)
+- An app that can't start with only `DATABASE_URL` passes `make smoke` with made-up settings in a file of its own, `python/smoke.toml`: one table, `[made-up-settings]`, never a secret (`docs/template/python.md`). When the app doesn't get healthy, `make smoke` now says whether it exited and shows the end of its log. Both come with the new `dk`. An app that starts as it is needs no change. (https://github.com/Richard-Lynch/template-core/issues/268) (#389)
+
+### Changed
+
+- **`make check` in a python repo is about a third faster**
+  (https://github.com/Richard-Lynch/template-core/issues/313): `make setup` compiles the
+  dependencies to bytecode as it installs them. That adds about 2 seconds to an install and saves
+  about 7 on every `make check` of the example app, since nothing else in the devcontainer keeps
+  bytecode. The bytecode is in the venv's volume, never in the checkout. (#323)
+- `docs/template/python.md` says what to do when pytest stops with `ImportPathMismatchError` naming the
+  same path twice (https://github.com/Richard-Lynch/template-core/issues/295): run it again, since it
+  can happen for a moment on Docker's shared folders. If it keeps failing, look for two test files
+  with the same module name. (#332)
+- **An app's test runs never send traces, metrics or logs**
+  (https://github.com/Richard-Lynch/template-core/issues/284). Until now a run with a Logfire token or an
+  OTLP endpoint in its environment did, and in CI a token also made Logfire's pytest plugin send a trace
+  of the run. `python/conftest.py` stops both. It is the template's and was there only with a database;
+  now every app has it. **If your app has no database and a `python/conftest.py` of its own, the update
+  shows a conflict there: keep both parts.** Otherwise there is nothing to edit.
+
+  If you look at your test runs in Logfire, this ends that: `pytest --logfire` does nothing now, and
+  `<PACKAGE>_EXPORT_TELEMETRY=true` doesn't change it. In-memory exporters and Logfire's `capfire`
+  fixture work as before. What still sends is told to, in code or on the command line (`--noconftest`,
+  `--confcutdir`, tests outside `python/`, `opentelemetry-instrument`), except that pytest started in
+  the repo's root without a path still sends a trace of the run, with `--logfire` or a Logfire token in
+  CI. `docs/template/python.md` has the list. (#349)
+- `docs/template/lifecycles.md` says how to create a repo in an organisation: once the copy's pull request
+  is merged, `make repo-apply` with an admin token in `GH_TOKEN` makes the rulesets live. (#370)
+- Opening a Claude Code session no longer starts the devcontainer and the app for the MCP server in `.mcp.json`. If the app is up, its tools are there at once; if not, the server has one tool, `connect_app`, which starts it, and then the app's tools appear in the same session. A slow or failed step (Docker, an image build, the app's start) is named in an answer within 25 seconds, instead of a server that hangs. (#381)
+- The placeholder for where 1Password keeps a secret is written `op://<vault>/<item>/<field>` in
+  `project.mk`, `make/bridge.mk`, `tools/dev.py` and `docs/template/core.md`, so a scanner for secret
+  references finds none in a generated repo (D188). Your own `project.mk` is seeded: change its
+  comment by hand if a disclosure gate reads the repo. (#386)
+- The core's make targets (`setup-core`, `lint-core`, `update`, `drift`, `add-stack`, ...) are in
+  `make/core.mk`, no longer in the root `Makefile`, which now holds only the composites. The targets,
+  the `STACK_*` lists and `<stack>/stack.mk` keep their names, so a `project.mk` needs no change. (#476)
+- How to add Renovate rules of your own is in `docs/template/core.md`, so every repo has it; until now it was
+  in the ansible stack's doc alone. A `renovate.json` that extends the template's `renovate.json5` comes
+  last and wins. One without that `extends` turns the template's config off: add it. (#478)
+- **devkit-core v0.10.1** (aab33ed): dk v0.9.0's api-check scope (`[tool.devkit]` api scope and
+  declared breaks, #119), v0.9.1's fragment commands, which run without a
+  `.copier-answers.yml`, and v0.10.0's made-up settings and log for `make smoke`
+  (https://github.com/Richard-Lynch/template-core/issues/268). `make friction` now files in the
+  template-core that the repo was rendered from (`_src_path` in `.copier-answers.yml`), whoever owns
+  it. A repo rendered from a directory, or from a template under another name, is refused with
+  `_src_path is not template-core on GitHub`: file the issue by hand in the template's repo. A repo
+  rendered from `gh:Richard-Lynch/template-core` sees no change. The dev image rebuilds onto it on
+  the next `make`. v0.10.1 changes only how template-core itself
+  is released. (#480)
+
+### Fixed
+
+- **A checkout without db or web makes no Docker network**
+  (https://github.com/Richard-Lynch/template-core/issues/193, D147): its lone `dev` service runs on
+  Docker's default bridge, so parallel worktrees no longer use up the daemon's ~31 address pools
+  ("all predefined address pools have been fully subnetted"). `tools/dev.py` removes the network
+  such a checkout made before, the first time it takes the project down (the update itself triggers
+  that: compose.yaml changed). With db or web, each checkout keeps one network. (#200)
+- `make bootstrap` waits for every CI run on the first commit (each workflow a push to main starts, and any run that starts while it waits) and fails naming each run that failed, timed out or never started; an image-cache push that ghcr denied is rerun once, and a library's first `release` run that fails before PyPI is set up is a named warning. (#270)
+- **A migration made by `make db-revision` no longer fails the spelling check**
+  (https://github.com/Richard-Lynch/template-core/issues/234): typos read a misspelling in about 1 in
+  40 of Alembic's random revision ids. `typos.base.toml` now skips a 12-hex-digit id, alone or at the
+  start of a file name; the words around it are still checked. If your `_typos.toml` has its own
+  pattern for these ids, you can delete it. (#322)
+- **The devcontainer stops in a second or two instead of ten, and no longer collects zombies**
+  (https://github.com/Richard-Lynch/template-core/issues/313,
+  https://github.com/Richard-Lynch/template-core/issues/300): `dev`, the app's `worker` and web's
+  Vite service run under Docker's init (`init: true`), which passes the stop signal on and reaps
+  orphaned processes. Postgres is unchanged and still shuts down cleanly. Nothing to do: the next
+  `make` on the host recreates the container, and its volumes are kept. (#323)
+- The web tests no longer fail on a busy machine: a test may take 30 seconds (Vitest's default is 5), and findBy, waitFor and expect.poll wait up to 6 (1). Limits you set in web/vite.config.ts, or in a setup file of your own, still win. (#328)
+- A web hook (ESLint, Prettier, tsc, the lockfile) that fails now ends with its exit status, the signal if one ended it, whether the kernel killed something for lack of memory meanwhile, and the command. Before, a tool that was killed showed only `exit code: 1`, which looked like a lint error with no message. (#330)
+- **`make bootstrap ARGS=--public` checks which email address it would publish** (https://github.com/Richard-Lynch/template-core/issues/217): it used to commit with whatever address git had and push it to the public repo, where it can't be taken back. It now stops before anything is published (and before the first commit, when git already has such an address then) unless the author and committer of every commit in the branch's history have a GitHub noreply address, and prints what to do: the commands that give this repo your noreply address or, when the address is also in earlier commits, how to rewrite that history first. To publish another address on purpose, use `ARGS="--public --publish-email"`. A re-run that pushes to a repo that is already public is checked too, with or without `--public`. The push no longer takes tags along, and a first private bootstrap is otherwise unchanged. (#334)
+- `.gitignore` lists `/.claude/worktrees/`, where Claude Code's agents work, so the main checkout stays clean beside them and `make release-pr` and `make update` no longer refuse to run. (#348)
+- `make check` and `make lint` now lint files not yet added to git, in every layer the template owns, so a new file or a stack just added fails the gate instead of the commit. A new file with an error that passed before now fails; git's index is not touched. If a layer of your own calls `prek run --all-files`, call `python3 make/prek_lint.py <directory>/` instead: until then `make lint` warns when that layer has new files. (#348)
+- **Running some of the tests no longer fails on the coverage floor.** With `ARGS`, `make python-test ARGS="-k <name>"` and `make web-test ARGS="src/App.test.tsx"` pass when the tests they run pass, and the last line says that the floor was not applied. Without `ARGS` it is, and in `make check` always. `make web-test` with a `-t` that matches no test now fails. A test of your own that compares the whole command a host `make` forwards to the devcontainer (`make -n`) now sees one more item, `TYPED_GOALS=...`, when more than one goal is typed or `make` runs inside another `make`, as it does in `make check`. (#350)
+- A `git push` now prints its checks' report on stderr, beside git's `failed to push some refs`, and a refused one adds a line that points up to it; before, the report was on stdout, and a client that showed only stderr named no step. The python and web docs now say that a commit is not type-checked, only a push is: run `make check` before handing on a commit you have not pushed. (#351)
+- **`make python-test` leaves no coverage files behind** (https://github.com/Richard-Lynch/template-core/issues/214): a run stopped early (`-x`, Ctrl-C) left the data files of its workers and subprocesses. Each run of `python-test` and `test-on` now keeps them in a temporary directory of its own and removes it, so two runs at once no longer delete each other's data. The combined `/tmp/.coverage` goes too: for a report to browse, use `ARGS="--cov-report=html"`; to add up several runs, give each of them `--cov-append`. A test that measures coverage in a process with a trimmed environment has to pass `COVERAGE_FILE` on, and files from pytest run without make aren't covered. Files already in `python/` stay until you delete them. (#354)
+- **The spelling check accepts "unparented"** (https://github.com/Richard-Lynch/template-core/issues/265), as in an issue with no parent. If your `_typos.toml` lists the word, you can delete it there. (#354)
+- A library's `make check-core` no longer needs a GitHub login on an untouched checkout of main (https://github.com/Richard-Lynch/template-core/issues/321): with a detached HEAD, `make python-fragments` asked GitHub for a pull request before it looked for a change. In CI, and when there is anything to check, it still does. Nothing to do. (#355)
+- Stopping a `make` target on the host (Ctrl-C, `kill`, `timeout`, a closed terminal) now stops what it runs in the devcontainer too: a server and its reloader, a test run and its workers. They get the same signal and 10 seconds to end, and `make` returns when they have, or says that something may still run. An interrupted commit or push stops its checks, and a `.mcp.json` start that fails leaves no server behind. `kill -9` still does, and a program that both detaches itself and clears its environment is missed: `make down` stops what is left. (#356)
+- When a hook of `make check` or `make lint` fixes a tracked file, the failed run now names the file and says to look and run it again; `make help` and the docs say to run `make fix` first, and that `make urls` needs `make up` first. (#361)
+- **`tests/test_worker.py` passes the format check for a long package name too** (https://github.com/Richard-Lynch/template-core/pull/373). With the `worker` interface, a package name of 24 characters or more made `make lint` fail in a file that is the template's. The update brings the fix, with nothing to change by hand. (#373)
+- **An app with a database, no example and no migration yet passes its own gate** (https://github.com/Richard-Lynch/template-core/issues/255). `tests/test_migrations.py` expected the version table in the SQL of `alembic upgrade --sql`, which is empty until there is a revision. With revisions the test asks for more than before: each one has to be in the SQL. An app that adds the stack later passes too: the tests ask for `sessions().bind_engine()` in its `main.py` only from its first revision on. (#387)
+- **`make example-off` no longer breaks the other databases that ran the example's migration** (https://github.com/Richard-Lynch/template-core/issues/238). They stopped at `Can't locate revision identified by 'hello0001'`. Now the next `alembic upgrade` (`make db-migrate`, or a deployment's own) removes the example's stamp and its table `hello_echoes`, with its rows. It says so, with the number of rows. If the table's columns are no longer the example's, or something of yours depends on the table, it stays. **If you ran `make example-off` before, this update repairs those databases too**: take it, then migrate them as usual. If you added revisions of your own to replace `hello0001`, keep them until every database is past them. If a revision of yours builds on the example's, `make example-off` now keeps the example's revision and says so. SQL from `alembic upgrade --sql` doesn't include the removal. (#387)
+- **Two test runs at once no longer drop each other's databases** (https://github.com/Richard-Lynch/template-core/issues/236). Every database a run makes (the tests' own, and those of `tests/test_migrations.py` and `tests/test_worker.py`) now has a random name, `test_<16 hex digits>_<label>`, whatever the package is called. A killed run still leaves its databases behind, and the next run drops them, never one in use. The update brings it, with nothing to change by hand. If your `tests/conftest.py` overrides `database_url` to get a name per run, you can delete that. Databases that killed runs left under the old names (`<database>_test_gw0`, `empty_gw0`, `migrations_gw0`, `reset_gw0`) stay until you drop them or run `make clean`. (#387)
+- A Docker that doesn't answer no longer makes `make` and the git hooks wait for ever: after 60 seconds without an answer they stop with one line that says so, also when it falls silent while the devcontainer starts, and leave nothing behind that waits. A slow start, such as the first image build, has no limit and prints a line a minute. (#388)
+- `make`, the git hooks and `.mcp.json`'s server on a host whose `python3` is too old or missing now say which version they found and which they need, instead of a bare SyntaxError in `tools/dev.py`. (#388)
+- The python stack (an app): `tests/test_telemetry.py` imports `get_logger` from `opentelemetry.logs`, since OpenTelemetry 1.46 deprecates `opentelemetry._logs` and the warning failed the tests (https://github.com/Richard-Lynch/template-core/issues/472). The dev group asks for `opentelemetry-api>=1.46`; `make update` brings both. (#474)
+
+### Security
+
+- **A database error no longer lists the values the statement was run with**
+  (https://github.com/Richard-Lynch/template-core/issues/286): SQLAlchemy added them to the error's
+  text (`[parameters: ...]`), so a log line or an answer that showed the error showed them too. The
+  engines the template makes now set `hide_parameters=True`. **In an existing repo, change yours by
+  hand:** `modules/common/adapters/db.py` is yours, so the update brings only the migrations' and the
+  tests' engines. In its `make_engine`, write
+  `create_async_engine(url, pool_pre_ping=True, hide_parameters=True)`. Postgres's own message can
+  still quote a value (a unique violation's `DETAIL` line, say): `docs/template/db.md` lists where. (#336)
+- **A new app no longer starts without `DATABASE_URL`**
+  (https://github.com/Richard-Lynch/template-core/issues/281). The setting had a default, the
+  development database with its password, so a deployment that forgot the variable started normally
+  and failed at its first request, or reached whatever answered at that name. Now the server, the
+  worker and the migrations stop when they start, with an error that names the variable; `--help` and
+  `version` still work without it. An address that SQLAlchemy or libpq can't read, or in which they
+  read different passwords, stops them too, and these errors don't show it. A mistyped address that
+  both read alike may still show part of the password in a connection error. **In an existing repo,
+  change yours by hand:** `db.py` and `main.py` are yours, and the update changes nothing until you
+  do. First check that every deployment sets `DATABASE_URL`, with `%`, `/`, `?`, `#`, `@` and `,` in
+  the password percent-encoded (`%25`, `%2F`, `%3F`, `%23`, `%40`, `%2C`). Another driver
+  (`postgresql+asyncpg://`) and a query option only psycopg knows (`?autocommit=true`) are now
+  refused. Then, in `modules/common/adapters/db.py`, import `Field` from pydantic, `suppress` from
+  contextlib and `conninfo_to_dict` from psycopg.conninfo, change these two lines of
+  `DatabaseSettings`, and replace `database_url()` and `sessions()`:
+
+  ```python
+      model_config = SettingsConfigDict(frozen=True, extra="ignore", hide_input_in_errors=True)
+      database_url: PostgresDsn = Field(validation_alias="DATABASE_URL")
+
+
+  def database_url(libpq_url: str) -> str:
+      url = libpq_url.replace("postgresql://", "postgresql+psycopg://", 1)
+      with suppress(Exception):  # its text may hold the password
+          engine = make_engine(url)
+          _, ours = engine.dialect.create_connect_args(engine.url)
+          libpqs = conninfo_to_dict(url.replace("+psycopg", "", 1))
+          if ours.get("password") == libpqs.get("password"):
+              return url
+      msg = "DATABASE_URL is not an address this app can use"
+      raise ValueError(msg)
+
+
+  class AppSessions(async_sessionmaker[AsyncSession]):
+      def bind_engine(self) -> None:
+          if self.kw["bind"] is None:
+              self.configure(bind=make_engine(DatabaseSettings().sqlalchemy_url))
+
+      def __call__(self, **options: object) -> AsyncSession:
+          self.bind_engine()
+          return super().__call__(**options)
+
+
+  @functools.cache
+  def sessions() -> AppSessions:
+      return AppSessions(expire_on_commit=False)
+  ```
+
+  In `main.py`, import `sessions` from that file and make `sessions().bind_engine()` the first line of
+  `lifespan`. `tests/test_migrations.py` then starts the server without the variable and fails if it
+  runs; until you change `db.py` it is skipped. (#339)
+- **The worker's log no longer shows a job's arguments**
+  (https://github.com/Richard-Lynch/template-core/issues/337). procrastinate wrote them on the line of
+  every job that failed and, at info and debug level, on nearly every line about a job, in the app that
+  defers it too. The lines stay, with the job's name, ID, status, duration and error. The update does
+  this for an existing repo (`observability.py`), with nothing to change by hand. To see a job's
+  arguments, look up its ID in the `procrastinate_jobs` table. `Job.call_string` and
+  `Job.log_context()` leave them out in your own code too: use `job.task_kwargs`. An error's own
+  message and a task's return value are still logged, so pass a job an ID rather than the data:
+  `docs/template/python.md` says more. (#342)
+- **`make web-audit` accepts no advisory any more** (https://github.com/Richard-Lynch/template-core/issues/228): the four exceptions for cross-spawn and minimatch are gone, since the fixed versions are past the cooldown. If `make web-audit` names either package after the update, your `web/pnpm-lock.yaml` still holds an old version: run `make web-upgrade` and commit the lockfile. (#346)
+- When an answer doesn't validate, an integration's error also names the wrong fields, still without a
+  value (https://github.com/Richard-Lynch/template-core/issues/360). The rest of that fix came with
+  v2.6.3, with its change by hand to the ids of an existing integration module. (#362)
+- **An integration's remaining failures no longer show a URL or a password**
+  (https://github.com/Richard-Lynch/template-core/issues/365). A request that fails in a task group
+  inside `translate` now raises one of the port's errors, not a group with the full URL in it; a group
+  is left only if something else failed too (a bug), with the port's error beside it. An answer that
+  can't be decoded, too many redirects and a URL that can't be requested are the port's base error, and
+  an id that can't be sent is its not-found error. `make_client` refuses a mistyped base URL, which
+  could show part of its password, with an error that doesn't quote it. **It also refuses two kinds
+  that worked before:** one that isn't `http` or `https` (an empty one still works in `make_client`),
+  and one with an unescaped `@` after the host: write it as `%40`. **In an existing integration
+  module, change `settings.py` by hand,** so that a mistyped base URL stops the app at startup: import
+  `BaseUrl` from `outbound.http`, write `base_url: BaseUrl` for `base_url: str` (not if yours may be
+  empty: `BaseUrl` refuses that), and add `hide_input_in_errors=True` to `model_config`. Without that
+  last one, the message for a missing credential prints the base URL, password included. With it, the
+  message, the traceback and the logs don't; a Logfire span or `logfire.exception()` that records the
+  error still has the value in the error's data, so don't read settings inside one. (#367)
+- **A wrong or missing setting no longer shows other settings' values**
+  (https://github.com/Richard-Lynch/template-core/issues/368). When one variable was missing, the
+  error that stops the app printed everything the app's `Settings` had read, a credential of yours
+  included, also one typed `SecretStr`; for a wrong value it printed that value. A new app's error
+  names the setting and what is wrong with it, and `tests/test_app.py` fails for any settings class in
+  the app that would show more. **In an existing repo, change yours by hand:** `settings.py` is yours,
+  so in `src/<package>/settings.py` add `hide_input_in_errors=True,` to `SettingsConfigDict(...)`, and
+  do the same in every other class of yours that inherits from `BaseSettings`. Logfire still records
+  the value in the error's data if you read settings inside a span; the template doesn't. (#371)
+- **An MCP client no longer gets the text of an unexpected error**
+  (https://github.com/Richard-Lynch/template-core/issues/233), which can hold a database URL, a query
+  or a record. It now sees only `Error calling tool 'x'`, and the server's log has the full error.
+  The update does this for an existing repo, for the root server and every module's: the owned
+  `module.py` changes FastMCP's default, so there is nothing to add to your servers, and FastMCP's
+  startup warning about a server without `mask_error_details` goes away. **Check two things:** a tool
+  that relied on, say, a `ValueError`'s message reaching the client must raise `ToolError` (or
+  `ResourceError`, `PromptError`) instead, as must a test that expects that text; and a server you
+  create before `module.py` is imported isn't covered. A server that sets `mask_error_details` itself
+  keeps its choice, and so does `FASTMCP_MASK_ERROR_DETAILS`. `docs/template/python.md` lists what can
+  still pass. (#478)
+
 ## [Unreleased]
 
 ## [2.7.0] - 2026-12-26
