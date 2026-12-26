@@ -61,10 +61,11 @@ QUOTES = (
     lambda text: repr(text)[1:-1],
     lambda text: text.replace("'", "''"),
 )
-# ansible's own ssh arguments, and the repo's host keys instead of the machine's
+# ansible's own ssh arguments, the repo's host keys instead of the machine's, and no key of an agent's
 SSH_ARGS = (
     "-C -o ControlMaster=auto -o ControlPersist=60s"
     " -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null"
+    " -o IdentitiesOnly=yes -o IdentityAgent=none"
 )
 VARIABLE = re.compile(r"(?!ansible_)[a-z_][a-z0-9_]*")
 VALUE = re.compile(r"[A-Za-z0-9_.:/@-]*")

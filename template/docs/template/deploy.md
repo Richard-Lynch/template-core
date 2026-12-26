@@ -27,7 +27,7 @@ starts no run, because of `[skip ci]` or because a workflow's own token made it,
 
 Only what a pull request merged is deployed: the plan asks GitHub about each of those commits, and the
 deploy job about its own before it reads a secret. That job also stops unless the rules on `main` want an
-approval that a new push dismisses. A commit that got onto `main` another way stops
+approval that a new push dismisses and that whoever pushed last can't give. A commit that got onto `main` another way stops
 CD. Look at it, then set `DEPLOY_FROM` to it, once it is deployed by hand or needs no deploy.
 
 `make deploy-plan` lists what your branch affects; the pull request's `deploy` run shows the same on its
@@ -38,7 +38,8 @@ All of these log to `logs/ansible-runs/`. Nothing stops a deploy by hand while C
 `make play` and `make deploy` run on the host and need uv, and `~/.config/<project>/deploy.env` (`chmod
 600`), a shell file that sets:
 
-- `ANSIBLE_PRIVATE_KEY_FILE`: the path of the SSH key;
+- `ANSIBLE_PRIVATE_KEY_FILE`: the path of the SSH key, a private key without a passphrase: ssh agents
+  (1Password's too) are not asked. An `IdentityFile` that your `~/.ssh/config` has for the host is still offered;
 - `OP_SERVICE_ACCOUNT_TOKEN`: a 1Password service account's token. Plays that read 1Password need the
   `op` program as well.
 
@@ -112,7 +113,8 @@ proof that nobody else gets the runner.
 
    ```sh
    gh api repos/<owner>/<repo>/rules/branches/main --jq 'any(.[]; .type == "pull_request"
-     and .parameters.required_approving_review_count >= 1 and .parameters.dismiss_stale_reviews_on_push)'
+     and .parameters.required_approving_review_count >= 1 and .parameters.dismiss_stale_reviews_on_push
+     and .parameters.require_last_push_approval)'
    ```
 
    It must answer `true`. `false`, an error and no answer all mean: no secrets yet. Every deploy asks
