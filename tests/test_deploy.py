@@ -25,6 +25,7 @@ from types import ModuleType
 import pytest
 
 from tests.kit.files import load
+from tests.kit.gate import assert_lint_clean
 from tests.kit.render import commit, git, render
 
 HELLO, PROD = "deploy/apps/hello-dev.yml", "deploy/apps/hello-prod.yml"
@@ -603,17 +604,51 @@ def workflow(on: str, runs_on: str = RUNNER) -> str:
 
 
 @pytest.mark.parametrize(
-    "runs_on", [RUNNER, "deploy", "{group: x, labels: [deploy]}", "${{ inputs.x || 'deploy' }}"]
+    "runs_on",
+    [
+        RUNNER,
+        "deploy",
+        "DEPLOY",
+        "self-hosted",
+        "{group: x}",
+        "{group: x, labels: [ubuntu-latest]}",
+        "${{ inputs.x }}",
+        "[ubuntu-latest, deploy]",
+        "ubuntu-deploy",
+        "[]",
+    ],
 )
-def test_the_gate_leaves_the_runner_to_cd(repo: Repo, runs_on: str) -> None:
-    """A push to main too: LABTRIGGER-01 lets that one through."""
+def test_the_gate_leaves_every_runner_but_githubs_to_cd(repo: Repo, runs_on: str) -> None:
+    """On a push to main too: LABTRIGGER-01 lets that one through."""
     path = repo.path / ".github" / "workflows" / "other.yaml"
     path.write_text(workflow("{push: {branches: [main]}}", runs_on))
     done = repo.cd("check")
     assert done.returncode == 1
-    assert "other.yaml: job 'a' names the deploy runner" in done.stderr
-    path.write_text(workflow("{workflow_dispatch: }", "deploy-tools"))  # another label
+    assert "other.yaml: job 'a': runs-on must be a literal GitHub-hosted label" in done.stderr
+
+
+@pytest.mark.parametrize(
+    "runs_on",
+    [
+        "ubuntu-latest",
+        "[ubuntu-24.04-arm]",
+        "windows-2025",
+        "macos-15-intel",
+        "macos-latest-xlarge",
+    ],
+)
+def test_the_gate_lets_githubs_runners_through(repo: Repo, runs_on: str) -> None:
+    path = repo.path / ".github" / "workflows" / "other.yml"
+    path.write_text(workflow("{workflow_dispatch: }", runs_on))
     assert repo.cd("check").returncode == 0
+
+
+def test_the_gate_leaves_cds_runner_to_its_deploy_job(repo: Repo) -> None:
+    path = repo.path / ".github" / "workflows" / "cd.yml"
+    path.write_text(path.read_text() + f"  another:\n    runs-on: {RUNNER}\n")
+    done = repo.cd("check")
+    assert done.returncode == 1
+    assert "cd.yml: job 'another': runs-on" in done.stderr
 
 
 PUSH = "  push:\n    branches: [main]\n"
@@ -764,7 +799,72 @@ def test_a_failure_opens_an_issue_or_comments_on_the_open_one(repo: Repo) -> Non
     assert "creator=github-actions%5Bbot%5D" in repo.github.asked[-1]
 
 
+@pytest.mark.parametrize(
+    ("unit", "step"),
+    [
+        ("", ""),
+        ("hello-prod", ""),
+        ("", "apply"),
+        ("hello-prod", "apply`\n@someone"),
+        ("hello-prod\n", "apply"),
+        ("[x](https://x.example)", "apply"),
+        ("hello-prod", "a" * 41),
+    ],
+)
+def test_a_unit_or_step_that_is_no_name_is_not_repeated(repo: Repo, unit: str, step: str) -> None:
+    assert repo.cd("report", FAILED_UNIT=unit, FAILED_STEP=step).returncode == 0
+    _, body = repo.github.sent.pop()
+    assert "outside a unit's steps" in body["body"]
+    assert not [text for text in (unit, step) if text and f"{text.strip()}`" in body["body"]]
+    assert "someone" not in body["body"]
+    assert "x.example" not in body["body"]
+
+
+def test_a_failed_unit_is_named_when_this_commits_units_cant_be_read(repo: Repo) -> None:
+    """A deploy service may have deployed a newer commit than the one that started the run."""
+    (repo.path / "deploy" / "deploy.toml").write_text("[")
+    assert repo.cd("report", FAILED_UNIT="new-unit", FAILED_STEP="proof").returncode == 0
+    assert "Unit `new-unit` failed at its proof." in repo.github.sent.pop()[1]["body"]
+
+
 # --- the workflows ---
+
+
+def test_with_a_deploy_service_cd_only_asks_for_a_deploy(tmp_path: Path, github: GitHub) -> None:
+    out = render(tmp_path / "p", stacks=["deploy"], deploy_service=True)
+    commit(out)
+    assert_lint_clean(out)  # no tier renders this answer
+    cd = load(out / ".github" / "workflows" / "cd.yml")
+    assert isinstance(cd, dict)
+    assert cd.get("on", cd.get(True)) == {"push": {"branches": ["main"]}}
+    assert cd["concurrency"] == {"group": "cd", "cancel-in-progress": False}
+    assert all("vars.DEPLOY_FROM != ''" in job["if"] for job in cd["jobs"].values())
+    outputs = {name: f"${{{{ steps.deploy.outputs.{name} }}}}" for name in ("unit", "step")}
+    # all of the job: no checkout, no secret, no environment, no permission
+    assert cd["jobs"].pop("apply") == {
+        "if": "vars.DEPLOY_FROM != ''",
+        "runs-on": ["self-hosted", "deploy"],
+        "timeout-minutes": 300,
+        "permissions": {},
+        "outputs": outputs,
+        "steps": [{"id": "deploy", "run": 'deploy-client "${GITHUB_REPOSITORY#*/}"'}],
+    }
+    (report,) = cd["jobs"].values()
+    assert report["runs-on"] == "ubuntu-latest"
+    assert report["steps"][-1]["run"] == "python3 deploy/cd.py report"
+    assert report["steps"][-1]["env"] == {
+        "FAILED_UNIT": "${{ needs.apply.outputs.unit }}",
+        "FAILED_STEP": "${{ needs.apply.outputs.step }}",
+        "GITHUB_TOKEN": "${{ github.token }}",
+    }
+    assert "secrets." not in json.dumps(cd)
+
+    (out / "deploy" / "uv.lock").write_text(LOCK.format(core="2.21.1", lint="26.1", jinja="3.1"))
+    repo = Repo(out, github, commit(out))
+    assert repo.cd("check").returncode == 0
+    path = out / ".github" / "workflows" / "other.yml"
+    path.write_text(workflow("{pull_request: }"))
+    assert "other.yml: job 'a'" in repo.cd("check").stderr
 
 
 def test_only_a_push_to_main_reaches_the_runner_and_its_secrets(tmp_path: Path) -> None:

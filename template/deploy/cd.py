@@ -27,6 +27,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Iterable
+from contextlib import suppress
 from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
 from pathlib import Path
@@ -42,6 +43,10 @@ NOTHING, SUPERSEDED = "none", "superseded"
 DEPLOYED = "deployed"  # the job of cd.yml that only a run which left nothing undone gets to
 PATIENCE = (5, 15)  # seconds: GitHub may not know a merge's pull request at once
 FULL_SHA = re.compile(r"[0-9a-f]{40}")
+HOSTED = re.compile(
+    r"(ubuntu|windows|macos)-(latest|slim|\d+(\.\d+)?)(-(arm|intel|large|xlarge|vs\d+))?"
+)
+STEP = re.compile(r"[a-z][a-z ]{0,39}")  # a step's name, as `report` is given it
 UNITS, LOCK = "deploy.toml", "uv.lock"
 # What every unit is made from, so a change affects them all: the collections, ansible's settings,
 # the hosts and their variables, and the locked packages a deploy runs with (`runtime`).
@@ -148,20 +153,23 @@ def load() -> tuple[list[Unit], list[str]]:
 
 
 def runner_problems() -> list[str]:
-    """The workflows other than cd.yml that name the deploy runner, and cd.yml if anything but a
-    push to main starts it: that code would run on the machine that reaches the hosts."""
+    """Each job but cd.yml's deploy that asks for anything except a literal GitHub-hosted label,
+    since an expression, a group or `self-hosted` can all mean the deploy runner; and cd.yml if
+    anything but a push to main starts it. A called workflow (`uses`) has its own jobs."""
     import yaml  # ansible-core's: only this check needs it, and `plan` has the stdlib alone
 
     folder, found = ROOT / ".github" / "workflows", []
     cd = yaml.safe_load((folder / "cd.yml").read_text())
-    labels = [label for label in cd["jobs"]["apply"]["runs-on"] if label != "self-hosted"]
-    named = re.compile("|".join(rf"(?<![\w-]){re.escape(label)}(?![\w-])" for label in labels))
     if cd.get("on", cd.get(True)) != {"push": {"branches": ["main"]}}:  # YAML reads `on` as true
         found.append("cd.yml: it must start on a push to main and on nothing else")
     for path in sorted([*folder.glob("*.yml"), *folder.glob("*.yaml")]):
         for name, job in (yaml.safe_load(path.read_text()) or {}).get("jobs", {}).items():
-            if path.name != "cd.yml" and named.search(json.dumps(job.get("runs-on", ""))):
-                found.append(f"{path.name}: job {name!r} names the deploy runner: only cd.yml may")
+            asked = job.get("runs-on")
+            asked = asked if isinstance(asked, list) else [asked]
+            hosted = asked and all(isinstance(x, str) and HOSTED.fullmatch(x) for x in asked)
+            if (path.name, name) != ("cd.yml", "apply") and "uses" not in job and not hosted:
+                problem = "runs-on must be a literal GitHub-hosted label, such as ubuntu-latest"
+                found.append(f"{path.name}: job {name!r}: {problem}")
     return [f".github/workflows/{problem}" for problem in found]
 
 
@@ -550,17 +558,20 @@ def deploy() -> int:
 
 
 def report() -> int:
-    """Open the issue about this failed run, or comment on the one that is open."""
+    """Open the issue about this failed run, or comment on the one that is open. The unit and the
+    step can come from a deploy service, so what doesn't look like one is not repeated."""
     env = os.environ
-    commit, name = env["GITHUB_SHA"], env.get("FAILED_UNIT", "")
+    commit = env["GITHUB_SHA"]
+    name, step = env.get("FAILED_UNIT", ""), env.get("FAILED_STEP", "")
     repo = f"{env['GITHUB_SERVER_URL']}/{env['GITHUB_REPOSITORY']}"
-    where = "It failed outside a unit's steps: the run says where."
+    where = "It failed outside a unit's steps, or was stopped: the run says where."
     rollback = ""
-    if name:  # so deploy.toml could be read
-        where = f"Unit `{name}` failed at its {env['FAILED_STEP']}."
-        rollback = next((unit.rollback for unit in load()[0] if unit.name == name), "")
+    if NAME.fullmatch(name) and STEP.fullmatch(step):
+        where = f"Unit `{name}` failed at its {step}. Nothing after that was deployed."
+        with suppress(Refused):  # a service may have deployed a newer commit than this one
+            rollback = next((unit.rollback for unit in load()[0] if unit.name == name), "")
     lines = [
-        f"The deploy of {commit} failed. {where} Nothing after that was deployed.",
+        f"The deploy of {commit} failed. {where}",
         "",
         f"- Run: {repo}/actions/runs/{env['GITHUB_RUN_ID']}",
         "- Fix it forward, or roll back: revert the merge. The revert's own merge deploys again"
