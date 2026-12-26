@@ -1,1 +1,0 @@
-The `deploy` stack: a deploy no longer offers the keys of an SSH agent, such as your own in 1Password's (https://github.com/Richard-Lynch/template-core/issues/452). `ANSIBLE_PRIVATE_KEY_FILE` therefore has to be a private key without a passphrase; one that only your agent could open no longer works.
