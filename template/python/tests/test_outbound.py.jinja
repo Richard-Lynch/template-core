@@ -7,8 +7,10 @@ from traceback import format_exception
 
 import httpx2
 import pytest
+import structlog
 from pydantic import TypeAdapter
 
+from {{ package_name }} import observability
 from {{ package_name }}.outbound.errors import (
     Errors,
     NotFoundError,
@@ -161,9 +163,11 @@ async def test_an_unreadable_answer_is_the_ports_base_error() -> None:
 )
 @pytest.mark.anyio
 async def test_a_failure_says_what_failed_but_never_the_url_or_the_answer(
-    outcome: httpx2.Response | httpx2.TransportError, message: str
+    outcome: httpx2.Response | httpx2.TransportError,
+    message: str,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Not in the message, and not in the traceback, which a log has."""
+    """Not in the message, not in the traceback, and not in the app's log, JSON or console."""
 
     def handler(_: httpx2.Request) -> httpx2.Response:
         if isinstance(outcome, httpx2.Response):
@@ -183,6 +187,14 @@ async def test_a_failure_says_what_failed_but_never_the_url_or_the_answer(
         await call()
     assert str(caught.value) == message
     assert HIDDEN not in "".join(format_exception(caught.value))
+    before = structlog.get_config()
+    for as_json in (True, False):
+        observability.configure(service="test", json=as_json)
+        structlog.get_logger().error("failed", exc_info=caught.value)
+        structlog.configure(**before)
+        log = "".join(capsys.readouterr())
+        assert "translate" in log  # a frame: the traceback is there
+        assert HIDDEN not in log
 
 
 @pytest.mark.parametrize(
