@@ -575,6 +575,10 @@ def test_a_ci_caller_and_required_checks_per_stack(project: Project) -> None:
     release = {"release": {"branches": ["main"]}} if project.ansible else {}
     release |= {"deploy": {"branches": ["main"]}} if project.deploy else {}
     assert environments == release | (publish if project.library else {})
+    # the collection's own release tags are protected where there is a collection, and only there
+    tags = read_json5(project.path / ".github" / "rulesets" / "tags.json")["conditions"]
+    protected = ["refs/tags/v*", *(["refs/tags/ansible-v*"] if project.ansible else [])]
+    assert tags == {"ref_name": {"include": protected, "exclude": []}}
 
 
 FULL_SHA = re.compile(r"^[\w./-]+@[0-9a-f]{40}$")

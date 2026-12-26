@@ -1,1 +1,0 @@
-`docs/template/core.md` shows how a repo exempts identifiers that gitleaks takes for API keys, by their shape and in one file only, in a `.gitleaks.toml` of its own (https://github.com/Richard-Lynch/template-core/issues/432). The scan itself is unchanged.

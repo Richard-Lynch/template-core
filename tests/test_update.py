@@ -93,6 +93,21 @@ WEB_SHARED = [
     "docs/template/web.md",
     "renovate.json5",
 ]
+ANSIBLE_SHARED = [
+    "ansible/*",
+    ".copier-answers.yml",
+    "REPO.md",
+    ".github/CODEOWNERS",
+    ".github/repo-settings.json",
+    ".github/rulesets/ci-ansible.json",
+    ".github/rulesets/tags.json",
+    ".github/workflows/ansible-disclose.yml",
+    ".github/workflows/ansible-release.yml",
+    ".github/workflows/ansible.yml",
+    "docs/template/README.md",
+    "docs/template/ansible.md",
+    "renovate.json5",
+]
 DEPLOY_SHARED = [
     "deploy/*",
     ".claude/settings.json",
@@ -111,6 +126,7 @@ DEPLOY_SHARED = [
 ]
 # Per stack: a seed and an owned file that must arrive with it, and what it may change.
 STACKS = {
+    "ansible": (("ansible/galaxy.yml", "ansible/stack.mk"), ANSIBLE_SHARED),
     "deploy": (("deploy/deploy.toml", "deploy/stack.mk"), DEPLOY_SHARED),
     "python": (
         (
@@ -597,10 +613,13 @@ def test_a_root_conftest_arrives_and_never_replaces_the_projects_own(
         assert_no_conflicts(out)
 
 
-def test_a_check_on_a_stack_list_in_project_mk_survives_the_update(tmp_path: Path) -> None:
+@pytest.mark.parametrize("version", ["v2.1.0", "v2.7.0"])
+def test_a_check_on_a_stack_list_in_project_mk_survives_the_update(
+    version: str, tmp_path: Path
+) -> None:
     """D204: `project.mk` is the project's, so an update can't rename a list in it, and make says
     nothing about a list nobody reads: the project's check would drop out of the gate."""
-    repo = TemplateRepo.at(tmp_path / "template-core", "v2.1.0")
+    repo = TemplateRepo.at(tmp_path / "template-core", version)
     out = released_project(repo, tmp_path / "p", stacks=["python", "web"])
     own = "ifeq ($(IN_DEVCONTAINER),1)\nSTACK_CHECK += own-check\nown-check:\n\t@echo own\nendif\n"
     with (out / "project.mk").open("a") as project_mk:
