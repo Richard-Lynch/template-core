@@ -71,6 +71,8 @@ _exclude:
   - "{% if 'python' not in stacks or kind != 'library' %}/.claude/skills/template-release{% endif %}"
   - "{% if kind != 'library' %}/python/tests/test_version.py{% endif %}"
   - "{% if 'python' not in stacks or kind != 'library' %}/.github/workflows/release.yml{% endif %}"
+  # python: an app's production image, published on every push to main while `publish_image` is on
+  - "{% if 'python' not in stacks or kind != 'app' or not publish_image %}/.github/workflows/image.yml{% endif %}"
   # python: its CI caller and required checks (the core's are core.yml and rulesets/main.json)
   - "{% if 'python' not in stacks %}/.github/workflows/python.yml{% endif %}"
   - "{% if 'python' not in stacks %}/.github/rulesets/ci-python.json{% endif %}"

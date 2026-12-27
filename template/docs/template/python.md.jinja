@@ -17,6 +17,9 @@ make serve      # dev server (REST /api, OpenAPI /docs, MCP /mcp); `make urls` p
 make module NAME=notes  # add a module: its interfaces, tests and MODULE.md, registered
 make deps       # each module's declared and actual dependencies (`make deps-sync` updates them)
 make smoke      # build the prod image and probe it, then your own end-to-end checks (core.md)
+{%- if publish_image %}
+make python-image  # on the host: build the prod image that every push to main publishes (below)
+{%- endif %}
 {%- else %}
 make test-on PYTHON=3.13 # tests on another interpreter of the support window
 make build               # sdist + wheel into python/dist/
@@ -372,6 +375,80 @@ with that alone, because a `Settings` field has no default, gets a made-up value
 - **When the app doesn't get healthy,** `make smoke` says whether it exited, and with which status, and
   shows the last 50 lines of its log, with a login in a URL masked: a setting that is missing or
   misspelt is named there. It prints the names it gave, never the values.
+{%- endif %}
+{%- if kind == 'app' and publish_image %}
+
+## The production image, published from `main`
+
+**If an update brought this to a repository that already existed,** one of three things is true:
+
+1. **It published nothing before.** From its next push to `main` it publishes a package, as described
+   below.
+2. **It had a `.github/workflows/image.yml` of its own.** The update left a conflict in that file:
+   both texts, between markers that the hooks and CI refuse. To take the template's workflow, keep
+   its half and delete yours.
+3. **It publishes from a workflow with another file name.** Nothing conflicts, so both workflows
+   publish from the next push, and the template's may push the bare `prod` stage into a package that
+   your own workflow already fills. Decline until your own workflow is gone, and turn the answer on
+   in the pull request that deletes it.
+
+**To decline,** answer `publish_image=false` from a clean tree (`make update` refuses any other).
+The workflow and the target are then not rendered, and a workflow of your own is not touched.
+
+- **The update is committed, or not taken yet:** `make update ARGS="-d publish_image=false"`.
+- **The update is in your tree and not committed,** with a conflict or without: set it aside, then
+  decline. `git stash` alone refuses a tree with a conflict; `git add -A` first lets it.
+
+  ```sh
+  git add -A && git stash   # the update, and anything you changed since, kept in the stash
+  make update ARGS="-d publish_image=false"
+  git stash drop            # once nothing in it is still wanted
+  ```
+
+  Before the last line, `git checkout stash@{0} -- <path>` takes a file of yours back out.
+
+- **An automated update pull request** (Renovate's) has the answer on, so decline before it merges:
+  make the update yourself from `main`, with
+  `make update VERSION=<its version> ARGS="-d publish_image=false"`, in a pull request of your own,
+  merge that one and close the automated one.
+
+Every push to `main` runs `.github/workflows/image.yml`. It builds the `prod` stage of
+`python/Dockerfile` with `make python-image` (the stage `make smoke` probes), pushes it to GHCR with
+the job's own token, and prints one line, last in the step that publishes and in the run's summary
+(the job's log goes on with the checkout's clean-up, so it is not the last line of the job):
+
+```text
+ghcr.io/<owner>/<repo>/api:sha-<commit>@<digest>
+```
+
+- **The name ends in the service.** `api` is the python stack's. Every package of this repository is
+  under `ghcr.io/<owner>/<repo>/`, in lower case, named after the repository the run is in.
+- **The tag is the full commit:** `sha-` and its 40 characters. There is no `latest`, no branch tag
+  and no version.
+- **A deploy pins the whole line,** tag and digest together. The digest (`sha256:` and 64
+  characters) is the one the registry serves for the tag, read back after the push.
+- **Pin a commit whose checks on `main` are green.** A commit's image exists whether or not that
+  commit's checks passed: this workflow does not wait for them.
+- **Every push gets its image.** Runs of two commits never replace or cancel each other.
+- **Platforms.** This repository builds {{ image_platforms | join(' and ') }} (`image_platforms`;
+  `linux/amd64` alone by default), each on a GitHub-hosted runner of that platform, never under
+  emulation. For both, `make update ARGS="-d image_platforms=[linux/amd64,linux/arm64]"`. Each push
+  to `main` then runs one build job per platform at the same time (the second on `ubuntu-24.04-arm`,
+  whose minutes count like any other) and a short job that joins them under the one tag. The tags
+  `sha-<commit>-amd64` and `sha-<commit>-arm64` stay in the package: a deploy never pins one.
+- **Who can pull it.** A package pushed for the first time is private, whatever this repository's
+  visibility. It is linked to this repository by the image's source label and the workflow's token,
+  and inherits its access through that link: who can read the repository can read the package. A
+  deploy needs a credential that may read it, and whoever deploys supplies it. Making a package
+  public is a manual step in the package's settings, which this workflow never takes.
+- **The first push to a new package** may be refused once by the registry. The job says so in a
+  warning, waits and pushes again by itself, up to three times within two minutes. A push that is
+  still denied fails and names the package's settings: the package was there before this workflow
+  and is not linked to this repository ("Manage Actions access").
+- **On your machine,** `make python-image` builds the same stage as `{{ project_name }}:local`
+  (`PYTHON_IMAGE=name:tag` for another name), for this machine's platform. It pushes nothing, and
+  `make clean` removes the image. The name is passed to Docker as typed: neither make nor the shell
+  runs anything in it. A variable `IMAGE` of your own in `project.mk` is not read and not changed.
 {%- endif %}
 
 ## Error traces leave out local variables (apps)

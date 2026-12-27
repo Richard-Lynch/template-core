@@ -67,3 +67,16 @@ python_example:
   help: The hello example module (owned while on; turn it off with `make example-off`, for good)
   default: true
   when: "{{ 'python' in stacks and kind == 'app' }}"
+publish_image:
+  type: bool
+  help: Publish the app's production image to GHCR on every push to main (docs/template/python.md)
+  default: true
+  when: "{{ 'python' in stacks and kind == 'app' }}"
+image_platforms:
+  type: str
+  help: The platforms of every image the repository publishes, each built on a runner of its own
+  multiselect: true
+  choices: [linux/amd64, linux/arm64]
+  default: [linux/amd64]
+  validator: "{% if not image_platforms %}choose at least one platform{% endif %}"
+  when: "{{ 'python' in stacks and kind == 'app' and publish_image }}"

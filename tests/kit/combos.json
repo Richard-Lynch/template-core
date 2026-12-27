@@ -12,7 +12,11 @@
       ],
       "features": [],
       "has_docs": false,
-      "python_example": true
+      "python_example": true,
+      "publish_image": true,
+      "image_platforms": [
+        "linux/amd64"
+      ]
     },
     "tiers": [
       "default",
@@ -34,7 +38,11 @@
       ],
       "features": [],
       "has_docs": false,
-      "python_example": true
+      "python_example": true,
+      "publish_image": true,
+      "image_platforms": [
+        "linux/amd64"
+      ]
     },
     "tiers": [
       "single"
@@ -54,7 +62,11 @@
       ],
       "features": [],
       "has_docs": false,
-      "python_example": true
+      "python_example": true,
+      "publish_image": true,
+      "image_platforms": [
+        "linux/amd64"
+      ]
     },
     "tiers": [
       "single"
@@ -74,7 +86,11 @@
       ],
       "features": [],
       "has_docs": false,
-      "python_example": true
+      "python_example": true,
+      "publish_image": true,
+      "image_platforms": [
+        "linux/amd64"
+      ]
     },
     "tiers": [
       "single"
@@ -86,7 +102,6 @@
       "stacks": []
     },
     "tiers": [
-      "pairwise",
       "pr",
       "single"
     ]
@@ -106,6 +121,10 @@
       "features": [],
       "has_docs": false,
       "python_example": true,
+      "publish_image": true,
+      "image_platforms": [
+        "linux/amd64"
+      ],
       "web_example": true
     },
     "tiers": [
@@ -139,7 +158,11 @@
       ],
       "features": [],
       "has_docs": false,
-      "python_example": true
+      "python_example": true,
+      "publish_image": true,
+      "image_platforms": [
+        "linux/amd64"
+      ]
     },
     "tiers": [
       "single"
@@ -157,7 +180,11 @@
       ],
       "features": [],
       "has_docs": false,
-      "python_example": true
+      "python_example": true,
+      "publish_image": true,
+      "image_platforms": [
+        "linux/amd64"
+      ]
     },
     "tiers": [
       "single"
@@ -177,7 +204,11 @@
       ],
       "features": [],
       "has_docs": false,
-      "python_example": true
+      "python_example": true,
+      "publish_image": true,
+      "image_platforms": [
+        "linux/amd64"
+      ]
     },
     "tiers": [
       "single"
@@ -198,7 +229,11 @@
         "data"
       ],
       "has_docs": false,
-      "python_example": true
+      "python_example": true,
+      "publish_image": true,
+      "image_platforms": [
+        "linux/amd64"
+      ]
     },
     "tiers": [
       "single"
@@ -217,7 +252,11 @@
       ],
       "features": [],
       "has_docs": true,
-      "python_example": true
+      "python_example": true,
+      "publish_image": true,
+      "image_platforms": [
+        "linux/amd64"
+      ]
     },
     "tiers": [
       "single"
@@ -236,10 +275,480 @@
       ],
       "features": [],
       "has_docs": false,
-      "python_example": false
+      "python_example": false,
+      "publish_image": true,
+      "image_platforms": [
+        "linux/amd64"
+      ]
     },
     "tiers": [
       "single"
+    ]
+  },
+  {
+    "id": "publish_image=false",
+    "answers": {
+      "stacks": [
+        "python"
+      ],
+      "kind": "app",
+      "interfaces": [
+        "rest",
+        "mcp"
+      ],
+      "features": [],
+      "has_docs": false,
+      "python_example": true,
+      "publish_image": false
+    },
+    "tiers": [
+      "single"
+    ]
+  },
+  {
+    "id": "image_platforms=[linux/amd64,linux/arm64]",
+    "answers": {
+      "stacks": [
+        "python"
+      ],
+      "kind": "app",
+      "interfaces": [
+        "rest",
+        "mcp"
+      ],
+      "features": [],
+      "has_docs": false,
+      "python_example": true,
+      "publish_image": true,
+      "image_platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    "tiers": [
+      "single"
+    ]
+  },
+  {
+    "id": "stacks=[ansible,deploy,python,db,web] interfaces=[rest,mcp,cli,worker] features=[data] has_docs=true image_platforms=[linux/amd64,linux/arm64] web_example=true",
+    "answers": {
+      "stacks": [
+        "ansible",
+        "deploy",
+        "python",
+        "db",
+        "web"
+      ],
+      "kind": "app",
+      "interfaces": [
+        "rest",
+        "mcp",
+        "cli",
+        "worker"
+      ],
+      "features": [
+        "data"
+      ],
+      "has_docs": true,
+      "python_example": true,
+      "publish_image": true,
+      "image_platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "web_example": true
+    },
+    "tiers": [
+      "all",
+      "pairwise",
+      "pr"
+    ]
+  },
+  {
+    "id": "stacks=[deploy,python,db,web] interfaces=[rest,mcp,cli,worker] features=[data] has_docs=true image_platforms=[linux/amd64,linux/arm64] web_example=true",
+    "answers": {
+      "stacks": [
+        "deploy",
+        "python",
+        "db",
+        "web"
+      ],
+      "kind": "app",
+      "interfaces": [
+        "rest",
+        "mcp",
+        "cli",
+        "worker"
+      ],
+      "features": [
+        "data"
+      ],
+      "has_docs": true,
+      "python_example": true,
+      "publish_image": true,
+      "image_platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "web_example": true
+    },
+    "tiers": [
+      "all-but-one"
+    ]
+  },
+  {
+    "id": "stacks=[ansible,python,db,web] interfaces=[rest,mcp,cli,worker] features=[data] has_docs=true image_platforms=[linux/amd64,linux/arm64] web_example=true",
+    "answers": {
+      "stacks": [
+        "ansible",
+        "python",
+        "db",
+        "web"
+      ],
+      "kind": "app",
+      "interfaces": [
+        "rest",
+        "mcp",
+        "cli",
+        "worker"
+      ],
+      "features": [
+        "data"
+      ],
+      "has_docs": true,
+      "python_example": true,
+      "publish_image": true,
+      "image_platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "web_example": true
+    },
+    "tiers": [
+      "all-but-one"
+    ]
+  },
+  {
+    "id": "stacks=[ansible,deploy,db,web] web_example=true",
+    "answers": {
+      "stacks": [
+        "ansible",
+        "deploy",
+        "db",
+        "web"
+      ],
+      "web_example": true
+    },
+    "tiers": [
+      "all-but-one",
+      "pairwise"
+    ]
+  },
+  {
+    "id": "stacks=[ansible,deploy,python,db] interfaces=[rest,mcp,cli,worker] features=[data] has_docs=true image_platforms=[linux/amd64,linux/arm64]",
+    "answers": {
+      "stacks": [
+        "ansible",
+        "deploy",
+        "python",
+        "db"
+      ],
+      "kind": "app",
+      "interfaces": [
+        "rest",
+        "mcp",
+        "cli",
+        "worker"
+      ],
+      "features": [
+        "data"
+      ],
+      "has_docs": true,
+      "python_example": true,
+      "publish_image": true,
+      "image_platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    "tiers": [
+      "all-but-one"
+    ]
+  },
+  {
+    "id": "stacks=[ansible,deploy,python,db,web] kind=library features=[data] has_docs=true web_example=true",
+    "answers": {
+      "stacks": [
+        "ansible",
+        "deploy",
+        "python",
+        "db",
+        "web"
+      ],
+      "kind": "library",
+      "features": [
+        "data"
+      ],
+      "has_docs": true,
+      "web_example": true
+    },
+    "tiers": [
+      "all-but-one",
+      "pairwise"
+    ]
+  },
+  {
+    "id": "stacks=[ansible,deploy,python,db,web] interfaces=[mcp,cli,worker] features=[data] has_docs=true image_platforms=[linux/amd64,linux/arm64] web_example=true",
+    "answers": {
+      "stacks": [
+        "ansible",
+        "deploy",
+        "python",
+        "db",
+        "web"
+      ],
+      "kind": "app",
+      "interfaces": [
+        "mcp",
+        "cli",
+        "worker"
+      ],
+      "features": [
+        "data"
+      ],
+      "has_docs": true,
+      "python_example": true,
+      "publish_image": true,
+      "image_platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "web_example": true
+    },
+    "tiers": [
+      "all-but-one"
+    ]
+  },
+  {
+    "id": "stacks=[ansible,deploy,python,db,web] interfaces=[rest,cli,worker] features=[data] has_docs=true image_platforms=[linux/amd64,linux/arm64] web_example=true",
+    "answers": {
+      "stacks": [
+        "ansible",
+        "deploy",
+        "python",
+        "db",
+        "web"
+      ],
+      "kind": "app",
+      "interfaces": [
+        "rest",
+        "cli",
+        "worker"
+      ],
+      "features": [
+        "data"
+      ],
+      "has_docs": true,
+      "python_example": true,
+      "publish_image": true,
+      "image_platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "web_example": true
+    },
+    "tiers": [
+      "all-but-one"
+    ]
+  },
+  {
+    "id": "stacks=[ansible,deploy,python,db,web] interfaces=[rest,mcp,worker] features=[data] has_docs=true image_platforms=[linux/amd64,linux/arm64] web_example=true",
+    "answers": {
+      "stacks": [
+        "ansible",
+        "deploy",
+        "python",
+        "db",
+        "web"
+      ],
+      "kind": "app",
+      "interfaces": [
+        "rest",
+        "mcp",
+        "worker"
+      ],
+      "features": [
+        "data"
+      ],
+      "has_docs": true,
+      "python_example": true,
+      "publish_image": true,
+      "image_platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "web_example": true
+    },
+    "tiers": [
+      "all-but-one"
+    ]
+  },
+  {
+    "id": "stacks=[ansible,deploy,python,db,web] interfaces=[rest,mcp,cli] features=[data] has_docs=true image_platforms=[linux/amd64,linux/arm64] web_example=true",
+    "answers": {
+      "stacks": [
+        "ansible",
+        "deploy",
+        "python",
+        "db",
+        "web"
+      ],
+      "kind": "app",
+      "interfaces": [
+        "rest",
+        "mcp",
+        "cli"
+      ],
+      "features": [
+        "data"
+      ],
+      "has_docs": true,
+      "python_example": true,
+      "publish_image": true,
+      "image_platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "web_example": true
+    },
+    "tiers": [
+      "all-but-one"
+    ]
+  },
+  {
+    "id": "stacks=[ansible,deploy,python,db,web] interfaces=[rest,mcp,cli,worker] has_docs=true image_platforms=[linux/amd64,linux/arm64] web_example=true",
+    "answers": {
+      "stacks": [
+        "ansible",
+        "deploy",
+        "python",
+        "db",
+        "web"
+      ],
+      "kind": "app",
+      "interfaces": [
+        "rest",
+        "mcp",
+        "cli",
+        "worker"
+      ],
+      "features": [],
+      "has_docs": true,
+      "python_example": true,
+      "publish_image": true,
+      "image_platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "web_example": true
+    },
+    "tiers": [
+      "all-but-one"
+    ]
+  },
+  {
+    "id": "stacks=[ansible,deploy,python,db,web] interfaces=[rest,mcp,cli,worker] features=[data] image_platforms=[linux/amd64,linux/arm64] web_example=true",
+    "answers": {
+      "stacks": [
+        "ansible",
+        "deploy",
+        "python",
+        "db",
+        "web"
+      ],
+      "kind": "app",
+      "interfaces": [
+        "rest",
+        "mcp",
+        "cli",
+        "worker"
+      ],
+      "features": [
+        "data"
+      ],
+      "has_docs": false,
+      "python_example": true,
+      "publish_image": true,
+      "image_platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "web_example": true
+    },
+    "tiers": [
+      "all-but-one"
+    ]
+  },
+  {
+    "id": "stacks=[ansible,deploy,python,db,web] interfaces=[rest,mcp,cli,worker] features=[data] has_docs=true python_example=false image_platforms=[linux/amd64,linux/arm64] web_example=true",
+    "answers": {
+      "stacks": [
+        "ansible",
+        "deploy",
+        "python",
+        "db",
+        "web"
+      ],
+      "kind": "app",
+      "interfaces": [
+        "rest",
+        "mcp",
+        "cli",
+        "worker"
+      ],
+      "features": [
+        "data"
+      ],
+      "has_docs": true,
+      "python_example": false,
+      "publish_image": true,
+      "image_platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "web_example": true
+    },
+    "tiers": [
+      "all-but-one"
+    ]
+  },
+  {
+    "id": "stacks=[ansible,deploy,python,db,web] interfaces=[rest,mcp,cli,worker] features=[data] has_docs=true publish_image=false web_example=true",
+    "answers": {
+      "stacks": [
+        "ansible",
+        "deploy",
+        "python",
+        "db",
+        "web"
+      ],
+      "kind": "app",
+      "interfaces": [
+        "rest",
+        "mcp",
+        "cli",
+        "worker"
+      ],
+      "features": [
+        "data"
+      ],
+      "has_docs": true,
+      "python_example": true,
+      "publish_image": false,
+      "web_example": true
+    },
+    "tiers": [
+      "all-but-one"
     ]
   },
   {
@@ -264,35 +773,10 @@
       ],
       "has_docs": true,
       "python_example": true,
-      "web_example": true
-    },
-    "tiers": [
-      "all",
-      "pairwise",
-      "pr"
-    ]
-  },
-  {
-    "id": "stacks=[deploy,python,db,web] interfaces=[rest,mcp,cli,worker] features=[data] has_docs=true web_example=true",
-    "answers": {
-      "stacks": [
-        "deploy",
-        "python",
-        "db",
-        "web"
+      "publish_image": true,
+      "image_platforms": [
+        "linux/amd64"
       ],
-      "kind": "app",
-      "interfaces": [
-        "rest",
-        "mcp",
-        "cli",
-        "worker"
-      ],
-      "features": [
-        "data"
-      ],
-      "has_docs": true,
-      "python_example": true,
       "web_example": true
     },
     "tiers": [
@@ -300,289 +784,7 @@
     ]
   },
   {
-    "id": "stacks=[ansible,python,db,web] interfaces=[rest,mcp,cli,worker] features=[data] has_docs=true web_example=true",
-    "answers": {
-      "stacks": [
-        "ansible",
-        "python",
-        "db",
-        "web"
-      ],
-      "kind": "app",
-      "interfaces": [
-        "rest",
-        "mcp",
-        "cli",
-        "worker"
-      ],
-      "features": [
-        "data"
-      ],
-      "has_docs": true,
-      "python_example": true,
-      "web_example": true
-    },
-    "tiers": [
-      "all-but-one"
-    ]
-  },
-  {
-    "id": "stacks=[ansible,deploy,db,web] web_example=true",
-    "answers": {
-      "stacks": [
-        "ansible",
-        "deploy",
-        "db",
-        "web"
-      ],
-      "web_example": true
-    },
-    "tiers": [
-      "all-but-one",
-      "pairwise"
-    ]
-  },
-  {
-    "id": "stacks=[ansible,deploy,python,db] interfaces=[rest,mcp,cli,worker] features=[data] has_docs=true",
-    "answers": {
-      "stacks": [
-        "ansible",
-        "deploy",
-        "python",
-        "db"
-      ],
-      "kind": "app",
-      "interfaces": [
-        "rest",
-        "mcp",
-        "cli",
-        "worker"
-      ],
-      "features": [
-        "data"
-      ],
-      "has_docs": true,
-      "python_example": true
-    },
-    "tiers": [
-      "all-but-one",
-      "pairwise"
-    ]
-  },
-  {
-    "id": "stacks=[ansible,deploy,python,db,web] kind=library features=[data] has_docs=true web_example=true",
-    "answers": {
-      "stacks": [
-        "ansible",
-        "deploy",
-        "python",
-        "db",
-        "web"
-      ],
-      "kind": "library",
-      "features": [
-        "data"
-      ],
-      "has_docs": true,
-      "web_example": true
-    },
-    "tiers": [
-      "all-but-one"
-    ]
-  },
-  {
-    "id": "stacks=[ansible,deploy,python,db,web] interfaces=[mcp,cli,worker] features=[data] has_docs=true web_example=true",
-    "answers": {
-      "stacks": [
-        "ansible",
-        "deploy",
-        "python",
-        "db",
-        "web"
-      ],
-      "kind": "app",
-      "interfaces": [
-        "mcp",
-        "cli",
-        "worker"
-      ],
-      "features": [
-        "data"
-      ],
-      "has_docs": true,
-      "python_example": true,
-      "web_example": true
-    },
-    "tiers": [
-      "all-but-one"
-    ]
-  },
-  {
-    "id": "stacks=[ansible,deploy,python,db,web] interfaces=[rest,cli,worker] features=[data] has_docs=true web_example=true",
-    "answers": {
-      "stacks": [
-        "ansible",
-        "deploy",
-        "python",
-        "db",
-        "web"
-      ],
-      "kind": "app",
-      "interfaces": [
-        "rest",
-        "cli",
-        "worker"
-      ],
-      "features": [
-        "data"
-      ],
-      "has_docs": true,
-      "python_example": true,
-      "web_example": true
-    },
-    "tiers": [
-      "all-but-one"
-    ]
-  },
-  {
-    "id": "stacks=[ansible,deploy,python,db,web] interfaces=[rest,mcp,worker] features=[data] has_docs=true web_example=true",
-    "answers": {
-      "stacks": [
-        "ansible",
-        "deploy",
-        "python",
-        "db",
-        "web"
-      ],
-      "kind": "app",
-      "interfaces": [
-        "rest",
-        "mcp",
-        "worker"
-      ],
-      "features": [
-        "data"
-      ],
-      "has_docs": true,
-      "python_example": true,
-      "web_example": true
-    },
-    "tiers": [
-      "all-but-one"
-    ]
-  },
-  {
-    "id": "stacks=[ansible,deploy,python,db,web] interfaces=[rest,mcp,cli] features=[data] has_docs=true web_example=true",
-    "answers": {
-      "stacks": [
-        "ansible",
-        "deploy",
-        "python",
-        "db",
-        "web"
-      ],
-      "kind": "app",
-      "interfaces": [
-        "rest",
-        "mcp",
-        "cli"
-      ],
-      "features": [
-        "data"
-      ],
-      "has_docs": true,
-      "python_example": true,
-      "web_example": true
-    },
-    "tiers": [
-      "all-but-one",
-      "pairwise"
-    ]
-  },
-  {
-    "id": "stacks=[ansible,deploy,python,db,web] interfaces=[rest,mcp,cli,worker] has_docs=true web_example=true",
-    "answers": {
-      "stacks": [
-        "ansible",
-        "deploy",
-        "python",
-        "db",
-        "web"
-      ],
-      "kind": "app",
-      "interfaces": [
-        "rest",
-        "mcp",
-        "cli",
-        "worker"
-      ],
-      "features": [],
-      "has_docs": true,
-      "python_example": true,
-      "web_example": true
-    },
-    "tiers": [
-      "all-but-one"
-    ]
-  },
-  {
-    "id": "stacks=[ansible,deploy,python,db,web] interfaces=[rest,mcp,cli,worker] features=[data] web_example=true",
-    "answers": {
-      "stacks": [
-        "ansible",
-        "deploy",
-        "python",
-        "db",
-        "web"
-      ],
-      "kind": "app",
-      "interfaces": [
-        "rest",
-        "mcp",
-        "cli",
-        "worker"
-      ],
-      "features": [
-        "data"
-      ],
-      "has_docs": false,
-      "python_example": true,
-      "web_example": true
-    },
-    "tiers": [
-      "all-but-one"
-    ]
-  },
-  {
-    "id": "stacks=[ansible,deploy,python,db,web] interfaces=[rest,mcp,cli,worker] features=[data] has_docs=true python_example=false web_example=true",
-    "answers": {
-      "stacks": [
-        "ansible",
-        "deploy",
-        "python",
-        "db",
-        "web"
-      ],
-      "kind": "app",
-      "interfaces": [
-        "rest",
-        "mcp",
-        "cli",
-        "worker"
-      ],
-      "features": [
-        "data"
-      ],
-      "has_docs": true,
-      "python_example": false,
-      "web_example": true
-    },
-    "tiers": [
-      "all-but-one"
-    ]
-  },
-  {
-    "id": "stacks=[ansible,deploy,python,db,web] interfaces=[rest,mcp,cli,worker] features=[data] has_docs=true web_example=false",
+    "id": "stacks=[ansible,deploy,python,db,web] interfaces=[rest,mcp,cli,worker] features=[data] has_docs=true image_platforms=[linux/amd64,linux/arm64] web_example=false",
     "answers": {
       "stacks": [
         "ansible",
@@ -603,10 +805,16 @@
       ],
       "has_docs": true,
       "python_example": true,
+      "publish_image": true,
+      "image_platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
       "web_example": false
     },
     "tiers": [
-      "all-but-one"
+      "all-but-one",
+      "pairwise"
     ]
   },
   {
@@ -623,6 +831,10 @@
       "features": [],
       "has_docs": false,
       "python_example": false,
+      "publish_image": true,
+      "image_platforms": [
+        "linux/amd64"
+      ],
       "web_example": false
     },
     "tiers": [
@@ -630,7 +842,7 @@
     ]
   },
   {
-    "id": "stacks=[ansible,deploy,python,db] interfaces=[mcp,cli] python_example=false",
+    "id": "stacks=[ansible,deploy,python,db] interfaces=[mcp,cli] python_example=false publish_image=false",
     "answers": {
       "stacks": [
         "ansible",
@@ -645,14 +857,15 @@
       ],
       "features": [],
       "has_docs": false,
-      "python_example": false
+      "python_example": false,
+      "publish_image": false
     },
     "tiers": [
       "pairwise"
     ]
   },
   {
-    "id": "stacks=[python,db,web] interfaces=[mcp,worker] features=[data] has_docs=true web_example=false",
+    "id": "stacks=[python,db,web] interfaces=[mcp,worker] features=[data] has_docs=true publish_image=false web_example=false",
     "answers": {
       "stacks": [
         "python",
@@ -669,6 +882,7 @@
       ],
       "has_docs": true,
       "python_example": true,
+      "publish_image": false,
       "web_example": false
     },
     "tiers": [
@@ -676,7 +890,7 @@
     ]
   },
   {
-    "id": "stacks=[ansible,deploy,python] interfaces=[rest] features=[data] has_docs=true",
+    "id": "stacks=[ansible,deploy,python] interfaces=[rest,cli] features=[data] has_docs=true",
     "answers": {
       "stacks": [
         "ansible",
@@ -685,37 +899,45 @@
       ],
       "kind": "app",
       "interfaces": [
-        "rest"
+        "rest",
+        "cli"
       ],
       "features": [
         "data"
       ],
       "has_docs": true,
-      "python_example": true
+      "python_example": true,
+      "publish_image": true,
+      "image_platforms": [
+        "linux/amd64"
+      ]
     },
     "tiers": [
       "pairwise"
     ]
   },
   {
-    "id": "stacks=[python,db,web] interfaces=[rest,cli,worker] features=[data] python_example=false web_example=true",
+    "id": "stacks=[ansible,python,web] interfaces=[mcp] features=[data] python_example=false image_platforms=[linux/amd64,linux/arm64] web_example=true",
     "answers": {
       "stacks": [
+        "ansible",
         "python",
-        "db",
         "web"
       ],
       "kind": "app",
       "interfaces": [
-        "rest",
-        "cli",
-        "worker"
+        "mcp"
       ],
       "features": [
         "data"
       ],
       "has_docs": false,
       "python_example": false,
+      "publish_image": true,
+      "image_platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
       "web_example": true
     },
     "tiers": [
@@ -723,69 +945,35 @@
     ]
   },
   {
-    "id": "stacks=[ansible,python,web] kind=library has_docs=true web_example=true",
-    "answers": {
-      "stacks": [
-        "ansible",
-        "python",
-        "web"
-      ],
-      "kind": "library",
-      "features": [],
-      "has_docs": true,
-      "web_example": true
-    },
-    "tiers": [
-      "pairwise"
-    ]
-  },
-  {
-    "id": "stacks=[ansible,deploy,python,web] interfaces=[mcp,cli] web_example=false",
-    "answers": {
-      "stacks": [
-        "ansible",
-        "deploy",
-        "python",
-        "web"
-      ],
-      "kind": "app",
-      "interfaces": [
-        "mcp",
-        "cli"
-      ],
-      "features": [],
-      "has_docs": false,
-      "python_example": true,
-      "web_example": false
-    },
-    "tiers": [
-      "pairwise"
-    ]
-  },
-  {
-    "id": "stacks=[deploy,python,db] kind=library features=[data]",
+    "id": "stacks=[deploy,python,db] interfaces=[rest,worker] has_docs=true python_example=false image_platforms=[linux/amd64,linux/arm64]",
     "answers": {
       "stacks": [
         "deploy",
         "python",
         "db"
       ],
-      "kind": "library",
-      "features": [
-        "data"
+      "kind": "app",
+      "interfaces": [
+        "rest",
+        "worker"
       ],
-      "has_docs": false
+      "features": [],
+      "has_docs": true,
+      "python_example": false,
+      "publish_image": true,
+      "image_platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
     },
     "tiers": [
       "pairwise"
     ]
   },
   {
-    "id": "stacks=[ansible,deploy,python,db,web] interfaces=[mcp,worker] has_docs=true python_example=false web_example=true",
+    "id": "stacks=[python,db,web] interfaces=[mcp,cli,worker] web_example=true",
     "answers": {
       "stacks": [
-        "ansible",
-        "deploy",
         "python",
         "db",
         "web"
@@ -793,11 +981,16 @@
       "kind": "app",
       "interfaces": [
         "mcp",
+        "cli",
         "worker"
       ],
       "features": [],
-      "has_docs": true,
-      "python_example": false,
+      "has_docs": false,
+      "python_example": true,
+      "publish_image": true,
+      "image_platforms": [
+        "linux/amd64"
+      ],
       "web_example": true
     },
     "tiers": [
@@ -826,15 +1019,65 @@
     ]
   },
   {
-    "id": "stacks=[ansible,deploy,db,web] web_example=false",
+    "id": "kind=library",
+    "answers": {
+      "stacks": [
+        "python"
+      ],
+      "kind": "library",
+      "features": [],
+      "has_docs": false
+    },
+    "tiers": [
+      "pairwise"
+    ]
+  },
+  {
+    "id": "stacks=[ansible,deploy,python,web] interfaces=[rest,cli] features=[data] has_docs=true publish_image=false web_example=true",
     "answers": {
       "stacks": [
         "ansible",
         "deploy",
-        "db",
+        "python",
+        "web"
+      ],
+      "kind": "app",
+      "interfaces": [
+        "rest",
+        "cli"
+      ],
+      "features": [
+        "data"
+      ],
+      "has_docs": true,
+      "python_example": true,
+      "publish_image": false,
+      "web_example": true
+    },
+    "tiers": [
+      "pairwise"
+    ]
+  },
+  {
+    "id": "stacks=[web] web_example=false",
+    "answers": {
+      "stacks": [
         "web"
       ],
       "web_example": false
+    },
+    "tiers": [
+      "pairwise"
+    ]
+  },
+  {
+    "id": "stacks=[ansible,deploy,db]",
+    "answers": {
+      "stacks": [
+        "ansible",
+        "deploy",
+        "db"
+      ]
     },
     "tiers": [
       "pairwise"

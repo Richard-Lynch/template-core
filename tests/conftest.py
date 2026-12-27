@@ -100,6 +100,13 @@ class Project:
         return self.app and self.answer("python_example") is not False
 
     @property
+    def platforms(self) -> list[str]:
+        """What `.github/workflows/image.yml` builds: empty unless an app publishes its image."""
+        value = self.answer("image_platforms")
+        publishes = self.app and self.answer("publish_image") is not False
+        return [str(p) for p in value] if publishes and isinstance(value, list) else []
+
+    @property
     def package(self) -> str:
         return str(self.combo.answers.get("package_name", "demo_proj"))
 

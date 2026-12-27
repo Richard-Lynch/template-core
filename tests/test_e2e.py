@@ -27,6 +27,7 @@ import pytest
 
 from tests.kit.answers import answers
 from tests.kit.docker import (
+    CHECKOUT_LABEL,
     CI_ENV,
     Devcontainer,
     assert_cleaned,
@@ -411,6 +412,28 @@ def check_smoke(dc: Devcontainer) -> None:
     assert git(dc.workspace, "status", "--porcelain") == ""
 
 
+def check_image(workspace: Path) -> None:
+    """`make python-image` on the host (D206): what `.github/workflows/image.yml` publishes, built
+    here under a name of the test's. It is the stage the smoke test probed, a non-root user running
+    the app, and `make clean` can find it. Built after the smoke test's image, of the same stage
+    and the same sources: Docker refuses to remove by its id an image that two names share, so
+    this one shares its id with no other, and the fixture's `make clean` has to remove both."""
+    name = f"{workspace.name}-published:e2e"
+    host(workspace, "make", "python-image", f"PYTHON_IMAGE={name}")
+    inspect = ["docker", "image", "inspect", name]
+    inspected = subprocess.run(inspect, capture_output=True, text=True, check=True).stdout
+    (image,) = json.loads(inspected)
+    assert image["Config"]["User"] == "10001:10001"
+    assert image["Config"]["Cmd"][0] == "uvicorn"
+    assert image["Config"]["Labels"][CHECKOUT_LABEL] == str(workspace)
+    labelled = f"label={CHECKOUT_LABEL}={workspace}"
+    row = "{{.ID}}={{.Repository}}:{{.Tag}}"
+    names = docker("images", "--no-trunc", "--format", row, "--filter", labelled)
+    assert f"{image['Id']}={name}" in names
+    assert len(names) > 1, "the smoke test's image is still here too"
+    assert [row.split("=")[0] for row in names].count(image["Id"]) == 1, names
+
+
 @pytest.mark.parametrize("workspace", ["app"], indirect=True)
 def test_app(workspace: Path) -> None:
     dc = Devcontainer(workspace)
@@ -427,6 +450,7 @@ def test_app(workspace: Path) -> None:
     assert "ping: succeeded" in pinged
 
     check_smoke(dc)
+    check_image(workspace)
 
     check_interrupt(dc)
     check_mcp_bridge(dc)
