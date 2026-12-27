@@ -58,7 +58,8 @@ def test_every_tier_is_generated_once_per_combination() -> None:
     tiers = set().union(*(c.tiers for c in chosen))
     assert tiers == {"default", "single", "all-but-one", "pairwise", "all", "pr"}
     assert sum(1 for c in chosen if "all" in c.tiers) == 1
-    assert len(chosen) <= 41, "the fast suite renders every combination"
+    # 46 since an app's two image answers (D206): each axis is a row or two of every tier but `pr`.
+    assert len(chosen) <= 46, "the fast suite renders every combination"
 
 
 def test_single_changes_one_axis_from_the_defaults() -> None:

@@ -138,6 +138,7 @@ def test_expected_files(project: Project) -> None:
         "python/zensical.toml": project.docs,
         ".github/workflows/docs.yml": project.docs,
         ".github/workflows/release.yml": library,
+        ".github/workflows/image.yml": bool(project.platforms),  # `publish_image`, apps only
         "python/CHANGELOG.md": library,
         "python/changelog.d/README.md": library,  # the fragments' seed (D143)
         ".claude/skills/template-release/SKILL.md": library,  # L16
@@ -315,6 +316,8 @@ def expected_targets(project: Project) -> set[str]:
         want |= {"db-migrate", "db-revision", "db-downgrade", "db-reset"}
     if "worker" in project.interfaces:
         want.add("worker-ping")
+    if project.platforms:
+        want.add("python-image")
     if project.library:
         want |= {"build", "api-check", "fragment", "python-fragments", "release-pr"}
     if project.docs:
@@ -534,8 +537,9 @@ def test_a_ci_caller_and_required_checks_per_stack(project: Project) -> None:
     assert isinstance(stacks, list)
     checked = [s for s in stacks if s not in SERVICE_STACKS]
     other = {"ansible-disclose", "ansible-release", "docs", "release", "runner-guards"}
-    other |= {"cd", "template-drift"}
+    other |= {"cd", "image", "template-drift"}
     assert ("cd" in workflows) is project.deploy
+    assert ("image" in workflows) is bool(project.platforms)  # which no ruleset requires
     assert workflows - other == {"core", *checked}
     assert rulesets == {"main", "tags", *(f"ci-{s}" for s in checked)}
 

@@ -60,6 +60,8 @@ Questions (asked once, stored in `.copier-answers.yml`; each layer's live in its
 | Q9  | `has_docs`       | python | `true` for libraries      | Zensical site (`python/docs/`), strict build in the gate, mike-versioned deploy                   |
 | Q10 | `python_example` | python | `true`                    | apps: the `hello` module, owned while on; `make example-off` removes it (and its registry lines)  |
 | Q11 | (stack) `db`      | db     | off                       | Postgres in `db/services.yaml`; with an app: SQLAlchemy + Alembic, `make db-*`, hello's repository (D106–D108) |
+| Q12 | `publish_image`  | python | `true`                    | apps: every push to `main` publishes the prod image as `ghcr.io/<owner>/<repo>/api:sha-<commit>` and prints the pin, tag and digest (`.github/workflows/image.yml`, `make python-image`; D206). Off: neither is rendered |
+| Q13 | `image_platforms` | python | `linux/amd64`            | with `publish_image`: `linux/amd64`, `linux/arm64` or both, each built on a hosted runner of its own, never under emulation; both are joined under the one tag |
 
 Two more core questions say whose the repo is: `repo_owner` (default `github_owner`), the account it
 lives under, and `codeowners` (default `@<github_owner>`, or `@<repo_owner>/maintainers` when the
@@ -133,6 +135,7 @@ directly, and CI runs the same targets.
 | A12 | Dev server URLs       | person                     | host                     | `make urls`                                            | Ports are Docker-assigned on loopback                                 |
 | A13 | Clean up              | person, the template's e2e | host                     | `make clean`                                           | Its compose project: containers, volumes, images (shared caches stay) |
 | A14 | Change the template   | person, Claude Code        | this repo's devcontainer | `make check`, `make e2e`, `make dogfood`               | The same shape as a generated repo (D38)                              |
+| A15 | Publish an app's image | GitHub Actions            | runner (no devcontainer) | `image.yml` → `make python-image`, on pushes to `main` | The job's own token writes the package; never on a pull request's code (D206) |
 
 ## Lifecycles
 

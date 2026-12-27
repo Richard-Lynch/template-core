@@ -20,7 +20,7 @@ from tests.kit.files import (
     assert_line,
     assert_text,
 )
-from tests.kit.gate import assert_lint_clean, assert_warning_free, make, web_setup
+from tests.kit.gate import assert_lint_clean, assert_warning_free, make, targets, web_setup
 from tests.kit.render import TEMPLATE, TemplateRepo, commit, git, render, update
 
 # Not in the local `make check`: slow, and few changes reach them (D156). CI runs them on every PR.
@@ -39,6 +39,7 @@ PYTHON_SHARED = [
     ".github/CODEOWNERS",
     ".github/repo-settings.json",
     ".github/rulesets/ci-python.json",
+    ".github/workflows/image.yml",  # an app's, while `publish_image` is on (D206)
     ".github/workflows/python.yml",
     ".mcp.json",
     "REPO.md",  # a seed: `dk stack` sets its stacks and index
@@ -675,3 +676,98 @@ def test_a_repo_keeps_a_drift_workflow_of_its_own(
 
     assert (out / DRIFT).read_text() == own
     assert_exists(out, ".github/workflows/template-drift.yml")
+
+
+# The release before an app published its image (D206,
+# https://github.com/Richard-Lynch/template-core/issues/483): what its release notes say an update
+# does to each kind of repository, and how each declines.
+BEFORE_PUBLISH_IMAGE = "v2.8.0"
+IMAGE = ".github/workflows/image.yml"
+OWN_PUBLISH = "name: our own publish\non:\n  push:\n    branches: [main]\njobs: {}\n"
+DECLINE = "ARGS=-d publish_image=false"
+
+
+def before_publish_image(tmp_path: Path, own: str | None = None) -> tuple[TemplateRepo, Path]:
+    """An app of that release, with a workflow of its own at ``own``, and the release after."""
+    repo = TemplateRepo.at(tmp_path / "template-core", BEFORE_PUBLISH_IMAGE)
+    out = released_project(repo, tmp_path / "p")
+    assert_absent(out, IMAGE)
+    if own:
+        (out / own).write_text(OWN_PUBLISH)
+        commit(out, "a publish workflow of its own")
+    repo.release_working_tree("v1.1.0")
+    return repo, out
+
+
+def publishes(out: Path) -> bool:
+    """Whether the repo has the template's workflow, its target and Renovate's exemption for it."""
+    has = [
+        "managed by template-core" in (out / IMAGE).read_text()
+        if (out / IMAGE).exists()
+        else False,
+        "python-image" in targets(out),
+        "workflows/image.yml" in (out / "renovate.json5").read_text(),
+    ]
+    assert len(set(has)) == 1, f"half of it arrived: {has}"
+    return has[0]
+
+
+def test_an_app_that_published_nothing_starts_to_with_the_update(tmp_path: Path) -> None:
+    _, out = before_publish_image(tmp_path)
+
+    make(out, "update", "MAKE=make -n")
+
+    assert_no_conflicts(out)
+    assert publishes(out)
+    assert_answers(out, publish_image=True, image_platforms=["linux/amd64"])
+
+
+def test_an_app_that_declines_the_image_takes_the_update_without_it(tmp_path: Path) -> None:
+    _, out = before_publish_image(tmp_path)
+
+    make(out, "update", DECLINE, "MAKE=make -n")
+
+    assert_no_conflicts(out)
+    assert_absent(out, IMAGE)
+    assert not publishes(out)
+    assert_answers(out, publish_image=False)
+    commit(out, "take v1.1.0")
+    make(out, "update", "ARGS=--vcs-ref v1.1.0", "MAKE=make -n")  # and it stays declined
+    assert not publishes(out)
+
+
+def test_an_image_workflow_of_the_repos_own_becomes_a_conflict_to_resolve(tmp_path: Path) -> None:
+    """Never replaced unseen and never kept unseen: both texts, for a person to choose from."""
+    _, out = before_publish_image(tmp_path, own=IMAGE)
+
+    make(out, "update", "MAKE=make -n", check=False)
+
+    assert_text(out / IMAGE, "<<<<<<<", "name: our own publish", "name: image", ">>>>>>>")
+    assert "python-image" in targets(out)
+
+
+def test_an_image_workflow_of_the_repos_own_stays_when_the_repo_declines(tmp_path: Path) -> None:
+    _, out = before_publish_image(tmp_path, own=IMAGE)
+
+    make(out, "update", DECLINE, "MAKE=make -n")
+
+    assert_no_conflicts(out)
+    assert (out / IMAGE).read_text() == OWN_PUBLISH
+    assert "python-image" not in targets(out)
+    assert "workflows/image.yml" not in (out / "renovate.json5").read_text()
+
+
+@pytest.mark.parametrize("declined", [False, True])
+def test_a_publish_workflow_under_another_name_is_left_alone(
+    tmp_path: Path, *, declined: bool
+) -> None:
+    """Nothing conflicts, so without the answer both publish from the next push: the release notes
+    tell such a repo to decline until its own workflow is gone."""
+    other = ".github/workflows/publish.yml"
+    _, out = before_publish_image(tmp_path, own=other)
+
+    make(out, "update", *([DECLINE] if declined else []), "MAKE=make -n")
+
+    assert_no_conflicts(out)
+    assert (out / other).read_text() == OWN_PUBLISH
+    assert publishes(out) is not declined

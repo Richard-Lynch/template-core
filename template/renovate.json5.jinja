@@ -38,6 +38,9 @@
 {%- if has_docs %}
     "[.]github/workflows/docs.yml",
 {%- endif %}
+{%- if kind == 'app' and publish_image %}
+    "[.]github/workflows/image.yml",
+{%- endif %}
     "[.]github/workflows/python.yml",
 {%- if kind == 'library' %}
     "[.]github/workflows/release.yml",
