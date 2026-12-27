@@ -17,6 +17,16 @@
         name: Name the image
         run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}/${SERVICE}:sha-${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
 {%- endmacro %}
+{%- macro build(suffix='') %}
+      # A target takes the name to build in the variable named after it (`python-image`,
+      # PYTHON_IMAGE), given on make's command line as a person gives it.
+      - name: Build
+        run: |
+          variable="${TARGET^^}"
+          make "$TARGET" "${variable//-/_}=${IMAGE}"
+        env:
+          IMAGE: {% raw %}${{ steps.image.outputs.name }}{% endraw %}{{ suffix }}
+{%- endmacro %}
 {%- macro log_in_and_push() %}
           # GHCR refuses part of the first push to a package that does not exist yet and takes the
           # same push moments later (https://github.com/Richard-Lynch/template-core/issues/481). Only
@@ -91,11 +101,7 @@ jobs:
         with:
           persist-credentials: false
 {{- name_the_image() }}
-      - name: Build
-        # On make's command line, which wins over a variable of the same name in `project.mk`.
-        run: make "$TARGET" "IMAGE=$IMAGE"
-        env:
-          IMAGE: {% raw %}${{ steps.image.outputs.name }}{% endraw %}
+{{- build() }}
       - name: Push, and print what a deploy pins
         env:
           IMAGE: {% raw %}${{ steps.image.outputs.name }}{% endraw %}
@@ -130,11 +136,7 @@ jobs:
         with:
           persist-credentials: false
 {{- name_the_image() }}
-      - name: Build
-        # On make's command line, which wins over a variable of the same name in `project.mk`.
-        run: make "$TARGET" "IMAGE=$IMAGE"
-        env:
-          IMAGE: {% raw %}${{ steps.image.outputs.name }}{% endraw %}-{{ arch }}
+{{- build('-' ~ arch) }}
       - name: Push this platform's image
         env:
           IMAGE: {% raw %}${{ steps.image.outputs.name }}{% endraw %}-{{ arch }}

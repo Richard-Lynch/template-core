@@ -8,6 +8,7 @@ build, and `make clean` removing its image, are the end-to-end test's (tests/tes
 
 import itertools
 import re
+import shutil
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
@@ -100,9 +101,10 @@ def test_with_the_answer_off_the_workflow_and_the_target_are_not_rendered(
 
 
 def test_the_answer_changes_nothing_but_what_publishes(rendered: Rendered) -> None:
-    """Off, a repo is the one it was before the answer existed: nothing is rendered differently
-    except the workflow, the target, their lines in the docs and Renovate's list, and each of those
-    files only loses lines. Nothing left in the repo names the workflow or the target."""
+    """On and off differ in nothing but the workflow, the target, their lines in the docs and in
+    Renovate's list, and each of those files only loses lines when the answer goes off. Nothing
+    left in the repo names the workflow or the target. That an off render is the render of the
+    release before is tests/test_update.py's comparison with that release."""
     on, off = files(rendered("default")), files(rendered("off"))
     differing = {path for path in on.keys() | off.keys() if on.get(path) != off.get(path)}
     assert differing == {
@@ -256,7 +258,7 @@ MUTATIONS = {
     ),
     "a stored secret": ("GH_TOKEN: ${{ github.token }}", "GH_TOKEN: ${{ secrets.GHCR_TOKEN }}"),
     "a build under emulation": (
-        'make "$TARGET" "IMAGE=$IMAGE"',
+        'make "$TARGET" "${variable//-/_}=${IMAGE}"',
         "docker buildx build --platform linux/arm64 .",
     ),
     "no deadline": ("    timeout-minutes: 20\n", ""),
@@ -497,7 +499,7 @@ def test_on_a_host_the_target_builds_a_local_image_that_clean_can_find_and_pushe
     runner: Callable[[str], Runner],
 ) -> None:
     on = runner("default")
-    (build,) = on.make("python-image")
+    _, (build,) = on.make("python-image")
     assert build[0] == "build"
     assert option(build, "--target") == ["prod"]
     assert option(build, "--tag") == ["demo-proj:local"]
@@ -511,10 +513,45 @@ def test_on_a_host_the_target_builds_a_local_image_that_clean_can_find_and_pushe
 def test_an_image_name_is_passed_to_docker_as_typed_and_nothing_in_it_runs(
     runner: Callable[[str], Runner], tmp_path: Path
 ) -> None:
-    """Neither make nor the recipe's shell expands it: IMAGE is a host variable (make/bridge.mk)."""
+    """Neither make nor the recipe's shell expands it: PYTHON_IMAGE is a host variable
+    (make/bridge.mk)."""
     marker = tmp_path / "ran"
     name = f"x:y $(shell touch {marker}) $(touch {marker}) `touch {marker}` ; touch {marker}"
-    (build,) = runner("default").make("python-image", f"IMAGE={name}")
+    _, (build,) = runner("default").make("python-image", f"PYTHON_IMAGE={name}")
     assert option(build, "--tag") == [name]
     assert labels(build)["template-core.image"] == name
     assert not marker.exists()
+
+
+# A project's own image, named the way a project names one: from other variables, one of them
+# defined further down, so only a variable that make still expands when it is used gives the name.
+OWN_IMAGE = """
+REGISTRY = registry.example
+IMAGE = $(REGISTRY)/$(OWN_NAME)
+OWN_NAME = app
+HOST_TARGETS += own-image
+own-image:
+	@echo "own: $(IMAGE)"
+"""
+
+
+@pytest.mark.parametrize(
+    ("typed", "name"),
+    [([], "registry.example/app"), (["REGISTRY=elsewhere"], "elsewhere/app"), (["IMAGE=x"], "x")],
+)
+def test_a_variable_named_image_of_the_projects_own_works_as_it_did_before(
+    rendered: Rendered, tmp_path: Path, typed: list[str], name: str
+) -> None:
+    """A host target of the project's that builds `IMAGE` from other make variables: the same with
+    the answer on as with it off, which is the render from before the answer existed. And the
+    template's target does not read that variable, from the makefile or from the environment."""
+    said = {}
+    for answer in ("off", "default"):
+        out = shutil.copytree(rendered(answer), tmp_path / answer / "demo-proj")
+        with (out / "project.mk").open("a") as project_mk:
+            project_mk.write(OWN_IMAGE)
+        on = Runner(out, tmp_path / answer / "runner")
+        said[answer], _ = on.make("own-image", *typed)
+    assert said["default"] == said["off"] == f"own: {name}\n"
+    _, (build,) = on.make("python-image", *typed, env={"IMAGE": "from-the-environment"})
+    assert option(build, "--tag") == ["demo-proj:local"]

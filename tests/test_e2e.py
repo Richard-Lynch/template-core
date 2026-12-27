@@ -419,7 +419,7 @@ def check_image(workspace: Path) -> None:
     and the same sources: Docker refuses to remove by its id an image that two names share, so
     this one shares its id with no other, and the fixture's `make clean` has to remove both."""
     name = f"{workspace.name}-published:e2e"
-    host(workspace, "make", "python-image", f"IMAGE={name}")
+    host(workspace, "make", "python-image", f"PYTHON_IMAGE={name}")
     inspect = ["docker", "image", "inspect", name]
     inspected = subprocess.run(inspect, capture_output=True, text=True, check=True).stdout
     (image,) = json.loads(inspected)

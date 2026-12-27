@@ -7,6 +7,7 @@ restores it, and a stack arrives with its seeds only through `make add-stack`.
 """
 
 import ast
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -723,9 +724,11 @@ def test_an_app_that_published_nothing_starts_to_with_the_update(tmp_path: Path)
 
 
 def test_an_app_that_declines_the_image_takes_the_update_without_it(tmp_path: Path) -> None:
+    """Before updating, from the clean tree, with the version named: also what the release notes
+    tell a repo to do in place of merging an automated update pull request."""
     _, out = before_publish_image(tmp_path)
 
-    make(out, "update", DECLINE, "MAKE=make -n")
+    make(out, "update", "VERSION=v1.1.0", DECLINE, "MAKE=make -n")
 
     assert_no_conflicts(out)
     assert_absent(out, IMAGE)
@@ -771,3 +774,107 @@ def test_a_publish_workflow_under_another_name_is_left_alone(
     assert_no_conflicts(out)
     assert (out / other).read_text() == OWN_PUBLISH
     assert publishes(out) is not declined
+
+
+def test_an_update_already_committed_is_declined_with_the_same_command(tmp_path: Path) -> None:
+    """An app that took the update and published, then decides not to."""
+    _, out = before_publish_image(tmp_path)
+    make(out, "update", "MAKE=make -n")
+    commit(out, "take v1.1.0")
+    assert publishes(out)
+
+    make(out, "update", DECLINE, "MAKE=make -n")
+
+    assert_no_conflicts(out)
+    assert_absent(out, IMAGE)
+    assert not publishes(out)
+    assert_answers(out, publish_image=False)
+
+
+def stash(out: Path) -> subprocess.CompletedProcess[str]:
+    """`git stash`, with an identity for its commits, whether or not git takes the tree."""
+    identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
+    argv = ["git", *identity, "stash"]
+    return subprocess.run(argv, cwd=out, capture_output=True, text=True, check=False)
+
+
+def test_an_update_that_left_a_conflict_is_set_aside_and_then_declined(tmp_path: Path) -> None:
+    """The steps docs/template/python.md gives a repo whose update is in its tree, uncommitted, with
+    the conflict in its own image.yml and with work done since: `git add -A && git stash`, the
+    update again with the answer off, and the work taken back out of the stash. Each step is needed:
+    the update refuses the tree as it is, and so does a plain `git stash`."""
+    _, out = before_publish_image(tmp_path, own=IMAGE)
+    make(out, "update", "MAKE=make -n", check=False)
+    assert_text(out / IMAGE, "<<<<<<<", ">>>>>>>")
+    (out / "notes.md").write_text("written after the update\n")
+    assert "dirty" in make(out, "update", DECLINE, "MAKE=make -n", check=False)
+    refused = stash(out)
+    assert refused.returncode != 0, "a tree with a conflict: git refuses to stash it"
+    assert f"{IMAGE}: needs merge" in refused.stdout + refused.stderr
+
+    git(out, "add", "-A")
+    assert stash(out).returncode == 0
+    assert git(out, "status", "--porcelain") == ""
+    assert (out / IMAGE).read_text() == OWN_PUBLISH
+    make(out, "update", DECLINE, "MAKE=make -n")
+
+    assert_no_conflicts(out)
+    assert (out / IMAGE).read_text() == OWN_PUBLISH
+    assert "python-image" not in targets(out)
+    assert_answers(out, publish_image=False, _commit="v1.1.0")
+    git(out, "checkout", "stash@{0}", "--", "notes.md")
+    assert (out / "notes.md").read_text() == "written after the update\n"
+    assert "<<<<<<<" in git(out, "show", f"stash@{{0}}:{IMAGE}"), "the conflicted update is kept"
+
+
+def rendered_files(out: Path) -> dict[str, str]:
+    """Every file of a rendered project, without what an answers file says of its own render: where
+    its template was, and the answer that the release before did not ask for."""
+    own = ("_commit:", "_src_path:", "publish_image:")
+    found = {}
+    for path in sorted(p for p in out.rglob("*") if p.is_file()):
+        text = path.read_text(errors="replace")
+        if path.name == ".copier-answers.yml":
+            text = "".join(ln for ln in text.splitlines(keepends=True) if not ln.startswith(own))
+        found[str(path.relative_to(out))] = text
+    return found
+
+
+# A path that later work changed, on purpose, for a repo that publishes no image: it is left out of
+# the comparison below, with the pull request that changed it. Empty when the answer arrived.
+CHANGED_SINCE: dict[str, str] = {}
+EVERY_STACK = {
+    "stacks": ["ansible", "deploy", "python", "db", "web"],
+    "interfaces": ["rest", "mcp", "cli", "worker"],
+    "features": ["data"],
+    "has_docs": True,
+}
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        {"publish_image": False},
+        {"publish_image": False} | EVERY_STACK,
+        {"kind": "library"},
+        {"kind": "library", "publish_image": True},
+        {"stacks": []},
+    ],
+    ids=["app", "app-with-every-stack", "library", "library-that-answers-yes", "no-python"],
+)
+def test_a_repo_that_publishes_no_image_renders_as_the_release_before_did(
+    tmp_path: Path, answers: dict[str, object]
+) -> None:
+    """Byte for byte against the template at the release before the answer, not against this tree's
+    own render with the answer on: a change that reached every render alike would show here."""
+    before = TemplateRepo.at(tmp_path / "template-core", BEFORE_PUBLISH_IMAGE)
+    asked_then = {name: value for name, value in answers.items() if name != "publish_image"}
+    old = rendered_files(
+        render(tmp_path / "old" / "demo-proj", asked_then, template=before.path, vcs_ref="v1.0.0")
+    )
+    new = rendered_files(render(tmp_path / "new" / "demo-proj", answers))
+    differing = {path for path in old.keys() | new.keys() if old.get(path) != new.get(path)}
+    assert differing - CHANGED_SINCE.keys() == set(), (
+        "a repo without an image no longer renders as it did at "
+        f"{BEFORE_PUBLISH_IMAGE}: if that is the change's purpose, add the path to CHANGED_SINCE"
+    )

@@ -119,13 +119,14 @@ class Runner:
         env = {k: v for k, v in host_env().items() if not k.startswith(("GITHUB_", "RUNNER_"))}
         return env | {"PATH": f"{self.bin}:{env['PATH']}"}
 
-    def make(self, *argv: str) -> list[list[str]]:
-        """`make <argv>` in the project, on a host outside a GitHub job: what it asked of Docker."""
+    def make(self, *argv: str, env: dict[str, str] | None = None) -> tuple[str, list[list[str]]]:
+        """`make <argv>` in the project, on a host outside a GitHub job (plus ``env``): what it
+        printed, and what it asked of Docker."""
         self.reset()
         done = subprocess.run(
             ["make", *argv],
             cwd=self.project,
-            env=self.host(),
+            env=self.host() | (env or {}),
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
@@ -133,7 +134,7 @@ class Runner:
             timeout=60,
         )
         assert done.returncode == 0, done.stdout + done.stderr
-        return self.asked()[0]
+        return done.stdout, self.asked()[0]
 
     def asked(self) -> tuple[list[list[str]], list[str]]:
         """Each `docker` command line since the last reset, and what each login read on stdin."""
