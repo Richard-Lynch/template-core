@@ -2,10 +2,10 @@
 
 Usage, on the host (`gh` as you, `git` and `docker` on this machine):
 
-- `make fleet-status [ARGS=--strict]`: per repo, the newest pushed commit's CI runs, open Renovate
+- `make fleet-status [ARGS=--strict]`: per repo, the default branch tip's CI runs, open Renovate
   PRs, and whether its `.copier-answers.yml` is on the newest template-core tag; for
   template-core, its latest nightly run (D156). `--strict` exits 1 if a default branch or the
-  nightly run is red, a repo is behind, or `gh` failed for one.
+  nightly run is not green, a repo is behind or unknown, or `gh` failed for one.
 - `make fleet-pins`: every `uses: Richard-Lynch/<repo>@<ref>` in a fleet workflow whose ref is not
   an exact vX.Y.Z or a commit SHA; exits 1 if any.
 - `make fleet-clean [ARGS=--apply]`: in each fleet checkout under ~/code (`--root`), the branches
@@ -133,8 +133,27 @@ def ci_state(runs: list[dict[str, object]]) -> str:
 
 def answers(text: str) -> dict[str, str]:
     """The top-level `key: value` pairs of a .copier-answers.yml (quotes stripped)."""
-    pairs = (line.split(":", 1) for line in text.splitlines() if ":" in line and line[:1].strip())
-    return {key.strip(): value.strip().strip("\"'") for key, value in pairs}
+    result = {}
+    for line in text.splitlines():
+        match = re.fullmatch(r"([\w-]+):[ \t]*(.*)", line)
+        if not match:
+            continue
+        key, value = match.groups()
+        value = (
+            re.split(r"\s+#", value, maxsplit=1)[0].strip()
+            if not value.startswith(("'", '"'))
+            else value.strip()
+        )
+        if value.startswith(("'", '"')):
+            quote = value[0]
+            match = re.fullmatch(rf"{quote}([^\n{quote}]*){quote}(?:\s+#.*)?", value)
+            if not match:
+                continue
+            value = match[1]
+        elif value.startswith(("[", "{", "|", ">", "*", "&", "!")):
+            continue
+        result[key] = value
+    return result
 
 
 def on_template(text: str | None) -> str | None:
@@ -143,16 +162,19 @@ def on_template(text: str | None) -> str | None:
         return None
     found = answers(text)
     source = found.get("_src_path", "").removesuffix("/").removesuffix(".git")
-    if not source.lower().endswith(TEMPLATE.lower()) or not found.get("_commit"):
+    if not source and TEMPLATE.lower() in text.lower():
+        msg = "cannot read _src_path in answers"
+        raise ValueError(msg)
+    if not source.lower().endswith(TEMPLATE.lower()):
         return None
-    return found["_commit"]
+    return found.get("_commit", "")
 
 
 def template_state(commit: str | None, latest: str | None) -> str:
     """Describe the discovered template version against the latest release."""
-    if commit is None:
-        return "not on the template"
-    if latest is None or commit == latest:
+    if not commit or latest is None:
+        return "version unknown"
+    if commit == latest:
         return "current"
     return f"behind: {commit} -> {latest}"
 
@@ -168,8 +190,12 @@ class Status:
 
     @property
     def bad(self) -> bool:
-        red = "red" in {self.ci, self.nightly}
-        return bool(self.error) or red or self.template.startswith("behind")
+        return (
+            bool(self.error)
+            or self.ci != "green"
+            or (bool(self.nightly) and self.nightly != "green")
+            or self.template.startswith(("behind", "version unknown"))
+        )
 
     def line(self, width: int) -> str:
         head = f"{self.repo.slug:<{width}}  {self.repo.role:<9}"
@@ -186,27 +212,59 @@ class Status:
         return f"{head}  " + "  ".join(parts)
 
 
+def push_runs(repo: Repo) -> list[dict[str, object]]:
+    """Read and validate every push run for the discovered branch tip."""
+    path = f"repos/{repo.slug}/actions/runs?head_sha={repo.tip_oid}&event=push&per_page=100"
+    runs: list[dict[str, object]] = []
+    total = None
+    page = 1
+    while True:
+        data: dict[str, object] = fleet_discovery.typed(
+            json.loads(out(["gh", "api", path if page == 1 else f"{path}&page={page}"])),
+            dict,
+            "runs response",
+        )
+        count = fleet_discovery.typed(data.get("total_count"), int, "runs total_count")
+        rows: list[object] = fleet_discovery.typed(data.get("workflow_runs"), list, "workflow_runs")
+        if count < 0 or (total is not None and total != count):
+            msg = "inconsistent runs total_count"
+            raise ValueError(msg)
+        total = count
+        for row in rows:
+            run = fleet_discovery.typed(row, dict, "workflow run")
+            if (
+                run.get("head_sha") != repo.tip_oid
+                or not isinstance(run.get("status"), str)
+                or (run.get("status") == "completed" and not isinstance(run.get("conclusion"), str))
+            ):
+                msg = "invalid workflow run"
+                raise ValueError(msg)
+            runs.append(run)
+        if len(runs) == total:
+            return runs
+        if not rows or len(runs) > total:
+            msg = f"workflow run count mismatch: read {len(runs)}, expected {total}"
+            raise ValueError(msg)
+        page += 1
+
+
+def nightly_state(runs: list[dict[str, object]]) -> str:
+    """A scheduled full run is healthy only when it completed successfully."""
+    if not runs:
+        return "none"
+    run = runs[0]
+    if run.get("status") != "completed":
+        return "running"
+    return "green" if run.get("conclusion") == "success" else "red"
+
+
 def repo_status(repo: Repo, latest: str | None) -> Status:
     """Collect a repository's push, nightly, Renovate and template status."""
     status = Status(repo)
     try:
         fields = "headSha,status,conclusion,workflowName"
-        if repo.default_branch is not None:
-            argv = [
-                "gh",
-                "run",
-                "list",
-                "-R",
-                repo.slug,
-                "--branch",
-                repo.default_branch,
-                "--limit",
-                "30",
-                "--event",
-                "push",
-            ]
-            runs = json.loads(out([*argv, "--json", fields]) or "[]")
-            status.ci = ci_state(runs)
+        if repo.default_branch is not None and repo.tip_oid:
+            status.ci = ci_state(push_runs(repo))
             if repo.role == "template":
                 # D156: ci.yml runs the full nightly; nightly.yml only reports it.
                 nightly = [
@@ -226,14 +284,14 @@ def repo_status(repo: Repo, latest: str | None) -> Status:
                     "--json",
                     fields,
                 ]
-                status.nightly = ci_state(json.loads(out(nightly) or "[]"))
+                status.nightly = nightly_state(json.loads(out(nightly) or "[]"))
         else:
             status.ci = "none"
         argv = ["gh", "pr", "list", "-R", repo.slug, "--author", "app/renovate"]
         status.renovate = len(json.loads(out([*argv, "--json", "number,title"]) or "[]"))
         if repo.template_version is not None:
             status.template = template_state(repo.template_version, latest)
-    except CommandError as error:
+    except (CommandError, ValueError) as error:
         status.error = str(error)
     return status
 
@@ -252,7 +310,7 @@ def status(repos: list[Repo], *, strict: bool) -> int:
     print(f"newest template-core: {latest or 'unknown'}")
     for found in statuses:
         print(found.line(width))
-    return 1 if strict and any(s.bad for s in statuses) else 0
+    return 1 if strict and (latest is None or any(s.bad for s in statuses)) else 0
 
 
 # --- pins -----------------------------------------------------------------------------------
@@ -737,7 +795,7 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="tools/fleet.py", description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
     status_cmd = commands.add_parser("status", help="CI, Renovate and template version per repo")
-    status_cmd.add_argument("--strict", action="store_true", help="exit 1 if red or behind")
+    status_cmd.add_argument("--strict", action="store_true", help="exit 1 unless status is healthy")
     commands.add_parser("pins", help="own-repo workflow calls not pinned exactly")
     clean_cmd = commands.add_parser("clean", help="merged branches, worktrees, orphaned containers")
     clean_cmd.add_argument("--apply", action="store_true", help="remove them (default: report)")
@@ -771,9 +829,7 @@ def main(argv: list[str]) -> int:
     )
     if args.command == "status":
         return status(repos, strict=args.strict)
-    if args.command == "pins":
-        return pins(repos)
-    return 1
+    return pins(repos)
 
 
 if __name__ == "__main__":

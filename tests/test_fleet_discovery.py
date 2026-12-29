@@ -27,7 +27,7 @@ def node(
         "isArchived": archived,
         "isFork": fork,
         "visibility": "PRIVATE",
-        "defaultBranchRef": {"name": branch} if branch else None,
+        "defaultBranchRef": {"name": branch, "target": {"oid": "a" * 40}} if branch else None,
         "object": {"text": source, "isTruncated": False} if source is not None else None,
     }
 
@@ -37,11 +37,13 @@ def page(nodes: list[dict], total: int, more: bool = False, cursor: str | None =
         {
             "data": {
                 "repositoryOwner": {
+                    "__typename": "User",
+                    "isViewer": True,
                     "repositories": {
                         "totalCount": total,
                         "pageInfo": {"hasNextPage": more, "endCursor": cursor},
                         "nodes": nodes,
-                    }
+                    },
                 }
             }
         }
@@ -167,6 +169,8 @@ def test_incomplete_scan_fails_without_partial_output(
 
     def fake(argv: list[str]) -> str:
         nonlocal calls
+        if argv == ["gh", "api", "-i", "user"]:
+            return "HTTP/2 200\nx-oauth-scopes: repo\n\n{}"
         calls += 1
         if kind == "failed":
             msg = "failed"
@@ -223,12 +227,16 @@ def test_status_uses_discovered_branch_and_answers(
 
     def out(argv: list[str]) -> str:
         calls.append(argv)
+        if argv == ["gh", "api", "-i", "user"]:
+            return "HTTP/2 200\nX-OAuth-Scopes: repo\n\n{}"
         if argv[:3] == ["gh", "api", "graphql"]:
             return pages[
                 next(arg.removeprefix("owner=") for arg in argv if arg.startswith("owner="))
             ]
         if "tags" in argv[2]:
             return "v2.0.0"
+        if "actions/runs?" in argv[2]:
+            return json.dumps({"total_count": 0, "workflow_runs": []})
         return "[]"
 
     monkeypatch.setattr(fleet, "out", out)
@@ -237,7 +245,7 @@ def test_status_uses_discovered_branch_and_answers(
     assert "develop none" in output
     assert "behind: v1.2.3 -> v2.0.0" in output
     assert "no default branch none" in output
-    assert any("develop" in call for call in calls)
+    assert any("head_sha=" + "a" * 40 in " ".join(call) for call in calls)
     assert not any(
         ".copier-answers.yml" in " ".join(call) for call in calls if "graphql" not in call
     )
@@ -247,8 +255,66 @@ def test_discovery_does_not_hide_programming_errors(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(discovery, "tool_names", lambda *args: {"invented"})
 
     def broken(*args: object) -> str:
+        if args[0] == ["gh", "api", "-i", "user"]:
+            return "HTTP/2 200\nX-OAuth-Scopes: repo\n\n{}"
         msg = "programming error"
         raise TypeError(msg)
 
     with pytest.raises(TypeError, match="programming error"):
         discovery.discover(fleet.ROOT, fleet.OWNERS, fleet.TEMPLATE, fleet.on_template, broken)
+
+
+@pytest.mark.parametrize(
+    "headers", ["", "X-OAuth-Scopes: public_repo", "x-oauth-scopes: read:user"]
+)
+def test_discovery_requires_repo_scope(headers: str) -> None:
+    calls: list[list[str]] = []
+
+    def out(argv: list[str]) -> str:
+        calls.append(argv)
+        return f"HTTP/2 200\r\n{headers}\r\n\r\nsecret body"
+
+    with pytest.raises(ValueError, match="repo scope") as error:
+        discovery.discover(fleet.ROOT, fleet.OWNERS, fleet.TEMPLATE, fleet.on_template, out)
+    assert "secret body" not in str(error.value)
+    assert calls == [["gh", "api", "-i", "user"]]
+
+
+@pytest.mark.parametrize(
+    ("kind", "field"), [("User", "isViewer"), ("Organization", "viewerCanAdminister")]
+)
+def test_discovery_requires_account_authority(kind: str, field: str) -> None:
+    payload = json.loads(page([], 0))
+    payload["data"]["repositoryOwner"].update({"__typename": kind, field: False})
+    with pytest.raises(ValueError, match=r"invented-account.*access"):
+        discovery.parse_page(json.dumps(payload), "invented-account")
+
+
+def test_membership_does_not_require_a_version() -> None:
+    owner = fleet.OWNERS[0]
+    for text in (
+        f"_src_path: gh:{fleet.TEMPLATE} # source\n",
+        f"_src_path: 'gh:{fleet.TEMPLATE}' # source\n_commit: ''\n",
+    ):
+        _, repo = discovery.parse_repo(
+            node(1, owner, "invented-app", source=text),
+            owner,
+            set(),
+            fleet.TEMPLATE,
+            fleet.on_template,
+        )
+        assert repo is not None
+        assert repo.role == "generated"
+        assert repo.template_version == ""
+        assert fleet.template_state(repo.template_version, "v1.0.0") == "version unknown"
+    with pytest.raises(ValueError, match=r"invented-app.*_src_path"):
+        discovery.parse_repo(
+            node(
+                1, owner, "invented-app", source=f"# {fleet.TEMPLATE}\n_src_path: 'unterminated\n"
+            ),
+            owner,
+            set(),
+            fleet.TEMPLATE,
+            fleet.on_template,
+        )
+    assert fleet.on_template(f"# {fleet.TEMPLATE}\n_src_path: gh:other/template\n") is None

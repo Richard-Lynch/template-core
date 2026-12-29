@@ -8,10 +8,12 @@ from pathlib import Path
 
 QUERY = """query($owner: String!, $cursor: String) {
   repositoryOwner(login:$owner) {
+    __typename ... on User { isViewer } ... on Organization { viewerCanAdminister }
     repositories(first:100,after:$cursor,ownerAffiliations:OWNER,
       orderBy:{field:NAME,direction:ASC}) {
       totalCount pageInfo { hasNextPage endCursor }
-      nodes { databaseId name nameWithOwner isArchived isFork visibility defaultBranchRef { name }
+      nodes { databaseId name nameWithOwner isArchived isFork visibility
+        defaultBranchRef { name target { oid } }
         object(expression:"HEAD:.copier-answers.yml") { ... on Blob { text isTruncated } } }
     }
   }
@@ -34,6 +36,7 @@ class Repository:
     template_version: str | None = None
     database_id: int | None = None
     visibility: str = ""
+    tip_oid: str | None = None
 
     @property
     def slug(self) -> str:
@@ -107,11 +110,17 @@ def parse_repo(
         raise ValueError(msg)
     branch_value = row.get("defaultBranchRef")
     branch = None
+    tip = None
     if branch_value is not None:
         branch_row: dict[str, object] = typed(branch_value, dict, "defaultBranchRef")
         branch = typed(branch_row.get("name"), str, "default branch")
         if not branch:
             msg = "invalid default branch"
+            raise ValueError(msg)
+        target: dict[str, object] = typed(branch_row.get("target"), dict, "branch target")
+        tip = typed(target.get("oid"), str, "branch oid")
+        if not re.fullmatch(r"[0-9a-fA-F]{40}", tip):
+            msg = "invalid branch oid"
             raise ValueError(msg)
     blob = row.get("object")
     text = None
@@ -121,14 +130,18 @@ def parse_repo(
         if typed(blob_row.get("isTruncated"), bool, "answers isTruncated"):
             msg = "truncated answers file"
             raise ValueError(msg)
-    version = on_template(text)
+    try:
+        version = on_template(text)
+    except ValueError as error:
+        msg = f"{slug}: {error}"
+        raise ValueError(msg) from error
     role = (
         "template"
         if slug.lower() == template.lower()
         else "tool"
         if name.lower() in names
         else "generated"
-        if version
+        if version is not None
         else ""
     )
     if archived or fork or not role:
@@ -141,6 +154,7 @@ def parse_repo(
         template_version=version,
         database_id=ident,
         visibility=visibility,
+        tip_oid=tip,
     )
 
 
@@ -154,7 +168,7 @@ class Page:
     end: str | None
 
 
-def parse_page(raw: str) -> Page:
+def parse_page(raw: str, account: str) -> Page:
     """Validate page metadata before processing its repository nodes."""
     data: dict[str, object] = typed(json.loads(raw), dict, "response")
     if "errors" in data:
@@ -162,6 +176,11 @@ def parse_page(raw: str) -> Page:
         raise ValueError(msg)
     payload: dict[str, object] = typed(data.get("data"), dict, "data")
     owner: dict[str, object] = typed(payload.get("repositoryOwner"), dict, "repositoryOwner")
+    kind = typed(owner.get("__typename"), str, "account kind")
+    field = {"User": "isViewer", "Organization": "viewerCanAdminister"}.get(kind)
+    if field is None or owner.get(field) is not True:
+        msg = f"{account}: cannot prove full account access"
+        raise ValueError(msg)
     connection: dict[str, object] = typed(owner.get("repositories"), dict, "repositories")
     total = typed(connection.get("totalCount"), int, "totalCount")
     nodes: list[object] = typed(connection.get("nodes"), list, "nodes")
@@ -211,7 +230,7 @@ def scan_account(
         argv = ["gh", "api", "graphql", "-f", f"query={QUERY}", "-f", f"owner={owner}"]
         if cursor is not None:
             argv += ["-f", f"cursor={cursor}"]
-        page = parse_page(out(argv))
+        page = parse_page(out(argv), owner)
         if page.total < 0 or (count is not None and count != page.total):
             msg = "inconsistent totalCount"
             raise ValueError(msg)
@@ -241,6 +260,26 @@ def discover(
     out: Callable[[list[str]], str],
 ) -> tuple[Account, ...]:
     """Discover both accounts only when each complete scan succeeds."""
+    try:
+        response = out(["gh", "api", "-i", "user"])
+    except CommandError as error:
+        msg = "cannot verify OAuth repo scope"
+        raise ValueError(msg) from error
+    parts = re.split(r"\r?\n\r?\n", response, maxsplit=1)
+    if not parts[1:] or not parts[0].startswith("HTTP/"):
+        msg = "cannot read OAuth repo scope headers"
+        raise ValueError(msg)
+    headers = parts[0].splitlines()
+    scopes = [
+        value.strip()
+        for line in headers[1:]
+        if ":" in line
+        for name, value in [line.split(":", 1)]
+        if name.strip().lower() == "x-oauth-scopes"
+    ]
+    if not scopes or "repo" not in {s.strip() for value in scopes for s in value.split(",")}:
+        msg = "cannot prove OAuth repo scope"
+        raise ValueError(msg)
     names = tool_names(root, owners)
     accounts = []
     all_ids: set[int] = set()
