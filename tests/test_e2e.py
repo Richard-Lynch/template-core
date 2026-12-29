@@ -25,7 +25,7 @@ from typing import Any
 
 import pytest
 
-from tests.kit.answers import answers
+from tests.kit.answers import answers, assert_no_conflicts
 from tests.kit.docker import (
     CHECKOUT_LABEL,
     CI_ENV,
@@ -520,8 +520,39 @@ def check_image(workspace: Path) -> None:
     check_tls(workspace, name)
 
 
+AFFECTED = "v2.8.0"  # a release whose production image had no CA certificates (issue 401)
+
+
+def check_updated_app(tmp_path: Path) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/401, for an app that exists already:
+    one rendered from an affected release takes the update with no conflict, and the image it then
+    builds from its own sources passes the same checks as a new app's. It is locked here and has no
+    devcontainer: `make python-image` is a host target, and needs no more than the lockfile."""
+    name = "e2e-updated"
+    repo = TemplateRepo.at(tmp_path / "template-core", AFFECTED)
+    out = render(
+        tmp_path / "updated" / name,
+        ANSWERS["app"],
+        template=repo.path,
+        vcs_ref="v1.0.0",
+        project_name=name,
+    )
+    assert "ca-certificates" not in (out / "python" / "Dockerfile").read_text()
+    subprocess.run(["uv", "lock", "--directory", str(out / "python")], check=True)
+    commit(out, "copier copy")
+    repo.release_working_tree("v1.1.0")
+    update(out, vcs_ref="v1.1.0")
+    assert_no_conflicts(out)
+    try:
+        image = f"{name}:e2e"
+        host(out, "make", "python-image", f"PYTHON_IMAGE={image}")
+        check_tls(out, image)
+    finally:
+        Devcontainer(out).remove()
+
+
 @pytest.mark.parametrize("workspace", ["app"], indirect=True)
-def test_app(workspace: Path) -> None:
+def test_app(workspace: Path, tmp_path: Path) -> None:
     dc = Devcontainer(workspace)
     gate(dc)
 
@@ -537,6 +568,7 @@ def test_app(workspace: Path) -> None:
 
     check_smoke(dc)
     check_image(workspace)
+    check_updated_app(tmp_path)
 
     check_interrupt(dc)
     check_mcp_bridge(dc)
