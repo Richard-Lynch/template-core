@@ -4,6 +4,39 @@ The template's releases: `v*` tags on main (v2.2.0 to v2.7.0 on the branch `v2`,
 `make update VERSION=vX.Y.Z`. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by their tags' commits.
 
+## [2.9.0] - 2026-12-29
+
+**Before you update.** Take it with `make update VERSION=v2.9.0`, or let Renovate open the pull request.
+Some repos have something to do, though this is a minor release: until v3 every release is a 2.x.
+
+**A Python app (`kind: app`):**
+
+1. **It starts publishing its production image to GHCR.** Merging the update is the first push to `main`
+   that does, unless it answers `publish_image=false`: `make update VERSION=v2.9.0 ARGS="-d publish_image=false"`.
+2. **An app with a `.github/workflows/image.yml` of its own** meets a conflict in that file. One that
+   publishes from a workflow of another name meets none, and both would publish.
+3. **If the update is already in your tree, or in an automated pull request,** the entry below has the
+   steps to decline it and to get back what you changed since.
+
+**An Ansible collection:**
+
+1. **It publishes nowhere until it says where:** `publish_github_ansible` and `publish_galaxy_ansible` are
+   both off. One that sets the Actions variable `GALAXY_PUBLISH` gets the failing check `GALAXY_PUBLISH is
+   retired` until it turns Galaxy on or deletes the variable. To keep both destinations:
+   `make update VERSION=v2.9.0 ARGS="-d publish_galaxy_ansible=true -d publish_github_ansible=true"`, then
+   `make repo-apply` on that branch before the merge, and `gh variable delete GALAXY_PUBLISH` after it.
+2. **The release workflow is renamed:** `.github/workflows/ansible-release.yml` is gone, and
+   `ansible-publish.yml` takes its place when a destination is on. Change anything of yours that names it.
+
+**Any repo with a permission rule of its own** that asks before `make bootstrap` or `make module-remove`:
+add `bootstrap-local`, `bootstrap-public` and `module-remove-keep-code` to it.
+
+### Added
+
+- **A Python app publishes its production image to GHCR on every push to `main`** (D206, https://github.com/Richard-Lynch/template-core/issues/483). **An app that published nothing starts to with this update,** from its next push to `main`. **An app with a `.github/workflows/image.yml` of its own** gets a conflict in that file: take the template's half and delete yours, or decline and keep yours. **An app that publishes from a workflow of another name** gets no conflict, so both would publish: decline until its own workflow is gone. **To decline, before you update:** from a clean tree, `make update ARGS="-d publish_image=false"` in place of a plain `make update`. **If the update is already in your tree, not committed** (with the conflict or without): `git add -A && git stash` sets it aside with anything you changed since (`git stash` alone refuses a tree with a conflict), and the same `make update ARGS="-d publish_image=false"` then takes the release without the image. What you changed since is now only in the stash: once the update is in, take each file of yours back with `git checkout stash@{0} -- <path>`, and `git stash drop` only when nothing in the stash is still wanted. **An automated update pull request** (Renovate's) has the answer on: decline before it merges, by making the update yourself from `main` with `make update VERSION=<its version> ARGS="-d publish_image=false"`, merging that and closing the automated one. What arrives: the answer `publish_image`, on by default, renders `.github/workflows/image.yml` and the host target `make python-image` (`PYTHON_IMAGE=name:tag` names the build). The `prod` stage of `python/Dockerfile` (the one `make smoke` probes) is pushed with the job's own token as `ghcr.io/<owner>/<repo>/api:sha-<commit>`, and the publishing step ends by printing that name with its digest, which is also the run's summary: the line a deploy pins. `image_platforms` chooses `linux/amd64` (the default), `linux/arm64` or both, each built on a GitHub-hosted runner of its own and joined under the one tag. A package pushed for the first time is private, whatever the repository's visibility: it inherits access from the repository it is linked to, a deploy needs a credential that may read it, and making it public is a manual step this workflow never takes. A commit's image exists whether or not its checks passed: `docs/template/python.md`, "The production image, published from `main`". A library is not asked. (#490)
+- An Ansible collection chooses where its releases go: `publish_github_ansible` (a GitHub release with the tarball, `SHA256SUMS` and notes, made immutable) and `publish_galaxy_ansible` (Ansible Galaxy), both off by default and independent: one that fails never holds up the other, and running a release again finishes only what is missing. **If your repo sets the Actions variable `GALAXY_PUBLISH`, it is no longer read:** take this update with `make update ARGS='-d publish_galaxy_ansible=true -d publish_github_ansible=true'`, run `make repo-apply` before the merge, and delete the variable after it. Until then the check `GALAXY_PUBLISH is retired` fails. (`docs/template/ansible.md`) (#524)
+- Generated repos get `bootstrap-local`, `bootstrap-public`, `friction-dry-run`, `release-pr-dry-run` and `module-remove-keep-code` targets. The old ARGS spellings still work. If a permission rule of your own asks before `make bootstrap` or `make module-remove`, add the new names to it too. (#534)
+
 ## [2.8.0] - 2026-12-26
 
 **Before you update.** The update runs by itself; these are the things it can't do for you. Each one's
