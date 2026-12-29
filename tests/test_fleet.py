@@ -15,23 +15,6 @@ from tools import fleet, fleet_discovery
 Answer = tuple[int, str] | str
 Fake = Callable[[list[str]], subprocess.CompletedProcess[str]]
 
-FLEET = """
-[[repo]]
-name = "template-core"
-role = "template"
-
-[[repo]]
-name = "app-behind"
-role = "generated"
-
-[[repo]]
-name = "app-current"
-role = "generated"
-
-[[repo]]
-name = "app-adopting"
-role = "generated"
-"""
 SOURCE = "_src_path: gh:Richard-Lynch/template-core\n"
 NOT_FOUND = (1, "gh: Not Found (HTTP 404)")
 VOLUMES = "docker volume ls --quiet --filter label=com.docker.compose.project"
@@ -128,15 +111,6 @@ def test_push_and_nightly_use_distinct_events(monkeypatch: pytest.MonkeyPatch) -
     assert "/workflows/ci.yml/runs?" in nightly[2]
 
 
-def test_every_fleet_repo_has_a_role() -> None:
-    repos = fleet.load(fleet.FLEET)
-    assert repos
-    assert {r.role for r in repos} <= set(fleet.ROLES)
-    assert [r.role for r in repos].count("template") == 1
-    names = [r.name for r in repos]
-    assert len(names) == len(set(names))
-
-
 def discovered(versions: dict[str, str | None]) -> tuple[fleet_discovery.Account, ...]:
     repos = tuple(
         fleet_discovery.Repository(
@@ -164,8 +138,6 @@ def discovered(versions: dict[str, str | None]) -> tuple[fleet_discovery.Account
 def test_status_says_who_is_behind_the_newest_template(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    (tmp_path / "fleet.toml").write_text(FLEET)
-    monkeypatch.setattr(fleet, "FLEET", tmp_path / "fleet.toml")
     versions: dict[str, str | None] = {"app-behind": "v2.0.0", "app-current": "v10.0.0"}
     monkeypatch.setattr(fleet_discovery, "discover", lambda *args: discovered(versions))
     contents = "gh api repos/Richard-Lynch/{}/contents/.copier-answers.yml"
@@ -292,12 +264,6 @@ def test_pins_flags_floating_refs_to_own_repos(
     ]
     assert fleet.floating(moved.replace("@main", "@v4.0.1")) == []
     assert fleet.floating(moved.replace("code-is-magic", "someone-else")) == []
-    (tmp_path / "moved.toml").write_text(
-        '[[repo]]\nname = "app-moved"\nrole = "generated"\nowner = "code-is-magic"\n'
-    )
-    assert [r.slug for r in fleet.load(tmp_path / "moved.toml")] == ["code-is-magic/app-moved"]
-    (tmp_path / "fleet.toml").write_text(FLEET)
-    monkeypatch.setattr(fleet, "FLEET", tmp_path / "fleet.toml")
     monkeypatch.setattr(fleet_discovery, "discover", lambda *args: discovered({}))
     listing = json.dumps(
         [
@@ -378,7 +344,6 @@ def checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         return real(argv)
 
     monkeypatch.setattr(fleet, "run", offline)
-    (tmp_path / "fleet.toml").write_text('[[repo]]\nname = "template-core"\nrole = "template"\n')
     return root
 
 
@@ -390,7 +355,7 @@ def test_clean_reports_merged_branches_and_orphaned_containers(
 ) -> None:
     root = checkout
     work = root / "template-core"
-    monkeypatch.setattr(fleet, "FLEET", tmp_path / "fleet.toml")
+    monkeypatch.setattr(fleet_discovery, "discover", lambda *args: discovered({}))
     pr_tip = git(work, "rev-parse", "pr-merged").strip()
     prs = json.dumps(
         [
@@ -432,17 +397,26 @@ def test_clean_reports_merged_branches_and_orphaned_containers(
     assert fleet.main(["clean", "--hours", "0", "--root", str(root)]) == 0
     out = capsys.readouterr().out.splitlines()
     assert out == [
+        "Richard-Lynch: read 4 repositories, 4 in fleet",
         "left alone:",
-        f"  template-core: worktree {root / 'wt-busy'} (busy): a process is working in it",
-        f"  template-core: worktree {root / 'wt-wip'} (wip): it has changes (or untracked files)",
+        (
+            f"  Richard-Lynch/template-core: worktree {root / 'wt-busy'} (busy): "
+            "a process is working in it"
+        ),
+        (
+            f"  Richard-Lynch/template-core: worktree {root / 'wt-wip'} (wip): "
+            "it has changes (or untracked files)"
+        ),
         f"  docker: container other ({root / 'app-gone'} is gone): running",
         "would remove (ARGS=--apply removes it):",
-        "template-core",
-        f"  worktree {root / 'wt-done'} (done: merged)",
-        "  branch done (merged)",
-        "  branch merged (merged)",
-        f"  branch pr-merged (PR #7 merged at {pr_tip[:7]})",
-        "  branch squashed (every commit is in main (squash or rebase))",
+        f"  Richard-Lynch/template-core: worktree {root / 'wt-done'} (done: merged)",
+        "  Richard-Lynch/template-core: branch done (merged)",
+        "  Richard-Lynch/template-core: branch merged (merged)",
+        f"  Richard-Lynch/template-core: branch pr-merged (PR #7 merged at {pr_tip[:7]})",
+        (
+            "  Richard-Lynch/template-core: branch squashed "
+            "(every commit is in the default branch (squash or rebase))"
+        ),
         "docker",
         f"  container orphan ({root / 'template-core-gone'} is gone)",
         "  volume template-core-gone_data",
@@ -576,8 +550,8 @@ def test_clean_plans_only_matching_owner_once(
     other = fleet.Repo("template-core", "template", owner="code-is-magic")
     assert fleet.clean([other, matching, matching], checkout, apply_it=False, hours=0) == 0
     output = capsys.readouterr().out
-    assert "expected github.com/code-is-magic/template-core" in output
-    assert output.count("  branch merged (merged)") == 1
+    assert "expected github.com/" not in output
+    assert output.count("  Richard-Lynch/template-core: branch merged (merged)") == 1
     assert sum("fetch" in argv for argv in commands) == 1
     assert sum(argv[:3] == ["gh", "pr", "list"] for argv in commands) == 1
 
@@ -616,7 +590,7 @@ def test_clean_reports_unreadable_origin_and_hides_git_errors(
     monkeypatch.setattr(fleet, "run", failed_fetch)
     assert fleet.clean([repo], checkout, apply_it=False, hours=0) == 0
     output = capsys.readouterr()
-    assert "template-core: error:" in output.err
+    assert "Richard-Lynch/template-core: error:" in output.err
     assert "fatal: could not read https://example.com/repo" in output.err
     assert password not in output.out + output.err
 
@@ -872,7 +846,10 @@ def test_clean_cannot_use_cherry_when_merge_count_fails(
         return real(argv)
 
     monkeypatch.setattr(fleet, "run", run)
-    assert next(b for b in fleet.branches_of(work, {}) if b.name == "squashed").merged_by is None
+    assert (
+        next(b for b in fleet.branches_of(work, {}, "main") if b.name == "squashed").merged_by
+        is None
+    )
 
 
 def test_clean_pr_merge_reachability_and_apply(
@@ -1172,3 +1149,166 @@ def test_invalid_nightly_record_is_on_repository(
     result = fleet.repo_status(fleet.Repo("invented-template", "template", tip_oid="a" * 40), None)
     assert result.bad
     assert f"invalid nightly run {key}" in result.line(40)
+
+
+@pytest.mark.parametrize("apply_it", [False, True])
+@pytest.mark.parametrize(
+    "error", [fleet.CommandError("failed"), ValueError("incomplete"), OSError("unavailable")]
+)
+def test_clean_discovery_failure_precedes_local_calls(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    apply_it: bool,
+    error: Exception,
+) -> None:
+    def fail(*args: object) -> tuple[fleet_discovery.Account, ...]:
+        raise error
+
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    monkeypatch.setattr(fleet_discovery, "discover", fail)
+    monkeypatch.setattr(fleet, "run", lambda argv: pytest.fail(f"unexpected call: {argv}"))
+    args = ["clean", "--root", str(tmp_path)] + (["--apply"] if apply_it else [])
+    assert fleet.main(args) == 1
+    assert "discovery failed" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("command", ["status", "pins", "clean"])
+def test_discovery_programming_error_propagates_before_local_calls(
+    command: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(*args: object) -> tuple[fleet_discovery.Account, ...]:
+        msg = "unexpected"
+        raise TypeError(msg)
+
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    monkeypatch.setattr(fleet_discovery, "discover", fail)
+    monkeypatch.setattr(fleet, "run", lambda argv: pytest.fail(f"unexpected call: {argv}"))
+    with pytest.raises(TypeError, match="unexpected"):
+        fleet.main([command])
+
+
+def test_clean_says_nothing_about_missing_checkout_without_default_branch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(fleet, "run", fake({"docker ps": "", "lsof": ""}))
+    repo = fleet.Repo("missing", "generated", owner="invented", default_branch=None)
+    assert not fleet.plan([repo], tmp_path, 0).kept
+
+
+def test_clean_refuses_actions_before_discovery(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setattr(fleet_discovery, "discover", lambda *args: pytest.fail("discovery called"))
+    monkeypatch.setattr(fleet, "run", lambda argv: pytest.fail(f"unexpected call: {argv}"))
+    assert fleet.main(["clean", "--apply"]) == 1
+
+
+@pytest.mark.parametrize("owner", ["invented-owner", "invented-org"])
+def test_clean_duplicate_names_follow_origin(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    owner: str,
+) -> None:
+    work = tmp_path / "invented-repo"
+    git(tmp_path, "init", "--quiet", "--initial-branch=trunk", str(work))
+    commit(work, "initial")
+    git(work, "switch", "--quiet", "-c", "feature")
+    commit(work, "feature-file")
+    git(work, "switch", "--quiet", "trunk")
+    git(work, "merge", "--quiet", "--no-ff", "-m", "merge feature", "feature")
+    git(work, "update-ref", "refs/remotes/origin/trunk", "HEAD")
+    git(work, "remote", "add", "origin", f"https://github.com/{owner}/invented-repo")
+    repos = [
+        fleet.Repo("invented-repo", "generated", owner=name, default_branch="trunk")
+        for name in ("invented-owner", "invented-org")
+    ]
+    real = fleet.run
+    calls: list[list[str]] = []
+
+    def run(argv: list[str]) -> subprocess.CompletedProcess[str]:
+        calls.append(argv)
+        if "fetch" in argv:
+            return subprocess.CompletedProcess(argv, 0, "", "")
+        return (
+            real(argv)
+            if argv[0] == "git"
+            else fake({"docker ps": "", "lsof": "", "gh pr list": "[]"})(argv)
+        )
+
+    monkeypatch.setattr(fleet, "run", run)
+    no_branch = fleet.Repo("invented-repo", "generated", owner=owner, default_branch=None)
+    assert fleet.clean([no_branch], tmp_path, apply_it=True, hours=0) == 0
+    assert f"{owner}/invented-repo: no default branch" in capsys.readouterr().out
+    assert not any("fetch" in call for call in calls)
+    calls.clear()
+    assert fleet.clean(repos, tmp_path, apply_it=False, hours=0) == 0
+    output = capsys.readouterr().out
+    assert f"{owner}/invented-repo: branch feature (merged)" in output
+    assert "expected github.com/" not in output
+    assert sum("get-url" in call for call in calls) == 1
+    assert sum("fetch" in call for call in calls) == 1
+    assert sum(call[:3] == ["gh", "pr", "list"] for call in calls) == 1
+    assert any(owner + "/invented-repo" in call for call in calls if call[0] == "gh")
+    git(work, "remote", "set-url", "origin", "https://github.com/invented-other/invented-repo")
+    assert fleet.clean(repos, tmp_path, apply_it=True, hours=0) == 0
+    output = capsys.readouterr().out
+    assert "github.com/invented-owner/invented-repo" in output
+    assert "github.com/invented-org/invented-repo" in output
+    assert "found github.com/invented-other/invented-repo" in output
+
+
+def test_clean_uses_trunk_for_all_merge_evidence(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    bare = tmp_path / "origin.git"
+    work = tmp_path / "invented-repo"
+    git(tmp_path, "init", "--quiet", "--bare", "--initial-branch=trunk", str(bare))
+    git(tmp_path, "clone", "--quiet", str(bare), str(work))
+    commit(work, "initial")
+    git(work, "switch", "--quiet", "-c", "feature")
+    commit(work, "feature-file")
+    git(work, "switch", "--quiet", "trunk")
+    git(work, "merge", "--quiet", "--no-ff", "-m", "merge feature", "feature")
+    git(work, "branch", "main")
+    git(work, "branch", "pr-feature", "feature")
+    kept = tmp_path / "invented-kept"
+    git(work, "worktree", "add", "--quiet", "-b", "kept", str(kept), "feature")
+    git(work, "push", "--quiet", "origin", "trunk")
+    git(work, "remote", "set-url", "origin", "https://github.com/invented-owner/invented-repo")
+    prs = json.dumps(
+        [
+            {
+                "number": 12,
+                "headRefName": "pr-feature",
+                "headRefOid": git(work, "rev-parse", "pr-feature").strip(),
+                "baseRefName": "trunk",
+                "mergeCommit": {"oid": git(work, "rev-parse", "trunk").strip()},
+            }
+        ]
+    )
+    real = fleet.run
+
+    def run(argv: list[str]) -> subprocess.CompletedProcess[str]:
+        if argv[0] == "git" and "fetch" in argv:
+            argv = [*argv[:-1], str(bare), "+refs/heads/*:refs/remotes/origin/*"]
+        return (
+            real(argv)
+            if argv[0] == "git"
+            else fake({"docker ps": "", "lsof": f"p1\nn{kept}\n", "gh pr list": prs})(argv)
+        )
+
+    monkeypatch.setattr(fleet, "run", run)
+    repo = fleet.Repo("invented-repo", "generated", owner="invented-owner", default_branch="trunk")
+    assert fleet.clean([repo], tmp_path, apply_it=False, hours=0) == 0
+    output = capsys.readouterr().out
+    assert "invented-owner/invented-repo: branch feature (merged)" in output
+    assert "branch pr-feature (PR #12 merged" in output
+    assert "worktree" in output
+    assert "a process is working in it" in output
+    assert "branch kept" not in output
+    assert "branch trunk" not in output
+    assert "branch main" not in output
+    assert "feature" in git(work, "branch", "--format=%(refname:short)").splitlines()

@@ -233,7 +233,7 @@ targets = ["fleet-status"]
 verifies = "the repo has one .copier-answers.yml from template-core, its code moved into the stack layout, and its gate green"
 skill = "fleet-adopt"
 how = "a fresh `uvx copier copy` beside it, move the project code into the generated layout, `make bootstrap ARGS=--local`, swap the history in; `make repo-apply` from the PR's branch (its required checks change); fleet status discovers its answers"
-tests = ["tests/test_fleet.py::test_every_fleet_repo_has_a_role"]
+tests = ["tests/test_fleet_discovery.py::test_discovery_roles_pages_and_exclusions"]
 
 [[lifecycle]]
 id = "F4"
@@ -295,5 +295,5 @@ targets = ["fleet-clean"]
 ask = ["fleet-clean"]
 verifies = "no merged branch, finished worktree, or container or volume of a deleted checkout is left on this machine"
 skill = "fleet-clean"
-how = "`make fleet-clean` reports; `make fleet-clean ARGS=--apply` removes what is safe (clean, merged); `make clean` in a checkout before deleting it"
+how = "`make fleet-clean` reports across the discovered fleet; `make fleet-clean ARGS=--apply` removes what is safe (clean, merged); `make clean` in a checkout before deleting it"
 tests = ["tests/test_fleet.py::test_clean_reports_merged_branches_and_orphaned_containers"]

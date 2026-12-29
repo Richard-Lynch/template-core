@@ -26,7 +26,7 @@ class CommandError(Exception):
 
 @dataclass(frozen=True)
 class Repository:
-    """A fleet repository, discovered or explicitly listed for cleaning."""
+    """A discovered fleet repository."""
 
     name: str
     role: str
