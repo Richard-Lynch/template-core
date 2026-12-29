@@ -538,7 +538,9 @@ def check_updated_app(tmp_path: Path) -> None:
         project_name=name,
     )
     assert "ca-certificates" not in (out / "python" / "Dockerfile").read_text()
-    subprocess.run(["uv", "lock", "--directory", str(out / "python")], check=True)
+    # The app has no lockfile yet, and a GitHub job's UV_LOCKED would only check one.
+    unlocked = {name: value for name, value in os.environ.items() if name != "UV_LOCKED"}
+    subprocess.run(["uv", "lock", "--directory", str(out / "python")], check=True, env=unlocked)
     commit(out, "copier copy")
     repo.release_working_tree("v1.1.0")
     update(out, vcs_ref="v1.1.0")
