@@ -250,8 +250,16 @@ jobs:
       NAME: {% raw %}${{ needs.build.outputs.name }}{% endraw %}
       VERSION: {% raw %}${{ needs.build.outputs.version }}{% endraw %}
       TAG: {% raw %}${{ needs.build.outputs.tag }}{% endraw %}
-      GALAXY: {% raw %}${{ needs.build.outputs.galaxy }}{% endraw %}
-    steps:{{ names }}{{ tarball }}
+      GALAXY: {% raw %}${{ vars.GALAXY_SERVER || 'https://galaxy.ansible.com' }}{% endraw %}
+      ASKED: {% raw %}${{ needs.build.outputs.galaxy }}{% endraw %}
+    steps:
+      # A variable of the `release` environment is not seen by `build`. The key goes to neither.
+      - name: Check that the build asked the same Galaxy
+        run: |
+          [ "$GALAXY" = "$ASKED" ] || {
+            echo "GALAXY_SERVER is ${GALAXY} here and was ${ASKED} for the build: set it on the repo, not on the environment" >&2
+            exit 1
+          }{{ names }}{{ tarball }}
       - name: Publish to Galaxy
         working-directory: dist
         env:

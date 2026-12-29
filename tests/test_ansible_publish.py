@@ -122,6 +122,7 @@ class Release:
         self.jobs = workflow["jobs"]
         self.scratch = scratch
         self.values = {"secrets.GALAXY_API_KEY": "good", "vars.RELEASE_APP_ID": "1"}
+        self.values["vars.GALAXY_SERVER"] = "https://galaxy.example"
         self.identity = {
             "namespace": "richard_lynch",
             "name": "demo",
@@ -447,6 +448,14 @@ def test_galaxy_s_failures_are_its_own(
     assert done == did
     assert why in said
     assert release.run("publish-github") == (["draft", "release"], "")
+
+
+def test_the_key_goes_to_no_server_the_build_did_not_ask(release: Release) -> None:
+    """GALAXY_SERVER on the environment alone: the build, which cannot see it, asked another."""
+    release.values["vars.GALAXY_SERVER"] = "https://other.example"
+    did, said = release.run("publish-galaxy")
+    assert did == []
+    assert "set it on the repo, not on the environment" in said
 
 
 def test_a_request_that_fails_while_galaxy_imports_is_asked_again(release: Release) -> None:
