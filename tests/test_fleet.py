@@ -370,7 +370,18 @@ def test_clean_refuses_wrong_or_missing_origin_before_fetch_and_apply(
 
     git(work, "remote", "remove", "origin")
     assert fleet.clean([repo], checkout, apply_it=True, hours=0) == 0
-    assert "found missing origin" in capsys.readouterr().out
+    assert "No such remote 'origin'" in capsys.readouterr().out
+
+    git(
+        work,
+        "remote",
+        "add",
+        "origin",
+        "https://example.org/x@github.com/Richard-Lynch/template-core",
+    )
+    assert fleet.clean([repo], checkout, apply_it=True, hours=0) == 0
+    assert "found invalid origin URL" in capsys.readouterr().out
+    assert (checkout / "wt-done").exists()
 
 
 def test_clean_plans_only_matching_owner_once(
@@ -396,15 +407,19 @@ def test_clean_plans_only_matching_owner_once(
     assert sum(argv[:3] == ["gh", "pr", "list"] for argv in commands) == 1
 
 
+@pytest.mark.parametrize("password", ["secret/slash", "secret?query", "secret#fragment"])
 def test_clean_reports_unreadable_origin_and_hides_git_errors(
-    checkout: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    checkout: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    password: str,
 ) -> None:
     real = fleet.run
     repo = fleet.Repo("template-core", "template")
 
     def run(argv: list[str]) -> subprocess.CompletedProcess[str]:
-        if "--get-all" in argv:
-            return subprocess.CompletedProcess(argv, 2, "", "https://user:secret-token@example.com")
+        if "get-url" in argv:
+            return subprocess.CompletedProcess(argv, 2, "", f"https://user:{password}@example.com")
         if argv[0] == "git":
             return real(argv)
         return fake({"docker ps": "", "lsof": "p1\nn/elsewhere\n"})(argv)
@@ -413,21 +428,21 @@ def test_clean_reports_unreadable_origin_and_hides_git_errors(
     assert fleet.clean([repo], checkout, apply_it=True, hours=0) == 0
     output = capsys.readouterr()
     assert "unreadable origin (https://example.com)" in output.out
-    assert "secret-token" not in output.out + output.err
+    assert password not in output.out + output.err
     assert (checkout / "wt-done").exists()
 
     def failed_fetch(argv: list[str]) -> subprocess.CompletedProcess[str]:
         if "fetch" in argv:
             return subprocess.CompletedProcess(
-                argv, 1, "", "fatal: could not read https://user:secret'token@example.com/repo"
+                argv, 1, "", f"fatal: could not read https://user:{password}@example.com/repo"
             )
-        return run(argv) if "--get-all" not in argv else real(argv)
+        return real(argv) if argv[0] == "git" else run(argv)
 
     monkeypatch.setattr(fleet, "run", failed_fetch)
     assert fleet.clean([repo], checkout, apply_it=False, hours=0) == 0
     output = capsys.readouterr()
     assert "fatal: could not read https://example.com/repo" in output.err
-    assert "secret'token" not in output.out + output.err
+    assert password not in output.out + output.err
 
     with pytest.raises(fleet.CommandError) as error:
         fleet.git(
@@ -435,7 +450,19 @@ def test_clean_reports_unreadable_origin_and_hides_git_errors(
         )
     assert "https://example.com/repo" in str(error.value)
     assert "command'secret" not in str(error.value)
-    assert "secret'token" not in str(error.value)
+    assert password not in str(error.value)
+
+    git(
+        checkout / "template-core",
+        "remote",
+        "set-url",
+        "origin",
+        f"https://user:{password}@example.com/repo",
+    )
+    assert fleet.clean([repo], checkout, apply_it=True, hours=0) == 0
+    output = capsys.readouterr()
+    assert "found invalid origin URL (https://example.com/repo)" in output.out
+    assert password not in output.out + output.err
 
 
 def test_clean_reports_failed_worktree_removal_without_credentials(
@@ -493,7 +520,7 @@ def test_clean_rewrites_and_mixed_apply(
         git(work, "config", key, url)
         commands.clear()
         assert fleet.clean([repo], checkout, apply_it=True, hours=0) == 0
-        assert f"found {destination}" in capsys.readouterr().out
+        assert f"found invalid origin URL ({destination})" in capsys.readouterr().out
         assert not any("fetch" in argv for argv in commands)
         assert (checkout / "wt-done").exists()
         git(work, "config", "--unset", key)
@@ -501,6 +528,10 @@ def test_clean_rewrites_and_mixed_apply(
     git(work, "config", "branch.main.remote", "another-remote")
     refused = checkout / "other"
     git(checkout, "clone", "--quiet", str(checkout.parent / "origin.git"), str(refused))
+    git(refused, "worktree", "add", "--quiet", "-b", "keep", str(checkout / "wt-keep"), "main")
+    commit(checkout / "wt-keep", "keep")
+    git(refused, "merge", "--quiet", "--no-ff", "-m", "merge keep", "keep")
+    git(refused, "push", "--quiet", "origin", "main")
     git(
         refused,
         "remote",
@@ -508,24 +539,26 @@ def test_clean_rewrites_and_mixed_apply(
         "origin",
         "https://user:secret@example.org/wrong/repo?token=hidden#secret",
     )
-    git(refused, "branch", "keep", "main")
     commands.clear()
     assert fleet.clean([repo, fleet.Repo("other", "tool")], checkout, apply_it=True, hours=0) == 0
     output = capsys.readouterr().out
-    assert "found https://example.org/wrong/repo" in output
+    assert "found invalid origin URL (https://example.org/wrong/repo)" in output
     assert "secret" not in output
     assert "hidden" not in output
     assert not (checkout / "wt-done").exists()
     assert "keep" in git(refused, "branch", "--format=%(refname:short)").splitlines()
+    assert (checkout / "wt-keep").exists()
     fetches = [argv for argv in commands if "fetch" in argv]
     assert len(fetches) == 1
     assert fetches[0][-1] == "origin"
 
 
-def test_clean_refuses_distinct_origin_urls(
+def test_clean_goes_by_the_url_git_fetches(
     checkout: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     work = checkout / "template-core"
+    git(work, "remote", "set-url", "origin", "fleet:template-core")
+    git(work, "config", "url.https://github.com/Richard-Lynch/.insteadOf", "fleet:")
     git(work, "config", "--add", "remote.origin.url", "https://github.com/other/repo")
     real = fleet.run
     commands: list[list[str]] = []
@@ -534,13 +567,13 @@ def test_clean_refuses_distinct_origin_urls(
         commands.append(argv)
         if argv[0] == "git":
             return real(argv)
-        return fake({"docker ps": "", "lsof": "p1\nn/elsewhere\n"})(argv)
+        return fake({"docker ps": "", "lsof": "p1\nn/elsewhere\n", "gh pr list": "[]"})(argv)
 
     monkeypatch.setattr(fleet, "run", run)
     assert (
         fleet.clean([fleet.Repo("template-core", "template")], checkout, apply_it=True, hours=0)
         == 0
     )
-    assert "found https://github.com/other/repo" in capsys.readouterr().out
-    assert not any("fetch" in argv for argv in commands)
-    assert (checkout / "wt-done").exists()
+    assert "expected github.com/" not in capsys.readouterr().out
+    assert any("fetch" in argv for argv in commands)
+    assert not (checkout / "wt-done").exists()

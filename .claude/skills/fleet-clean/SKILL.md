@@ -10,9 +10,8 @@ disable-model-invocation: false
 1. `make fleet-clean`: for every repo in `fleet.toml` checked out under `~/code`, what is safe to
    remove: worktrees whose branch is merged (or gone upstream) and clean, local branches merged
    into origin/main, and containers and volumes of checkouts that no longer exist. A checkout is
-   considered only when both its configured and effective fetch URLs identify the row's GitHub owner
-   and repository; a missing, unreadable or different origin is reported under `left alone` before
-   any fetch.
+   considered only when the URL git fetches from identifies the row's GitHub owner and repository;
+   a missing, unreadable or different origin is reported under `left alone` before any fetch.
 2. Show the user the list. Anything dirty or unmerged is never touched; if it should go, the user
    decides by hand.
 3. With their agreement, `make fleet-clean ARGS=--apply` (it asks for approval: it deletes).
