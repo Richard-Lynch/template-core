@@ -694,12 +694,15 @@ def process_cwds() -> set[str] | None:
 
 
 def busy_check(
-    hours: float, cwds: set[str] | None, running: set[str], now: float, *, recheck: bool = False
+    hours: float, cwds: set[str] | None, running: set[str], now: float
 ) -> Callable[[str], str | None]:
     """``busy(path)``: why a worktree must stay, or None."""
 
     def busy(path: str) -> str | None:
-        touched = last_touched(path)  # before `git status`, which may rewrite the index
+        try:
+            touched = last_touched(path)  # before `git status`, which may rewrite the index
+        except CommandError, OSError, ValueError:
+            return "cannot read worktree git metadata or last activity"
         if path in running:
             return "its devcontainer is running"
         if cwds is None:
@@ -709,11 +712,13 @@ def busy_check(
         if now - touched < hours * 3600:
             return f"touched in the last {hours:g}h"
         status = run(["git", "-C", path, "status", "--porcelain"])
-        if status.returncode != 0 and recheck:
-            fail_recheck("cannot read worktree status")
-        if status.returncode != 0 or status.stdout.strip():
-            return "it has changes (or untracked files)"
-        return None
+        return (
+            "cannot read worktree status"
+            if status.returncode != 0
+            else "it has changes (or untracked files)"
+            if status.stdout.strip()
+            else None
+        )
 
     return busy
 
@@ -798,7 +803,7 @@ def plan(repos: list[Repo], root: Path, hours: float, *, recheck: bool = False) 
     cwds = process_cwds()
     if recheck and cwds is None:
         fail_recheck("cannot read process working directories")
-    busy = busy_check(hours, cwds, running, time.time(), recheck=recheck)
+    busy = busy_check(hours, cwds, running, time.time())
     groups: dict[str, list[Repo]] = {}
     for repo in repos:
         groups.setdefault(repo.name, []).append(repo)

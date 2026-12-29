@@ -1324,6 +1324,40 @@ def test_clean_uses_trunk_for_all_merge_evidence(
     assert "trunk" in git(work, "branch", "--format=%(refname:short)").splitlines()
 
 
+def test_busy_keeps_worktree_when_status_cannot_be_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(fleet, "last_touched", lambda path: 0.0)
+    monkeypatch.setattr(fleet, "run", fake({"git": (1, "status failed")}))
+    assert fleet.busy_check(0, set(), set(), 1)("/worktree") == "cannot read worktree status"
+
+
+def test_clean_keeps_unreadable_worktree_and_removes_another(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    broken = checkout / "wt-busy"
+    good = checkout / "wt-done"
+    (broken / ".git").unlink()
+    real_run = fleet.run
+    other = fake({"docker ps": "", "lsof": "p1\nn/elsewhere\n", "gh pr list": "[]"})
+    monkeypatch.setattr(
+        fleet, "run", lambda argv: real_run(argv) if argv[0] == "git" else other(argv)
+    )
+    repo = fleet.Repo("template-core", "template", owner="Richard-Lynch", default_branch="main")
+
+    assert fleet.clean([repo], checkout, apply_it=False, hours=0) == 0
+    listing = capsys.readouterr().out
+    assert f"worktree {broken} (busy): cannot read worktree" in listing
+    assert f"worktree {good} (done: merged)" in listing
+
+    assert fleet.clean([repo], checkout, apply_it=True, hours=0) == 0
+    assert broken.exists()
+    assert (broken / "busy").exists()
+    assert not good.exists()
+    assert (
+        "busy"
+        in git(checkout / "template-core", "branch", "--format=%(refname:short)").splitlines()
+    )
+
+
 def change_invented_checkout(change: str, tree: Path, work: Path) -> None:
     if change == "commit":
         commit(tree, "later")
@@ -1331,9 +1365,13 @@ def change_invented_checkout(change: str, tree: Path, work: Path) -> None:
         (tree / "feature").write_text("later\n")
     elif change == "branch":
         git(work, "update-ref", "refs/heads/invented-feature", "trunk")
+    elif change == "unreadable":
+        (tree / ".git").unlink()
 
 
-@pytest.mark.parametrize("change", ["commit", "edit", "branch", "container", "failure", "none"])
+@pytest.mark.parametrize(
+    "change", ["commit", "edit", "branch", "unreadable", "container", "failure", "none"]
+)
 def test_clean_rechecks_listed_items(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], change: str
 ) -> None:
@@ -1385,7 +1423,7 @@ def test_clean_rechecks_listed_items(
         1 if change == "failure" else 0
     )
     output = capsys.readouterr().out
-    if change in {"commit", "edit", "branch", "failure"}:
+    if change in {"commit", "edit", "branch", "unreadable", "failure"}:
         assert tree.exists()
         assert "invented-feature" in git(work, "branch", "--format=%(refname:short)").splitlines()
         if change != "failure":
