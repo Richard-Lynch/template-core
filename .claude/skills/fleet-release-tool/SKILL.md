@@ -10,7 +10,8 @@ disable-model-invocation: true
 Every tool repo and template-core release the same way: `make release` on the host, which tags
 a green, clean `main` with devkit-core's `dk release tag` (with self-pins, in two passes).
 
-1. In the repo's checkout, `make release VERSION=vX.Y.Z ARGS=--dry-run`: the checks, and what
+1. In template-core, `make release-dry-run VERSION=vX.Y.Z`; in another tool repo,
+   `make release VERSION=vX.Y.Z ARGS=--dry-run`. The preview shows the checks and what
    ships since the last tag. It refuses a release with nothing shipped: a repo releases only when
    what its consumers receive changes (OD-10), so a template update merged into a tool repo never
    triggers one, and the fleet has no update cycles.

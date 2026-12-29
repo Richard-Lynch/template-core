@@ -1478,6 +1478,8 @@ def host_dk(args: list[str]) -> None:
 
 
 def bootstrap_command(options: Sequence[str]) -> str:
+    if len(options) == 1 and options[0] in {"--local", "--public"}:
+        return f"make bootstrap-{options[0][2:]}"
     return "make bootstrap" + (f' ARGS="{" ".join(options)}"' if options else "")
 
 

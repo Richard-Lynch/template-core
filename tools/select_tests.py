@@ -1,6 +1,6 @@
 """What a PR has to run, worked out from the files it changes (D152).
 
-Usage: `make test-plan [BASE=origin/main] [ARGS=--json]`, on the host or in the devcontainer. The
+Usage: `make test-plan` or `make test-plan-json`, on the host or in the devcontainer. The
 script itself also takes the changed paths instead of a base (both names of a renamed file).
 
 CI uses the same answer (D156), worked out from the commit it tests: `--ci`, where a run started by

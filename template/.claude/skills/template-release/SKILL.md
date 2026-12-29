@@ -5,6 +5,7 @@ description: Announce a change in this Python library's changelog and release it
 user-invocable: true
 disable-model-invocation: false
 allowed-tools:
+  - Bash(make release-pr-dry-run)
   - Bash(make fragment:*)
   - Bash(make check-core:*)
   - Bash(git status:*)
@@ -22,7 +23,7 @@ and one release PR collects them (`python/changelog.d/README.md` has the types).
    `no-changelog` instead (ask the user; Renovate's PRs carry it already). The label is declared
    in `.github/repo-settings.json`: if the repo lacks it, `make repo-apply` on the host creates it.
 2. `make check-core` runs the fragments check against origin/main, as CI's core job does.
-3. To release, on the host: `make release-pr ARGS=--dry-run` shows the version and the section;
+3. To release, on the host: `make release-pr-dry-run` shows the version and the section;
    `make release-pr` (ask the user first: it force-pushes `release/next` and opens or updates the
    PR) rebuilds `release/next` from origin/main, bumps the version by the strongest fragment, writes
    the CHANGELOG section, refreshes `python/uv.lock` and deletes the fragments. The lock is

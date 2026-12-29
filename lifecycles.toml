@@ -29,10 +29,10 @@
 id = "L1"
 name = "Create a repo"
 runs = "generated"
-targets = ["bootstrap"]
+targets = ["bootstrap", "bootstrap-local", "bootstrap-public"]
 verifies = "one commit, pushed to a new GitHub repo, settings applied, every CI run on the first commit green (a library's first release only warned until PyPI is set up); in an organisation, GitHub's rulesets match .github/"
 skill = "cc-marketplace:new-repo"
-how = "`uvx copier copy gh:Richard-Lynch/template-core <dir>` (the one raw command, OD-8), then `make bootstrap` in it (private; `ARGS=--public` stops before it publishes a git email that isn't a GitHub noreply address, unless you add `--publish-email`). In an organisation that creates the repo itself and takes changes to main by pull request only, bootstrap does not fit: copy on a branch with `-d repo_owner=<org>`, `make up`, commit, open the pull request, and once it is merged run `make repo-apply` on main with `GH_TOKEN` set to a token that administers the repo (an App's will do), or no status check is required there"
+how = "`uvx copier copy gh:Richard-Lynch/template-core <dir>` (the one raw command, OD-8), then `make bootstrap` in it (private; `make bootstrap-public` stops before it publishes a git email that isn't a GitHub noreply address, unless you add `--publish-email`). In an organisation that creates the repo itself and takes changes to main by pull request only, bootstrap does not fit: copy on a branch with `-d repo_owner=<org>`, `make up`, commit, open the pull request, and once it is merged run `make repo-apply` on main with `GH_TOKEN` set to a token that administers the repo (an App's will do), or no status check is required there"
 tests = [
   "tests/test_tools.py::test_bootstrap_takes_a_fresh_copy_to_green_ci",
   "tests/test_tools.py::test_bootstrap_skips_the_steps_already_done",
@@ -112,11 +112,11 @@ tests = ["tests/test_repo.py::test_the_hello_example_is_the_module_template_rend
 id = "L8"
 name = "Release template-core"
 runs = "template"
-targets = ["release-pr", "full-run", "release"]
+targets = ["release-pr", "release-pr-dry-run", "full-run", "release", "release-dry-run"]
 verifies = "feature PRs add only fragments; the release PR's version and section come from them; the tag is on a main whose full run passed; a removed template file means a major; Renovate's copier PRs follow"
 skill = "template-release"
-ask = ["release-pr", "full-run", "release"]
-how = "`make release-pr` on the host (it rebuilds release/next and opens the PR), merge it once green, `make full-run` and wait for it to pass, then `make release VERSION=vX.Y.Z` on the host from that main (`ARGS=--dry-run` first for both)"
+ask = ["release-pr", "full-run", "release", "release-dry-run"]
+how = "`make release-pr` on the host (it rebuilds release/next and opens the PR), merge it once green, `make full-run` and wait for it to pass, then `make release VERSION=vX.Y.Z` on the host from that main (preview first with `make release-pr-dry-run` and `make release-dry-run VERSION=vX.Y.Z`)"
 tests = [
   "tests/test_release.py::test_a_shipped_change_needs_a_fragment",
   "tests/test_release.py::test_the_release_pr_collects_the_fragments_at_the_root",
@@ -179,11 +179,11 @@ tests = [
 id = "L14"
 name = "Report template friction"
 runs = "generated"
-targets = ["template-why", "friction"]
-ask = ["friction"]
+targets = ["template-why", "friction", "friction-dry-run"]
+ask = ["friction", "friction-dry-run"]
 verifies = "the problem is the template's (owned or seeded path, dk, bridge, CI, preset); one deduped friction issue on template-core carries the repo's facts"
 skill = "template-friction"
-how = "`make template-why FILE=<path>`; draft in logs/, `make friction FILE=<draft> ARGS=--dry-run`, then without it once the user agrees"
+how = "`make template-why FILE=<path>`; draft in logs/, `make friction-dry-run FILE=<draft>`, then without it once the user agrees"
 tests = [
   "tests/test_template.py::test_agents_md_says_how_to_tell_and_report_template_friction",
   "tests/test_friction.py::test_template_why_says_whose_a_path_is",
@@ -195,7 +195,7 @@ tests = [
 id = "L15"
 name = "Triage template friction"
 runs = "template"
-targets = ["friction-triage"]
+targets = ["friction-triage", "friction-triage-json"]
 verifies = "every open friction issue is grouped with the others of its cause into a fix; the release that fixes it is commented on it"
 skill = "template-triage"
 how = "`make friction-triage` groups open `friction` issues by layer and path; fix in a PR that says `Fixes #n`; `make release` comments the version on them"
@@ -208,18 +208,18 @@ tests = [
 id = "F1"
 name = "Release a tool repo"
 runs = "template"
-targets = ["release"]
-ask = ["release"]
+targets = ["release", "release-dry-run"]
+ask = ["release", "release-dry-run"]
 verifies = "an annotated vX.Y.Z tag on a green main of the tool repo; only a change to what it ships releases it (OD-10: no update cycles)"
 skill = "fleet-release-tool"
-how = "in the tool repo (devkit-core, workflows-*, config-renovate) or template-core, `make release VERSION=vX.Y.Z ARGS=--dry-run` (devkit-core's `dk release tag`), then without it; then F2"
+how = "in template-core, preview with `make release-dry-run VERSION=vX.Y.Z`, then `make release VERSION=vX.Y.Z`; in another tool repo, preview with `make release VERSION=vX.Y.Z ARGS=--dry-run`; then F2"
 tests = ["tests/test_release.py::test_removing_a_template_file_needs_a_major"]
 
 [[lifecycle]]
 id = "F2"
 name = "Propagate a release through the fleet"
 runs = "template"
-targets = ["fleet-status"]
+targets = ["fleet-status", "fleet-status-strict"]
 verifies = "template-core pins the new tool version, then every generated repo is on the newest template-core tag with no open copier PR"
 skill = "fleet-propagate"
 how = "Renovate opens the pin PR in template-core, then `make release` there, then copier PRs everywhere; `make fleet-status` shows who is behind"
@@ -232,7 +232,7 @@ runs = "template"
 targets = ["fleet-status"]
 verifies = "the repo has one .copier-answers.yml from template-core, its code moved into the stack layout, and its gate green"
 skill = "fleet-adopt"
-how = "a fresh `uvx copier copy` beside it, move the project code into the generated layout, `make bootstrap ARGS=--local`, swap the history in; `make repo-apply` from the PR's branch (its required checks change); fleet status discovers its answers"
+how = "a fresh `uvx copier copy` beside it, move the project code into the generated layout, `make bootstrap-local`, swap the history in; `make repo-apply` from the PR's branch (its required checks change); fleet status discovers its answers"
 tests = ["tests/test_fleet_discovery.py::test_discovery_roles_pages_and_exclusions"]
 
 [[lifecycle]]
@@ -281,7 +281,6 @@ id = "F8"
 name = "Run a lift as parallel workstreams"
 runs = "template"
 targets = ["fleet-status", "fleet-clean"]
-ask = ["fleet-clean"]
 verifies = "each workstream has a brief, its own worktree and PR; the coordinator merges; nothing is left behind"
 skill = "fleet-workstreams"
 how = "a shared brief (style, working rules, done), one lead per issue in its own worktree, PRs merged by the coordinator, `make fleet-clean` after each merge"
@@ -291,9 +290,9 @@ tests = ["tests/test_fleet.py::test_clean_reports_merged_branches_and_orphaned_c
 id = "F9"
 name = "Clean up across the fleet"
 runs = "template"
-targets = ["fleet-clean"]
-ask = ["fleet-clean"]
+targets = ["fleet-clean", "fleet-clean-apply"]
+ask = ["fleet-clean-apply"]
 verifies = "no merged branch, finished worktree, or container or volume of a deleted checkout is left on this machine"
 skill = "fleet-clean"
-how = "`make fleet-clean` reports across the discovered fleet; `make fleet-clean ARGS=--apply` removes what is safe (clean, merged); `make clean` in a checkout before deleting it"
+how = "`make fleet-clean` reports across the discovered fleet; `make fleet-clean-apply` removes what is safe (clean, merged); `make clean` in a checkout before deleting it"
 tests = ["tests/test_fleet.py::test_clean_reports_merged_branches_and_orphaned_containers"]

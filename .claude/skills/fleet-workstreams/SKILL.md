@@ -4,6 +4,7 @@ description: Run a large change across template-core and its tool repos as paral
 user-invocable: true
 disable-model-invocation: true
 allowed-tools:
+  - Bash(make fleet-clean)
   - Bash(make fleet-status:*)
 ---
 
@@ -22,5 +23,5 @@ The owner's process for a lift (as run for template-core v2, #12):
 4. **Merge:** only the coordinator merges; leads rebase on main after each merge and renumber
    DECISIONS rows on collision.
 5. **Clean up as you go:** after each merge, the lead deletes its branch and worktree and runs
-   `make clean` in it first; `make fleet-clean` shows what is left on the machine (its `--apply`
-   is the `fleet-clean` skill's, with the user's approval). `make fleet-status` shows the fleet.
+   `make clean` in it first; `make fleet-clean` shows what is left on the machine. The
+   `fleet-clean` skill handles removal with the user's approval. `make fleet-status` shows the fleet.

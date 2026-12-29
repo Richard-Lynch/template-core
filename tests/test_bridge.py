@@ -620,3 +620,55 @@ def test_the_documented_claude_hook_never_blocks(fake_host: Host) -> None:
     code, stderr, asked = fake_host.run("sh", "-c", hook["command"], headless=False)
     assert code == 0
     assert_refused((1, stderr, asked), "isn't running")
+
+
+@pytest.mark.parametrize(
+    ("target", "command", "flag"),
+    [
+        ("bootstrap-local", "bootstrap", "--local"),
+        ("bootstrap-public", "bootstrap", "--public"),
+        ("friction-dry-run", "friction", "--dry-run"),
+    ],
+)
+def test_host_mode_targets_forward_the_flag(
+    host_checkout: Path, target: str, command: str, flag: str
+) -> None:
+    args = on_host(host_checkout, target, "FILE=logs/draft.md", "ARGS=--extra")
+    assert args[0] == "--with-args"
+    assert command in args
+    assert flag in args
+
+
+@pytest.mark.parametrize(
+    ("target", "flag"),
+    [
+        ("release-pr-dry-run", "--dry-run"),
+        ("release-dry-run", "--dry-run"),
+        ("fleet-status-strict", "--strict"),
+        ("fleet-clean-apply", "--apply"),
+        ("friction-triage-json", "--json"),
+        ("test-plan-json", "--json"),
+    ],
+)
+def test_template_host_modes_share_the_recipe_and_keep_args(target: str, flag: str) -> None:
+    root = Path(__file__).resolve().parents[1]
+    result = subprocess.run(
+        ["make", "--dry-run", target, "VERSION=v1.2.3", "ARGS=--extra"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert flag in result.stdout
+    assert "--extra" in result.stdout
+    assert "tools/dev.py run" not in result.stdout
+    plain = target.removesuffix("-dry-run").removesuffix("-strict").removesuffix("-apply")
+    plain = plain.removesuffix("-json")
+    old = subprocess.run(
+        ["make", "--dry-run", plain, "VERSION=v1.2.3", f"ARGS={flag} --extra"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert result.stdout.split() == old.stdout.split()
