@@ -26,6 +26,7 @@ import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 FLEET = ROOT / "fleet.toml"
@@ -79,7 +80,9 @@ class CommandError(Exception):
 
 def without_url_credentials(text: str) -> str:
     """Remove URL userinfo while keeping the rest of a diagnostic readable."""
-    return re.sub(r"(\b[a-zA-Z][a-zA-Z0-9+.-]*://)[^/\s<>\"']*@", r"\1", text)
+    text = re.sub(r"(\b[a-zA-Z][a-zA-Z0-9+.-]*://)[^/\s]*@", r"\1", text)
+    text = re.sub(r"(?<![\w/])[^\s/@:]+@([^\s/:]+:)", r"\1", text)
+    return re.sub(r"(\b[a-zA-Z][a-zA-Z0-9+.-]*://[^\s?#]+)[?#][^\s]*", r"\1", text)
 
 
 def out(argv: list[str]) -> str:
@@ -387,26 +390,68 @@ def git(checkout: Path, *argv: str) -> str:
     return out(["git", "-C", str(checkout), *argv])
 
 
+def remote_url(url: str) -> tuple[str | None, str]:
+    """Return a GitHub identity and a credential-free description of a remote."""
+    safe = without_url_credentials(url).split("?", 1)[0].split("#", 1)[0]
+    scp = re.fullmatch(r"(?:[^/@\s]+@)?([^/:\s]+):([^\s]+)", safe)
+    try:
+        if "://" not in safe and scp:
+            host, path = scp.groups()
+            scheme, port = "ssh", None
+            description = f"{host}:{path}"
+        else:
+            parsed = urlsplit(safe)
+            host, path, scheme, port = (
+                parsed.hostname,
+                parsed.path,
+                parsed.scheme.lower(),
+                parsed.port,
+            )
+            description = safe
+        path = path.removeprefix("/").removesuffix("/")
+        match = re.fullmatch(r"([\w.-]+)/([\w.-]+?)(?:\.git)?", path, re.IGNORECASE)
+        if (
+            host
+            and host.lower() == "github.com"
+            and match
+            and (
+                (scheme == "https" and port in (None, 443))
+                or (scheme == "ssh" and port in (None, 22))
+            )
+            and "?" not in url
+            and "#" not in url
+        ):
+            slug = f"{match[1]}/{match[2]}"
+            return slug, description
+    except ValueError:
+        description = safe
+    return None, description or "empty origin URL"
+
+
 def origin(checkout: Path) -> tuple[str | None, str]:
-    """Read the configured identity, before Git applies transport URL rewrites."""
+    """Check configured URLs and Git's effective first fetch URL agree."""
     result = run(["git", "-C", str(checkout), "config", "--get-all", "remote.origin.url"])
     if result.returncode:
         if result.returncode == 1 and not result.stderr:
             return None, "missing origin"
-        return None, f"unreadable origin (git config exit {result.returncode})"
+        why = result.stderr.strip() or f"git config exit {result.returncode}"
+        return None, f"unreadable origin ({without_url_credentials(why)})"
     urls = result.stdout.splitlines()
-    if len(urls) != 1:
-        return None, "multiple or empty origin URLs"
-    match = re.fullmatch(
-        r"(?:https://(?:[^/@\s]+@)?github\.com/|ssh://(?:[^/@\s]+@)?github\.com/|"
-        r"git@github\.com:)([\w.-]+)/([\w.-]+?)(?:\.git)?",
-        urls[0],
-        re.IGNORECASE,
-    )
-    if match is None:
-        return None, "unrecognized origin URL"
-    slug = f"{match[1]}/{match[2]}"
-    return slug, f"github.com/{slug}"
+    slug = None
+    description = "empty origin URL"
+    for url in urls:
+        other, description = remote_url(url)
+        if other is None or (slug is not None and other.lower() != slug.lower()):
+            return None, description
+        slug = other
+    if slug is None:
+        return None, description
+    effective = run(["git", "-C", str(checkout), "remote", "get-url", "origin"])
+    if effective.returncode:
+        why = effective.stderr.strip() or f"git remote get-url exit {effective.returncode}"
+        return None, f"unreadable origin ({without_url_credentials(why)})"
+    other, description = remote_url(effective.stdout.strip())
+    return (slug if other is not None and other.lower() == slug.lower() else None), description
 
 
 def merged_prs(repo: Repo) -> dict[str, dict[str, int]]:
@@ -520,7 +565,7 @@ def plan(repos: list[Repo], root: Path, hours: float) -> Plan:
             continue
         planned.add(checkout)
         try:
-            git(checkout, "fetch", "--prune", "--quiet")
+            git(checkout, "fetch", "--prune", "--quiet", "origin")
             worktrees = parse_worktrees(git(checkout, "worktree", "list", "--porcelain"))
             branches = branches_of(checkout, merged_prs(repo))
             removed, done, kept = plan_git(worktrees, branches, busy)
