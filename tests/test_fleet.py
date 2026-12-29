@@ -340,7 +340,7 @@ def checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
     def offline(argv: list[str]) -> subprocess.CompletedProcess[str]:
         if argv[0] == "git" and "fetch" in argv:
-            argv = [*argv[:-1], str(origin), "+refs/heads/*:refs/remotes/origin/*"]
+            argv = [*argv[:-2], str(origin), argv[-1]]
         return real(argv)
 
     monkeypatch.setattr(fleet, "run", offline)
@@ -769,8 +769,8 @@ def test_clean_rewrites_and_mixed_apply(
     assert "keep" in git(refused, "branch", "--format=%(refname:short)").splitlines()
     assert (checkout / "wt-keep").exists()
     fetches = [argv for argv in commands if "fetch" in argv]
-    assert len(fetches) == 1
-    assert fetches[0][-1] == "origin"
+    assert len(fetches) == 2
+    assert fetches[0][-2:] == ["origin", "+refs/heads/main:refs/remotes/origin/main"]
 
 
 def test_clean_goes_by_the_url_git_fetches(
@@ -920,7 +920,7 @@ def test_clean_pr_merge_reachability_and_apply(
         main in argv and "--is-ancestor" in argv for argv in commands if "absent" in argv
     )
     checks = [argv for argv in commands if "--is-ancestor" in argv and argv[-2] == main]
-    assert len(checks) == 1
+    assert len(checks) == 2
 
     git(work, "merge", "--quiet", "--no-ff", "-m", "merge integration", "integration")
     git(work, "push", "--quiet", str(origin), "main")
@@ -1273,6 +1273,7 @@ def test_clean_uses_trunk_for_all_merge_evidence(
     git(work, "switch", "--quiet", "trunk")
     git(work, "merge", "--quiet", "--no-ff", "-m", "merge feature", "feature")
     git(work, "branch", "main")
+    git(work, "switch", "--quiet", "main")
     git(work, "branch", "pr-feature", "feature")
     kept = tmp_path / "invented-kept"
     git(work, "worktree", "add", "--quiet", "-b", "kept", str(kept), "feature")
@@ -1281,19 +1282,26 @@ def test_clean_uses_trunk_for_all_merge_evidence(
     prs = json.dumps(
         [
             {
+                "number": 13,
+                "headRefName": "trunk",
+                "headRefOid": git(work, "rev-parse", "trunk").strip(),
+                "baseRefName": "trunk",
+                "mergeCommit": {"oid": git(work, "rev-parse", "trunk").strip()},
+            },
+            {
                 "number": 12,
                 "headRefName": "pr-feature",
                 "headRefOid": git(work, "rev-parse", "pr-feature").strip(),
                 "baseRefName": "trunk",
                 "mergeCommit": {"oid": git(work, "rev-parse", "trunk").strip()},
-            }
+            },
         ]
     )
     real = fleet.run
 
     def run(argv: list[str]) -> subprocess.CompletedProcess[str]:
         if argv[0] == "git" and "fetch" in argv:
-            argv = [*argv[:-1], str(bare), "+refs/heads/*:refs/remotes/origin/*"]
+            argv = [*argv[:-2], str(bare), argv[-1]]
         return (
             real(argv)
             if argv[0] == "git"
@@ -1312,3 +1320,138 @@ def test_clean_uses_trunk_for_all_merge_evidence(
     assert "branch trunk" not in output
     assert "branch main" not in output
     assert "feature" in git(work, "branch", "--format=%(refname:short)").splitlines()
+    assert fleet.clean([repo], tmp_path, apply_it=True, hours=0) == 0
+    assert "trunk" in git(work, "branch", "--format=%(refname:short)").splitlines()
+
+
+def change_invented_checkout(change: str, tree: Path, work: Path) -> None:
+    if change == "commit":
+        commit(tree, "later")
+    elif change == "edit":
+        (tree / "feature").write_text("later\n")
+    elif change == "branch":
+        git(work, "update-ref", "refs/heads/invented-feature", "trunk")
+
+
+@pytest.mark.parametrize("change", ["commit", "edit", "branch", "container", "failure", "none"])
+def test_clean_rechecks_listed_items(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], change: str
+) -> None:
+    bare = tmp_path / "invented-origin.git"
+    work = tmp_path / "invented-repo"
+    tree = tmp_path / "invented-tree"
+    git(tmp_path, "init", "--quiet", "--bare", "--initial-branch=trunk", str(bare))
+    git(tmp_path, "clone", "--quiet", str(bare), str(work))
+    commit(work, "initial")
+    git(work, "worktree", "add", "--quiet", "-b", "invented-feature", str(tree))
+    commit(tree, "feature")
+    git(work, "merge", "--quiet", "--no-ff", "-m", "merge", "invented-feature")
+    git(work, "push", "--quiet", "origin", "trunk")
+    git(work, "remote", "set-url", "origin", "https://github.com/invented-owner/invented-repo")
+    repo = fleet.Repo("invented-repo", "generated", owner="invented-owner", default_branch="trunk")
+    real_run = fleet.run
+    real_plan = fleet.plan
+    changed = False
+    removed: list[list[str]] = []
+
+    def run(argv: list[str]) -> subprocess.CompletedProcess[str]:
+        if argv[0] == "git":
+            if "fetch" in argv:
+                argv = [*argv[:-2], str(bare), argv[-1]]
+            return real_run(argv)
+        if argv[:2] == ["docker", "rm"]:
+            removed.append(argv)
+        state = "running" if changed and change == "container" else "exited"
+        ps = f"invented-id\tinvented-container\t{tmp_path / 'invented-gone'}\t\t{state}"
+        if argv[0] == "lsof" and changed and change == "failure":
+            return subprocess.CompletedProcess(argv, 2, "", "failed")
+        return fake(
+            {"docker ps": ps, "docker rm": "", "lsof": "p1\nn/elsewhere\n", "gh pr list": "[]"}
+        )(argv)
+
+    def plan(
+        repos: list[fleet.Repo], root: Path, hours: float, *, recheck: bool = False
+    ) -> fleet.Plan:
+        nonlocal changed
+        result = real_plan(repos, root, hours, recheck=recheck)
+        if not changed:
+            changed = True
+            change_invented_checkout(change, tree, work)
+        return result
+
+    monkeypatch.setattr(fleet, "run", run)
+    monkeypatch.setattr(fleet, "plan", plan)
+    assert fleet.clean([repo], tmp_path, apply_it=True, hours=0) == (
+        1 if change == "failure" else 0
+    )
+    output = capsys.readouterr().out
+    if change in {"commit", "edit", "branch", "failure"}:
+        assert tree.exists()
+        assert "invented-feature" in git(work, "branch", "--format=%(refname:short)").splitlines()
+        if change != "failure":
+            assert "changed since it was listed" in output
+    else:
+        assert not tree.exists()
+    assert bool(removed) == (change != "container")
+
+
+def test_clean_fetches_default_despite_restricted_refspec(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bare = tmp_path / "invented-origin.git"
+    work = tmp_path / "invented-repo"
+    git(tmp_path, "init", "--quiet", "--bare", "--initial-branch=trunk", str(bare))
+    git(tmp_path, "clone", "--quiet", str(bare), str(work))
+    commit(work, "initial")
+    initial = git(work, "rev-parse", "HEAD").strip()
+    git(work, "switch", "--quiet", "-c", "invented-feature")
+    commit(work, "feature")
+    git(work, "switch", "--quiet", "trunk")
+    git(work, "merge", "--quiet", "--no-ff", "-m", "merge", "invented-feature")
+    git(work, "update-ref", "refs/remotes/origin/trunk", "HEAD")
+    git(work, "reset", "--hard", initial)
+    git(work, "push", "--quiet", "origin", "trunk")
+    git(work, "config", "remote.origin.fetch", "+refs/heads/main:refs/remotes/origin/main")
+    git(work, "remote", "set-url", "origin", "https://github.com/invented-owner/invented-repo")
+    real = fleet.run
+
+    def run(argv: list[str]) -> subprocess.CompletedProcess[str]:
+        if argv[0] == "git" and "fetch" in argv:
+            argv = [*argv[:-2], str(bare), argv[-1]]
+        return (
+            real(argv)
+            if argv[0] == "git"
+            else fake({"docker ps": "", "lsof": "p1\nn/elsewhere\n", "gh pr list": "[]"})(argv)
+        )
+
+    monkeypatch.setattr(fleet, "run", run)
+    repo = fleet.Repo("invented-repo", "generated", owner="invented-owner", default_branch="trunk")
+    assert fleet.clean([repo], tmp_path, apply_it=True, hours=0) == 0
+    assert "branch invented-feature" not in capsys.readouterr().out
+    assert git(work, "rev-parse", "refs/remotes/origin/trunk").strip() == initial
+    assert "invented-feature" in git(work, "branch", "--format=%(refname:short)").splitlines()
+
+
+def test_conditional_branch_removal_preserves_moved_ref(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    git(tmp_path, "init", "--quiet", "--initial-branch=trunk")
+    commit(tmp_path, "initial")
+    git(tmp_path, "branch", "invented-feature")
+    tip = git(tmp_path, "rev-parse", "invented-feature").strip()
+    commit(tmp_path, "later")
+    later = git(tmp_path, "rev-parse", "HEAD").strip()
+    real = fleet.run
+
+    def run(argv: list[str]) -> subprocess.CompletedProcess[str]:
+        if "update-ref" in argv:
+            git(tmp_path, "update-ref", "refs/heads/invented-feature", later)
+        return real(argv)
+
+    monkeypatch.setattr(fleet, "run", run)
+    branch = fleet.Branch("invented-feature", "merged", tip=tip)
+    assert (
+        fleet.apply_branch("invented-owner/invented-repo", branch, {(branch.name, tip)}, tmp_path)
+        == 1
+    )
+    assert git(tmp_path, "rev-parse", "invented-feature").strip() == later
