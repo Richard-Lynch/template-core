@@ -4,6 +4,15 @@ The template's releases: `v*` tags on main (v2.2.0 to v2.7.0 on the branch `v2`,
 `make update VERSION=vX.Y.Z`. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by their tags' commits.
 
+## [2.10.0] - 2026-12-29
+
+Take it with `make update VERSION=v2.10.0`, or let Renovate open the pull request. No repo has to do anything
+first. Coming from before v2.9.0, read that release's "Before you update" below: it still applies.
+
+### Added
+
+- An Ansible collection with `galaxy.yml` at the repo's root can ship helpers of its own from `tools/`: name each file in `ANSIBLE_INCLUDE` in `project.mk`, and it is checked and built with the rest. Nothing changes for a repo that names none. (`docs/template/ansible.md`, "A helper in tools/") (#546)
+
 ## [2.9.0] - 2026-12-29
 
 **Before you update.** Take it with `make update VERSION=v2.9.0`, or let Renovate open the pull request.
