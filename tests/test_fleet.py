@@ -360,7 +360,7 @@ def test_clean_refuses_wrong_or_missing_origin_before_fetch_and_apply(
     assert fleet.clean([repo], checkout, apply_it=True, hours=0) == 0
     output = capsys.readouterr()
     assert (
-        "expected github.com/Richard-Lynch/template-core, found https://github.com/other/repo.git"
+        "expected github.com/Richard-Lynch/template-core, found github.com/other/repo.git"
         in output.out
     )
     assert "secret-token" not in output.out + output.err
@@ -370,7 +370,10 @@ def test_clean_refuses_wrong_or_missing_origin_before_fetch_and_apply(
 
     git(work, "remote", "remove", "origin")
     assert fleet.clean([repo], checkout, apply_it=True, hours=0) == 0
-    assert "No such remote 'origin'" in capsys.readouterr().out
+    assert (
+        "git remote get-url origin failed (exit 2; see: git remote get-url origin)"
+        in capsys.readouterr().out
+    )
 
     git(
         work,
@@ -380,7 +383,7 @@ def test_clean_refuses_wrong_or_missing_origin_before_fetch_and_apply(
         "https://example.org/x@github.com/Richard-Lynch/template-core",
     )
     assert fleet.clean([repo], checkout, apply_it=True, hours=0) == 0
-    assert "found invalid origin URL" in capsys.readouterr().out
+    assert "found an origin that is not a plain GitHub-style URL" in capsys.readouterr().out
     assert (checkout / "wt-done").exists()
 
 
@@ -427,7 +430,7 @@ def test_clean_reports_unreadable_origin_and_hides_git_errors(
     monkeypatch.setattr(fleet, "run", run)
     assert fleet.clean([repo], checkout, apply_it=True, hours=0) == 0
     output = capsys.readouterr()
-    assert "unreadable origin (https://example.com)" in output.out
+    assert "git remote get-url origin failed (exit 2; see: git remote get-url origin)" in output.out
     assert password not in output.out + output.err
     assert (checkout / "wt-done").exists()
 
@@ -461,8 +464,70 @@ def test_clean_reports_unreadable_origin_and_hides_git_errors(
     )
     assert fleet.clean([repo], checkout, apply_it=True, hours=0) == 0
     output = capsys.readouterr()
-    assert "found invalid origin URL (https://example.com/repo)" in output.out
+    assert "found an origin that is not a plain GitHub-style URL" in output.out
     assert password not in output.out + output.err
+
+
+@pytest.mark.parametrize(
+    "password",
+    [
+        "secret space",
+        "secret\nline",
+        "secret/slash",
+        "secret?query",
+        "secret#fragment",
+        "secret'quote",
+        "secret@host",
+    ],
+)
+def test_clean_refuses_malformed_password_without_printing_it(
+    checkout: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    password: str,
+) -> None:
+    real = fleet.run
+    url = f"https://user:{password}@example.org/wrong/repo"
+
+    def run(argv: list[str]) -> subprocess.CompletedProcess[str]:
+        if "get-url" in argv:
+            return subprocess.CompletedProcess(argv, 0, url + "\n", "")
+        return real(argv) if argv[0] == "git" else fake({"docker ps": "", "lsof": ""})(argv)
+
+    monkeypatch.setattr(fleet, "run", run)
+    assert (
+        fleet.clean([fleet.Repo("template-core", "template")], checkout, apply_it=True, hours=0)
+        == 0
+    )
+    output = capsys.readouterr()
+    assert (
+        "found an origin that is not a plain GitHub-style URL (see: git remote get-url origin)"
+        in output.out
+    )
+    assert password not in output.out + output.err
+    assert url not in output.out + output.err
+
+
+@pytest.mark.parametrize("url", ["", "/local/repo", "file://example.org/repo", "https://host/x\n"])
+def test_clean_refuses_non_remote_origins(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], url: str
+) -> None:
+    real = fleet.run
+
+    def run(argv: list[str]) -> subprocess.CompletedProcess[str]:
+        if "get-url" in argv:
+            return subprocess.CompletedProcess(argv, 0, url + "\n", "")
+        return real(argv) if argv[0] == "git" else fake({"docker ps": "", "lsof": ""})(argv)
+
+    monkeypatch.setattr(fleet, "run", run)
+    assert (
+        fleet.clean([fleet.Repo("template-core", "template")], checkout, apply_it=True, hours=0)
+        == 0
+    )
+    assert (
+        "found an origin that is not a plain GitHub-style URL (see: git remote get-url origin)"
+        in capsys.readouterr().out
+    )
 
 
 def test_clean_reports_failed_worktree_removal_without_credentials(
@@ -509,7 +574,7 @@ def test_clean_rewrites_and_mixed_apply(
     repo = fleet.Repo("template-core", "template")
     git(work, "config", "url.https://github.com/other/repo.git.insteadOf", url)
     assert fleet.clean([repo], checkout, apply_it=True, hours=0) == 0
-    assert "found https://github.com/other/repo.git" in capsys.readouterr().out
+    assert "found github.com/other/repo.git" in capsys.readouterr().out
     assert not any("fetch" in argv or argv[0] == "gh" for argv in commands)
     assert (checkout / "wt-done").exists()
     assert "merged" in git(work, "branch", "--format=%(refname:short)").splitlines()
@@ -520,7 +585,12 @@ def test_clean_rewrites_and_mixed_apply(
         git(work, "config", key, url)
         commands.clear()
         assert fleet.clean([repo], checkout, apply_it=True, hours=0) == 0
-        assert f"found invalid origin URL ({destination})" in capsys.readouterr().out
+        expected = (
+            "example.org/other/repo"
+            if destination.startswith("https://")
+            else "an origin that is not a plain GitHub-style URL (see: git remote get-url origin)"
+        )
+        assert f"found {expected}" in capsys.readouterr().out
         assert not any("fetch" in argv for argv in commands)
         assert (checkout / "wt-done").exists()
         git(work, "config", "--unset", key)
@@ -542,7 +612,10 @@ def test_clean_rewrites_and_mixed_apply(
     commands.clear()
     assert fleet.clean([repo, fleet.Repo("other", "tool")], checkout, apply_it=True, hours=0) == 0
     output = capsys.readouterr().out
-    assert "found invalid origin URL (https://example.org/wrong/repo)" in output
+    assert (
+        "found an origin that is not a plain GitHub-style URL (see: git remote get-url origin)"
+        in output
+    )
     assert "secret" not in output
     assert "hidden" not in output
     assert not (checkout / "wt-done").exists()

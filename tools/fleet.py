@@ -26,7 +26,6 @@ import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 FLEET = ROOT / "fleet.toml"
@@ -80,6 +79,7 @@ class CommandError(Exception):
 
 def without_url_credentials(text: str) -> str:
     """Remove URL userinfo while keeping the rest of a diagnostic readable."""
+    # Accepted origin URLs contain no whitespace, so \S*@ covers their userinfo.
     text = re.sub(r"(\b[a-zA-Z][a-zA-Z0-9+.-]*://)\S*@", r"\1", text)
     text = re.sub(r"(?<![\w/])[^\s/@:]+@([^\s/:]+:)", r"\1", text)
     return re.sub(r"(\b[a-zA-Z][a-zA-Z0-9+.-]*://[^\s?#]+)[?#][^\s]*", r"\1", text)
@@ -392,47 +392,50 @@ def git(checkout: Path, *argv: str) -> str:
 
 def remote_url(url: str) -> tuple[str | None, str]:
     """Return a GitHub identity and a credential-free description of a remote."""
-    safe = without_url_credentials(url)
-    scp = re.fullmatch(r"(?:[^/@\s]+@)?([^/:\s]+):([^\s]+)", url)
-    try:
-        if "://" not in url and scp:
-            host, path = scp.groups()
-            scheme, port = "ssh", None
-        else:
-            parsed = urlsplit(url)
-            host, path, scheme, port = (
-                parsed.hostname,
-                parsed.path,
-                parsed.scheme.lower(),
-                parsed.port,
-            )
-        path = path.removeprefix("/").removesuffix("/")
-        match = re.fullmatch(r"([\w.-]+)/([\w.-]+?)(?:\.git)?", path, re.IGNORECASE)
-        if (
-            host
-            and host.lower() == "github.com"
-            and match
-            and (
-                (scheme == "https" and port in (None, 443))
-                or (scheme == "ssh" and port in (None, 22))
-            )
-            and "?" not in url
-            and "#" not in url
-        ):
-            slug = f"{match[1]}/{match[2]}"
-            return slug, safe
-    except ValueError:
-        return None, f"invalid origin URL ({safe})" if safe else "empty origin URL"
-    return None, f"invalid origin URL ({safe})" if safe else "empty origin URL"
+    url_match = re.fullmatch(
+        r"(https|ssh)://(?:[A-Za-z0-9._~:-]+@)?"
+        r"([A-Za-z0-9._~-]+)(?::([0-9]+))?/([A-Za-z0-9._~/-]+)",
+        url,
+        re.IGNORECASE,
+    )
+    scp_match = re.fullmatch(r"(?:[A-Za-z0-9._~:-]+@)?([A-Za-z0-9._~-]+):([A-Za-z0-9._~/-]+)", url)
+    if url_match:
+        scheme, host, port, path = url_match.groups()
+    elif scp_match and "://" not in url:
+        host, path = scp_match.groups()
+        scheme, port = "ssh", None
+    else:
+        return (
+            None,
+            "an origin that is not a plain GitHub-style URL (see: git remote get-url origin)",
+        )
+    path = path.removeprefix("/").removesuffix("/")
+    description = f"{host}/{path}"
+    repo = re.fullmatch(r"([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?", path)
+    if (
+        host.lower() == "github.com"
+        and repo
+        and (
+            (scheme.lower() == "https" and port in (None, "443"))
+            or (scheme.lower() == "ssh" and port in (None, "22"))
+        )
+    ):
+        return f"{repo[1]}/{repo[2]}", description
+    return None, description
 
 
 def origin(checkout: Path) -> tuple[str | None, str]:
     """Identify Git's effective first fetch URL."""
     effective = run(["git", "-C", str(checkout), "remote", "get-url", "origin"])
     if effective.returncode:
-        why = effective.stderr.strip() or f"git remote get-url exit {effective.returncode}"
-        return None, f"unreadable origin ({without_url_credentials(why)})"
-    return remote_url(effective.stdout.strip())
+        return (
+            None,
+            (
+                f"git remote get-url origin failed (exit {effective.returncode}; "
+                "see: git remote get-url origin)"
+            ),
+        )
+    return remote_url(effective.stdout.removesuffix("\n"))
 
 
 def merged_prs(repo: Repo) -> dict[str, dict[str, int]]:
