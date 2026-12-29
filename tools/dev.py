@@ -1466,6 +1466,19 @@ def keep_rulesets(args: list[str]) -> list[str]:
     return args[:2]
 
 
+def immutable_releases_off() -> str | None:
+    """The API path of the immutable releases that repo-settings.json wants, while they are off.
+
+    `dk` does not know the setting. It is never turned off from here.
+    """
+    settings = ROOT / ".github" / "repo-settings.json"
+    if not settings.is_file() or not json.loads(settings.read_text()).get("immutable_releases"):
+        return None
+    repo = capture("gh", "repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner")
+    path = f"repos/{repo}/immutable-releases"
+    return None if json.loads(capture("gh", "api", path))["enabled"] else path
+
+
 def host_dk(args: list[str]) -> None:
     """Run `dk` on the host through uvx, at the dev image's pin (cached after the first run)."""
     if not shutil.which("uvx"):
@@ -1474,7 +1487,16 @@ def host_dk(args: list[str]) -> None:
     source = f"git+{DEVKIT_CORE}@{devkit_ref()}#subdirectory=python"
     if {"repo", "apply"} <= set(args):
         args = keep_rulesets(args)
-    os.execvp("uvx", ["uvx", "--from", source, "--python", "3.14", "dk", *args])
+        if setting := immutable_releases_off():
+            capture("gh", "api", "--method", "PUT", setting)
+            note("immutable releases: turned on, for what is released from now on")
+    command = ["uvx", "--from", source, "--python", "3.14", "dk", *args]
+    # with an option, `check` is CI's: its token may not read this setting
+    if args == ["repo", "check"] and immutable_releases_off():
+        subprocess.run(command, cwd=ROOT, check=False)
+        msg = "immutable releases: want on, live off (`make repo-apply` turns them on)"
+        raise DevError(msg)
+    os.execvp("uvx", command)
 
 
 def bootstrap_command(options: Sequence[str]) -> str:

@@ -36,6 +36,9 @@ Rules for any agent working in template-core. Read [README.md](README.md) and
     `everything`.
   - A new option adds no combination to the PR set (`PR_SET` in `tools/select_tests.py`) without a
     reason. A bug only a full run finds is one.
+  - Nor does it add one to the full run unless it changes what other answers render. Otherwise its
+    axis in `layer.toml` is the one value that renders the most (`[true]`), and a test of its own
+    renders its modes on the smallest project that has it (`tests/test_ansible_publish.py`).
 - **`make <target>` is the only entrypoint** (`make` lists them), on the host and in the
   devcontainer alike (D63). Never introduce another runner or document a raw tool command.
 - **Layers.** `template/` mirrors a generated repo: the core at its root, each stack in a plain

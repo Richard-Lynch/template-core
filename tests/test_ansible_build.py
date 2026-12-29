@@ -4,6 +4,8 @@ https://github.com/Richard-Lynch/template-core/issues/410. No docker, no network
 `ansible-galaxy` packs the directory it is given (tests/test_e2e.py::test_ansible has the real one).
 """
 
+import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -15,14 +17,42 @@ import pytest
 
 from tests.kit.render import commit, git, render
 
+# `ansible-galaxy` as the real one is: files in the directory's order (here backwards, so that the
+# order shows), stamped with the clock; `install` unpacks, and every call is written down.
 GALAXY = f"""#!{sys.executable}
-import pathlib, sys, tarfile
-if sys.argv[1:3] == ["collection", "build"]:
-    dist = pathlib.Path(sys.argv[sys.argv.index("--output-path") + 1])
+import hashlib, io, json, os, pathlib, sys, tarfile, time
+argv = sys.argv[1:]
+with open(os.environ["CALLS"], "a") as calls:
+    calls.write(json.dumps([os.getcwd(), *argv]) + chr(10))
+def dump(value):
+    return json.dumps(value, indent=True, sort_keys=True).encode()
+if argv[:2] == ["collection", "build"]:
+    dist = pathlib.Path(argv[argv.index("--output-path") + 1])
     dist.mkdir()
+    names = sorted((str(p) for p in pathlib.Path(".").rglob("*")), reverse=True)
+    def digest(data):
+        return hashlib.sha256(data).hexdigest()
+    held = [n for n in names if os.path.isfile(n)]
+    rows = [dict(name=n, chksum_sha256=digest(open(n, "rb").read())) for n in held]
+    files = dump(dict(files=rows, format=1))
+    version = os.environ.get("INSTALLS_AS", "0.1.0")
+    info = dict(namespace="richard_lynch", name="demo_proj", version=version)
+    listed = dict(name="FILES.json", chksum_sha256=digest(files))
+    manifest = dump(dict(collection_info=info, file_manifest_file=listed))
     with tarfile.open(dist / "richard_lynch-demo_proj-0.1.0.tar.gz", "w:gz") as tarball:
-        tarball.add(".")
+        for name, data in (("MANIFEST.json", manifest), ("FILES.json", files)):
+            member = tarfile.TarInfo(name)
+            member.size, member.mtime = len(data), time.time()
+            tarball.addfile(member, io.BytesIO(data))
+        for name in names:
+            tarball.add(name, recursive=False)
+elif argv[:2] == ["collection", "install"]:
+    with tarfile.open(argv[2]) as tarball:
+        there = pathlib.Path(argv[argv.index("-p") + 1]) / "ansible_collections"
+        tarball.extractall(there / "richard_lynch" / "demo_proj", filter="data")
 """
+MADE = {"MANIFEST.json", "FILES.json"}  # what ansible-galaxy adds
+NAME = "richard_lynch-demo_proj-0.1.0.tar.gz"
 # dummies of what a checkout collects: git ignores some of them and has never heard of the others
 LOCAL = (
     ".env", ".headless.env", ".envrc", ".claude/settings.local.json", ".vault_pass",
@@ -32,24 +62,29 @@ LOCAL = (
 )  # fmt: skip
 
 
-def build(repo: Path, root: Path, scratch: Path) -> subprocess.CompletedProcess[str]:
+def build(
+    repo: Path, root: Path, scratch: Path, *options: str, **more: str
+) -> subprocess.CompletedProcess[str]:
     program = scratch / "bin" / "ansible-galaxy"
     program.parent.mkdir(exist_ok=True)
     program.write_text(GALAXY)
     program.chmod(0o755)
-    env = os.environ | {
-        "PATH": f"{program.parent}:{os.environ['PATH']}",
-        "ANSIBLE_WORKSPACE": str(scratch / "workspace"),
-    }
-    argv = [sys.executable, str(repo / "ansible" / "collection.py"), str(root), "build"]
+    env = (
+        os.environ
+        | {
+            "PATH": f"{program.parent}:{os.environ['PATH']}",
+            "ANSIBLE_WORKSPACE": str(scratch / "workspace"),
+            "CALLS": str(scratch / "calls"),
+        }
+        | more
+    )
+    argv = [sys.executable, str(repo / "ansible" / "collection.py"), str(root), "build", *options]
     return subprocess.run(argv, env=env, capture_output=True, text=True, check=False)
 
 
 def packed(repo: Path) -> set[str]:
-    with tarfile.open(
-        repo / "ansible" / "dist" / "richard_lynch-demo_proj-0.1.0.tar.gz"
-    ) as tarball:
-        return {member.name.removeprefix("./") for member in tarball if member.isfile()}
+    with tarfile.open(repo / "ansible" / "dist" / NAME) as tarball:
+        return {member.name for member in tarball if member.isfile()} - MADE
 
 
 @pytest.fixture(params=["ansible", "."])
@@ -87,3 +122,71 @@ def test_a_collection_git_does_not_track_yet_says_so(
     done = build(repo, root, tmp_path)
     assert done.returncode == 1
     assert "git does not track galaxy.yml: `git add` the collection first" in done.stderr
+
+
+def test_the_same_files_build_the_same_bytes(collection: tuple[Path, Path], tmp_path: Path) -> None:
+    """A release that is run again finishes what the first run published: other times, another
+    umask, the same tarball. Its manifest still names the file list it holds."""
+    repo, root = collection
+    commit(repo)
+    assert build(repo, root, tmp_path).returncode == 0
+    dist = repo / "ansible" / "dist"
+    first = (dist / NAME).read_bytes()
+    for path in root.rglob("*"):
+        if path.is_file() and ".git" not in path.parts:
+            os.utime(path, (1, 1))
+            path.chmod(0o775 if path.stat().st_mode & 0o100 else 0o664)
+    assert build(repo, root, tmp_path).returncode == 0
+    assert (dist / NAME).read_bytes() == first
+    with tarfile.open(dist / NAME) as tarball:
+        members = tarball.getmembers()
+        manifest, files = (tarball.extractfile(name) for name in ("MANIFEST.json", "FILES.json"))
+        assert manifest is not None
+        assert files is not None
+        listed = files.read()
+        assert json.load(manifest)["file_manifest_file"]["chksum_sha256"] == (
+            hashlib.sha256(listed).hexdigest()
+        )
+    names = [entry["name"] for entry in json.loads(listed)["files"]]
+    assert names == sorted(names)
+    assert {(m.mtime, m.uid, m.gid, m.uname, m.gname) for m in members} == {(0, 0, 0, "", "")}
+    assert {m.mode for m in members} <= {0o644, 0o755}
+    # one line, as `sha256sum --check` and a consumer that takes a single row read it
+    line = f"{hashlib.sha256(first).hexdigest()}  {NAME}\n"
+    assert (dist / "SHA256SUMS").read_text() == (dist / "sha256").read_text() == line
+
+
+def test_what_is_built_is_installed_with_no_help(
+    collection: tuple[Path, Path], tmp_path: Path
+) -> None:
+    """From outside the checkout and without Galaxy, so a build works while Galaxy is down."""
+    repo, root = collection
+    galaxy = root / "galaxy.yml"
+    galaxy.write_text(
+        galaxy.read_text().replace("dependencies: {}", 'dependencies:\n  community.general: ">=8"')
+    )
+    commit(repo)
+    assert build(repo, root, tmp_path).returncode == 0
+    calls = [json.loads(line) for line in (tmp_path / "calls").read_text().splitlines()]
+    assert [call[2] for call in calls] == ["build", "install", "verify"]
+    for where, *argv in calls[1:]:
+        assert "--offline" in argv
+        assert not Path(where).is_relative_to(repo)
+    assert "--no-deps" in calls[1]
+    wrong = build(repo, root, tmp_path, INSTALLS_AS="0.2.0")
+    assert wrong.returncode == 1
+    assert "does not install as richard_lynch.demo_proj 0.1.0" in wrong.stderr
+
+
+def test_a_release_is_built_from_a_commit(collection: tuple[Path, Path], tmp_path: Path) -> None:
+    repo, root = collection
+    commit(repo)
+    (root / "notes.txt").write_text("not tracked: not built\n")
+    assert build(repo, root, tmp_path, "--committed").returncode == 0
+    tasks = root / "roles" / "hello" / "tasks" / "main.yml"
+    tasks.write_text(tasks.read_text() + "# changed\n")
+    git(repo, "add", "--", str(root / "notes.txt"))
+    done = build(repo, root, tmp_path, "--committed")
+    assert done.returncode == 1
+    assert "roles/hello/tasks/main.yml" in done.stderr
+    assert "notes.txt" in done.stderr

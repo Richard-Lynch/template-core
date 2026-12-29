@@ -24,7 +24,9 @@
     "[c]ompose.yaml",
 {%- if 'ansible' in stacks %}
     "[.]github/workflows/ansible-disclose.yml",
-    "[.]github/workflows/ansible-release.yml",
+{%- if publish_github_ansible or publish_galaxy_ansible %}
+    "[.]github/workflows/ansible-publish.yml",
+{%- endif %}
     "[.]github/workflows/ansible.yml",
 {%- endif %}
 {%- if 'deploy' in stacks %}

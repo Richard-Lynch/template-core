@@ -88,7 +88,7 @@ stacks:
   help: Stacks on top of the core, each in its own directory (add one later with `make add-stack`)
   multiselect: true
   choices:
-    "ansible: an Ansible collection in ansible/, released to Galaxy": ansible
+    "ansible: an Ansible collection in ansible/, released to GitHub, Galaxy or both": ansible
     "deploy: Ansible in deploy/ that deploys to real hosts on every merge": deploy
     "python: a Python app or library in python/": python
     "db: Postgres in db/ (with a python app: SQLAlchemy, Alembic, a repository port)": db

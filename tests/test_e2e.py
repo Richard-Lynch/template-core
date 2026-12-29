@@ -983,6 +983,30 @@ def check_disclosure(dc: Devcontainer, workspace: Path) -> None:
     assert "--since" in merged
 
 
+def check_operator(dc: Devcontainer, workspace: Path, tarball: str) -> None:
+    """Someone with the release's files and nothing else: no checkout, no Galaxy. They check the
+    sum, install the tarball in an empty directory, and run its role and its filter from there."""
+    play = (
+        '[{"hosts": "localhost", "connection": "local", "gather_facts": false,'
+        ' "roles": ["richard_lynch.e2e_ansible.hello"], "tasks": [{"ansible.builtin.debug":'
+        ' {"msg": "{{ \'operator\' | richard_lynch.e2e_ansible.greeting }}"}}]}]'
+    )
+    (workspace / "ansible" / "dist" / "play.yml").write_text(play)
+    script = f"""set -eu
+        bin=/tmp/ansible-venv/bin
+        there=$(mktemp -d)
+        cp ansible/dist/{tarball} ansible/dist/SHA256SUMS ansible/dist/play.yml "$there"
+        cd "$there"
+        sha256sum --check --strict SHA256SUMS
+        "$bin/ansible-galaxy" collection install ./{tarball} -p ./collections --offline --no-deps
+        ANSIBLE_COLLECTIONS_PATH="$there/collections" "$bin/ansible-playbook" play.yml
+    """
+    output = dc.exec("sh", "-c", script)
+    assert f"{tarball}: OK" in output
+    assert "failed=0" in output
+    assert "operator" in output
+
+
 @pytest.mark.parametrize("workspace", ["ansible"], indirect=True)
 def test_ansible(workspace: Path) -> None:
     """A standalone collection (https://github.com/Richard-Lynch/template-core/issues/45): the gate
@@ -1008,7 +1032,8 @@ def test_ansible(workspace: Path) -> None:
     assert_no_diff(workspace)
     dist = workspace / "ansible" / "dist"
     tarball = dist / "richard_lynch-e2e_ansible-0.1.0.tar.gz"
-    digest, name = (dist / "sha256").read_text().split()
+    assert (dist / "SHA256SUMS").read_text() == (dist / "sha256").read_text()
+    digest, name = (dist / "SHA256SUMS").read_text().split()
     assert name == tarball.name
     assert hashlib.sha256(tarball.read_bytes()).hexdigest() == digest
     with tarfile.open(tarball) as built:
@@ -1020,6 +1045,7 @@ def test_ansible(workspace: Path) -> None:
         "pyproject.toml",
         "uv.lock",
     }  # the stack's own
+    check_operator(dc, workspace, name)
     # only what git tracks is built (https://github.com/Richard-Lynch/template-core/issues/410)
     strays = ("ansible/notes.txt", "ansible/.env", "ansible/roles/hello/tasks/local.yml")
     for stray in strays:
@@ -1027,6 +1053,8 @@ def test_ansible(workspace: Path) -> None:
     dc.exec("make", "ansible-build")
     with tarfile.open(tarball) as built:
         assert set(built.getnames()) == shipped
+    # built again, at another time: the same bytes (D208), so a release can be run again
+    assert hashlib.sha256(tarball.read_bytes()).hexdigest() == digest
     for stray in strays:
         (workspace / stray).unlink()
     assert "hello" in dc.exec("make", "-s", "ansible-release-notes")

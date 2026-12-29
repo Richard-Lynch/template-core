@@ -230,7 +230,7 @@ def pairs(answers: dict[str, Value | None], factors: list[Factor]) -> set[tuple[
     held = []
     for factor in factors:
         value = answers.get(factor.question)
-        if value is None:
+        if value is None or len(factor.values) == 1:  # an axis of one value makes no choice
             continue
         on = factor.flag in value if isinstance(value, tuple) else value
         held.append(f"{factor.name}={on if factor.flag else value}")
