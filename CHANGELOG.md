@@ -6,6 +6,9 @@ versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by 
 
 ## [2.10.0] - 2026-12-29
 
+Take it with `make update VERSION=v2.10.0`, or let Renovate open the pull request. No repo has to do anything
+first. Coming from before v2.9.0, read that release's "Before you update" below: it still applies.
+
 ### Added
 
 - An Ansible collection with `galaxy.yml` at the repo's root can ship helpers of its own from `tools/`: name each file in `ANSIBLE_INCLUDE` in `project.mk`, and it is checked and built with the rest. Nothing changes for a repo that names none. (`docs/template/ansible.md`, "A helper in tools/") (#546)
