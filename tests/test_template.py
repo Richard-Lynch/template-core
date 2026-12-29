@@ -32,7 +32,7 @@ from tests.kit.answers import answers, assert_answers, assert_no_conflicts, asse
 from tests.kit.combinations import LINTED
 from tests.kit.docker import host_env
 from tests.kit.docs import assert_docs_check, assert_links_resolve
-from tests.kit.files import assert_text, load
+from tests.kit.files import assert_text, ca_check_script, load
 from tests.kit.gate import assert_lint_clean, assert_targets, devcontainer_env, make
 from tests.kit.render import TEMPLATE, commit, git, render
 from tests.kit.tiers import layers, questions
@@ -1029,13 +1029,7 @@ def test_the_prod_image_is_not_built_without_ca_certificates(
     script below. tests/test_e2e.py builds the image and calls HTTPS servers from it."""
     if not project.app:
         return
-    prod = (project.path / "python" / "Dockerfile").read_text().partition(" AS prod\n")[2]
-    assert re.search(r"^ +&& apt-get install .* ca-certificates ", prod, re.MULTILINE)
-    before, _, rest = prod.partition("RUN --network=none python - <<'EOF'\n")
-    script, end, after = rest.partition("\nEOF\n")
-    assert end
-    assert re.findall(r"^USER .*", before, re.MULTILINE) == ["USER 10001:10001"]
-    assert not re.search(r"^(ADD|COPY|FROM|RUN|USER) ", after, re.MULTILINE)
+    script = ca_check_script(project.path / "python" / "Dockerfile")
 
     def check(store: Path) -> subprocess.CompletedProcess[str]:
         env = os.environ | {"SSL_CERT_DIR": str(store), "SSL_CERT_FILE": str(tmp_path / "none")}

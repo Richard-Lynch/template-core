@@ -38,6 +38,7 @@ from tests.kit.docker import (
     project_name,
     service_logs,
 )
+from tests.kit.files import ca_check_script
 from tests.kit.gate import WARNING, assert_no_diff, assert_warning_free
 from tests.kit.host import FAKE_OP
 from tests.kit.render import TemplateRepo, add_module, commit, git, render, update
@@ -423,7 +424,7 @@ for ca in trusted stranger; do
   openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=localhost" -keyout $ca.key \\
     -CA $ca-ca.crt -CAkey $ca-ca.key -addext "subjectAltName=DNS:localhost" \\
     -addext "basicConstraints=critical,CA:FALSE" -out $ca.crt
-done 2>/dev/null
+done
 cp trusted-ca.crt /usr/local/share/ca-certificates/
 update-ca-certificates >/dev/null
 chmod -R a+rX /tls
@@ -485,10 +486,7 @@ def check_tls(workspace: Path, image: str) -> None:
     assert "CERTIFICATE_VERIFY_FAILED" in said["another name"], said
     assert "CERTIFICATE_VERIFY_FAILED" in said["stranger"], said
 
-    dockerfile = (workspace / "python" / "Dockerfile").read_text()
-    start = "RUN --network=none python - <<'EOF'\n"
-    script, end, _ = dockerfile.partition(start)[2].partition("\nEOF\n")
-    assert end
+    script = ca_check_script(workspace / "python" / "Dockerfile")
     refused = subprocess.run(
         [*run, f"--env=CA_CHECK={script}", image, "sh", "-c", NO_STORE],
         capture_output=True,
