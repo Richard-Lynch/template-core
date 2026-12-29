@@ -313,7 +313,9 @@ def normalise(tarball: Path) -> None:
     """
     with tarfile.open(tarball, "r:gz") as built:
         members = {member.name: member for member in built.getmembers()}
-        content = {name: file.read() for name, member in members.items() if (file := built.extractfile(member))}
+        # a symlink stays one: it may point at a directory, or at the collection itself
+        files_in = [member for member in members.values() if member.isfile() or member.islnk()]
+        content = {member.name: file.read() for member in files_in if (file := built.extractfile(member))}
     files = json.loads(content["FILES.json"])
     files["files"].sort(key=lambda entry: entry["name"])
     content["FILES.json"] = as_json(files)
@@ -329,9 +331,10 @@ def normalise(tarball: Path) -> None:
         for name in [*first, *sorted(members.keys() - first)]:
             member = tarfile.TarInfo(name)
             old = members[name]
-            member.type, member.linkname = old.type, old.linkname
+            if name not in content:
+                member.type, member.linkname = old.type, old.linkname
             member.mode = 0o755 if old.isdir() or old.mode & 0o100 else 0o644
-            data = b"" if old.issym() or old.isdir() else content[name]
+            data = content.get(name, b"")
             member.size = len(data)
             archive.addfile(member, io.BytesIO(data))
 
@@ -460,6 +463,7 @@ def ask(url: str, token: str = "") -> tuple[int, object]:
     """The status and JSON that ``url`` answers; status 0 when there was no answer at all."""
     headers = {"Accept": "application/json"} | ({"Authorization": f"Bearer {token}"} if token else {})
     try:
+        # noqa's reason: the address is GitHub's API or the repo's GALAXY_SERVER, never a user's
         with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30) as answer:  # noqa: S310
             return answer.status, json.load(answer)
     except urllib.error.HTTPError as error:
@@ -477,9 +481,9 @@ def github(path: str, *, absent: bool = False) -> object:
     """
     api = os.environ.get("GITHUB_API_URL", "https://api.github.com")
     code, answer = ask(f"{api}/repos/{os.environ['GITHUB_REPOSITORY']}/{path}", os.environ["GH_TOKEN"])
-    if code == 404 and absent:  # noqa: PLR2004
+    if code == 404 and absent:  # noqa: PLR2004 an HTTP status
         return None
-    if code != 200:  # noqa: PLR2004
+    if code != 200:  # noqa: PLR2004 an HTTP status
         msg = f"GitHub answered {code or 'nothing'} for {path}"
         raise CollectionError(msg)
     return answer

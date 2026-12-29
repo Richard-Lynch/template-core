@@ -21,7 +21,14 @@ from tests.kit.files import (
     assert_line,
     assert_text,
 )
-from tests.kit.gate import assert_lint_clean, assert_warning_free, make, targets, web_setup
+from tests.kit.gate import (
+    assert_lint_clean,
+    assert_warning_free,
+    devcontainer_env,
+    make,
+    targets,
+    web_setup,
+)
 from tests.kit.render import TEMPLATE, TemplateRepo, commit, git, render, update
 
 # Not in the local `make check`: slow, and few changes reach them (D156). CI runs them on every PR.
@@ -623,7 +630,9 @@ def test_an_update_from_before_the_checks_block_passes_after_docs_index(tmp_path
     assert_absent(out, "python/changelog.d/README.md")  # a seed: copier may leave the bare dir
     assert (out / "python" / "CHANGELOG.md").read_text() == changelog
     git(out, "update-ref", "refs/remotes/origin/main", "HEAD")  # as if pushed
-    assert "not in use" in make(out, "python-fragments")  # no changelog.d/: the flow is off
+    # no changelog.d/: the flow is off. As CI runs it: elsewhere a pushed commit is not looked at
+    in_ci = devcontainer_env(out) | {"CI": "true"}
+    assert "not in use" in make(out, "python-fragments", env=in_ci)
 
     make(out, "docs-index")
     assert_text(out / "REPO.md", "## Required checks", "<!-- dk:checks -->", "make check-core")

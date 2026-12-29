@@ -114,6 +114,19 @@ def test_only_tracked_files_are_built(collection: tuple[Path, Path], tmp_path: P
     assert packed(repo) == clean | {"roles/new/tasks/main.yml"}  # staged is tracked
 
 
+def test_links_are_packed_as_links(collection: tuple[Path, Path], tmp_path: Path) -> None:
+    """To a file, a directory and the collection itself, which the tarball has no entry for."""
+    repo, root = collection
+    links = {"root": ".", "plugins/again": "filter", "roles/hello/README.txt": "../../galaxy.yml"}
+    for name, target in links.items():
+        (root / name).symlink_to(target)
+    commit(repo)
+    done = build(repo, root, tmp_path)
+    assert done.returncode == 0, done.stderr
+    with tarfile.open(repo / "ansible" / "dist" / NAME) as tarball:
+        assert {m.name: m.linkname for m in tarball if m.issym()} == links
+
+
 def test_a_collection_git_does_not_track_yet_says_so(
     collection: tuple[Path, Path], tmp_path: Path
 ) -> None:

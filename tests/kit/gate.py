@@ -26,9 +26,10 @@ WARNING = re.compile(r"^.*\b(warn|warning|deprecat\w*)\b.*$", re.IGNORECASE | re
 
 
 def clean_env() -> dict[str, str]:
-    """This process's environment without the make that started the tests: a test that starts make
-    uses this, or `devcontainer_env` or docker.py's `host_env`, which build on it."""
-    return {k: v for k, v in os.environ.items() if k not in OUTER_MAKE}
+    """This process's environment without the make that started the tests, and without `CI`: a test
+    that starts make uses this, or `devcontainer_env` or docker.py's `host_env`, which build on it.
+    Some targets do less outside CI: a test that needs `CI` sets it, and answers alike anywhere."""
+    return {k: v for k, v in os.environ.items() if k not in OUTER_MAKE | {"CI"}}
 
 
 def devcontainer_env(out: Path) -> dict[str, str]:

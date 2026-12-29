@@ -131,7 +131,8 @@ secret or may write.
 1. `make update ARGS="-d publish_github_ansible=true"` (or `publish_galaxy_ansible`, or both), in a PR.
 2. On that branch, before the merge: `make repo-apply`. It creates the `release` environment,
    deployable from main only, and for GitHub turns on the repo's immutable releases. That setting
-   is for every release of the repo from then on; `make repo-check` reports it when it is off.
+   is for every release of the repo from then on; `make repo-check` reports it when it is off. Where an
+   organisation applies settings with a tool of its own, check that it knows `immutable_releases`.
 3. For Galaxy: put the API token of the namespace's owner in 1Password, then set it as the `release`
    environment's secret `GALAXY_API_KEY`. A GitHub owner's name gives no right to a Galaxy namespace.
 4. Only if a ruleset restricts who creates the release tag: let a GitHub App that is installed on the
@@ -155,11 +156,12 @@ secrets stay as they are, and nothing already released is published again.
 
 The same commit always builds the same bytes, and nothing published is ever replaced, so running again is
 safe. **Re-run failed jobs** runs only what is missing; **Re-run all jobs** also compares what is there.
+GitHub offers both for 30 days after the first run. After that, release the next version.
 
 | What happened | What to do |
 | --- | --- |
 | A job failed (a key, a network error, a destination that was down) | mend the cause, then **Re-run failed jobs** |
-| The build's files are gone (artifacts expire) | **Re-run all jobs** on that same run |
+| The build's files are gone (the repo keeps artifacts for less than 30 days) | **Re-run all jobs** on that same run |
 | "the draft of ... holds other files" | delete that draft, which nobody could see, and re-run |
 | Galaxy refused or could not import the tarball | mend the key or the namespace and re-run; for the collection's own fault, release the next version |
 | "is published with other files", "Galaxy serves ..., this commit builds ..." | release the next version |

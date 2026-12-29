@@ -147,7 +147,7 @@ def test_a_shipped_change_needs_a_fragment(fragments: Path) -> None:
 
 
 def test_make_fragments_needs_a_login_only_when_there_is_something_to_check(
-    fragments: Path, monkeypatch: pytest.MonkeyPatch
+    fragments: Path,
 ) -> None:
     """https://github.com/Richard-Lynch/template-core/issues/321: on a detached HEAD dk asks
     GitHub first, so an untouched checkout of origin/main failed without a login."""
@@ -155,9 +155,9 @@ def test_make_fragments_needs_a_login_only_when_there_is_something_to_check(
     gh.write_text("#!/bin/sh\necho 'please run: gh auth login' >&2\nexit 4\n")
     git(fragments, "remote", "set-url", "origin", "https://github.com/o/t.git")
 
-    def make_fragments() -> tuple[int, str]:
+    def make_fragments(**more: str) -> tuple[int, str]:
         argv = ["make", "-I", str(TEMPLATE), "-f", str(TEMPLATE / "Makefile"), "fragments"]
-        env = clean_env() | {"IN_DEVCONTAINER": "1"}
+        env = clean_env() | {"IN_DEVCONTAINER": "1"} | more
         done = subprocess.run(
             argv, cwd=fragments, env=env, capture_output=True, text=True, check=False
         )
@@ -168,11 +168,9 @@ def test_make_fragments_needs_a_login_only_when_there_is_something_to_check(
     assert code == 0, output
     assert "nothing here that isn't on origin/main" in output
     # In CI a missing login fails, whatever is checked out.
-    monkeypatch.setenv("CI", "true")
-    code, output = make_fragments()
+    code, output = make_fragments(CI="true")
     assert code != 0
     assert "gh auth login" in output
-    monkeypatch.delenv("CI")
     # A shipped change is not let through: not in the tree of that checkout, not on a branch. Nor is
     # a new file where git is set not to show them.
     git(fragments, "config", "status.showUntrackedFiles", "no")
@@ -187,8 +185,7 @@ def test_make_fragments_needs_a_login_only_when_there_is_something_to_check(
     # Nor in CI, on the merge commit of its pull request, when GitHub can't be asked.
     git(fragments, "switch", "--quiet", "--detach", "origin/main")
     git(fragments, "merge", "--quiet", "--no-ff", "--no-edit", "feat/worker")
-    monkeypatch.setenv("CI", "true")
-    code, output = make_fragments()
+    code, output = make_fragments(CI="true")
     assert code != 0
     assert "gh auth login" in output
 
