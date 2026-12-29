@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 import pytest
+import yaml
 
 from tools import fleet
 from tools import fleet_discovery as discovery
@@ -338,7 +339,7 @@ def test_membership_does_not_require_a_version() -> None:
         '_src_path: "gh:Richard-Lynch/template\\u002dcore"\n',
         '_src_path: "gh:invented/template\\u002dcore"\n',
         '_src_path: "gh:invented/\\\n  template"\n',
-        "_src_path: gh:invented/\n  template\n",
+        "_src_path: gh:invented/\n\n  template\n",
         "_src_path: &source gh:invented/template\n",
         "_src_path: |\n  gh:invented/template\n",
     ],
@@ -371,7 +372,12 @@ def test_missing_source_is_not_fleet() -> None:
         ("_src_path: 'unterminated", ValueError),
         ('_src_path: "invented\\path"', ValueError),
         ("'_src_path' missing colon", ValueError),
-        ("_src_path: gh:invented/\n  continuation", ValueError),
+        ("_src_path: gh:invented/\n  continuation", "gh:invented/ continuation"),
+        (
+            "_src_path_extra: other\n_src_path.more: other\n_src_path: gh:invented/a",
+            "gh:invented/a",
+        ),
+        ("_src_path: !tag invented", ValueError),
         ("_src_path: [invented]", ValueError),
         ("_src_path: gh:invented/a\n_src_path: gh:invented/b", ValueError),
     ],
@@ -382,3 +388,17 @@ def test_source_scalar_forms(text: str, expected: object) -> None:
             fleet.source_path(text)
     else:
         assert fleet.source_path(text) == expected
+
+
+@pytest.mark.parametrize("prefix", ["/invented/", "/invented/O'Brien #1/", "/invented/: "])
+def test_source_wrapped_by_pyyaml(prefix: str) -> None:
+    source = prefix + "long name " * 12 + "starter"
+    text = yaml.safe_dump({"_src_path": source})
+    assert "\n  " in text
+    assert fleet.source_path(text) == source
+
+
+def test_source_double_quoted_wrapped() -> None:
+    assert fleet.source_path('_src_path: "/invented/long name\n  more names"') == (
+        "/invented/long name more names"
+    )

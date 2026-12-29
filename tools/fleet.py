@@ -157,20 +157,25 @@ def answers(text: str) -> dict[str, str]:
 
 
 def source_path(text: str) -> str | None:
-    """Read only the supported single-line YAML scalar forms of _src_path."""
+    """Read the supported YAML scalar forms of _src_path."""
     lines = text.splitlines()
     source = None
     for index, line in enumerate(lines):
-        if not re.match(r"(?:_src_path|['\"]_src_path)", line):
+        if not re.match(r"(?:_src_path(?=[:\s]|$)|['\"]_src_path['\"])", line):
             continue
+        scalar = line
+        end = index + 1
+        while end < len(lines) and lines[end].startswith((" ", "\t")) and lines[end].strip():
+            scalar += " " + lines[end].strip()
+            end += 1
         match = re.fullmatch(
             r"(?:_src_path|'_src_path'|\"_src_path\"):[ \t]*"
             r"(?:'((?:[^']|'')*)'|\"([^\"\\]*)\"|([^'\"\[\]{} \t|>*&!#](?:[^#]|(?<![ \t])#)*?))"
             r"[ \t]*(?:[ \t]+#.*)?",
-            line,
+            scalar,
         )
         following = next(
-            (row for row in lines[index + 1 :] if row.strip() and not row.lstrip().startswith("#")),
+            (row for row in lines[end:] if row.strip() and not row.lstrip().startswith("#")),
             "",
         )
         if not match or following.startswith((" ", "\t")) or source is not None:
@@ -283,14 +288,38 @@ def push_runs(repo: Repo) -> list[dict[str, object]]:
         page += 1
 
 
-def nightly_state() -> str:
+def nightly_state(branch: str) -> str:
     """Use the nightly reporter's queries and decision through fleet's command runner."""
 
     def read(path: str) -> str:
-        return out(["gh", "api", path])
+        data = out(["gh", "api", path])
 
-    started = nightly.newest(read=read)
-    ended = nightly.newest("&status=completed", read=read)
+        def invalid(key: str) -> None:
+            msg = f"invalid nightly run {key}"
+            raise ValueError(msg)
+
+        for run in json.loads(data)["workflow_runs"]:
+            if not isinstance(run.get("id"), int) or isinstance(run["id"], bool) or run["id"] < 1:
+                invalid("id")
+            for key in ("created_at", "status"):
+                if not isinstance(run.get(key), str) or not run[key].strip():
+                    invalid(key)
+            try:
+                created = datetime.fromisoformat(run["created_at"])
+            except ValueError:
+                msg = "invalid nightly run created_at"
+                raise ValueError(msg) from None
+            if created.utcoffset() is None:
+                invalid("created_at")
+            if run["status"] == "completed" and (
+                not isinstance(run.get("conclusion"), str) or not run["conclusion"].strip()
+            ):
+                invalid("conclusion")
+        return data
+
+    branch = quote(branch, safe="")
+    started = nightly.newest(read=read, branch=branch)
+    ended = nightly.newest("&status=completed", read=read, branch=branch)
     decision = nightly.decision(started, ended, datetime.now(UTC))
     return {"open": "red", "closed": "green", "": "running"}[decision]
 
@@ -302,7 +331,7 @@ def repo_status(repo: Repo, latest: str | None) -> Status:
         if repo.default_branch is not None and repo.tip_oid:
             status.ci = ci_state(push_runs(repo))
             if repo.role == "template":
-                status.nightly = nightly_state()
+                status.nightly = nightly_state(repo.default_branch)
         else:
             status.ci = "none"
         argv = ["gh", "pr", "list", "-R", repo.slug, "--author", "app/renovate"]

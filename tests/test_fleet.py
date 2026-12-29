@@ -1090,7 +1090,7 @@ def test_nightly_manual_recovery(monkeypatch: pytest.MonkeyPatch, days: int, exp
     monkeypatch.setattr(fleet, "out", out)
     repo = fleet.Repo("invented-template", "template", default_branch="schedule", tip_oid="a" * 40)
     assert fleet.repo_status(repo, None).nightly == expected
-    assert any("event=workflow_dispatch&branch=main&status=success" in path for path in calls)
+    assert any("event=workflow_dispatch&branch=schedule&status=success" in path for path in calls)
 
 
 def test_nightly_query_error_is_on_repository(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1131,3 +1131,44 @@ def test_empty_version_fails_strict_with_known_release(monkeypatch: pytest.Monke
 
     monkeypatch.setattr(fleet, "out", out)
     assert fleet.status([repo], strict=True) == 1
+
+
+def test_nightly_branch_is_encoded(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[str] = []
+
+    def out(argv: list[str]) -> str:
+        calls.append(argv[2])
+        return json.dumps({"workflow_runs": []})
+
+    monkeypatch.setattr(fleet, "out", out)
+    assert fleet.nightly_state("invented/branch & more") == "red"
+    assert len(calls) == 4
+    assert all("branch=invented%2Fbranch%20%26%20more" in path for path in calls)
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("id", None),
+        ("created_at", None),
+        ("created_at", "bad"),
+        ("status", ""),
+        ("conclusion", None),
+        ("conclusion", ""),
+    ],
+)
+def test_invalid_nightly_record_is_on_repository(
+    monkeypatch: pytest.MonkeyPatch, key: str, value: object
+) -> None:
+    record = night_run("success", 1)
+    record[key] = value
+
+    def out(argv: list[str]) -> str:
+        if "actions/runs?" in argv[2]:
+            return json.dumps({"total_count": 0, "workflow_runs": []})
+        return json.dumps({"workflow_runs": [record]})
+
+    monkeypatch.setattr(fleet, "out", out)
+    result = fleet.repo_status(fleet.Repo("invented-template", "template", tip_oid="a" * 40), None)
+    assert result.bad
+    assert f"invalid nightly run {key}" in result.line(40)

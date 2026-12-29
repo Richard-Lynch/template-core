@@ -39,7 +39,9 @@ def select_run(scheduled: Run | None, manual: Run | None) -> Run | None:
     )
 
 
-def newest(state: str = "", read: Callable[[str], str] | None = None) -> Run | None:
+def newest(
+    state: str = "", read: Callable[[str], str] | None = None, branch: str = "main"
+) -> Run | None:
     """The newest nightly run on main, or a later run by hand that passed."""
 
     def query(filters: str, events: tuple[str, ...]) -> Run | None:
@@ -52,8 +54,8 @@ def newest(state: str = "", read: Callable[[str], str] | None = None) -> Run | N
         return max(found, key=lambda run: str(run["created_at"]), default=None)
 
     return select_run(
-        query(f"branch=main{state}", ("schedule",)),
-        query("branch=main&status=success", ("workflow_dispatch",)),
+        query(f"branch={branch}{state}", ("schedule",)),
+        query(f"branch={branch}&status=success", ("workflow_dispatch",)),
     )
 
 
