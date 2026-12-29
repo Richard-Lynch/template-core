@@ -4,6 +4,7 @@ import base64
 import json
 import subprocess
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -64,6 +65,15 @@ def runs(status: str, conclusion: str) -> str:
     )
 
 
+def night_run(conclusion: str, days: int) -> dict[str, object]:
+    return {
+        "id": days,
+        "status": "completed",
+        "conclusion": conclusion,
+        "created_at": (datetime.now(UTC) - timedelta(days=days)).isoformat(),
+    }
+
+
 def test_ci_state_combines_runs_on_newest_push() -> None:
     def run(sha: str, status: str, conclusion: str) -> dict[str, object]:
         return {"headSha": sha, "status": status, "conclusion": conclusion}
@@ -104,19 +114,18 @@ def test_push_and_nightly_use_distinct_events(monkeypatch: pytest.MonkeyPatch) -
                     ],
                 }
             )
-        if "workflow_dispatch" in argv:
-            return "[]"
-        if "schedule" in argv:
-            return runs("completed", "failure")
+        if "/workflows/ci.yml/runs?" in argv[2]:
+            rows = [] if "event=workflow_dispatch" in argv[2] else [night_run("failure", 1)]
+            return json.dumps({"workflow_runs": rows})
         return "[]"
 
     monkeypatch.setattr(fleet, "out", fake_out)
     result = fleet.repo_status(fleet.Repo("template-core", "template", tip_oid="a" * 40), None)
     assert (result.ci, result.nightly) == ("green", "red")
     push = next(call for call in calls if "event=push" in " ".join(call))
-    nightly = next(call for call in calls if "schedule" in call)
+    nightly = next(call for call in calls if "event=schedule" in call[2])
     assert "head_sha=" + "a" * 40 in push[2]
-    assert nightly[nightly.index("--workflow") + 1] == "ci.yml"
+    assert "/workflows/ci.yml/runs?" in nightly[2]
 
 
 def test_every_fleet_repo_has_a_role() -> None:
@@ -188,6 +197,9 @@ def test_status_says_who_is_behind_the_newest_template(
                 ],
             }
         ),
+        "gh api repos/Richard-Lynch/template-core/actions/workflows/ci.yml/runs?": json.dumps(
+            {"workflow_runs": [night_run("failure", 1)]}
+        ),
         "gh api repos/Richard-Lynch/": json.dumps(
             {
                 "total_count": 1,
@@ -229,7 +241,9 @@ def test_status_says_who_is_behind_the_newest_template(
     assert fleet.main(["status", "--strict"]) == 1
 
     # Only current, green repos: --strict passes; a gh failure is reported on its own line.
-    answers["gh run list -R Richard-Lynch/template-core"] = runs("completed", "success")
+    answers["gh api repos/Richard-Lynch/template-core/actions/workflows/ci.yml/runs?"] = json.dumps(
+        {"workflow_runs": [night_run("success", 1)]}
+    )
     answers["gh api repos/Richard-Lynch/template-core/actions/runs?"] = answers[
         "gh api repos/Richard-Lynch/"
     ]
@@ -987,8 +1001,6 @@ def test_tip_without_runs_and_skipped_nightly_are_not_healthy(
     assert result.ci == "none"
     assert result.bad
     assert f"head_sha={tip}" in calls[0][2]
-    assert fleet.nightly_state([{"status": "completed", "conclusion": "skipped"}]) == "red"
-    assert fleet.nightly_state([{"status": "in_progress", "conclusion": None}]) == "running"
     assert fleet.Status(repo, ci="green", nightly="running").bad
 
 
@@ -1057,36 +1069,42 @@ def test_push_rejects_other_branch_and_encodes_branch(
     assert f"branch={encoded}&" in calls[0][2]
 
 
-def test_nightly_manual_recovery(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(("days", "expected"), [(1, "green"), (3, "red")])
+def test_nightly_manual_recovery(monkeypatch: pytest.MonkeyPatch, days: int, expected: str) -> None:
+    calls: list[str] = []
+
     def out(argv: list[str]) -> str:
-        if "actions/runs?" in argv[2]:
+        path = argv[2]
+        calls.append(path)
+        if "actions/runs?" in path:
             return json.dumps({"total_count": 0, "workflow_runs": []})
-        if "schedule" in argv:
-            return json.dumps(
-                [
-                    {
-                        "status": "completed",
-                        "conclusion": "failure",
-                        "createdAt": "2026-01-01T00:00:00Z",
-                    }
-                ]
+        if "/workflows/ci.yml/runs?" in path:
+            run = (
+                night_run("success", days)
+                if "event=workflow_dispatch" in path
+                else night_run("failure", 4)
             )
-        if "workflow_dispatch" in argv:
-            assert argv[argv.index("--status") + 1] == "success"
-            return json.dumps(
-                [
-                    {
-                        "status": "completed",
-                        "conclusion": "success",
-                        "createdAt": "2026-01-01T01:00:00Z",
-                    }
-                ]
-            )
+            return json.dumps({"workflow_runs": [run]})
         return "[]"
 
     monkeypatch.setattr(fleet, "out", out)
+    repo = fleet.Repo("invented-template", "template", default_branch="schedule", tip_oid="a" * 40)
+    assert fleet.repo_status(repo, None).nightly == expected
+    assert any("event=workflow_dispatch&branch=main&status=success" in path for path in calls)
+
+
+def test_nightly_query_error_is_on_repository(monkeypatch: pytest.MonkeyPatch) -> None:
+    def run(argv: list[str]) -> subprocess.CompletedProcess[str]:
+        if "actions/runs?" in argv[2]:
+            data = json.dumps({"total_count": 0, "workflow_runs": []})
+            return subprocess.CompletedProcess(argv, 0, data, "")
+        return subprocess.CompletedProcess(argv, 1, "", "invented failure")
+
+    monkeypatch.setattr(fleet, "run", run)
     result = fleet.repo_status(fleet.Repo("invented-template", "template", tip_oid="a" * 40), None)
-    assert result.nightly == "green"
+    assert result.bad
+    assert "invented-template" in result.line(40)
+    assert "invented failure" in result.line(40)
 
 
 def test_empty_version_fails_strict_with_known_release(monkeypatch: pytest.MonkeyPatch) -> None:

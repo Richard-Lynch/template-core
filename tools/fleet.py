@@ -27,6 +27,7 @@ import tomllib
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import quote
 
@@ -133,50 +134,59 @@ def ci_state(runs: list[dict[str, object]]) -> str:
 
 
 def answers(text: str) -> dict[str, str]:
-    """The top-level `key: value` pairs of a .copier-answers.yml (quotes stripped)."""
+    """The simple top-level pairs of a .copier-answers.yml."""
     result = {}
-    lines = text.splitlines()
-    for index, line in enumerate(lines):
+    for line in text.splitlines():
         match = re.fullmatch(r"([\w-]+):[ \t]*(.*)", line)
         if not match:
             continue
         key, value = match.groups()
-        following = next(
-            (
-                line
-                for line in lines[index + 1 :]
-                if line.strip() and not line.lstrip().startswith("#")
-            ),
-            "",
-        )
-        if key == "_src_path" and following.startswith((" ", "\t")):
-            msg = "cannot read _src_path in answers"
-            raise ValueError(msg)
-        if key == "_src_path" and (
-            not value
-            or value.startswith(("[", "{", "|", ">", "*", "&", "!"))
-            or (value.startswith('"') and "\\" in value)
-        ):
-            msg = "cannot read _src_path in answers"
-            raise ValueError(msg)
-        value = (
-            re.split(r"\s+#", value, maxsplit=1)[0].strip()
-            if not value.startswith(("'", '"'))
-            else value.strip()
-        )
+        value = value.strip()
         if value.startswith(("'", '"')):
             quote = value[0]
             match = re.fullmatch(rf"{quote}([^\n{quote}]*){quote}(?:\s+#.*)?", value)
             if not match:
-                if key == "_src_path":
-                    msg = "cannot read _src_path in answers"
-                    raise ValueError(msg)
                 continue
             value = match[1]
         elif value.startswith(("[", "{", "|", ">", "*", "&", "!")):
             continue
+        else:
+            value = re.split(r"\s+#", value, maxsplit=1)[0].strip()
         result[key] = value
     return result
+
+
+def source_path(text: str) -> str | None:
+    """Read only the supported single-line YAML scalar forms of _src_path."""
+    lines = text.splitlines()
+    source = None
+    for index, line in enumerate(lines):
+        if not re.match(r"(?:_src_path|['\"]_src_path)", line):
+            continue
+        match = re.fullmatch(
+            r"(?:_src_path|'_src_path'|\"_src_path\"):[ \t]*"
+            r"(?:'((?:[^']|'')*)'|\"([^\"\\]*)\"|([^'\"\[\]{} \t|>*&!#](?:[^#]|(?<![ \t])#)*?))"
+            r"[ \t]*(?:[ \t]+#.*)?",
+            line,
+        )
+        following = next(
+            (row for row in lines[index + 1 :] if row.strip() and not row.lstrip().startswith("#")),
+            "",
+        )
+        if not match or following.startswith((" ", "\t")) or source is not None:
+            msg = "cannot read _src_path in answers"
+            raise ValueError(msg)
+        source = (
+            match[1].replace("''", "'")
+            if match[1] is not None
+            else match[2]
+            if match[2] is not None
+            else match[3].strip()
+        )
+        if not source:
+            msg = "cannot read _src_path in answers"
+            raise ValueError(msg)
+    return source
 
 
 def on_template(text: str | None) -> str | None:
@@ -184,10 +194,7 @@ def on_template(text: str | None) -> str | None:
     if text is None:
         return None
     found = answers(text)
-    source = found.get("_src_path", "").removesuffix("/").removesuffix(".git")
-    if "_src_path" in found and not source:
-        msg = "cannot read _src_path in answers"
-        raise ValueError(msg)
+    source = (source_path(text) or "").removesuffix("/").removesuffix(".git")
     if not source.lower().endswith(TEMPLATE.lower()):
         return None
     return found.get("_commit", "")
@@ -276,56 +283,26 @@ def push_runs(repo: Repo) -> list[dict[str, object]]:
         page += 1
 
 
-def nightly_state(runs: list[dict[str, object]]) -> str:
-    """A scheduled full run is healthy only when it completed successfully."""
-    if not runs:
-        return "none"
-    run = runs[0]
-    if run.get("status") != "completed":
-        return "running"
-    return "green" if run.get("conclusion") == "success" else "red"
+def nightly_state() -> str:
+    """Use the nightly reporter's queries and decision through fleet's command runner."""
+
+    def read(path: str) -> str:
+        return out(["gh", "api", path])
+
+    started = nightly.newest(read=read)
+    ended = nightly.newest("&status=completed", read=read)
+    decision = nightly.decision(started, ended, datetime.now(UTC))
+    return {"open": "red", "closed": "green", "": "running"}[decision]
 
 
 def repo_status(repo: Repo, latest: str | None) -> Status:
     """Collect a repository's push, nightly, Renovate and template status."""
     status = Status(repo)
     try:
-        fields = "status,conclusion,createdAt"
         if repo.default_branch is not None and repo.tip_oid:
             status.ci = ci_state(push_runs(repo))
             if repo.role == "template":
-                # D156: ci.yml runs the full nightly; nightly.yml only reports it.
-                command = [
-                    "gh",
-                    "run",
-                    "list",
-                    "-R",
-                    repo.slug,
-                    "--branch",
-                    repo.default_branch,
-                    "--workflow",
-                    "ci.yml",
-                    "--event",
-                    "schedule",
-                    "--limit",
-                    "1",
-                    "--json",
-                    fields,
-                ]
-                scheduled = json.loads(out(command) or "[]")
-                manual_command = command.copy()
-                manual_command[manual_command.index("schedule")] = "workflow_dispatch"
-                manual_command.extend(["--status", "success"])
-                manual = json.loads(out(manual_command) or "[]")
-                # The reporter selects by the API's created_at; gh run list uses createdAt.
-                candidates = [
-                    {**run, "created_at": run["createdAt"]} for run in (scheduled[:1] + manual[:1])
-                ]
-                chosen = nightly.select_run(
-                    candidates[0] if scheduled else None,
-                    candidates[-1] if manual else None,
-                )
-                status.nightly = nightly_state([chosen] if chosen else [])
+                status.nightly = nightly_state()
         else:
             status.ci = "none"
         argv = ["gh", "pr", "list", "-R", repo.slug, "--author", "app/renovate"]

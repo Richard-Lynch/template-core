@@ -239,7 +239,7 @@ def test_status_uses_discovered_branch_and_answers(
             ]
         if "tags" in argv[2]:
             return "v2.0.0"
-        if "actions/runs?" in argv[2]:
+        if "actions/runs?" in argv[2] or "/workflows/ci.yml/runs?" in argv[2]:
             return json.dumps({"total_count": 0, "workflow_runs": []})
         return "[]"
 
@@ -358,3 +358,27 @@ def test_unreadable_source_stops_discovery(text: str) -> None:
 def test_missing_source_is_not_fleet() -> None:
     assert fleet.on_template("_commit: v1.0.0\n") is None
     assert fleet.on_template("_src_path: gh:invented/other\n") is None
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("_src_path: gh:invented/template # comment", "gh:invented/template"),
+        ("'_src_path': '/invented/O''Brien #1/starter' # comment", "/invented/O'Brien #1/starter"),
+        ('"_src_path": "gh:invented/template"', "gh:invented/template"),
+        ("_src_path: /invented/name#part # comment", "/invented/name#part"),
+        ("_commit: v1", None),
+        ("_src_path: 'unterminated", ValueError),
+        ('_src_path: "invented\\path"', ValueError),
+        ("'_src_path' missing colon", ValueError),
+        ("_src_path: gh:invented/\n  continuation", ValueError),
+        ("_src_path: [invented]", ValueError),
+        ("_src_path: gh:invented/a\n_src_path: gh:invented/b", ValueError),
+    ],
+)
+def test_source_scalar_forms(text: str, expected: object) -> None:
+    if expected is ValueError:
+        with pytest.raises(ValueError, match="_src_path"):
+            fleet.source_path(text)
+    else:
+        assert fleet.source_path(text) == expected

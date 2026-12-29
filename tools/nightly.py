@@ -12,6 +12,7 @@ refuses, and the next night tests the same again. Standard library only, and `gh
 
 import json
 import sys
+from collections.abc import Callable
 from datetime import UTC, datetime
 
 from tools.ci_ran import NIGHTLY
@@ -38,11 +39,21 @@ def select_run(scheduled: Run | None, manual: Run | None) -> Run | None:
     )
 
 
-def newest(state: str = "") -> Run | None:
-    """The newest nightly run on main (in ``state``), or a later run by hand that passed."""
+def newest(state: str = "", read: Callable[[str], str] | None = None) -> Run | None:
+    """The newest nightly run on main, or a later run by hand that passed."""
+
+    def query(filters: str, events: tuple[str, ...]) -> Run | None:
+        if read is None:
+            return latest(filters, events)
+        found: list[Run] = []
+        for event in events:
+            path = f"repos/{REPO}/actions/workflows/ci.yml/runs?per_page=1&event={event}&{filters}"
+            found.extend(json.loads(read(path))["workflow_runs"])
+        return max(found, key=lambda run: str(run["created_at"]), default=None)
+
     return select_run(
-        latest(f"branch=main{state}", ("schedule",)),
-        latest("branch=main&status=success", ("workflow_dispatch",)),
+        query(f"branch=main{state}", ("schedule",)),
+        query("branch=main&status=success", ("workflow_dispatch",)),
     )
 
 
@@ -64,21 +75,36 @@ def failed_jobs(run: Run) -> str:
     return ", ".join(bad) or "none by name; see the run"
 
 
+def decision(started: Run | None, ended: Run | None, now: datetime) -> str:
+    """The issue state for the latest started and completed full runs."""
+    if started is None or now - datetime.fromisoformat(str(started["created_at"])) > NIGHTLY:
+        return "open"
+    if ended and ended["conclusion"] != "success":
+        return "open"
+    if ended and ended["id"] == started["id"]:
+        return "closed"
+    return ""
+
+
 def judge() -> tuple[str, str]:
     """The state the issue should have, `open` or `closed`, and its text; "" to leave it alone."""
     started, ended = newest(), newest("&status=completed")
+    now = datetime.now(UTC)
+    state = decision(started, ended, now)
     if started is None:
         return "open", f"{MARK}\nNo full run has started on main yet.\n\n{TO_DO}\n"
-    if datetime.now(UTC) - datetime.fromisoformat(str(started["created_at"])) > NIGHTLY:
-        run, since = started, started["created_at"]
-        what = f"No nightly full run has started on main since {since}. The last one:"
-    elif ended and ended["conclusion"] != "success":
-        run, what = ended, f"The full run on main ended in `{ended['conclusion']}`."
-    elif ended and ended["id"] == started["id"]:
+    if state == "closed":
+        assert ended is not None
         said = f"A full run on main passed: {ended['html_url']} (commit {ended['head_sha']})."
         return "closed", f"{MARK}\n{said}\n"
+    if not state:
+        return "", ""
+    if now - datetime.fromisoformat(str(started["created_at"])) > NIGHTLY:
+        run, since = started, started["created_at"]
+        what = f"No nightly full run has started on main since {since}. The last one:"
     else:
-        return "", ""  # a later one is still going: maybe the red one, run again in place
+        assert ended is not None
+        run, what = ended, f"The full run on main ended in `{ended['conclusion']}`."
     facts = [
         f"- Commit: {run['head_sha']}",
         f"- Jobs that did not pass: {failed_jobs(run)}",
