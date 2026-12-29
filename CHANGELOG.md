@@ -7,12 +7,12 @@ versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by 
 ## [2.9.0] - 2026-12-29
 
 **Before you update.** Take it with `make update VERSION=v2.9.0`, or let Renovate open the pull request.
-Two kinds of repo have something to do, though this is a minor release: until v3 every release is a 2.x.
+Some repos have something to do, though this is a minor release: until v3 every release is a 2.x.
 
 **A Python app (`kind: app`):**
 
-1. **It starts publishing its production image to GHCR on its next push to `main`** after the update,
-   unless it answers `publish_image=false`: `make update VERSION=v2.9.0 ARGS="-d publish_image=false"`.
+1. **It starts publishing its production image to GHCR.** Merging the update is the first push to `main`
+   that does, unless it answers `publish_image=false`: `make update VERSION=v2.9.0 ARGS="-d publish_image=false"`.
 2. **An app with a `.github/workflows/image.yml` of its own** meets a conflict in that file. One that
    publishes from a workflow of another name meets none, and both would publish.
 3. **If the update is already in your tree, or in an automated pull request,** the entry below has the
@@ -22,11 +22,14 @@ Two kinds of repo have something to do, though this is a minor release: until v3
 
 1. **It publishes nowhere until it says where:** `publish_github_ansible` and `publish_galaxy_ansible` are
    both off. One that sets the Actions variable `GALAXY_PUBLISH` gets the failing check `GALAXY_PUBLISH is
-   retired` until it answers. To keep both destinations:
+   retired` until it turns Galaxy on or deletes the variable. To keep both destinations:
    `make update VERSION=v2.9.0 ARGS="-d publish_galaxy_ansible=true -d publish_github_ansible=true"`, then
    `make repo-apply` on that branch before the merge, and `gh variable delete GALAXY_PUBLISH` after it.
 2. **The release workflow is renamed:** `.github/workflows/ansible-release.yml` is gone, and
    `ansible-publish.yml` takes its place when a destination is on. Change anything of yours that names it.
+
+**Any repo with a permission rule of its own** that asks before `make bootstrap` or `make module-remove`:
+add `bootstrap-local`, `bootstrap-public` and `module-remove-keep-code` to it.
 
 ### Added
 
