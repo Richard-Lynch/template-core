@@ -215,6 +215,10 @@ def checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         git(work, "merge", "--quiet", "--no-ff", "-m", f"merge {branch}", branch)
     git(work, "merge", "--quiet", "--squash", "squashed")
     git(work, "commit", "--quiet", "-m", "squashed (#5)")
+    git(work, "merge", "--quiet", "--squash", "pr-merged")
+    (work / "pr-merged").write_text("changed during merge\n")
+    git(work, "add", "pr-merged")
+    git(work, "commit", "--quiet", "-m", "merged PR #7")
     git(work, "push", "--quiet", "origin", "main")
     (root / "wt-wip" / "notes.txt").write_text("not committed\n")
     url = "https://github.com/Richard-Lynch/template-core.git"
@@ -241,7 +245,17 @@ def test_clean_reports_merged_branches_and_orphaned_containers(
     work = root / "template-core"
     monkeypatch.setattr(fleet, "FLEET", tmp_path / "fleet.toml")
     pr_tip = git(work, "rev-parse", "pr-merged").strip()
-    prs = json.dumps([{"number": 7, "headRefName": "pr-merged", "headRefOid": pr_tip}])
+    prs = json.dumps(
+        [
+            {
+                "number": 7,
+                "headRefName": "pr-merged",
+                "headRefOid": pr_tip,
+                "baseRefName": "main",
+                "mergeCommit": {"oid": git(work, "rev-parse", "main").strip()},
+            }
+        ]
+    )
     ps = "\n".join(
         [
             f"c1\tlive\t{root / 'template-core'}\ttemplate-core\trunning",
@@ -312,6 +326,8 @@ def test_clean_reports_merged_branches_and_orphaned_containers(
         "git@github.com:Richard-Lynch/template-core.git",
         "ssh://git@github.com/Richard-Lynch/template-core",
         "https://user:secret-token@github.com/Richard-Lynch/template-core.git",
+        "https://x-access-token:ghp%5FMADEUP@github.com/Richard-Lynch/template-core.git",
+        "ssh://user%40name@github.com/Richard-Lynch/template-core.git",
         "https://github.com:443/Richard-Lynch/template-core.git/",
         "ssh://git@github.com:22/Richard-Lynch/template-core/",
     ],
@@ -367,6 +383,15 @@ def test_clean_refuses_wrong_or_missing_origin_before_fetch_and_apply(
     assert "merged" in git(work, "branch", "--format=%(refname:short)").splitlines()
     assert (checkout / "wt-done").exists()
     assert not any("fetch" in argv or argv[0] == "gh" for argv in commands)
+
+    git(
+        work, "remote", "set-url", "origin", "backup:git@github.com:Richard-Lynch/template-core.git"
+    )
+    commands.clear()
+    assert fleet.clean([repo], checkout, apply_it=True, hours=0) == 0
+    assert "not a plain GitHub-style URL" in capsys.readouterr().out
+    assert not any("fetch" in argv or argv[0] == "gh" for argv in commands)
+    assert (checkout / "wt-done").exists()
 
     git(work, "remote", "remove", "origin")
     assert fleet.clean([repo], checkout, apply_it=True, hours=0) == 0
@@ -650,3 +675,132 @@ def test_clean_goes_by_the_url_git_fetches(
     assert "expected github.com/" not in capsys.readouterr().out
     assert any("fetch" in argv for argv in commands)
     assert not (checkout / "wt-done").exists()
+
+
+def test_clean_keeps_merge_only_work(checkout: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    work = checkout / "template-core"
+    origin = checkout.parent / "origin.git"
+    merge_work = checkout / "wt-merge-work"
+    git(work, "worktree", "add", "--quiet", "-b", "merge-work", str(merge_work), "main")
+    commit(merge_work, "first-patch")
+    git(work, "branch", "side", "main")
+    git(work, "worktree", "add", "--quiet", str(checkout / "wt-side"), "side")
+    commit(checkout / "wt-side", "second-patch")
+    git(merge_work, "merge", "--quiet", "--no-commit", "--no-ff", "side")
+    (merge_work / "merge-only").write_text("unique integration work\n")
+    git(merge_work, "add", "merge-only")
+    git(merge_work, "commit", "--quiet", "-m", "merge with integration work")
+    commit(work, "main-only")
+    git(work, "cherry-pick", "--quiet", "merge-work^1", "side")
+    git(work, "push", "--quiet", str(origin), "main")
+    git(work, "fetch", "--quiet", str(origin), "+refs/heads/*:refs/remotes/origin/*")
+    cherry = git(work, "cherry", "origin/main", "merge-work").splitlines()
+    assert len(cherry) == 2
+    assert all(line.startswith("-") for line in cherry)
+    assert git(work, "rev-list", "--merges", "origin/main..merge-work").strip()
+
+    real = fleet.run
+    others = fake({"docker ps": "", "lsof": "p1\nn/elsewhere\n", "gh pr list": "[]"})
+    monkeypatch.setattr(fleet, "run", lambda argv: real(argv) if argv[0] == "git" else others(argv))
+    assert (
+        fleet.clean([fleet.Repo("template-core", "template")], checkout, apply_it=True, hours=0)
+        == 0
+    )
+    assert (merge_work / "merge-only").read_text() == "unique integration work\n"
+    branches = git(work, "branch", "--format=%(refname:short)").splitlines()
+    assert "merge-work" in branches
+    assert "squashed" not in branches
+
+
+def test_clean_cannot_use_cherry_when_merge_count_fails(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    work = checkout / "template-core"
+    real = fleet.run
+
+    def run(argv: list[str]) -> subprocess.CompletedProcess[str]:
+        if "--merges" in argv:
+            return subprocess.CompletedProcess(argv, 1, "", "count failed")
+        return real(argv)
+
+    monkeypatch.setattr(fleet, "run", run)
+    assert next(b for b in fleet.branches_of(work, {}) if b.name == "squashed").merged_by is None
+
+
+def test_clean_pr_merge_reachability_and_apply(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    work = checkout / "template-core"
+    origin = checkout.parent / "origin.git"
+    git(work, "worktree", "add", "--quiet", "-b", "isolated", str(checkout / "wt-isolated"), "main")
+    commit(checkout / "wt-isolated", "isolated-change")
+    isolated_tip = git(work, "rev-parse", "isolated").strip()
+    git(work, "switch", "--quiet", "-c", "integration", "main")
+    git(work, "merge", "--quiet", "--no-ff", "-m", "merge isolated", "isolated")
+    isolated_merge = git(work, "rev-parse", "HEAD").strip()
+    git(work, "switch", "--quiet", "main")
+    git(work, "branch", "missing", "unmerged")
+    git(work, "branch", "unknown", "unmerged")
+    git(work, "branch", "multiple", "pr-merged")
+    tip = git(work, "rev-parse", "pr-merged").strip()
+    unmerged = git(work, "rev-parse", "unmerged").strip()
+    main = git(work, "rev-parse", "main").strip()
+
+    def pr(number: int, branch: str, head: str, base: str, oid: str | None) -> dict:
+        return {
+            "number": number,
+            "headRefName": branch,
+            "headRefOid": head,
+            "baseRefName": base,
+            "mergeCommit": {"oid": oid} if oid else None,
+        }
+
+    prs = [
+        pr(1, "isolated", isolated_tip, "integration", isolated_merge),
+        pr(2, "missing", unmerged, "integration", None),
+        pr(3, "unknown", unmerged, "integration", "f" * 40),
+        pr(4, "multiple", tip, "main", main),
+        pr(5, "multiple", tip, "integration", isolated_merge),
+    ]
+    prs += [pr(100 + n, "absent", tip, "main", main) for n in range(50)]
+    real = fleet.run
+    commands: list[list[str]] = []
+
+    def run(argv: list[str]) -> subprocess.CompletedProcess[str]:
+        commands.append(argv)
+        if argv[0] == "git":
+            return real(argv)
+        return fake({"docker ps": "", "lsof": "p1\nn/elsewhere\n", "gh pr list": json.dumps(prs)})(
+            argv
+        )
+
+    monkeypatch.setattr(fleet, "run", run)
+    repo = fleet.Repo("template-core", "template")
+    assert fleet.clean([repo], checkout, apply_it=True, hours=0) == 0
+    output = capsys.readouterr().out
+    assert (
+        output.count(
+            "branch isolated: PR #1 merged into integration: merge commit is not reachable"
+        )
+        == 1
+    )
+    assert "branch missing: PR #2 merged into integration: merge commit is missing" in output
+    assert "branch unknown: PR #3 merged into integration: merge commit cannot be checked" in output
+    assert "branch multiple (PR #4 merged" in output
+    assert (checkout / "wt-isolated").exists()
+    branches = git(work, "branch", "--format=%(refname:short)").splitlines()
+    assert {"isolated", "missing", "unknown"} <= set(branches)
+    assert "multiple" not in branches
+    assert not any(
+        main in argv and "--is-ancestor" in argv for argv in commands if "absent" in argv
+    )
+    checks = [argv for argv in commands if "--is-ancestor" in argv and argv[-2] == main]
+    assert len(checks) == 1
+
+    git(work, "merge", "--quiet", "--no-ff", "-m", "merge integration", "integration")
+    git(work, "push", "--quiet", str(origin), "main")
+    assert fleet.clean([repo], checkout, apply_it=True, hours=0) == 0
+    output = capsys.readouterr().out
+    assert "branch isolated (PR #1 merged" in output
+    assert not (checkout / "wt-isolated").exists()
+    assert "isolated" not in git(work, "branch", "--format=%(refname:short)").splitlines()

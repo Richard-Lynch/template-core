@@ -271,11 +271,12 @@ def pins(repos: list[Repo]) -> int:
 # --- clean ----------------------------------------------------------------------------------
 #
 # Other sessions work across ~/code at the same time, so clean is conservative: a branch goes only
-# when its work is provably in main (its PR merged at that commit, merged by a merge commit, or
-# every commit patch-equivalent to one in main: a squash or rebase); a fresh branch with no commits
-# of its own is never "merged". A worktree goes only when it is on such a branch, has no changes
-# (untracked files included), nobody touched it for `--hours`, no process has its cwd in it and no
-# devcontainer of it runs. A devcontainer goes only when its folder is gone and it is not running.
+# when its work is provably in main (a PR with that head whose merge is in main, a merge commit, or
+# every commit patch-equivalent to one in main, with no intervening merges: a squash or rebase);
+# a fresh branch with no commits of its own is never "merged". A worktree goes only when it is on
+# such a branch, has no changes (untracked files included), nobody touched it for `--hours`, no
+# process has its cwd in it and no devcontainer of it runs. A devcontainer goes only when its folder
+# is gone and it is not running.
 
 
 @dataclass(frozen=True)
@@ -288,6 +289,7 @@ class Worktree:
 class Branch:
     name: str
     merged_by: str | None  # how its work is known to be in main, or None
+    unproven: str | None = None
 
     @property
     def done(self) -> bool:
@@ -335,7 +337,8 @@ def merged_by(
 ) -> str | None:
     """How a branch at ``tip`` is known to be in main, or None (never for a commit-less branch).
 
-    ``pr``: a merged PR whose head was ``tip``; ``ancestor``: ``tip`` is reachable from main;
+    ``pr``: a PR whose head was ``tip`` and merge commit is reachable from main;
+    ``ancestor``: ``tip`` is reachable from main;
     ``first_parent``: ``tip`` is on main's own first-parent line (a fresh branch, or one main was
     fast-forwarded to: indistinguishable, so not merged without its PR); ``cherry``: `git cherry
     origin/main <branch>` lines.
@@ -358,7 +361,12 @@ def plan_git(
     worktree frees its branch, so that branch goes too.
     """
     done = {b.name: b for b in branches if b.done}
-    removed, kept = [], []
+    removed = []
+    kept = [
+        f"branch {b.name}: {b.unproven}"
+        for b in branches
+        if not b.done and b.name not in PROTECTED and b.unproven
+    ]
     for wt in worktrees[1:]:
         if wt.branch not in done:
             continue
@@ -393,12 +401,12 @@ def git(checkout: Path, *argv: str) -> str:
 def remote_url(url: str) -> tuple[str | None, str]:
     """Return a GitHub identity and a credential-free description of a remote."""
     url_match = re.fullmatch(
-        r"(https|ssh)://(?:[A-Za-z0-9._~:-]+@)?"
+        r"(https|ssh)://(?:(?:[A-Za-z0-9._~:-]|%[0-9A-Fa-f]{2})+@)?"
         r"([A-Za-z0-9._~-]+)(?::([0-9]+))?/([A-Za-z0-9._~/-]+)",
         url,
         re.IGNORECASE,
     )
-    scp_match = re.fullmatch(r"(?:[A-Za-z0-9._~:-]+@)?([A-Za-z0-9._~-]+):([A-Za-z0-9._~/-]+)", url)
+    scp_match = re.fullmatch(r"(?:[A-Za-z0-9._~-]+@)?([A-Za-z0-9._~-]+):([A-Za-z0-9._~/-]+)", url)
     if url_match:
         scheme, host, port, path = url_match.groups()
     elif scp_match and "://" not in url:
@@ -438,37 +446,90 @@ def origin(checkout: Path) -> tuple[str | None, str]:
     return remote_url(effective.stdout.removesuffix("\n"))
 
 
-def merged_prs(repo: Repo) -> dict[str, dict[str, int]]:
-    """Branch name -> {head commit: PR number} of the repo's merged PRs ({} if gh fails)."""
+@dataclass(frozen=True)
+class MergedPR:
+    number: int
+    base: str
+    merge_oid: str | None
+
+
+def merged_prs(repo: Repo) -> dict[str, dict[str, list[MergedPR]]]:
+    """Index merged PRs by branch and head without discarding multiple matches."""
     argv = ["gh", "pr", "list", "-R", repo.slug, "--state", "merged", "--limit", "500"]
     try:
-        prs = json.loads(out([*argv, "--json", "number,headRefName,headRefOid"]) or "[]")
+        prs = json.loads(
+            out([*argv, "--json", "number,headRefName,headRefOid,mergeCommit,baseRefName"]) or "[]"
+        )
     except CommandError as error:
         print(f"{repo.name}: merged PRs unknown ({error}): git evidence only", file=sys.stderr)
         return {}
-    found: dict[str, dict[str, int]] = {}
+    found: dict[str, dict[str, list[MergedPR]]] = {}
     for pr in prs:
-        found.setdefault(str(pr["headRefName"]), {})[str(pr["headRefOid"])] = int(pr["number"])
+        merge = pr["mergeCommit"]
+        item = MergedPR(
+            int(pr["number"]), str(pr["baseRefName"]), str(merge["oid"]) if merge else None
+        )
+        found.setdefault(str(pr["headRefName"]), {}).setdefault(str(pr["headRefOid"]), []).append(
+            item
+        )
     return found
 
 
-def branches_of(checkout: Path, prs: dict[str, dict[str, int]]) -> list[Branch]:
+def pr_evidence(checkout: Path, prs: list[MergedPR]) -> tuple[int | None, str | None]:
+    reasons = []
+    for pr in prs:
+        if pr.merge_oid is None:
+            reason = "merge commit is missing"
+        else:
+            result = run(
+                [
+                    "git",
+                    "-C",
+                    str(checkout),
+                    "merge-base",
+                    "--is-ancestor",
+                    pr.merge_oid,
+                    "origin/main",
+                ]
+            )
+            if result.returncode == 0:
+                return pr.number, None
+            reason = (
+                "merge commit is not reachable from origin/main"
+                if result.returncode == 1
+                else "merge commit cannot be checked"
+            )
+        reasons.append(f"PR #{pr.number} merged into {pr.base}: {reason}")
+    return None, "; ".join(reasons) or None
+
+
+def branches_of(checkout: Path, prs: dict[str, dict[str, list[MergedPR]]]) -> list[Branch]:
     main_line = set(git(checkout, "rev-list", "--first-parent", "origin/main").split())
     refs = git(checkout, "for-each-ref", "refs/heads", "--format=%(refname:short) %(objectname)")
     found = []
     for line in refs.splitlines():
         name, _, tip = line.partition(" ")
+        if name in PROTECTED:
+            continue
+        pr, reason = pr_evidence(checkout, prs.get(name, {}).get(tip, []))
         ancestor = run(
             ["git", "-C", str(checkout), "merge-base", "--is-ancestor", tip, "origin/main"]
         )
+        merges = run(
+            ["git", "-C", str(checkout), "rev-list", "--count", "--merges", f"origin/main..{tip}"]
+        )
         how = merged_by(
             tip=tip,
-            pr=prs.get(name, {}).get(tip),
+            pr=pr,
             ancestor=ancestor.returncode == 0,
             first_parent=tip in main_line,
-            cherry=git(checkout, "cherry", "origin/main", name).splitlines(),
+            cherry=(
+                git(checkout, "cherry", "origin/main", name).splitlines()
+                if merges.returncode == 0 and merges.stdout.strip() == "0"
+                else []
+            ),
         )
-        found.append(Branch(name, how))
+        found.append(Branch(name, how, reason if how is None else None))
     return found
 
 
