@@ -12,7 +12,7 @@ SHELL := /bin/bash
 .SHELLFLAGS := -euo pipefail -c
 MAKEFLAGS += --no-builtin-rules --no-print-directory
 .DEFAULT_GOAL := help
-HOST_TARGETS += bootstrap up down clean urls repo-check repo-apply friction mcp-options
+HOST_TARGETS += bootstrap-local bootstrap-public friction-dry-run bootstrap up down clean urls repo-check repo-apply friction mcp-options
 # What a host recipe takes from the command line. It reads them from the environment, never as $(ARGS):
 # nothing in a value is run, by make ($(value)) or by the recipe's shell. A layer adds its own.
 HOST_VARS += ARGS FILE
@@ -28,8 +28,11 @@ export $(HOST_VARS)
 endif
 
 .PHONY: $(HOST_TARGETS)
-bootstrap: ## host: a fresh copy to a GitHub repo with green CI (resumable): [ARGS=--local|--public]
-	@python3 tools/dev.py --with-args bootstrap
+bootstrap: ## host: a fresh copy to a GitHub repo with green CI (resumable)
+bootstrap-local: ## host: bootstrap locally without GitHub
+bootstrap-public: ## host: bootstrap a public GitHub repo
+bootstrap bootstrap-local bootstrap-public:
+	@python3 tools/dev.py --with-args bootstrap $(if $(filter bootstrap-local,$@),--local) $(if $(filter bootstrap-public,$@),--public)
 up: ## host: build/start this checkout's devcontainer
 	@python3 tools/dev.py up
 down: ## host: stop this checkout's containers (volumes are kept)
@@ -42,9 +45,11 @@ repo-check: ## host: compare GitHub settings with .github/ (needs admin gh, or a
 	@python3 tools/dev.py dk repo check
 repo-apply: ## host: apply .github/ rulesets, settings, environments, Pages; it stops at a ruleset no file declares (ARGS="--delete-ruleset <name>" deletes it) (needs admin gh, or an admin token in GH_TOKEN)
 	@python3 tools/dev.py --with-args dk repo apply
-friction: ## host: report a template problem on template-core from a draft (deduped): FILE=logs/friction-x.md [ARGS=--dry-run]
+friction: ## host: report a template problem on template-core from a draft (deduped): FILE=logs/friction-x.md
+friction-dry-run: ## host: preview a template problem report: FILE=logs/friction-x.md
+friction friction-dry-run:
 	$(if $(FILE),,$(error FILE is required: a draft, e.g. make friction FILE=logs/friction-x.md))
-	@python3 tools/dev.py --with-args dk friction "$$FILE"
+	@python3 tools/dev.py --with-args dk friction "$$FILE" $(if $(filter friction-dry-run,$@),--dry-run)
 
 # For `make run`, on the host and inside: make expands the `$` in a variable that it exports, and one
 # given on its command line is exported by default.

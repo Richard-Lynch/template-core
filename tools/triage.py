@@ -1,7 +1,8 @@
 """Triage template friction (lifecycle L15): open `friction` issues on template-core, grouped.
 
-Usage: `make friction-triage [ARGS=--json]`, on the host (it reads issues through `gh`). Each issue
-comes from `make friction` in a generated repo (devkit-core's `dk friction`): its `## Paths` section
+Usage: `make friction-triage` or `make friction-triage-json`, on the host (through `gh`).
+Each issue comes from `make friction` in a generated repo (devkit-core's `dk friction`):
+its `## Paths` section
 names the owned or seeded paths involved. Issues are grouped by layer (a path's top directory if it
 is a stack, else core), then by path, with how many reports (the issue plus its comments, one per
 repo that hit it) and its age, so one fix can close every report of the same cause.

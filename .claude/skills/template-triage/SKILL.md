@@ -5,6 +5,7 @@ user-invocable: true
 disable-model-invocation: false
 allowed-tools:
   - Bash(make friction-triage:*)
+  - Bash(make friction-triage-json:*)
   - Bash(make fleet-status:*)
 ---
 
@@ -14,7 +15,7 @@ Generated repos report template problems with `make friction` (their `template-f
 one issue per cause, labelled `friction`, with a comment per further repo that hits it.
 
 1. `make friction-triage`: the open friction issues grouped by layer and by path, most-reported
-   first (`ARGS=--json` for the grouping as data).
+   first (`make friction-triage-json` for the grouping as data).
 2. Group the issues that share a cause, and for each group decide with the user: fix it in
    template-core (or in devkit-core / a `workflows-*` repo, if the path or output points there),
    or close it with the reason (works as designed, a project problem) and how the repo should

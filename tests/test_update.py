@@ -370,7 +370,7 @@ DESTINATIONS = ("publish_github_ansible", "publish_galaxy_ansible")
 def test_a_collection_from_before_the_destinations_takes_them(
     tmp_path: Path, *, rooted: bool, github: bool, galaxy: bool
 ) -> None:
-    """D210, from v2.8.0, whose one workflow waited for GALAXY_PUBLISH. The update alone turns
+    """D211, from v2.8.0, whose one workflow waited for GALAXY_PUBLISH. The update alone turns
     nothing on, and says so where the variable was the switch; each answer brings its own job, and
     turned off again leaves nothing."""
     repo = TemplateRepo.at(tmp_path / "template-core", BEFORE_PUBLISH_IMAGE)
@@ -897,9 +897,8 @@ def rendered_files(out: Path) -> dict[str, str]:
 
 # A path that later work changed, on purpose, for a repo that publishes no image: it is left out of
 # the comparison below, with the pull request that changed it. Empty when the answer arrived.
-CHANGED_SINCE = dict.fromkeys(
+CHANGED_SINCE: dict[str, str] = dict.fromkeys(
     (
-        "tools/dev.py",
         "ansible/collection.py",
         "ansible/galaxy.yml",
         "ansible/stack.mk",
@@ -909,7 +908,16 @@ CHANGED_SINCE = dict.fromkeys(
         "renovate.json5",
     ),
     "https://github.com/Richard-Lynch/template-core/issues/503 (a collection's destinations)",
-)
+) | {
+    ".claude/settings.json": "https://github.com/Richard-Lynch/template-core/pull/534",
+    ".claude/skills/template-friction/SKILL.md": "https://github.com/Richard-Lynch/template-core/pull/534",
+    ".claude/skills/template-module/SKILL.md": "https://github.com/Richard-Lynch/template-core/pull/534",
+    ".claude/skills/template-release/SKILL.md": "https://github.com/Richard-Lynch/template-core/pull/534",
+    "docs/template/lifecycles.md": "https://github.com/Richard-Lynch/template-core/pull/534",
+    "make/bridge.mk": "https://github.com/Richard-Lynch/template-core/pull/534",
+    "python/stack.mk": "https://github.com/Richard-Lynch/template-core/pull/534",
+    "tools/dev.py": "https://github.com/Richard-Lynch/template-core/pull/534",
+}
 EVERY_STACK = {
     "stacks": ["ansible", "deploy", "python", "db", "web"],
     "interfaces": ["rest", "mcp", "cli", "worker"],

@@ -7,6 +7,7 @@ disable-model-invocation: false
 allowed-tools:
   - Bash(make module:*)
   - Bash(make module-remove:*)
+  - Bash(make module-remove-keep-code:*)
   - Bash(make example-off:*)
   - Bash(make check:*)
   - Bash(make deps:*)
@@ -32,7 +33,7 @@ An app is modules under `python/src/<package>/modules/`, each hex-layered
 ## Remove one (L9a)
 
 `make module-remove NAME=<name>` deletes its code, tests, registry lines and index entry
-(`ARGS=--keep-code` unregisters it only), then `make check`.
+(`make module-remove-keep-code NAME=<name>` unregisters it only), then `make check`.
 
 ## Turn the example off (L9c)
 

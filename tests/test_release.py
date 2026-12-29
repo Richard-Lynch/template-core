@@ -87,6 +87,25 @@ def test_removing_a_template_file_needs_a_major(checkout: Path) -> None:
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+def test_a_removal_named_in_the_rules_ships_in_a_minor(checkout: Path) -> None:
+    """D212: until v3 a meant removal is named by its path; any other still needs a major."""
+    for path in ("template/dropped.txt", "template/kept.txt"):
+        (checkout / path).unlink()
+    (checkout / "template" / "new.txt").write_text("v2\n")
+    rules = json.loads(RULES.read_text())
+    rules["template_owned"] = ["template/dropped.txt"]
+    (checkout / ".github" / "release-rules.json").write_text(json.dumps(rules))
+    publish(checkout, "drop one on purpose and one by accident")
+    result = dry_run(checkout, "v1.1.0")
+    assert result.returncode != 0
+    assert "template/kept.txt" in result.stderr
+    assert "template/dropped.txt" not in result.stderr
+    (checkout / "template" / "kept.txt").write_text("v1\n")
+    publish(checkout, "put the accident back")
+    result = dry_run(checkout, "v1.1.0")
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 # Changelog fragments (D146): dk's, with Python at the root. The make targets pass `--layout flat`.
 FLAT = ("--layout", "flat")
 
@@ -117,9 +136,9 @@ def test_make_release_asks_for_the_full_run_first() -> None:
     printed = subprocess.run(
         argv, cwd=TEMPLATE, env=clean_env(), capture_output=True, text=True, check=True
     ).stdout
-    assert printed.splitlines() == [
-        "python3 -m tools.full_run require",
-        "python3 tools/dev.py dk release tag v9.9.9 ",
+    assert [line.split() for line in printed.splitlines()] == [
+        ["python3", "-m", "tools.full_run", "require"],
+        ["python3", "tools/dev.py", "dk", "release", "tag", "v9.9.9"],
     ]
 
 

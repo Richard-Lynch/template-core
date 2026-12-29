@@ -1,38 +1,49 @@
 # template-core's own targets. Same entrypoint as every generated repo (D63): `make` lists them,
 # `make check` is the gate, and on the host every target runs in this repo's devcontainer.
 # Host-only, like bridge.mk's: they act on GitHub as you (tags, issues) through git and gh.
-HOST_TARGETS += release release-pr full-run friction-triage fleet-status fleet-pins fleet-clean
-# Also a host target, but only because it needs no devcontainer: standard-library Python and git.
-HOST_TARGETS += test-plan
+HOST_TARGETS += release release-dry-run release-pr release-pr-dry-run full-run friction-triage \
+	friction-triage-json fleet-status fleet-status-strict fleet-pins fleet-clean fleet-clean-apply test-plan test-plan-json
 include make/bridge.mk
 
 # Changelog fragments (D146): dk's, with Python at the root (`--layout flat`); see changelog.d/README.md.
-release-pr: ## host: open or update the one release PR (release/next, rebuilt from origin/main) from changelog.d/ (L8): [ARGS=--dry-run]
-	@python3 tools/dev.py dk release pr --layout flat --lock "uv lock" $(ARGS)
+release-pr: ## host: open or update the release PR from changelog.d/ (L8)
+release-pr-dry-run: ## host: preview the release PR from changelog.d/ (L8)
+release-pr release-pr-dry-run:
+	@python3 tools/dev.py dk release pr --layout flat --lock "uv lock" $(if $(filter release-pr-dry-run,$@),--dry-run) $(ARGS)
 
 full-run: ## host: start CI's full run on main's newest commit, and run every failed run on it again; `make release` needs them green (D156)
 	@python3 -m tools.full_run start
 
-release: ## host: tag a main whose full run is green and push the tag; comments the friction it fixes (L8, `dk release tag`): VERSION=vX.Y.Z [ARGS=--dry-run]
+release: ## host: tag a main whose full run is green and push the tag; comments the friction it fixes (L8, `dk release tag`): VERSION=vX.Y.Z
+release-dry-run: ## host: preview the release and its checks (L8): VERSION=vX.Y.Z
+release release-dry-run:
 	$(if $(VERSION),,$(error VERSION is required, e.g. make release VERSION=v2.0.0))
 	@python3 -m tools.full_run require
-	@python3 tools/dev.py dk release tag $(VERSION) $(ARGS)
+	@python3 tools/dev.py dk release tag $(VERSION) $(if $(filter release-dry-run,$@),--dry-run) $(ARGS)
 
-fleet-status: ## host: discovered fleet repos: default branch CI, open Renovate PRs, template version vs the newest tag (F2, F7): [ARGS=--strict]
-	@python3 -m tools.fleet status $(ARGS)
+fleet-status: ## host: fleet CI, open Renovate PRs and template versions (F2, F7)
+fleet-status-strict: ## host: `make fleet-status`, but exit 1 unless every repo is green and current
+fleet-status fleet-status-strict:
+	@python3 -m tools.fleet status $(if $(filter fleet-status-strict,$@),--strict) $(ARGS)
 
 fleet-pins: ## host: own repos called by a floating tag or branch in discovered fleet workflows (F6)
 	@python3 -m tools.fleet pins $(ARGS)
 
-fleet-clean: ## host: discovered fleet: merged branches, finished worktrees, containers of deleted checkouts (F9): [ARGS=--apply]
-	@python3 -m tools.fleet clean $(ARGS)
+fleet-clean: ## host: report merged branches, finished worktrees and orphaned containers; reports only (F9)
+fleet-clean-apply: ## host: remove what `make fleet-clean` lists (F9)
+fleet-clean fleet-clean-apply:
+	@python3 -m tools.fleet clean $(if $(filter fleet-clean-apply,$@),--apply) $(ARGS)
 
-friction-triage: ## host: open `friction` issues grouped by layer and path, with report counts (L15): [ARGS=--json]
-	@python3 tools/triage.py $(ARGS)
+friction-triage: ## host: open friction issues grouped by layer and path (L15)
+friction-triage-json: ## host: `make friction-triage` as JSON (L15)
+friction-triage friction-triage-json:
+	@python3 tools/triage.py $(if $(filter friction-triage-json,$@),--json) $(ARGS)
 
-test-plan: BASE ?= origin/main
-test-plan: ## host: what this branch's changes have to run under the testing policy, and why (D152): [BASE=origin/main] [ARGS=--json]
-	@python3 tools/select_tests.py --base "$(BASE)" $(ARGS)
+test-plan test-plan-json: BASE ?= origin/main
+test-plan: ## host: what this branch's changes have to run under the testing policy, and why (D152): [BASE=origin/main]
+test-plan-json: ## host: `make test-plan` as JSON: [BASE=origin/main]
+test-plan test-plan-json:
+	@python3 tools/select_tests.py --base "$(BASE)" $(if $(filter test-plan-json,$@),--json) $(ARGS)
 
 ifeq ($(IN_DEVCONTAINER),1)
 .PHONY: setup check check-full fix lint types test test-selected test-full e2e audit dogfood render upgrade fragment fragments

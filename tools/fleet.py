@@ -2,17 +2,17 @@
 
 Usage, on the host (`gh` as you, `git` and `docker` on this machine):
 
-- `make fleet-status [ARGS=--strict]`: per repo, the default branch tip's CI runs, open Renovate
-  PRs, and whether its `.copier-answers.yml` is on the newest template-core tag; for
+- `make fleet-status` or `make fleet-status-strict`: per repo, the default branch tip's CI runs,
+  open Renovate PRs, and whether its `.copier-answers.yml` is on the newest template-core tag; for
   template-core, its latest nightly run (D156). `--strict` exits 1 if a default branch or the
   nightly run is not green, a repo is behind or unknown, or `gh` failed for one.
 - `make fleet-pins`: every `uses: Richard-Lynch/<repo>@<ref>` in a fleet workflow whose ref is not
   an exact vX.Y.Z or a commit SHA; exits 1 if any.
-- `make fleet-clean [ARGS=--apply]`: in each fleet checkout under ~/code (`--root`), the branches
-  whose work is provably in the default branch, their unused worktrees, and the stopped
-  devcontainers (and their compose volumes) of folders under the root that no longer exist; what
-  it leaves, and why. Without `--apply` it only reports; with it, it lists then removes exactly
-  that (see the clean section for the rules).
+- `make fleet-clean` or `make fleet-clean-apply`: in each fleet checkout under ~/code
+  (`--root`), the branches whose work is provably in the default branch, their unused
+  worktrees, and the stopped devcontainers (and their compose volumes) of folders under the root
+  that no longer exist; what it leaves, and why. Without `--apply` it only reports; with it, it
+  lists then removes exactly that (see the clean section for the rules).
 """
 
 import argparse
@@ -922,7 +922,7 @@ def clean(repos: list[Repo], root: Path, *, apply_it: bool, hours: float) -> int
     if found.empty:
         print("nothing to clean")
         return 0
-    print("removing:" if apply_it else "would remove (ARGS=--apply removes it):")
+    print("removing:" if apply_it else "would remove (make fleet-clean-apply removes it):")
     print("\n".join(report(found)))
     return apply(found, root, repos, hours) if apply_it else 0
 

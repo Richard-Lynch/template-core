@@ -1,6 +1,6 @@
 {#- Make targets behind a prompt: the repo's own, then each stack's, added here as
     `+ (['play'] if 'deploy' in stacks else [])`. -#}
-{%- set ask = ask_targets + (['play', 'deploy', 'repo-apply', 'bootstrap'] if 'deploy' in stacks else []) -%}
+{%- set ask = ask_targets + (['bootstrap-local', 'bootstrap-public'] if 'bootstrap' in ask_targets else []) + (['module-remove-keep-code'] if 'module-remove' in ask_targets else []) + (['play', 'deploy', 'repo-apply', 'bootstrap', 'bootstrap-local', 'bootstrap-public'] if 'deploy' in stacks else []) -%}
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "permissions": {

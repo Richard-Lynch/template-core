@@ -299,7 +299,7 @@ STACK_TARGETS = {
 
 def expected_targets(project: Project) -> set[str]:
     want = {"bootstrap", "up", "down", "clean", "urls", "repo-check", "repo-apply", "help", "setup"}
-    want |= {"check", "run"}
+    want |= {"check", "run", "bootstrap-local", "bootstrap-public", "friction-dry-run"}
     want |= {"lint", "fix", "test", "audit", "upgrade", "drift", "update", "docs-index"}
     want |= {"add-stack", "remove-stack", "check-core", "template-why", "friction", "regenerate"}
     stacks = answers(project.path)["stacks"]
@@ -311,7 +311,7 @@ def expected_targets(project: Project) -> set[str]:
         want |= {"python-audit", "python-upgrade", "python-add", "test-on", "test-live"}
     if project.app:
         want |= {"serve", "smoke", "module", "deps", "deps-sync", "example-off"}
-        want |= {"module-remove"}
+        want |= {"module-remove", "module-remove-keep-code"}
     if project.app_db:
         want |= {"db-migrate", "db-revision", "db-downgrade", "db-reset"}
     if "worker" in project.interfaces:
@@ -319,7 +319,14 @@ def expected_targets(project: Project) -> set[str]:
     if project.platforms:
         want.add("python-image")
     if project.library:
-        want |= {"build", "api-check", "fragment", "python-fragments", "release-pr"}
+        want |= {
+            "build",
+            "api-check",
+            "fragment",
+            "python-fragments",
+            "release-pr",
+            "release-pr-dry-run",
+        }
     if project.docs:
         want |= {"python-docs", "python-docs-build", "docs-deploy"}
     if project.web:
@@ -1768,7 +1775,9 @@ HOSTILE = (
 )
 # Each target that runs on the host with a value from the command line, and what it reads.
 HOST_VALUES = {
-    "bootstrap": "ARGS", "repo-apply": "ARGS", "release-pr": "ARGS", "friction": "FILE",
+    "bootstrap": "ARGS", "bootstrap-local": "ARGS", "bootstrap-public": "ARGS",
+    "repo-apply": "ARGS", "release-pr": "ARGS", "release-pr-dry-run": "ARGS",
+    "friction": "FILE", "friction-dry-run": "FILE",
     "deploy": "UNIT", "play": "EXTRA", "check": "ARGS",
 }  # fmt: skip
 
@@ -1802,3 +1811,31 @@ def test_a_value_on_the_command_line_runs_nothing_on_the_host(tmp_path: Path, ta
             assert got == ["tools/dev.py", "run", "make", "check", f"ARGS={value}"]
         else:
             assert seen[name] == value
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
+def test_help_has_no_fixed_mode_args(project: Project) -> None:
+    """Help uses named targets for flags with no value, in both kinds of checkout."""
+    for root in (Path(__file__).resolve().parents[1], project.path):
+        lines = make(root, "help")
+        # dk help consumes the makefiles' ## lines; inspect those lines directly too.
+        assert "bootstrap-local" in lines
+        assert not re.search(r"ARGS=[\"']?--[\w-]+(?=[\]\"'|]|$)", lines)
+        for path in [root / "Makefile", *root.glob("make/*.mk"), *root.glob("*/stack.mk")]:
+            for line in path.read_text().splitlines():
+                if "##" in line:
+                    assert not re.search(r"ARGS=[\"']?--[\w-]+(?=[\]\"'|]|$)", line), (path, line)
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
+def test_mode_targets_in_rendered_project(project: Project) -> None:
+    """Modes use the same command as their plain target and pass through extra arguments."""
+    if project.app:
+        output = make(
+            project.path, "--dry-run", "module-remove-keep-code", "NAME=notes", "ARGS=--extra"
+        )
+        assert 'dk module remove "$MODULE_NAME" --keep-code --extra' in output
+    if project.library:
+        output = make(project.path, "--dry-run", "release-pr-dry-run", "ARGS=--extra")
+        assert "tools/dev.py --with-args" in output
+        assert 'dk release pr --lock "uv lock --directory python" --dry-run' in output
