@@ -62,7 +62,7 @@ Questions (asked once, stored in `.copier-answers.yml`; each layer's live in its
 | Q11 | (stack) `db`      | db     | off                       | Postgres in `db/services.yaml`; with an app: SQLAlchemy + Alembic, `make db-*`, hello's repository (D106–D108) |
 | Q12 | `publish_image`  | python | `true`                    | apps: every push to `main` publishes the prod image as `ghcr.io/<owner>/<repo>/api:sha-<commit>` and prints the pin, tag and digest (`.github/workflows/image.yml`, `make python-image`; D206). Off: neither is rendered |
 | Q13 | `image_platforms` | python | `linux/amd64`            | with `publish_image`: `linux/amd64`, `linux/arm64` or both, each built on a hosted runner of its own, never under emulation; both are joined under the one tag |
-| Q14 | `publish_github_ansible` | ansible | `false`          | a change of `galaxy.yml`'s version is released on GitHub: tarball, `SHA256SUMS`, notes, immutable (D209) |
+| Q14 | `publish_github_ansible` | ansible | `false`          | a change of `galaxy.yml`'s version is released on GitHub: tarball, `SHA256SUMS`, notes, immutable (D210) |
 | Q15 | `publish_galaxy_ansible` | ansible | `false`          | the same tarball is published to Ansible Galaxy, in a job of its own. Both off: no release workflow   |
 
 Two more core questions say whose the repo is: `repo_owner` (default `github_owner`), the account it
@@ -181,7 +181,7 @@ plugin in [cc-marketplace](https://github.com/Richard-Lynch/cc-marketplace).
 | F6 | Keep pins exact | template-core | `make fleet-pins` | `make fleet-pins` lists every `uses: Richard-Lynch/...@ref` that is not an exact vX.Y.Z or a commit SHA | no fleet workflow calls an own repo by a floating tag or branch; floating tags can then be deleted (workflows-python#13) | `fleet-pins` |
 | F7 | Scan the fleet | template-core | `make fleet-status` `make repo-check` | `make fleet-status`; in any repo it flags, `make repo-check`; the history scan runs in each repo's CI (#27) | every repo's main is green, nothing waits on Renovate, its GitHub settings match .github/ (repo-check in each), its history has no secret (gitleaks in CI) | `fleet-scan` |
 | F8 | Run a lift as parallel workstreams | template-core | `make fleet-status` `make fleet-clean` | a shared brief (style, working rules, done), one lead per issue in its own worktree, PRs merged by the coordinator, `make fleet-clean` after each merge | each workstream has a brief, its own worktree and PR; the coordinator merges; nothing is left behind | `fleet-workstreams` |
-| F9 | Clean up across the fleet | template-core | `make fleet-clean` | `make fleet-clean` reports; `make fleet-clean ARGS=--apply` removes what is safe (clean, merged); `make clean` in a checkout before deleting it | no merged branch, finished worktree, or container or volume of a deleted checkout is left on this machine | `fleet-clean` |
+| F9 | Clean up across the fleet | template-core | `make fleet-clean` | `make fleet-clean` reports across the discovered fleet; `make fleet-clean ARGS=--apply` removes what is safe (clean, merged); `make clean` in a checkout before deleting it | no merged branch, finished worktree, or container or volume of a deleted checkout is left on this machine | `fleet-clean` |
 <!-- lifecycles:end -->
 
 ## Change the template

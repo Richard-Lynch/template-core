@@ -24,7 +24,7 @@ fleet-status: ## host: discovered fleet repos: default branch CI, open Renovate 
 fleet-pins: ## host: own repos called by a floating tag or branch in discovered fleet workflows (F6)
 	@python3 -m tools.fleet pins $(ARGS)
 
-fleet-clean: ## host: merged branches, finished worktrees, containers of deleted checkouts on this machine (F9): [ARGS=--apply]
+fleet-clean: ## host: discovered fleet: merged branches, finished worktrees, containers of deleted checkouts (F9): [ARGS=--apply]
 	@python3 -m tools.fleet clean $(ARGS)
 
 friction-triage: ## host: open `friction` issues grouped by layer and path, with report counts (L15): [ARGS=--json]

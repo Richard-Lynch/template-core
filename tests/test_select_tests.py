@@ -37,7 +37,7 @@ PACKAGE = "{{ package_name }}"
 
 def repo_files() -> list[str]:
     listed = git(TEMPLATE, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
-    return [path for path in listed.split("\0") if path]
+    return [path for path in listed.split("\0") if path and (TEMPLATE / path).exists()]
 
 
 def run(capsys: pytest.CaptureFixture[str], *argv: str) -> tuple[dict[str, object], str]:

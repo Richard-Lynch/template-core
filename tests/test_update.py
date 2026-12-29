@@ -370,7 +370,7 @@ DESTINATIONS = ("publish_github_ansible", "publish_galaxy_ansible")
 def test_a_collection_from_before_the_destinations_takes_them(
     tmp_path: Path, *, rooted: bool, github: bool, galaxy: bool
 ) -> None:
-    """D209, from v2.8.0, whose one workflow waited for GALAXY_PUBLISH. The update alone turns
+    """D210, from v2.8.0, whose one workflow waited for GALAXY_PUBLISH. The update alone turns
     nothing on, and says so where the variable was the switch; each answer brings its own job, and
     turned off again leaves nothing."""
     repo = TemplateRepo.at(tmp_path / "template-core", BEFORE_PUBLISH_IMAGE)

@@ -1,4 +1,4 @@
-"""Discover fleet status and pins on GitHub; clean only the explicit fleet.toml list.
+"""Discover the fleet on GitHub for status, pins and cleanup.
 
 Usage, on the host (`gh` as you, `git` and `docker` on this machine):
 
@@ -9,7 +9,7 @@ Usage, on the host (`gh` as you, `git` and `docker` on this machine):
 - `make fleet-pins`: every `uses: Richard-Lynch/<repo>@<ref>` in a fleet workflow whose ref is not
   an exact vX.Y.Z or a commit SHA; exits 1 if any.
 - `make fleet-clean [ARGS=--apply]`: in each fleet checkout under ~/code (`--root`), the branches
-  whose work is provably in main and the worktrees on them nobody is using, and the stopped
+  whose work is provably in the default branch, their unused worktrees, and the stopped
   devcontainers (and their compose volumes) of folders under the root that no longer exist; what
   it leaves, and why. Without `--apply` it only reports; with it, it lists then removes exactly
   that (see the clean section for the rules).
@@ -23,7 +23,6 @@ import re
 import subprocess
 import sys
 import time
-import tomllib
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -36,8 +35,7 @@ from tools.fleet_discovery import CommandError
 from tools.fleet_discovery import Repository as Repo
 
 ROOT = Path(__file__).resolve().parents[1]
-FLEET = ROOT / "fleet.toml"
-OWNER = "Richard-Lynch"  # a row's owner unless it names another
+OWNER = "Richard-Lynch"
 OWNERS = (OWNER, "code-is-magic")  # the accounts whose repos are the fleet's own (D193)
 TEMPLATE = f"{OWNER}/template-core"
 ROLES = ("template", "tool", "generated")
@@ -52,15 +50,6 @@ FOLDER_LABEL = "devcontainer.local_folder"
 PROJECT_LABEL = "com.docker.compose.project"
 LABELS = (FOLDER_LABEL, PROJECT_LABEL)
 PROTECTED = frozenset({"main", "master"})
-
-
-def load(path: Path) -> list[Repo]:
-    """Read the explicit clean scope from fleet.toml."""
-    rows = tomllib.loads(path.read_text()).get("repo", [])
-    return [
-        Repo(str(r["name"]), str(r["role"]), str(r.get("note", "")), str(r.get("owner", OWNER)))
-        for r in rows
-    ]
 
 
 def run(argv: list[str]) -> subprocess.CompletedProcess[str]:
@@ -424,8 +413,8 @@ def pins(repos: list[Repo]) -> int:
 # --- clean ----------------------------------------------------------------------------------
 #
 # Other sessions work across ~/code at the same time, so clean is conservative: a branch goes only
-# when its work is provably in main (a PR with that head whose merge is in main, a merge commit, or
-# every commit patch-equivalent to one in main, with no intervening merges: a squash or rebase);
+# when its work is provably in the default branch: a PR with that head whose merge is in it, a
+# merge commit, or every commit patch-equivalent to one there, with no intervening merges.
 # a fresh branch with no commits of its own is never "merged". A worktree goes only when it is on
 # such a branch, has no changes (untracked files included), nobody touched it for `--hours`, no
 # process has its cwd in it and no devcontainer of it runs. A devcontainer goes only when its folder
@@ -441,8 +430,9 @@ class Worktree:
 @dataclass(frozen=True)
 class Branch:
     name: str
-    merged_by: str | None  # how its work is known to be in main, or None
+    merged_by: str | None  # how its work is known to be in the default branch, or None
     unproven: str | None = None
+    tip: str = ""
 
     @property
     def done(self) -> bool:
@@ -488,20 +478,13 @@ def parse_worktrees(porcelain: str) -> list[Worktree]:
 def merged_by(
     *, tip: str, pr: int | None, ancestor: bool, first_parent: bool, cherry: list[str]
 ) -> str | None:
-    """How a branch at ``tip`` is known to be in main, or None (never for a commit-less branch).
-
-    ``pr``: a PR whose head was ``tip`` and merge commit is reachable from main;
-    ``ancestor``: ``tip`` is reachable from main;
-    ``first_parent``: ``tip`` is on main's own first-parent line (a fresh branch, or one main was
-    fast-forwarded to: indistinguishable, so not merged without its PR); ``cherry``: `git cherry
-    origin/main <branch>` lines.
-    """
+    """Return merge evidence, never treating a commit-less branch as merged."""
     if pr is not None:
         return f"PR #{pr} merged at {tip[:7]}"
     if ancestor and not first_parent:
         return "merged"
     if cherry and all(line.startswith("-") for line in cherry):
-        return "every commit is in main (squash or rebase)"
+        return "every commit is in the default branch (squash or rebase)"
     return None
 
 
@@ -606,7 +589,7 @@ class MergedPR:
     merge_oid: str | None
 
 
-def merged_prs(repo: Repo) -> dict[str, dict[str, list[MergedPR]]]:
+def merged_prs(repo: Repo, *, recheck: bool = False) -> dict[str, dict[str, list[MergedPR]]]:
     """Index merged PRs by branch and head without discarding multiple matches."""
     argv = ["gh", "pr", "list", "-R", repo.slug, "--state", "merged", "--limit", "500"]
     try:
@@ -614,7 +597,9 @@ def merged_prs(repo: Repo) -> dict[str, dict[str, list[MergedPR]]]:
             out([*argv, "--json", "number,headRefName,headRefOid,mergeCommit,baseRefName"]) or "[]"
         )
     except CommandError as error:
-        print(f"{repo.name}: merged PRs unknown ({error}): git evidence only", file=sys.stderr)
+        if recheck:
+            raise
+        print(f"{repo.slug}: merged PRs unknown ({error}): git evidence only", file=sys.stderr)
         return {}
     found: dict[str, dict[str, list[MergedPR]]] = {}
     for pr in prs:
@@ -628,7 +613,9 @@ def merged_prs(repo: Repo) -> dict[str, dict[str, list[MergedPR]]]:
     return found
 
 
-def pr_evidence(checkout: Path, prs: list[MergedPR]) -> tuple[int | None, str | None]:
+def pr_evidence(
+    checkout: Path, prs: list[MergedPR], default_branch: str
+) -> tuple[int | None, str | None]:
     reasons = []
     for pr in prs:
         if pr.merge_oid is None:
@@ -642,13 +629,13 @@ def pr_evidence(checkout: Path, prs: list[MergedPR]) -> tuple[int | None, str | 
                     "merge-base",
                     "--is-ancestor",
                     pr.merge_oid,
-                    "origin/main",
+                    f"refs/remotes/origin/{default_branch}",
                 ]
             )
             if result.returncode == 0:
                 return pr.number, None
             reason = (
-                "merge commit is not reachable from origin/main"
+                f"merge commit is not reachable from origin/{default_branch}"
                 if result.returncode == 1
                 else "merge commit cannot be checked"
             )
@@ -656,20 +643,21 @@ def pr_evidence(checkout: Path, prs: list[MergedPR]) -> tuple[int | None, str | 
     return None, "; ".join(reasons) or None
 
 
-def branches_of(checkout: Path, prs: dict[str, dict[str, list[MergedPR]]]) -> list[Branch]:
-    main_line = set(git(checkout, "rev-list", "--first-parent", "origin/main").split())
+def branches_of(
+    checkout: Path, prs: dict[str, dict[str, list[MergedPR]]], default_branch: str
+) -> list[Branch]:
+    remote = f"refs/remotes/origin/{default_branch}"
+    main_line = set(git(checkout, "rev-list", "--first-parent", remote).split())
     refs = git(checkout, "for-each-ref", "refs/heads", "--format=%(refname:short) %(objectname)")
     found = []
     for line in refs.splitlines():
         name, _, tip = line.partition(" ")
-        if name in PROTECTED:
+        if name in PROTECTED or name == default_branch:
             continue
-        pr, reason = pr_evidence(checkout, prs.get(name, {}).get(tip, []))
-        ancestor = run(
-            ["git", "-C", str(checkout), "merge-base", "--is-ancestor", tip, "origin/main"]
-        )
+        pr, reason = pr_evidence(checkout, prs.get(name, {}).get(tip, []), default_branch)
+        ancestor = run(["git", "-C", str(checkout), "merge-base", "--is-ancestor", tip, remote])
         merges = run(
-            ["git", "-C", str(checkout), "rev-list", "--count", "--merges", f"origin/main..{tip}"]
+            ["git", "-C", str(checkout), "rev-list", "--count", "--merges", f"{remote}..{tip}"]
         )
         how = merged_by(
             tip=tip,
@@ -677,23 +665,23 @@ def branches_of(checkout: Path, prs: dict[str, dict[str, list[MergedPR]]]) -> li
             ancestor=ancestor.returncode == 0,
             first_parent=tip in main_line,
             cherry=(
-                git(checkout, "cherry", "origin/main", name).splitlines()
+                git(checkout, "cherry", remote, f"refs/heads/{name}").splitlines()
                 if merges.returncode == 0 and merges.stdout.strip() == "0"
                 else []
             ),
         )
-        found.append(Branch(name, how, reason if how is None else None))
+        found.append(Branch(name, how, reason if how is None else None, tip))
     return found
 
 
 def last_touched(path: str) -> float:
     """The newest of the worktree's directory, its git dir's HEAD and index, and its last commit."""
     times = [Path(path).stat().st_mtime]
-    gitdir = run(["git", "-C", path, "rev-parse", "--absolute-git-dir"]).stdout.strip()
+    gitdir = git(Path(path), "rev-parse", "--absolute-git-dir").strip()
     times += [
         p.stat().st_mtime for p in (Path(gitdir) / "HEAD", Path(gitdir) / "index") if p.exists()
     ]
-    committed = run(["git", "-C", path, "log", "-1", "--format=%ct"]).stdout.strip()
+    committed = git(Path(path), "log", "-1", "--format=%ct").strip()
     return max([*times, float(committed or 0)])
 
 
@@ -711,7 +699,10 @@ def busy_check(
     """``busy(path)``: why a worktree must stay, or None."""
 
     def busy(path: str) -> str | None:
-        touched = last_touched(path)  # before `git status`, which may rewrite the index
+        try:
+            touched = last_touched(path)
+        except CommandError, OSError, ValueError:
+            return "cannot read worktree git metadata or last activity"
         if path in running:
             return "its devcontainer is running"
         if cwds is None:
@@ -720,10 +711,14 @@ def busy_check(
             return "a process is working in it"
         if now - touched < hours * 3600:
             return f"touched in the last {hours:g}h"
-        status = run(["git", "-C", path, "status", "--porcelain"])
-        if status.returncode != 0 or status.stdout.strip():
-            return "it has changes (or untracked files)"
-        return None
+        status = run(["git", "--no-optional-locks", "-C", path, "status", "--porcelain"])
+        return (
+            "cannot read worktree status"
+            if status.returncode != 0
+            else "it has changes (or untracked files)"
+            if status.stdout.strip()
+            else None
+        )
 
     return busy
 
@@ -741,43 +736,86 @@ def docker_containers() -> list[Container]:
     return [Container(*row) for row in rows if len(row) == len(columns)]
 
 
-def plan(repos: list[Repo], root: Path, hours: float) -> Plan:
+def fail_recheck(message: str) -> None:
+    raise CommandError(message)
+
+
+def plan_repository(
+    group: tuple[str, list[Repo]],
+    root: Path,
+    found: Plan,
+    busy: Callable[[str], str | None],
+    *,
+    recheck: bool,
+) -> None:
+    name, candidates = group
+    checkout = root / name
+    if not (checkout / ".git").exists():
+        if recheck:
+            fail_recheck(f"{name}: checkout missing")
+        return
+    slug, description = origin(checkout)
+    repo = next((r for r in candidates if slug and slug.lower() == r.slug.lower()), None)
+    if repo is None:
+        if recheck:
+            fail_recheck(f"{name}: origin changed or unreadable")
+        expected = ", ".join(f"github.com/{r.slug}" for r in candidates)
+        found.kept.append(f"{name}: expected {expected}, found {description}")
+        return
+    if not repo.default_branch:
+        if recheck:
+            fail_recheck(f"{repo.slug}: no default branch")
+        found.kept.append(f"{repo.slug}: no default branch")
+        return
+    try:
+        git(
+            checkout,
+            "fetch",
+            "--prune",
+            "--quiet",
+            "--",
+            "origin",
+            f"+refs/heads/{repo.default_branch}:refs/remotes/origin/{repo.default_branch}",
+        )
+        worktrees = parse_worktrees(git(checkout, "worktree", "list", "--porcelain"))
+        branches = branches_of(checkout, merged_prs(repo, recheck=recheck), repo.default_branch)
+        removed, done, kept = plan_git(worktrees, branches, busy)
+    except CommandError as error:
+        if recheck:
+            raise
+        print(f"{repo.slug}: error: {error}", file=sys.stderr)
+        return
+    found.worktrees[repo.slug] = removed
+    found.branches[repo.slug] = done
+    found.kept += [f"{repo.slug}: {why}" for why in kept]
+
+
+def plan(repos: list[Repo], root: Path, hours: float, *, recheck: bool = False) -> Plan:
     found = Plan()
     try:
         containers = docker_containers()
     except CommandError as error:
+        if recheck:
+            raise
         print(f"docker: {error}: containers skipped", file=sys.stderr)
         containers = []
     running = {c.folder for c in containers if c.state == "running"}
-    busy = busy_check(hours, process_cwds(), running, time.time())
-    planned: set[Path] = set()
+    cwds = process_cwds()
+    if recheck and cwds is None:
+        fail_recheck("cannot read process working directories")
+    busy = busy_check(hours, cwds, running, time.time())
+    groups: dict[str, list[Repo]] = {}
     for repo in repos:
-        checkout = root / repo.name
-        if not (checkout / ".git").exists():
-            continue
-        slug, description = origin(checkout)
-        if slug is None or slug.lower() != repo.slug.lower():
-            found.kept.append(f"{repo.name}: expected github.com/{repo.slug}, found {description}")
-            continue
-        if checkout in planned:
-            continue
-        planned.add(checkout)
-        try:
-            git(checkout, "fetch", "--prune", "--quiet", "origin")
-            worktrees = parse_worktrees(git(checkout, "worktree", "list", "--porcelain"))
-            branches = branches_of(checkout, merged_prs(repo))
-            removed, done, kept = plan_git(worktrees, branches, busy)
-        except CommandError as error:
-            print(f"{repo.name}: error: {error}", file=sys.stderr)
-            continue
-        found.worktrees[repo.name] = removed
-        found.branches[repo.name] = done
-        found.kept += [f"{repo.name}: {why}" for why in kept]
+        groups.setdefault(repo.name, []).append(repo)
+    for name, candidates in groups.items():
+        plan_repository((name, candidates), root, found, busy, recheck=recheck)
     found.containers, kept = plan_docker(containers, root, Path.exists)
     found.kept += [f"docker: {why}" for why in kept]
     orphaned = {c.id for c in found.containers}
     live = {c.project for c in containers if c.id not in orphaned}
-    for project in sorted({c.project for c in found.containers if c.project} - live):
+    for project in (
+        sorted({c.project for c in found.containers if c.project} - live) if not recheck else []
+    ):
         argv = ["docker", "volume", "ls", "--quiet", "--filter", f"label={PROJECT_LABEL}={project}"]
         found.volumes += out(argv).split()
     return found
@@ -787,11 +825,12 @@ def report(found: Plan) -> list[str]:
     lines = []
     for name in sorted({*found.worktrees, *found.branches}):
         items = [
-            f"  worktree {wt.path} ({wt.branch}: {b.merged_by})" for wt, b in found.worktrees[name]
+            f"  {name}: worktree {wt.path} ({wt.branch}: {b.merged_by})"
+            for wt, b in found.worktrees[name]
         ]
-        items += [f"  branch {b.name} ({b.merged_by})" for b in found.branches[name]]
+        items += [f"  {name}: branch {b.name} ({b.merged_by})" for b in found.branches[name]]
         if items:
-            lines += [name, *items]
+            lines += items
     if found.containers or found.volumes:
         lines.append("docker")
         lines += [f"  container {c.name} ({c.folder} is gone)" for c in found.containers]
@@ -799,27 +838,78 @@ def report(found: Plan) -> list[str]:
     return lines
 
 
-def apply(found: Plan, root: Path) -> int:
+def action(name: str, argv: list[str]) -> bool:
+    result = run(argv)
+    if result.returncode == 0:
+        print(f"✓ {name}: {' '.join(argv)}")
+        return True
+    why = result.stderr.strip() or f"exit {result.returncode}"
+    print(without_url_credentials(f"✗ {name}: {' '.join(argv)}: {why}"), file=sys.stderr)
+    return False
+
+
+def apply_branch(name: str, branch: Branch, branches: set[tuple[str, str]], checkout: Path) -> int:
+    if (branch.name, branch.tip) not in branches:
+        print(f"{name}: branch {branch.name} changed since it was listed")
+        return 0
+    try:
+        tip = git(checkout, "rev-parse", "--verify", f"refs/heads/{branch.name}").strip()
+        if tip != branch.tip:
+            print(f"{name}: branch {branch.name} changed since it was listed")
+            return 0
+    except CommandError as error:
+        print(f"{name}: branch {branch.name}: {error}", file=sys.stderr)
+        return 1
+    return int(not action(name, ["git", "-C", str(checkout), "branch", "-D", "--", branch.name]))
+
+
+def apply_repository(name: str, found: Plan, root: Path, repos: list[Repo], hours: float) -> int:
     failed = 0
-    actions: list[list[str]] = []
-    for name in sorted({*found.worktrees, *found.branches}):
-        checkout = str(root / name)
-        actions += [
-            ["git", "-C", checkout, "worktree", "remove", wt.path]
-            for wt, _ in found.worktrees[name]
-        ]
-        # -D: a squash-merged branch is not an ancestor of main; merged_by proved its work is there.
-        actions += [["git", "-C", checkout, "branch", "-D", b.name] for b in found.branches[name]]
-    actions += [["docker", "rm", c.id] for c in found.containers]
-    actions += [["docker", "volume", "rm", v] for v in found.volumes]
-    for argv in actions:
-        result = run(argv)
-        if result.returncode == 0:
-            print(f"✓ {' '.join(argv)}")
-        else:
-            why = result.stderr.strip() or f"exit {result.returncode}"
-            print(without_url_credentials(f"✗ {' '.join(argv)}: {why}"), file=sys.stderr)
+    if not found.worktrees[name] and not found.branches[name]:
+        return 0
+    checkout = root / name.split("/", 1)[1]
+    try:
+        current = plan([r for r in repos if r.slug == name], root, hours, recheck=True)
+    except (CommandError, OSError, ValueError) as error:
+        print(f"{name}: recheck failed: {error}", file=sys.stderr)
+        return 1
+    worktrees = {(wt.path, wt.branch, b.tip) for wt, b in current.worktrees.get(name, [])}
+    branches = {(b.name, b.tip) for b in current.branches.get(name, [])}
+    for wt, branch in found.worktrees[name]:
+        if (wt.path, wt.branch, branch.tip) not in worktrees:
+            print(f"{name}: worktree {wt.path} changed since it was listed")
+        elif not action(name, ["git", "-C", str(checkout), "worktree", "remove", wt.path]):
             failed += 1
+    for branch in found.branches[name]:
+        failed += apply_branch(name, branch, branches, checkout)
+
+    return failed
+
+
+def apply(found: Plan, root: Path, repos: list[Repo], hours: float) -> int:
+    failed = 0
+
+    for name in sorted({*found.worktrees, *found.branches}):
+        failed += apply_repository(name, found, root, repos, hours)
+    containers_ok = True
+    for container in found.containers:
+        try:
+            current, _ = plan_docker(docker_containers(), root, Path.exists)
+        except CommandError as error:
+            print(f"docker: recheck failed: {error}", file=sys.stderr)
+            failed += 1
+            containers_ok = False
+            continue
+        if container not in current:
+            print(f"docker: container {container.name} changed since it was listed")
+            containers_ok = False
+        elif not action("docker", ["docker", "rm", container.id]):
+            failed += 1
+            containers_ok = False
+    if containers_ok:
+        for volume in found.volumes:
+            if not action("docker", ["docker", "volume", "rm", volume]):
+                failed += 1
     return 1 if failed else 0
 
 
@@ -834,7 +924,7 @@ def clean(repos: list[Repo], root: Path, *, apply_it: bool, hours: float) -> int
         return 0
     print("removing:" if apply_it else "would remove (ARGS=--apply removes it):")
     print("\n".join(report(found)))
-    return apply(found, root) if apply_it else 0
+    return apply(found, root, repos, hours) if apply_it else 0
 
 
 def main(argv: list[str]) -> int:
@@ -851,19 +941,17 @@ def main(argv: list[str]) -> int:
         "--hours", type=float, default=24, help="leave worktrees touched in the last HOURS"
     )
     args = parser.parse_args(argv)
-    if args.command == "clean":
-        return clean(load(FLEET), args.root, apply_it=args.apply, hours=args.hours)
     if os.environ.get("GITHUB_ACTIONS") == "true":
         print(
-            "fleet: status and pins cannot run in GitHub Actions: "
+            "fleet: status, pins and clean cannot run in GitHub Actions: "
             "public CI logs could expose private repository names",
             file=sys.stderr,
         )
         return 1
     try:
         accounts = fleet_discovery.discover(ROOT, OWNERS, TEMPLATE, on_template, out)
-    except (ValueError, OSError) as error:
-        print(f"fleet: discovery failed: {error}", file=sys.stderr)
+    except (CommandError, ValueError, OSError) as error:
+        print(without_url_credentials(f"fleet: discovery failed: {error}"), file=sys.stderr)
         return 1
     for account in accounts:
         print(
@@ -874,6 +962,8 @@ def main(argv: list[str]) -> int:
         (repo for account in accounts for repo in account.repositories),
         key=lambda r: (ROLES.index(r.role), r.owner.lower(), r.name.lower()),
     )
+    if args.command == "clean":
+        return clean(repos, args.root, apply_it=args.apply, hours=args.hours)
     if args.command == "status":
         return status(repos, strict=args.strict)
     return pins(repos)
