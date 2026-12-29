@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.kit.gate import make
 from tests.kit.render import commit, git, render
 
 # `ansible-galaxy` as the real one is: files in the directory's order (here backwards, so that the
@@ -203,3 +204,85 @@ def test_a_release_is_built_from_a_commit(collection: tuple[Path, Path], tmp_pat
     assert done.returncode == 1
     assert "roles/hello/tasks/main.yml" in done.stderr
     assert "notes.txt" in done.stderr
+
+
+def at_root(repo: Path) -> None:
+    for name in ("galaxy.yml", "meta", "plugins", "roles", "tests"):
+        shutil.move(repo / "ansible" / name, repo / name)
+
+
+def test_a_named_helper_in_tools_is_built(tmp_path: Path) -> None:
+    """D213: with galaxy.yml at the root, and only the files that ANSIBLE_INCLUDE names."""
+    repo = render(tmp_path / "repo", stacks=["ansible"])
+    at_root(repo)
+    helpers = {"tools/namespace.py", "tools/callbacks/progress.py"}
+    for name in (*helpers, "tools/benchmark.py"):
+        (repo / name).parent.mkdir(exist_ok=True)
+        (repo / name).write_text("X = 1\n")
+    commit(repo)
+    assert build(repo, repo, tmp_path).returncode == 0
+    without = packed(repo)
+    done = build(repo, repo, tmp_path, ANSIBLE_INCLUDE=" ".join(sorted(helpers)))
+    assert done.returncode == 0, done.stderr
+    assert packed(repo) == without | helpers
+    assert not {name for name in without if name.startswith("tools/")}
+    with (repo / "project.mk").open("a") as own:  # and project.mk's list reaches the script
+        own.write("ANSIBLE_INCLUDE := tools/namespace.py\n")
+    said = make(repo, "-s", "--eval", "show:;@echo $$ANSIBLE_INCLUDE", "show")
+    assert said.split() == ["tools/namespace.py"]
+
+
+@pytest.mark.parametrize(
+    ("named", "why"),
+    [
+        ("tools/dev.py", "files of your own in tools/"),
+        ("tools/PURPOSE.md", "files of your own in tools/"),
+        ("roles/hello/tasks/main.yml", "files of your own in tools/"),
+        ("../outside.py", "files of your own in tools/"),
+        ("tools/../.env", "git tracks no file of that name"),
+        ("tools/callbacks", "git tracks no file of that name"),
+        ("tools/callbacks/", "git tracks no file of that name"),
+        ("tools/*.py", "git tracks no file of that name"),
+        ("tools/local.py", "git tracks no file of that name"),
+        ("tools/link.py", "it is a link"),
+        ("tools/gone.py", "it is gone"),
+    ],
+)
+def test_an_include_is_a_tracked_file_of_your_own(named: str, why: str, tmp_path: Path) -> None:
+    repo = render(tmp_path / "repo", stacks=["ansible"])
+    at_root(repo)
+    (repo / "tools" / "callbacks").mkdir()
+    for name in ("tools/callbacks/progress.py", "tools/gone.py"):
+        (repo / name).write_text("X = 1\n")
+    (repo / "tools" / "link.py").symlink_to("dev.py")
+    commit(repo)
+    (repo / "tools" / "gone.py").unlink()
+    (repo / "tools" / "local.py").write_text("X = 1\n")
+    done = build(repo, repo, tmp_path, ANSIBLE_INCLUDE=named)
+    assert done.returncode == 1
+    assert f"ANSIBLE_INCLUDE names {named}: " in done.stderr
+    assert why in done.stderr
+
+
+def test_a_check_refuses_an_untracked_include_as_the_build_does(tmp_path: Path) -> None:
+    """The checks read new files too, but a named one has to be tracked before any of them runs."""
+    repo = render(tmp_path / "repo", stacks=["ansible"])
+    at_root(repo)
+    commit(repo)
+    (repo / "tools" / "local.py").write_text("X = 1\n")
+    env = os.environ | {
+        "ANSIBLE_INCLUDE": "tools/local.py",
+        "ANSIBLE_WORKSPACE": str(tmp_path / "workspace"),
+    }
+    argv = [sys.executable, str(repo / "ansible" / "collection.py"), str(repo), "lint"]
+    done = subprocess.run(argv, env=env, capture_output=True, text=True, check=False)
+    assert done.returncode == 1
+    assert "git tracks no file of that name" in done.stderr
+
+
+def test_a_collection_in_ansible_has_nothing_to_include(tmp_path: Path) -> None:
+    repo = render(tmp_path / "repo", stacks=["ansible"])
+    commit(repo)
+    done = build(repo, repo / "ansible", tmp_path, ANSIBLE_INCLUDE="tools/helper.py")
+    assert done.returncode == 1
+    assert "everything git tracks in ansible/ is built already" in done.stderr

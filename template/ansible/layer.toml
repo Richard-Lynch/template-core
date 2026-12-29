@@ -31,6 +31,7 @@ root_owned = [
 
 [axes]
 # On in every combination that turns the stacks on, and it adds none (`single` has the defaults,
-# off): the release workflow with both jobs is linted everywhere. The four modes touch no other answer; tests/test_ansible_publish.py renders them.
+# off): the release workflow with both jobs is linted everywhere. The four modes touch no other
+# answer; tests/test_ansible_publish.py renders them.
 publish_github_ansible = [true]
 publish_galaxy_ansible = [true]

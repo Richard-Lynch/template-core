@@ -7,7 +7,8 @@ of the files git knows (tracked, and new ones it does not ignore; `build` takes 
 only, so a local file never reaches Galaxy) at that path under WORKSPACE, with the collections
 galaxy.yml depends on installed beside it from Galaxy. The template's own tooling is not the
 collection's content and is left out of the copy: this stack's files, and beside a collection at
-the repo's root everything else the template put there (TEMPLATE_PATHS).
+the repo's root everything else the template put there (TEMPLATE_PATHS). A helper of the collection's
+own in the root's tools/ is in the copy when ANSIBLE_INCLUDE names it.
 
 - `lint`: ansible-lint.
 - `sanity`: `ansible-test sanity` on this interpreter, in ansible-test's own venv. A test that it
@@ -70,6 +71,8 @@ TEMPLATE_PATHS = (
     "Makefile", "REPO.md", "_typos.toml", "compose.yaml", "data", "docs/PURPOSE.md", "docs/template",
     "logs", "make", "project.mk", "renovate.json5", "tools", "typos.base.toml", "zizmor.yml", STACK.name,
 )  # fmt: skip
+# The template's own in tools/, where a collection at the repo's root may keep helpers that it ships.
+TEMPLATE_TOOLS = ("tools/dev.py", "tools/PURPOSE.md")
 # ansible-devkit's checks of Ansible content. Its others are not run: the core's runner-guards.yml
 # runs workflow-fork-guard and lab-triggers, and the rest check an estate repo's rulebook, Home
 # Assistant plays and hard-coded facts, which a collection has none of.
@@ -171,9 +174,34 @@ selector = "ci/affected-scenarios.sh"
 """
 
 
+def included() -> list[str]:
+    """The files in tools/ that project.mk says are the collection's (ANSIBLE_INCLUDE)."""
+    return os.environ.get("ANSIBLE_INCLUDE", "").split()
+
+
+def check_included(root: Path) -> None:
+    """Refuse an ANSIBLE_INCLUDE that would ship something else than a named file of the collection's."""
+    tracked = (git("ls-files", "-z", cwd=root) or "").split("\0") if included() else []
+    for file in included():
+        if root == STACK:
+            why = "everything git tracks in ansible/ is built already: move the file there"
+        elif not file.startswith("tools/") or file in TEMPLATE_TOOLS:
+            why = "it takes files of your own in tools/, and the rest of the collection is built already"
+        elif file not in tracked:
+            why = "git tracks no file of that name (name each file: no directory, no pattern)"
+        elif (root / file).is_symlink() or not (root / file).is_file():
+            why = "it is a link, or it is gone"
+        else:
+            continue
+        msg = f"ANSIBLE_INCLUDE names {file}: {why}"
+        raise CollectionError(msg)
+
+
 def template_owned(file: str, root: Path) -> bool:
     if root == STACK:
         return Path(file).parts[:1] in [(own,) for own in OWN_FILES]
+    if file in included():
+        return False
     return any(file == path or file.startswith(f"{path}/") for path in TEMPLATE_PATHS)
 
 
@@ -200,6 +228,7 @@ def workspace(root: Path, *, install: bool = True, new_files: bool = True) -> tu
         ["git", "ls-files", "-z", "--cached", *(["--others", "--exclude-standard"] if new_files else [])],  # noqa: S607
         cwd=root, capture_output=True, text=True, check=True,
     ).stdout  # fmt: skip
+    check_included(root)
     for file in filter(None, listed.split("\0")):
         source = root / file
         if template_owned(file, root):

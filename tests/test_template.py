@@ -871,6 +871,9 @@ def test_the_ansible_stack_runs_ansible_devkit_s_gates_itself(project: Project) 
         assert collection.template_owned(f"docs/{path.name}", project.path) or project.python, path
     assert not collection.template_owned("roles/hello/tasks/main.yml", project.path)
     assert not collection.template_owned("docs/usage.md", project.path)
+    # what ANSIBLE_INCLUDE never takes (D213) is what the template put in tools/
+    tools = {str(p.relative_to(project.path)) for p in (project.path / "tools").rglob("*")}
+    assert set(collection.TEMPLATE_TOOLS) == {t for t in tools if "__pycache__" not in t}
     assert collection.template_owned("collection.py", stack)
     assert not collection.template_owned("docs/template/x.md", stack)
     renovate = read_json5(project.path / "renovate.json5")

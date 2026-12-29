@@ -113,7 +113,7 @@ id = "L8"
 name = "Release template-core"
 runs = "template"
 targets = ["release-pr", "release-pr-dry-run", "full-run", "release", "release-dry-run"]
-verifies = "feature PRs add only fragments; the release PR's version and section come from them; the tag is on a main whose full run passed; a removed template file means a major; Renovate's copier PRs follow"
+verifies = "feature PRs add only fragments; the release PR's version and section come from them; the tag is on a main whose full run passed; a removed template file is named in .github/release-rules.json until v3 (D212); Renovate's copier PRs follow"
 skill = "template-release"
 ask = ["release-pr", "full-run", "release", "release-dry-run"]
 how = "`make release-pr` on the host (it rebuilds release/next and opens the PR), merge it once green, `make full-run` and wait for it to pass, then `make release VERSION=vX.Y.Z` on the host from that main (preview first with `make release-pr-dry-run` and `make release-dry-run VERSION=vX.Y.Z`)"
