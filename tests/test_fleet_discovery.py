@@ -1,0 +1,254 @@
+"""Offline discovery validates the complete GitHub inventory before reporting it."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from tools import fleet
+from tools import fleet_discovery as discovery
+
+
+# ruff: ignore[too-many-arguments] fixtures express independent repository properties.
+def node(
+    ident: int,
+    owner: str,
+    name: str,
+    *,
+    source: str | None = None,
+    archived: bool = False,
+    fork: bool = False,
+    branch: str | None = "trunk",
+) -> dict:
+    return {
+        "databaseId": ident,
+        "name": name,
+        "nameWithOwner": f"{owner}/{name}",
+        "isArchived": archived,
+        "isFork": fork,
+        "visibility": "PRIVATE",
+        "defaultBranchRef": {"name": branch} if branch else None,
+        "object": {"text": source, "isTruncated": False} if source is not None else None,
+    }
+
+
+def page(nodes: list[dict], total: int, more: bool = False, cursor: str | None = None) -> str:
+    return json.dumps(
+        {
+            "data": {
+                "repositoryOwner": {
+                    "repositories": {
+                        "totalCount": total,
+                        "pageInfo": {"hasNextPage": more, "endCursor": cursor},
+                        "nodes": nodes,
+                    }
+                }
+            }
+        }
+    )
+
+
+def source() -> str:
+    return f"_src_path: gh:{fleet.TEMPLATE}\n_commit: v1.2.3\n"
+
+
+def test_names_come_from_real_template() -> None:
+    assert {
+        "workflows-python",
+        "workflows-web",
+        "config-renovate",
+        "devkit-core",
+    } <= discovery.tool_names(fleet.ROOT, fleet.OWNERS)
+
+
+def test_discovery_roles_pages_and_exclusions() -> None:
+    a, b = fleet.OWNERS
+    responses = iter(
+        [
+            page(
+                [
+                    node(1, a, "template-core"),
+                    node(2, a, "invented-tool", source=source()),
+                    node(3, a, "invented-generated", source=source()),
+                ],
+                6,
+                True,
+                "next",
+            ),
+            page(
+                [
+                    node(4, a, "invented-archived", source=source(), archived=True),
+                    node(5, a, "invented-fork", source=source(), fork=True),
+                    node(6, a, "invented-empty", branch=None),
+                ],
+                6,
+            ),
+            page(
+                [
+                    node(7, b, "invented-tool"),
+                    node(8, b, "invented-app", source=source()),
+                    node(
+                        9, b, "invented-other", source="_src_path: gh:other/template\n_commit: v1\n"
+                    ),
+                ],
+                3,
+            ),
+        ]
+    )
+    # Inject an invented pin while exercising the same page processing as production.
+    accounts = tuple(
+        discovery.scan_account(
+            owner, {"invented-tool"}, fleet.TEMPLATE, fleet.on_template, lambda _: next(responses)
+        )
+        for owner in (a, b)
+    )
+    repos = [repo for account in accounts for repo in account.repositories]
+    assert [(r.name, r.role) for r in repos] == [
+        ("template-core", "template"),
+        ("invented-tool", "tool"),
+        ("invented-generated", "generated"),
+        ("invented-tool", "tool"),
+        ("invented-app", "generated"),
+    ]
+    assert repos[1].template_version == "v1.2.3"
+    assert repos[3].template_version is None
+    assert [account.read for account in accounts] == [6, 3]
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "failed",
+        "errors",
+        "null-owner",
+        "missing-cursor",
+        "repeated-cursor",
+        "wrong-type",
+        "truncated",
+        "too-few",
+        "too-many",
+        "duplicate",
+        "no-template",
+    ],
+)
+# ruff: ignore[complex-structure] this test exercises independent corruptions.
+def test_incomplete_scan_fails_without_partial_output(
+    kind: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    owner = fleet.OWNERS[0]
+    repo = node(1, owner, "template-core")
+    payload = json.loads(page([repo], 1))
+    connection = payload["data"]["repositoryOwner"]["repositories"]
+    repo = connection["nodes"][0]
+    if kind == "errors":
+        payload["errors"] = [{"message": "bad"}]
+    if kind == "null-owner":
+        payload["data"]["repositoryOwner"] = None
+    if kind in {"missing-cursor", "repeated-cursor"}:
+        connection["pageInfo"] = {
+            "hasNextPage": True,
+            "endCursor": "same" if kind == "repeated-cursor" else None,
+        }
+    if kind == "wrong-type":
+        repo["databaseId"] = "1"
+    if kind == "truncated":
+        repo["object"] = {"text": source(), "isTruncated": True}
+    if kind == "too-few":
+        connection["totalCount"] = 2
+    if kind == "too-many":
+        connection["totalCount"] = 0
+    if kind == "duplicate":
+        connection["nodes"] = [repo, repo]
+        connection["totalCount"] = 2
+    if kind == "no-template":
+        repo["name"] = "invented"
+        repo["nameWithOwner"] = f"{owner}/invented"
+    calls = 0
+
+    def fake(argv: list[str]) -> str:
+        nonlocal calls
+        calls += 1
+        if kind == "failed":
+            msg = "failed"
+            raise fleet.CommandError(msg)
+        if kind == "repeated-cursor" and calls > 1:
+            connection["nodes"] = []
+        if kind == "no-template" and calls > 1:
+            return page([], 0)
+        return json.dumps(payload)
+
+    monkeypatch.setattr(fleet, "out", fake)
+    assert fleet.main(["status"]) == 1
+    output = capsys.readouterr()
+    assert output.out == ""
+    assert owner in output.err
+
+
+@pytest.mark.parametrize("command", ["status", "pins"])
+def test_actions_refuses_before_discovery(
+    command: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setattr(discovery, "discover", lambda *args: pytest.fail("discovery ran"))
+    assert fleet.main([command]) == 1
+    assert "private" in capsys.readouterr().err
+
+
+def test_missing_template_pin_metadata(tmp_path: Path) -> None:
+    (tmp_path / "template").mkdir()
+    with pytest.raises(ValueError, match="no tool names"):
+        discovery.tool_names(tmp_path, fleet.OWNERS)
+    (tmp_path / "template" / "pin").write_text(f"# renovate: depName={fleet.OWNER}/invented\n")
+    (tmp_path / "template" / "copier.core.yml").write_text("other: value\n")
+    with pytest.raises(ValueError, match="renovate_repo"):
+        discovery.tool_names(tmp_path, fleet.OWNERS)
+
+
+def test_status_uses_discovered_branch_and_answers(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    owner, other = fleet.OWNERS
+    pages = {
+        owner: page(
+            [
+                node(1, owner, "template-core"),
+                node(2, owner, "invented-tool", source=source(), branch="develop"),
+            ],
+            2,
+        ),
+        other: page([node(3, other, "invented-tool", branch=None)], 1),
+    }
+    monkeypatch.setattr(discovery, "tool_names", lambda *args: {"invented-tool"})
+    calls: list[list[str]] = []
+
+    def out(argv: list[str]) -> str:
+        calls.append(argv)
+        if argv[:3] == ["gh", "api", "graphql"]:
+            return pages[
+                next(arg.removeprefix("owner=") for arg in argv if arg.startswith("owner="))
+            ]
+        if "tags" in argv[2]:
+            return "v2.0.0"
+        return "[]"
+
+    monkeypatch.setattr(fleet, "out", out)
+    assert fleet.main(["status", "--strict"]) == 1
+    output = capsys.readouterr().out
+    assert "develop none" in output
+    assert "behind: v1.2.3 -> v2.0.0" in output
+    assert "no default branch none" in output
+    assert any("develop" in call for call in calls)
+    assert not any(
+        ".copier-answers.yml" in " ".join(call) for call in calls if "graphql" not in call
+    )
+
+
+def test_discovery_does_not_hide_programming_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(discovery, "tool_names", lambda *args: {"invented"})
+
+    def broken(*args: object) -> str:
+        msg = "programming error"
+        raise TypeError(msg)
+
+    with pytest.raises(TypeError, match="programming error"):
+        discovery.discover(fleet.ROOT, fleet.OWNERS, fleet.TEMPLATE, fleet.on_template, broken)

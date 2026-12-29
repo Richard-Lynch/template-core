@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from tests.kit.render import git
-from tools import fleet
+from tools import fleet, fleet_discovery
 
 Answer = tuple[int, str] | str
 Fake = Callable[[list[str]], subprocess.CompletedProcess[str]]
@@ -62,6 +62,46 @@ def runs(status: str, conclusion: str) -> str:
     return json.dumps([{"status": status, "conclusion": conclusion, "workflowName": "ci"}])
 
 
+def test_ci_state_combines_runs_on_newest_push() -> None:
+    def run(sha: str, status: str, conclusion: str) -> dict[str, object]:
+        return {"headSha": sha, "status": status, "conclusion": conclusion}
+
+    assert (
+        fleet.ci_state([run("new", "completed", "success"), run("old", "completed", "failure")])
+        == "green"
+    )
+    assert (
+        fleet.ci_state([run("new", "completed", "success"), run("new", "completed", "failure")])
+        == "red"
+    )
+    assert (
+        fleet.ci_state([run("new", "in_progress", ""), run("new", "completed", "failure")]) == "red"
+    )
+    assert (
+        fleet.ci_state([run("new", "completed", "neutral"), run("new", "queued", "")]) == "running"
+    )
+    assert fleet.ci_state([run("new", "completed", "skipped")]) == "green"
+
+
+def test_push_and_nightly_use_distinct_events(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[list[str]] = []
+
+    def fake_out(argv: list[str]) -> str:
+        calls.append(argv)
+        if "--event" in argv:
+            conclusion = "failure" if "schedule" in argv else "success"
+            return json.dumps([{"headSha": "one", "status": "completed", "conclusion": conclusion}])
+        return "[]"
+
+    monkeypatch.setattr(fleet, "out", fake_out)
+    result = fleet.repo_status(fleet.Repo("template-core", "template"), None)
+    assert (result.ci, result.nightly) == ("green", "red")
+    push = next(call for call in calls if "push" in call)
+    nightly = next(call for call in calls if "schedule" in call)
+    assert push[push.index("--limit") + 1] == "30"
+    assert nightly[nightly.index("--workflow") + 1] == "ci.yml"
+
+
 def test_every_fleet_repo_has_a_role() -> None:
     repos = fleet.load(fleet.FLEET)
     assert repos
@@ -71,11 +111,36 @@ def test_every_fleet_repo_has_a_role() -> None:
     assert len(names) == len(set(names))
 
 
+def discovered(versions: dict[str, str | None]) -> tuple[fleet_discovery.Account, ...]:
+    repos = tuple(
+        fleet_discovery.Repository(
+            name,
+            role,
+            owner=fleet.OWNER,
+            visibility="PUBLIC",
+            database_id=i,
+            template_version=versions.get(name),
+        )
+        for i, (name, role) in enumerate(
+            [
+                ("template-core", "template"),
+                ("app-behind", "generated"),
+                ("app-current", "generated"),
+                ("app-adopting", "generated"),
+            ],
+            1,
+        )
+    )
+    return (fleet_discovery.Account(fleet.OWNER, len(repos), repos, frozenset(range(1, 5))),)
+
+
 def test_status_says_who_is_behind_the_newest_template(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     (tmp_path / "fleet.toml").write_text(FLEET)
     monkeypatch.setattr(fleet, "FLEET", tmp_path / "fleet.toml")
+    versions: dict[str, str | None] = {"app-behind": "v2.0.0", "app-current": "v10.0.0"}
+    monkeypatch.setattr(fleet_discovery, "discover", lambda *args: discovered(versions))
     contents = "gh api repos/Richard-Lynch/{}/contents/.copier-answers.yml"
     answers: dict[str, Answer] = {
         "gh api repos/Richard-Lynch/template-core/tags": "v2.0.0\nv2.1.0\nv10.0.0\nlatest\n",
@@ -92,19 +157,19 @@ def test_status_says_who_is_behind_the_newest_template(
     assert fleet.main(["status"]) == 0
     lines = {line.split()[0]: line for line in capsys.readouterr().out.splitlines()}
     assert lines["newest"] == "newest template-core: v10.0.0"
-    assert "main red" in lines["template-core"]
-    assert "nightly red" in lines["template-core"]
-    assert "nightly" not in lines["app-current"]
-    assert "behind: v2.0.0 -> v10.0.0" in lines["app-behind"]
-    assert "renovate 2" in lines["app-behind"]
-    assert lines["app-current"].endswith("current")
-    assert "main running" in lines["app-adopting"]
-    assert lines["app-adopting"].endswith("not on the template")
+    assert "main red" in lines["Richard-Lynch/template-core"]
+    assert "nightly red" in lines["Richard-Lynch/template-core"]
+    assert "nightly" not in lines["Richard-Lynch/app-current"]
+    assert "behind: v2.0.0 -> v10.0.0" in lines["Richard-Lynch/app-behind"]
+    assert "renovate 2" in lines["Richard-Lynch/app-behind"]
+    assert lines["Richard-Lynch/app-current"].endswith("current")
+    assert "main running" in lines["Richard-Lynch/app-adopting"]
+    assert "not on the template" not in lines["Richard-Lynch/app-adopting"]
     assert fleet.main(["status", "--strict"]) == 1
 
     # Only current, green repos: --strict passes; a gh failure is reported on its own line.
     answers["gh run list -R Richard-Lynch/template-core"] = runs("completed", "success")
-    answers[contents.format("app-behind")] = encoded(f"_commit: v10.0.0\n{SOURCE}")
+    versions["app-behind"] = "v10.0.0"
     assert fleet.main(["status", "--strict"]) == 0
     answers["gh pr list -R Richard-Lynch/app-behind"] = (1, "HTTP 502")
     assert fleet.main(["status", "--strict"]) == 1
@@ -152,6 +217,7 @@ def test_pins_flags_floating_refs_to_own_repos(
     assert [r.slug for r in fleet.load(tmp_path / "moved.toml")] == ["code-is-magic/app-moved"]
     (tmp_path / "fleet.toml").write_text(FLEET)
     monkeypatch.setattr(fleet, "FLEET", tmp_path / "fleet.toml")
+    monkeypatch.setattr(fleet_discovery, "discover", lambda *args: discovered({}))
     listing = json.dumps(
         [
             {"path": ".github/workflows/ci.yml", "type": "file"},
@@ -167,16 +233,16 @@ def test_pins_flags_floating_refs_to_own_repos(
     }
     monkeypatch.setattr(fleet, "run", fake(answers))
     assert fleet.main(["pins"]) == 1
-    assert capsys.readouterr().out.splitlines() == [
+    assert capsys.readouterr().out.splitlines()[1:] == [
         (
-            "app-behind:.github/workflows/ci.yml:5: uses "
+            "Richard-Lynch/app-behind:.github/workflows/ci.yml:5: uses "
             "Richard-Lynch/workflows-python/.github/workflows/ci.yml@v3"
         ),
-        "app-behind:.github/workflows/ci.yml:12: uses Richard-Lynch/devkit-core@main",
+        "Richard-Lynch/app-behind:.github/workflows/ci.yml:12: uses Richard-Lynch/devkit-core@main",
     ]
     answers["gh api repos/Richard-Lynch/app-behind/contents/.github/workflows"] = "[]"
     assert fleet.main(["pins"]) == 0
-    assert capsys.readouterr().out.startswith("✓")
+    assert capsys.readouterr().out.splitlines()[-1].startswith("✓")
 
 
 def commit(work: Path, name: str) -> None:

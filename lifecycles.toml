@@ -232,7 +232,7 @@ runs = "template"
 targets = ["fleet-status"]
 verifies = "the repo has one .copier-answers.yml from template-core, its code moved into the stack layout, and its gate green"
 skill = "fleet-adopt"
-how = "a fresh `uvx copier copy` beside it, move the project code into the generated layout, `make bootstrap ARGS=--local`, swap the history in; add it to fleet.toml; `make repo-apply` from the PR's branch (its required checks change)"
+how = "a fresh `uvx copier copy` beside it, move the project code into the generated layout, `make bootstrap ARGS=--local`, swap the history in; `make repo-apply` from the PR's branch (its required checks change); fleet status discovers its answers"
 tests = ["tests/test_fleet.py::test_every_fleet_repo_has_a_role"]
 
 [[lifecycle]]
