@@ -9,6 +9,8 @@
 # A row:
 #   id        "L<n>" or, for one of several variants of a lifecycle, "L<n><letter>" (L9a, L9b...).
 #             A layer's variant of a core lifecycle takes the next free letter.
+#             "F<n>": a workflow across the fleet (#41). These rows are all in this file, and their
+#             skills are template-core's (`.claude/skills/fleet-*`) unless a row runs elsewhere.
 #   name      what it does, imperative and short
 #   runs      "generated": in a generated repo (its skill is template/.claude/skills/<skill>/);
 #             "template": in template-core (its skill is .claude/skills/<skill>/);
@@ -201,3 +203,97 @@ tests = [
   "tests/test_triage.py::test_groups_reports_by_layer_and_path",
   "tests/test_triage.py::test_reads_the_paths_section",
 ]
+
+[[lifecycle]]
+id = "F1"
+name = "Release a tool repo"
+runs = "template"
+targets = ["release"]
+ask = ["release"]
+verifies = "an annotated vX.Y.Z tag on a green main of the tool repo; only a change to what it ships releases it (OD-10: no update cycles)"
+skill = "fleet-release-tool"
+how = "in the tool repo (devkit-core, workflows-*, config-renovate) or template-core, `make release VERSION=vX.Y.Z ARGS=--dry-run` (devkit-core's `dk release tag`), then without it; then F2"
+tests = ["tests/test_release.py::test_removing_a_template_file_needs_a_major"]
+
+[[lifecycle]]
+id = "F2"
+name = "Propagate a release through the fleet"
+runs = "template"
+targets = ["fleet-status"]
+verifies = "template-core pins the new tool version, then every generated repo is on the newest template-core tag with no open copier PR"
+skill = "fleet-propagate"
+how = "Renovate opens the pin PR in template-core, then `make release` there, then copier PRs everywhere; `make fleet-status` shows who is behind"
+tests = ["tests/test_fleet.py::test_status_says_who_is_behind_the_newest_template"]
+
+[[lifecycle]]
+id = "F3"
+name = "Adopt an existing repo onto template-core"
+runs = "template"
+targets = ["fleet-status"]
+verifies = "the repo has one .copier-answers.yml from template-core, its code moved into the stack layout, and its gate green"
+skill = "fleet-adopt"
+how = "a fresh `uvx copier copy` beside it, move the project code into the generated layout, `make bootstrap ARGS=--local`, swap the history in; add it to fleet.toml; `make repo-apply` from the PR's branch (its required checks change)"
+tests = ["tests/test_fleet.py::test_every_fleet_repo_has_a_role"]
+
+[[lifecycle]]
+id = "F4"
+name = "Regenerate a repo"
+runs = "generated"
+targets = ["regenerate", "repo-apply"]
+verifies = "owned files are the template's again, seeds and project code are untouched, the gate passes, GitHub's rulesets match .github/"
+skill = "template-update"
+ask = ["repo-apply"]
+how = "on a clean tree, `make regenerate [VERSION=vX.Y.Z]` (copier recopy with the stored answers), review the diff, commit; across a major the required checks change, so `make repo-apply` from the PR's branch before it can merge"
+tests = ["tests/test_update.py::test_regenerate_restores_owned_files_and_keeps_project_code"]
+
+[[lifecycle]]
+id = "F5"
+name = "Turn friction into fixes"
+runs = "template"
+targets = ["friction-triage", "fleet-status"]
+verifies = "each open friction issue is in a fix; after its release the reporting repos are on it"
+skill = "template-triage"
+how = "L15, then `make fleet-status` until the reporting repos have taken the release"
+tests = ["tests/test_triage.py::test_groups_reports_by_layer_and_path"]
+
+[[lifecycle]]
+id = "F6"
+name = "Keep pins exact"
+runs = "template"
+targets = ["fleet-pins"]
+verifies = "no fleet workflow calls an own repo by a floating tag or branch; floating tags can then be deleted (workflows-python#13)"
+skill = "fleet-pins"
+how = "`make fleet-pins` lists every `uses: Richard-Lynch/...@ref` that is not an exact vX.Y.Z or a commit SHA"
+tests = ["tests/test_fleet.py::test_pins_flags_floating_refs_to_own_repos"]
+
+[[lifecycle]]
+id = "F7"
+name = "Scan the fleet"
+runs = "template"
+targets = ["fleet-status", "repo-check"]
+verifies = "every repo's main is green, nothing waits on Renovate, its GitHub settings match .github/ (repo-check in each), its history has no secret (gitleaks in CI)"
+skill = "fleet-scan"
+how = "`make fleet-status`; in any repo it flags, `make repo-check`; the history scan runs in each repo's CI (#27)"
+tests = ["tests/test_fleet.py::test_status_says_who_is_behind_the_newest_template"]
+
+[[lifecycle]]
+id = "F8"
+name = "Run a lift as parallel workstreams"
+runs = "template"
+targets = ["fleet-status", "fleet-clean"]
+ask = ["fleet-clean"]
+verifies = "each workstream has a brief, its own worktree and PR; the coordinator merges; nothing is left behind"
+skill = "fleet-workstreams"
+how = "a shared brief (style, working rules, done), one lead per issue in its own worktree, PRs merged by the coordinator, `make fleet-clean` after each merge"
+tests = ["tests/test_fleet.py::test_clean_reports_merged_branches_and_orphaned_containers"]
+
+[[lifecycle]]
+id = "F9"
+name = "Clean up across the fleet"
+runs = "template"
+targets = ["fleet-clean"]
+ask = ["fleet-clean"]
+verifies = "no merged branch, finished worktree, or container or volume of a deleted checkout is left on this machine"
+skill = "fleet-clean"
+how = "`make fleet-clean` reports; `make fleet-clean ARGS=--apply` removes what is safe (clean, merged); `make clean` in a checkout before deleting it"
+tests = ["tests/test_fleet.py::test_clean_reports_merged_branches_and_orphaned_containers"]
