@@ -31,13 +31,19 @@ what failed again. If only the full run could find the bug, add its combination 
 This text is rewritten after each red night. The issue is closed when a full run on main passes."""
 
 
+def select_run(scheduled: Run | None, manual: Run | None) -> Run | None:
+    """Choose the newest scheduled run or successful manual recovery."""
+    return max(
+        filter(None, (scheduled, manual)), key=lambda run: str(run["created_at"]), default=None
+    )
+
+
 def newest(state: str = "") -> Run | None:
     """The newest nightly run on main (in ``state``), or a later run by hand that passed."""
-    runs = [
+    return select_run(
         latest(f"branch=main{state}", ("schedule",)),
         latest("branch=main&status=success", ("workflow_dispatch",)),
-    ]
-    return max(filter(None, runs), key=lambda run: str(run["created_at"]), default=None)
+    )
 
 
 def pages(path: str) -> list:

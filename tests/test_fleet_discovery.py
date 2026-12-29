@@ -212,11 +212,14 @@ def test_status_uses_discovered_branch_and_answers(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     owner, other = fleet.OWNERS
+    first = node(1, owner, "template-core")
+    second = node(2, owner, "invented-tool", source=source(), branch="develop")
+    second["defaultBranchRef"]["target"]["oid"] = "b" * 40
     pages = {
         owner: page(
             [
-                node(1, owner, "template-core"),
-                node(2, owner, "invented-tool", source=source(), branch="develop"),
+                first,
+                second,
             ],
             2,
         ),
@@ -230,6 +233,7 @@ def test_status_uses_discovered_branch_and_answers(
         if argv == ["gh", "api", "-i", "user"]:
             return "HTTP/2 200\nX-OAuth-Scopes: repo\n\n{}"
         if argv[:3] == ["gh", "api", "graphql"]:
+            assert "target { oid }" in " ".join(argv)
             return pages[
                 next(arg.removeprefix("owner=") for arg in argv if arg.startswith("owner="))
             ]
@@ -245,7 +249,15 @@ def test_status_uses_discovered_branch_and_answers(
     assert "develop none" in output
     assert "behind: v1.2.3 -> v2.0.0" in output
     assert "no default branch none" in output
-    assert any("head_sha=" + "a" * 40 in " ".join(call) for call in calls)
+    run_calls = [call[2] for call in calls if "actions/runs?" in call[2]]
+    assert any(
+        "template-core/actions/runs?" in call and "head_sha=" + "a" * 40 in call
+        for call in run_calls
+    )
+    assert any(
+        "invented-tool/actions/runs?" in call and "head_sha=" + "b" * 40 in call
+        for call in run_calls
+    )
     assert not any(
         ".copier-answers.yml" in " ".join(call) for call in calls if "graphql" not in call
     )
@@ -318,3 +330,31 @@ def test_membership_does_not_require_a_version() -> None:
             fleet.on_template,
         )
     assert fleet.on_template(f"# {fleet.TEMPLATE}\n_src_path: gh:other/template\n") is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '_src_path: "gh:Richard-Lynch/template\\u002dcore"\n',
+        '_src_path: "gh:invented/template\\u002dcore"\n',
+        '_src_path: "gh:invented/\\\n  template"\n',
+        "_src_path: gh:invented/\n  template\n",
+        "_src_path: &source gh:invented/template\n",
+        "_src_path: |\n  gh:invented/template\n",
+    ],
+)
+def test_unreadable_source_stops_discovery(text: str) -> None:
+    owner = fleet.OWNERS[0]
+    with pytest.raises(ValueError, match=r"invented-app.*_src_path"):
+        discovery.parse_repo(
+            node(1, owner, "invented-app", source=text),
+            owner,
+            set(),
+            fleet.TEMPLATE,
+            fleet.on_template,
+        )
+
+
+def test_missing_source_is_not_fleet() -> None:
+    assert fleet.on_template("_commit: v1.0.0\n") is None
+    assert fleet.on_template("_src_path: gh:invented/other\n") is None

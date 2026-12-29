@@ -28,8 +28,9 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import quote
 
-from tools import fleet_discovery
+from tools import fleet_discovery, nightly
 from tools.fleet_discovery import CommandError
 from tools.fleet_discovery import Repository as Repo
 
@@ -134,11 +135,30 @@ def ci_state(runs: list[dict[str, object]]) -> str:
 def answers(text: str) -> dict[str, str]:
     """The top-level `key: value` pairs of a .copier-answers.yml (quotes stripped)."""
     result = {}
-    for line in text.splitlines():
+    lines = text.splitlines()
+    for index, line in enumerate(lines):
         match = re.fullmatch(r"([\w-]+):[ \t]*(.*)", line)
         if not match:
             continue
         key, value = match.groups()
+        following = next(
+            (
+                line
+                for line in lines[index + 1 :]
+                if line.strip() and not line.lstrip().startswith("#")
+            ),
+            "",
+        )
+        if key == "_src_path" and following.startswith((" ", "\t")):
+            msg = "cannot read _src_path in answers"
+            raise ValueError(msg)
+        if key == "_src_path" and (
+            not value
+            or value.startswith(("[", "{", "|", ">", "*", "&", "!"))
+            or (value.startswith('"') and "\\" in value)
+        ):
+            msg = "cannot read _src_path in answers"
+            raise ValueError(msg)
         value = (
             re.split(r"\s+#", value, maxsplit=1)[0].strip()
             if not value.startswith(("'", '"'))
@@ -148,6 +168,9 @@ def answers(text: str) -> dict[str, str]:
             quote = value[0]
             match = re.fullmatch(rf"{quote}([^\n{quote}]*){quote}(?:\s+#.*)?", value)
             if not match:
+                if key == "_src_path":
+                    msg = "cannot read _src_path in answers"
+                    raise ValueError(msg)
                 continue
             value = match[1]
         elif value.startswith(("[", "{", "|", ">", "*", "&", "!")):
@@ -162,7 +185,7 @@ def on_template(text: str | None) -> str | None:
         return None
     found = answers(text)
     source = found.get("_src_path", "").removesuffix("/").removesuffix(".git")
-    if not source and TEMPLATE.lower() in text.lower():
+    if "_src_path" in found and not source:
         msg = "cannot read _src_path in answers"
         raise ValueError(msg)
     if not source.lower().endswith(TEMPLATE.lower()):
@@ -214,7 +237,11 @@ class Status:
 
 def push_runs(repo: Repo) -> list[dict[str, object]]:
     """Read and validate every push run for the discovered branch tip."""
-    path = f"repos/{repo.slug}/actions/runs?head_sha={repo.tip_oid}&event=push&per_page=100"
+    branch = quote(repo.default_branch or "", safe="")
+    path = (
+        f"repos/{repo.slug}/actions/runs?branch={branch}&head_sha={repo.tip_oid}"
+        "&event=push&per_page=100"
+    )
     runs: list[dict[str, object]] = []
     total = None
     page = 1
@@ -234,6 +261,7 @@ def push_runs(repo: Repo) -> list[dict[str, object]]:
             run = fleet_discovery.typed(row, dict, "workflow run")
             if (
                 run.get("head_sha") != repo.tip_oid
+                or run.get("head_branch") != repo.default_branch
                 or not isinstance(run.get("status"), str)
                 or (run.get("status") == "completed" and not isinstance(run.get("conclusion"), str))
             ):
@@ -262,12 +290,12 @@ def repo_status(repo: Repo, latest: str | None) -> Status:
     """Collect a repository's push, nightly, Renovate and template status."""
     status = Status(repo)
     try:
-        fields = "headSha,status,conclusion,workflowName"
+        fields = "status,conclusion,createdAt"
         if repo.default_branch is not None and repo.tip_oid:
             status.ci = ci_state(push_runs(repo))
             if repo.role == "template":
                 # D156: ci.yml runs the full nightly; nightly.yml only reports it.
-                nightly = [
+                command = [
                     "gh",
                     "run",
                     "list",
@@ -284,7 +312,20 @@ def repo_status(repo: Repo, latest: str | None) -> Status:
                     "--json",
                     fields,
                 ]
-                status.nightly = nightly_state(json.loads(out(nightly) or "[]"))
+                scheduled = json.loads(out(command) or "[]")
+                manual_command = command.copy()
+                manual_command[manual_command.index("schedule")] = "workflow_dispatch"
+                manual_command.extend(["--status", "success"])
+                manual = json.loads(out(manual_command) or "[]")
+                # The reporter selects by the API's created_at; gh run list uses createdAt.
+                candidates = [
+                    {**run, "created_at": run["createdAt"]} for run in (scheduled[:1] + manual[:1])
+                ]
+                chosen = nightly.select_run(
+                    candidates[0] if scheduled else None,
+                    candidates[-1] if manual else None,
+                )
+                status.nightly = nightly_state([chosen] if chosen else [])
         else:
             status.ci = "none"
         argv = ["gh", "pr", "list", "-R", repo.slug, "--author", "app/renovate"]
@@ -721,7 +762,7 @@ def plan(repos: list[Repo], root: Path, hours: float) -> Plan:
             branches = branches_of(checkout, merged_prs(repo))
             removed, done, kept = plan_git(worktrees, branches, busy)
         except CommandError as error:
-            print(f"{repo.slug}: error: {error}", file=sys.stderr)
+            print(f"{repo.name}: error: {error}", file=sys.stderr)
             continue
         found.worktrees[repo.name] = removed
         found.branches[repo.name] = done

@@ -59,7 +59,9 @@ def encoded(text: str) -> str:
 
 
 def runs(status: str, conclusion: str) -> str:
-    return json.dumps([{"status": status, "conclusion": conclusion, "workflowName": "ci"}])
+    return json.dumps(
+        [{"status": status, "conclusion": conclusion, "createdAt": "2026-01-01T00:00:00Z"}]
+    )
 
 
 def test_ci_state_combines_runs_on_newest_push() -> None:
@@ -93,10 +95,17 @@ def test_push_and_nightly_use_distinct_events(monkeypatch: pytest.MonkeyPatch) -
                 {
                     "total_count": 1,
                     "workflow_runs": [
-                        {"head_sha": "a" * 40, "status": "completed", "conclusion": "success"}
+                        {
+                            "head_sha": "a" * 40,
+                            "head_branch": "main",
+                            "status": "completed",
+                            "conclusion": "success",
+                        }
                     ],
                 }
             )
+        if "workflow_dispatch" in argv:
+            return "[]"
         if "schedule" in argv:
             return runs("completed", "failure")
         return "[]"
@@ -157,7 +166,12 @@ def test_status_says_who_is_behind_the_newest_template(
             {
                 "total_count": 1,
                 "workflow_runs": [
-                    {"head_sha": "a" * 40, "status": "completed", "conclusion": "failure"}
+                    {
+                        "head_sha": "a" * 40,
+                        "head_branch": "main",
+                        "status": "completed",
+                        "conclusion": "failure",
+                    }
                 ],
             }
         ),
@@ -165,7 +179,12 @@ def test_status_says_who_is_behind_the_newest_template(
             {
                 "total_count": 1,
                 "workflow_runs": [
-                    {"head_sha": "a" * 40, "status": "in_progress", "conclusion": None}
+                    {
+                        "head_sha": "a" * 40,
+                        "head_branch": "main",
+                        "status": "in_progress",
+                        "conclusion": None,
+                    }
                 ],
             }
         ),
@@ -173,10 +192,19 @@ def test_status_says_who_is_behind_the_newest_template(
             {
                 "total_count": 1,
                 "workflow_runs": [
-                    {"head_sha": "a" * 40, "status": "completed", "conclusion": "success"}
+                    {
+                        "head_sha": "a" * 40,
+                        "head_branch": "main",
+                        "status": "completed",
+                        "conclusion": "success",
+                    }
                 ],
             }
         ),
+        (
+            "gh run list -R Richard-Lynch/template-core --branch main"
+            " --workflow ci.yml --event workflow_dispatch"
+        ): "[]",
         "gh run list -R Richard-Lynch/template-core": runs("completed", "failure"),
         "gh run list -R Richard-Lynch/app-adopting": runs("in_progress", ""),
         "gh run list": runs("completed", "success"),
@@ -574,6 +602,7 @@ def test_clean_reports_unreadable_origin_and_hides_git_errors(
     monkeypatch.setattr(fleet, "run", failed_fetch)
     assert fleet.clean([repo], checkout, apply_it=False, hours=0) == 0
     output = capsys.readouterr()
+    assert "template-core: error:" in output.err
     assert "fatal: could not read https://example.com/repo" in output.err
     assert password not in output.out + output.err
 
@@ -914,7 +943,12 @@ def test_clean_pr_merge_reachability_and_apply(
 def test_push_paginates_all_tip_runs(monkeypatch: pytest.MonkeyPatch) -> None:
     tip = "a" * 40
     repo = fleet.Repo("invented-app", "generated", tip_oid=tip)
-    success = {"head_sha": tip, "status": "completed", "conclusion": "success"}
+    success = {
+        "head_sha": tip,
+        "head_branch": "main",
+        "status": "completed",
+        "conclusion": "success",
+    }
     failed = {**success, "conclusion": "failure"}
     calls: list[list[str]] = []
 
@@ -975,7 +1009,12 @@ def test_unknown_tags_fail_strict(
                 {
                     "total_count": 1,
                     "workflow_runs": [
-                        {"head_sha": "a" * 40, "status": "completed", "conclusion": "success"}
+                        {
+                            "head_sha": "a" * 40,
+                            "head_branch": "main",
+                            "status": "completed",
+                            "conclusion": "success",
+                        }
                     ],
                 }
             )
@@ -984,3 +1023,93 @@ def test_unknown_tags_fail_strict(
     monkeypatch.setattr(fleet, "out", out)
     assert fleet.status([repo], strict=True) == 1
     assert "version unknown" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("branch", "encoded"), [("main", "main"), ("release/demo", "release%2Fdemo")]
+)
+def test_push_rejects_other_branch_and_encodes_branch(
+    branch: str, encoded: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = fleet.Repo("invented-app", "generated", default_branch=branch, tip_oid="a" * 40)
+    calls: list[list[str]] = []
+
+    def out(argv: list[str]) -> str:
+        calls.append(argv)
+        return json.dumps(
+            {
+                "total_count": 1,
+                "workflow_runs": [
+                    {
+                        "head_sha": repo.tip_oid,
+                        "head_branch": "feature/demo",
+                        "status": "completed",
+                        "conclusion": "success",
+                    }
+                ],
+            }
+        )
+
+    monkeypatch.setattr(fleet, "out", out)
+    result = fleet.repo_status(repo, None)
+    assert result.bad
+    assert "invalid workflow run" in result.error
+    assert f"branch={encoded}&" in calls[0][2]
+
+
+def test_nightly_manual_recovery(monkeypatch: pytest.MonkeyPatch) -> None:
+    def out(argv: list[str]) -> str:
+        if "actions/runs?" in argv[2]:
+            return json.dumps({"total_count": 0, "workflow_runs": []})
+        if "schedule" in argv:
+            return json.dumps(
+                [
+                    {
+                        "status": "completed",
+                        "conclusion": "failure",
+                        "createdAt": "2026-01-01T00:00:00Z",
+                    }
+                ]
+            )
+        if "workflow_dispatch" in argv:
+            assert argv[argv.index("--status") + 1] == "success"
+            return json.dumps(
+                [
+                    {
+                        "status": "completed",
+                        "conclusion": "success",
+                        "createdAt": "2026-01-01T01:00:00Z",
+                    }
+                ]
+            )
+        return "[]"
+
+    monkeypatch.setattr(fleet, "out", out)
+    result = fleet.repo_status(fleet.Repo("invented-template", "template", tip_oid="a" * 40), None)
+    assert result.nightly == "green"
+
+
+def test_empty_version_fails_strict_with_known_release(monkeypatch: pytest.MonkeyPatch) -> None:
+    repo = fleet.Repo("invented-app", "generated", template_version="", tip_oid="a" * 40)
+
+    def out(argv: list[str]) -> str:
+        if "tags" in argv[2]:
+            return "v1.0.0"
+        if "actions/runs?" in argv[2]:
+            return json.dumps(
+                {
+                    "total_count": 1,
+                    "workflow_runs": [
+                        {
+                            "head_sha": repo.tip_oid,
+                            "head_branch": "main",
+                            "status": "completed",
+                            "conclusion": "success",
+                        }
+                    ],
+                }
+            )
+        return "[]"
+
+    monkeypatch.setattr(fleet, "out", out)
+    assert fleet.status([repo], strict=True) == 1
