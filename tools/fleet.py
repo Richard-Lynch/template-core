@@ -272,10 +272,11 @@ def pins(repos: list[Repo]) -> int:
 #
 # Other sessions work across ~/code at the same time, so clean is conservative: a branch goes only
 # when its work is provably in main (a PR with that head whose merge is in main, a merge commit, or
-# every commit patch-equivalent to one in main: a squash or rebase); a fresh branch with no commits
-# of its own is never "merged". A worktree goes only when it is on such a branch, has no changes
-# (untracked files included), nobody touched it for `--hours`, no process has its cwd in it and no
-# devcontainer of it runs. A devcontainer goes only when its folder is gone and it is not running.
+# every commit patch-equivalent to one in main, with no intervening merges: a squash or rebase);
+# a fresh branch with no commits of its own is never "merged". A worktree goes only when it is on
+# such a branch, has no changes (untracked files included), nobody touched it for `--hours`, no
+# process has its cwd in it and no devcontainer of it runs. A devcontainer goes only when its folder
+# is gone and it is not running.
 
 
 @dataclass(frozen=True)
@@ -514,12 +515,19 @@ def branches_of(checkout: Path, prs: dict[str, dict[str, list[MergedPR]]]) -> li
         ancestor = run(
             ["git", "-C", str(checkout), "merge-base", "--is-ancestor", tip, "origin/main"]
         )
+        merges = run(
+            ["git", "-C", str(checkout), "rev-list", "--count", "--merges", f"origin/main..{tip}"]
+        )
         how = merged_by(
             tip=tip,
             pr=pr,
             ancestor=ancestor.returncode == 0,
             first_parent=tip in main_line,
-            cherry=git(checkout, "cherry", "origin/main", name).splitlines(),
+            cherry=(
+                git(checkout, "cherry", "origin/main", name).splitlines()
+                if merges.returncode == 0 and merges.stdout.strip() == "0"
+                else []
+            ),
         )
         found.append(Branch(name, how, reason if how is None else None))
     return found

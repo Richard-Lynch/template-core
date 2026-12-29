@@ -677,6 +677,56 @@ def test_clean_goes_by_the_url_git_fetches(
     assert not (checkout / "wt-done").exists()
 
 
+def test_clean_keeps_merge_only_work(checkout: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    work = checkout / "template-core"
+    origin = checkout.parent / "origin.git"
+    merge_work = checkout / "wt-merge-work"
+    git(work, "worktree", "add", "--quiet", "-b", "merge-work", str(merge_work), "main")
+    commit(merge_work, "first-patch")
+    git(work, "branch", "side", "main")
+    git(work, "worktree", "add", "--quiet", str(checkout / "wt-side"), "side")
+    commit(checkout / "wt-side", "second-patch")
+    git(merge_work, "merge", "--quiet", "--no-commit", "--no-ff", "side")
+    (merge_work / "merge-only").write_text("unique integration work\n")
+    git(merge_work, "add", "merge-only")
+    git(merge_work, "commit", "--quiet", "-m", "merge with integration work")
+    commit(work, "main-only")
+    git(work, "cherry-pick", "--quiet", "merge-work^1", "side")
+    git(work, "push", "--quiet", str(origin), "main")
+    git(work, "fetch", "--quiet", str(origin), "+refs/heads/*:refs/remotes/origin/*")
+    cherry = git(work, "cherry", "origin/main", "merge-work").splitlines()
+    assert len(cherry) == 2
+    assert all(line.startswith("-") for line in cherry)
+    assert git(work, "rev-list", "--merges", "origin/main..merge-work").strip()
+
+    real = fleet.run
+    others = fake({"docker ps": "", "lsof": "p1\nn/elsewhere\n", "gh pr list": "[]"})
+    monkeypatch.setattr(fleet, "run", lambda argv: real(argv) if argv[0] == "git" else others(argv))
+    assert (
+        fleet.clean([fleet.Repo("template-core", "template")], checkout, apply_it=True, hours=0)
+        == 0
+    )
+    assert (merge_work / "merge-only").read_text() == "unique integration work\n"
+    branches = git(work, "branch", "--format=%(refname:short)").splitlines()
+    assert "merge-work" in branches
+    assert "squashed" not in branches
+
+
+def test_clean_cannot_use_cherry_when_merge_count_fails(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    work = checkout / "template-core"
+    real = fleet.run
+
+    def run(argv: list[str]) -> subprocess.CompletedProcess[str]:
+        if "--merges" in argv:
+            return subprocess.CompletedProcess(argv, 1, "", "count failed")
+        return real(argv)
+
+    monkeypatch.setattr(fleet, "run", run)
+    assert next(b for b in fleet.branches_of(work, {}) if b.name == "squashed").merged_by is None
+
+
 def test_clean_pr_merge_reachability_and_apply(
     checkout: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
