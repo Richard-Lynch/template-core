@@ -1021,6 +1021,40 @@ def test_an_app_gives_smoke_made_up_settings_in_a_file_of_its_own(project: Proje
 
 
 @pytest.mark.parametrize("project", ALL, indirect=True)
+def test_the_prod_image_is_not_built_without_ca_certificates(
+    project: Project, tmp_path: Path
+) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/401: the prod stage installs the
+    system's CA certificates, and its last build step, as the app's user and offline, runs the
+    script below. tests/test_e2e.py builds the image and calls HTTPS servers from it."""
+    if not project.app:
+        return
+    prod = (project.path / "python" / "Dockerfile").read_text().partition(" AS prod\n")[2]
+    assert re.search(r"^ +&& apt-get install .* ca-certificates ", prod, re.MULTILINE)
+    before, _, rest = prod.partition("RUN --network=none python - <<'EOF'\n")
+    script, end, after = rest.partition("\nEOF\n")
+    assert end
+    assert re.findall(r"^USER .*", before, re.MULTILINE) == ["USER 10001:10001"]
+    assert not re.search(r"^(ADD|COPY|FROM|RUN|USER) ", after, re.MULTILINE)
+
+    def check(store: Path) -> subprocess.CompletedProcess[str]:
+        env = os.environ | {"SSL_CERT_DIR": str(store), "SSL_CERT_FILE": str(tmp_path / "none")}
+        return subprocess.run(
+            [sys.executable, "-c", script], env=env, capture_output=True, text=True, check=False
+        )
+
+    system = Path("/etc/ssl/certs")
+    assert check(system).returncode == 0, check(system).stderr
+    unread = tmp_path / "unread"  # the bundle alone, under a name that OpenSSL doesn't look up
+    unread.mkdir()
+    shutil.copy(system / "ca-certificates.crt", unread)
+    for store in (tmp_path / "missing", unread):
+        refused = check(store)
+        assert refused.returncode == 1, refused.stdout
+        assert "no CA certificates in " in refused.stderr
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
 def test_compose_devcontainer(project: Project) -> None:
     """OD-3: compose, one project per checkout, the guard's hash label, loopback-only ports."""
     dc = read_json5(project.path / ".devcontainer" / "devcontainer.json")

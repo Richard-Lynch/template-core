@@ -412,6 +412,93 @@ def check_smoke(dc: Devcontainer) -> None:
     assert git(dc.workspace, "status", "--porcelain") == ""
 
 
+# Run as root in a throwaway container of the prod image: one of two CAs made here joins the
+# system's store, then the app's own user calls both servers with the app's HTTP client and no TLS
+# option.
+TLS_SETUP = """set -eu
+mkdir /tls && cd /tls
+for ca in trusted stranger; do
+  openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=$ca CA" -keyout $ca-ca.key \\
+    -addext "keyUsage=critical,keyCertSign,cRLSign" -out $ca-ca.crt
+  openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=localhost" -keyout $ca.key \\
+    -CA $ca-ca.crt -CAkey $ca-ca.key -addext "subjectAltName=DNS:localhost" \\
+    -addext "basicConstraints=critical,CA:FALSE" -out $ca.crt
+done 2>/dev/null
+cp trusted-ca.crt /usr/local/share/ca-certificates/
+update-ca-certificates >/dev/null
+chmod -R a+rX /tls
+exec setpriv --reuid=10001 --regid=10001 --clear-groups python -c "$TLS_CALLS"
+"""
+TLS_CALLS = """
+import http.server, json, ssl, threading
+import httpx2
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(204)
+        self.end_headers()
+    def log_message(self, *args):
+        pass
+
+def call(ca, host):
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(f"/tls/{ca}.crt", f"/tls/{ca}.key")
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        return str(httpx2.get(f"https://{host}:{server.server_port}/").status_code)
+    except httpx2.ConnectError as error:
+        return str(error)
+
+print(json.dumps({
+    "trusted": call("trusted", "localhost"),
+    "another name": call("trusted", "127.0.0.1"),
+    "stranger": call("stranger", "localhost"),
+}))
+"""
+
+
+# The same image with its store emptied: the Dockerfile's own last build step, as the app's user.
+NO_STORE = """set -eu
+rm -rf /etc/ssl/certs
+exec setpriv --reuid=10001 --regid=10001 --clear-groups python -c "$CA_CHECK"
+"""
+
+
+def check_tls(workspace: Path, image: str) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/401: with nothing set, the prod image's
+    HTTP client trusts what the system's store trusts, and still refuses a certificate of another CA
+    or for another name. No network: the servers are the container's own. And the build step that
+    passed for this image fails in it once its certificates are gone, so an image without them is
+    never built."""
+    run = ["docker", "run", "--rm", "--network=none", "--user=0"]
+    done = subprocess.run(
+        [*run, f"--env=TLS_CALLS={TLS_CALLS}", image, "sh", "-c", TLS_SETUP],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    said = json.loads(done.stdout)
+    assert said["trusted"] == "204", said
+    assert "CERTIFICATE_VERIFY_FAILED" in said["another name"], said
+    assert "CERTIFICATE_VERIFY_FAILED" in said["stranger"], said
+
+    dockerfile = (workspace / "python" / "Dockerfile").read_text()
+    start = "RUN --network=none python - <<'EOF'\n"
+    script, end, _ = dockerfile.partition(start)[2].partition("\nEOF\n")
+    assert end
+    refused = subprocess.run(
+        [*run, f"--env=CA_CHECK={script}", image, "sh", "-c", NO_STORE],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert refused.returncode == 1, refused.stdout + refused.stderr
+    assert "no CA certificates in /etc/ssl/certs" in refused.stderr, refused.stderr
+
+
 def check_image(workspace: Path) -> None:
     """`make python-image` on the host (D206): what `.github/workflows/image.yml` publishes, built
     here under a name of the test's. It is the stage the smoke test probed, a non-root user running
@@ -432,6 +519,7 @@ def check_image(workspace: Path) -> None:
     assert f"{image['Id']}={name}" in names
     assert len(names) > 1, "the smoke test's image is still here too"
     assert [row.split("=")[0] for row in names].count(image["Id"]) == 1, names
+    check_tls(workspace, name)
 
 
 @pytest.mark.parametrize("workspace", ["app"], indirect=True)
