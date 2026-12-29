@@ -412,3 +412,22 @@ def test_no_job_has_the_name_of_the_status_a_release_tag_needs() -> None:
     assert "record the full run" in names
     assert check["context"] not in names
     assert not [name for name in names if re.search(r"\$\{\{", name)], "a name nobody can check"
+
+
+def test_reporter_queries_remain_on_main(monkeypatch: pytest.MonkeyPatch) -> None:
+    paths: list[str] = []
+
+    def gh(*args: str) -> str:
+        paths.append(args[1])
+        return '{"workflow_runs": []}'
+
+    monkeypatch.setattr(full_run, "gh", gh)
+    nightly.newest()
+    nightly.newest("&status=completed")
+    base = f"repos/{REPO}/actions/workflows/ci.yml/runs?per_page=1&event="
+    assert paths == [
+        base + "schedule&branch=main",
+        base + "workflow_dispatch&branch=main&status=success",
+        base + "schedule&branch=main&status=completed",
+        base + "workflow_dispatch&branch=main&status=success",
+    ]
