@@ -77,12 +77,20 @@ class CommandError(Exception):
     """A command failed; its message is the command and its stderr."""
 
 
+def without_url_credentials(text: str) -> str:
+    """Remove URL userinfo while keeping the rest of a diagnostic readable."""
+    # Accepted origin URLs contain no whitespace, so \S*@ covers their userinfo.
+    text = re.sub(r"(\b[a-zA-Z][a-zA-Z0-9+.-]*://)\S*@", r"\1", text)
+    text = re.sub(r"(?<![\w/])[^\s/@:]+@([^\s/:]+:)", r"\1", text)
+    return re.sub(r"(\b[a-zA-Z][a-zA-Z0-9+.-]*://[^\s?#]+)[?#][^\s]*", r"\1", text)
+
+
 def out(argv: list[str]) -> str:
     result = run(argv)
     if result.returncode != 0:
         command = " ".join(a for a in argv[:5] if not a.startswith("/"))
         why = result.stderr.strip() or f"exit {result.returncode}"
-        msg = f"{command}: {why}"
+        msg = without_url_credentials(f"{command}: {why}")
         raise CommandError(msg)
     return result.stdout
 
@@ -382,6 +390,54 @@ def git(checkout: Path, *argv: str) -> str:
     return out(["git", "-C", str(checkout), *argv])
 
 
+def remote_url(url: str) -> tuple[str | None, str]:
+    """Return a GitHub identity and a credential-free description of a remote."""
+    url_match = re.fullmatch(
+        r"(https|ssh)://(?:[A-Za-z0-9._~:-]+@)?"
+        r"([A-Za-z0-9._~-]+)(?::([0-9]+))?/([A-Za-z0-9._~/-]+)",
+        url,
+        re.IGNORECASE,
+    )
+    scp_match = re.fullmatch(r"(?:[A-Za-z0-9._~:-]+@)?([A-Za-z0-9._~-]+):([A-Za-z0-9._~/-]+)", url)
+    if url_match:
+        scheme, host, port, path = url_match.groups()
+    elif scp_match and "://" not in url:
+        host, path = scp_match.groups()
+        scheme, port = "ssh", None
+    else:
+        return (
+            None,
+            "an origin that is not a plain GitHub-style URL (see: git remote get-url origin)",
+        )
+    path = path.removeprefix("/").removesuffix("/")
+    description = f"{host}/{path}"
+    repo = re.fullmatch(r"([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?", path)
+    if (
+        host.lower() == "github.com"
+        and repo
+        and (
+            (scheme.lower() == "https" and port in (None, "443"))
+            or (scheme.lower() == "ssh" and port in (None, "22"))
+        )
+    ):
+        return f"{repo[1]}/{repo[2]}", description
+    return None, description
+
+
+def origin(checkout: Path) -> tuple[str | None, str]:
+    """Identify Git's effective first fetch URL."""
+    effective = run(["git", "-C", str(checkout), "remote", "get-url", "origin"])
+    if effective.returncode:
+        return (
+            None,
+            (
+                f"git remote get-url origin failed (exit {effective.returncode}; "
+                "see: git remote get-url origin)"
+            ),
+        )
+    return remote_url(effective.stdout.removesuffix("\n"))
+
+
 def merged_prs(repo: Repo) -> dict[str, dict[str, int]]:
     """Branch name -> {head commit: PR number} of the repo's merged PRs ({} if gh fails)."""
     argv = ["gh", "pr", "list", "-R", repo.slug, "--state", "merged", "--limit", "500"]
@@ -480,12 +536,20 @@ def plan(repos: list[Repo], root: Path, hours: float) -> Plan:
         containers = []
     running = {c.folder for c in containers if c.state == "running"}
     busy = busy_check(hours, process_cwds(), running, time.time())
+    planned: set[Path] = set()
     for repo in repos:
         checkout = root / repo.name
         if not (checkout / ".git").exists():
             continue
+        slug, description = origin(checkout)
+        if slug is None or slug.lower() != repo.slug.lower():
+            found.kept.append(f"{repo.name}: expected github.com/{repo.slug}, found {description}")
+            continue
+        if checkout in planned:
+            continue
+        planned.add(checkout)
         try:
-            git(checkout, "fetch", "--prune", "--quiet")
+            git(checkout, "fetch", "--prune", "--quiet", "origin")
             worktrees = parse_worktrees(git(checkout, "worktree", "list", "--porcelain"))
             branches = branches_of(checkout, merged_prs(repo))
             removed, done, kept = plan_git(worktrees, branches, busy)
@@ -539,7 +603,8 @@ def apply(found: Plan, root: Path) -> int:
         if result.returncode == 0:
             print(f"✓ {' '.join(argv)}")
         else:
-            print(f"✗ {' '.join(argv)}: {result.stderr.strip()}", file=sys.stderr)
+            why = result.stderr.strip() or f"exit {result.returncode}"
+            print(without_url_credentials(f"✗ {' '.join(argv)}: {why}"), file=sys.stderr)
             failed += 1
     return 1 if failed else 0
 
