@@ -18,14 +18,14 @@ release: ## host: tag a main whose full run is green and push the tag; comments 
 	@python3 -m tools.full_run require
 	@python3 tools/dev.py dk release tag $(VERSION) $(ARGS)
 
-fleet-status: ## host: every fleet repo (fleet.toml): main's CI, open Renovate PRs, template version vs the newest tag (F2, F7): [ARGS=--strict]
-	@python3 tools/fleet.py status $(ARGS)
+fleet-status: ## host: discovered fleet repos: default branch CI, open Renovate PRs, template version vs the newest tag (F2, F7): [ARGS=--strict]
+	@python3 -m tools.fleet status $(ARGS)
 
-fleet-pins: ## host: own repos called by a floating tag or branch in any fleet workflow (F6)
-	@python3 tools/fleet.py pins $(ARGS)
+fleet-pins: ## host: own repos called by a floating tag or branch in discovered fleet workflows (F6)
+	@python3 -m tools.fleet pins $(ARGS)
 
 fleet-clean: ## host: merged branches, finished worktrees, containers of deleted checkouts on this machine (F9): [ARGS=--apply]
-	@python3 tools/fleet.py clean $(ARGS)
+	@python3 -m tools.fleet clean $(ARGS)
 
 friction-triage: ## host: open `friction` issues grouped by layer and path, with report counts (L15): [ARGS=--json]
 	@python3 tools/triage.py $(ARGS)

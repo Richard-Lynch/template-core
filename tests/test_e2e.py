@@ -1053,7 +1053,7 @@ def test_ansible(workspace: Path) -> None:
     dc.exec("make", "ansible-build")
     with tarfile.open(tarball) as built:
         assert set(built.getnames()) == shipped
-    # built again, at another time: the same bytes (D208), so a release can be run again
+    # built again, at another time: the same bytes (D209), so a release can be run again
     assert hashlib.sha256(tarball.read_bytes()).hexdigest() == digest
     for stray in strays:
         (workspace / stray).unlink()

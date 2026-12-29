@@ -1,11 +1,11 @@
-"""Walk the fleet (fleet.toml's `[[repo]]` rows): its state, its pins, and what is left behind.
+"""Discover fleet status and pins on GitHub; clean only the explicit fleet.toml list.
 
 Usage, on the host (`gh` as you, `git` and `docker` on this machine):
 
-- `make fleet-status [ARGS=--strict]`: per repo, main's latest CI run, open Renovate PRs, and for
-  a generated repo whether its `.copier-answers.yml` is on the newest template-core tag; for
-  template-core, its latest nightly run (D156). `--strict` exits 1 if a main or the nightly run is
-  red, a repo is behind, or `gh` failed for one.
+- `make fleet-status [ARGS=--strict]`: per repo, the default branch tip's CI runs, open Renovate
+  PRs, and whether its `.copier-answers.yml` is on the newest template-core tag; for
+  template-core, its latest nightly run (D156). `--strict` exits 1 if a default branch or the
+  nightly run is not green, a repo is behind or unknown, or `gh` failed for one.
 - `make fleet-pins`: every `uses: Richard-Lynch/<repo>@<ref>` in a fleet workflow whose ref is not
   an exact vX.Y.Z or a commit SHA; exits 1 if any.
 - `make fleet-clean [ARGS=--apply]`: in each fleet checkout under ~/code (`--root`), the branches
@@ -18,14 +18,22 @@ Usage, on the host (`gh` as you, `git` and `docker` on this machine):
 import argparse
 import base64
 import json
+import os
 import re
 import subprocess
 import sys
 import time
 import tomllib
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
+from urllib.parse import quote
+
+from tools import fleet_discovery, nightly
+from tools.fleet_discovery import CommandError
+from tools.fleet_discovery import Repository as Repo
 
 ROOT = Path(__file__).resolve().parents[1]
 FLEET = ROOT / "fleet.toml"
@@ -46,21 +54,8 @@ LABELS = (FOLDER_LABEL, PROJECT_LABEL)
 PROTECTED = frozenset({"main", "master"})
 
 
-@dataclass(frozen=True)
-class Repo:
-    """A `[[repo]]` row of fleet.toml."""
-
-    name: str
-    role: str
-    note: str = ""
-    owner: str = OWNER
-
-    @property
-    def slug(self) -> str:
-        return f"{self.owner}/{self.name}"
-
-
 def load(path: Path) -> list[Repo]:
+    """Read the explicit clean scope from fleet.toml."""
     rows = tomllib.loads(path.read_text()).get("repo", [])
     return [
         Repo(str(r["name"]), str(r["role"]), str(r.get("note", "")), str(r.get("owner", OWNER)))
@@ -73,10 +68,6 @@ def run(argv: list[str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(argv, capture_output=True, text=True, check=False)
 
 
-class CommandError(Exception):
-    """A command failed; its message is the command and its stderr."""
-
-
 def without_url_credentials(text: str) -> str:
     """Remove URL userinfo while keeping the rest of a diagnostic readable."""
     # Accepted origin URLs contain no whitespace, so \S*@ covers their userinfo.
@@ -86,6 +77,7 @@ def without_url_credentials(text: str) -> str:
 
 
 def out(argv: list[str]) -> str:
+    """Return command output or raise a sanitized error."""
     result = run(argv)
     if result.returncode != 0:
         command = " ".join(a for a in argv[:5] if not a.startswith("/"))
@@ -112,6 +104,7 @@ def contents(slug: str, path: str) -> str | None:
 
 
 def semver(tag: str) -> tuple[int, int, int] | None:
+    """Parse an exact release tag for numeric comparison."""
     found = VERSION.fullmatch(tag)
     if found is None:
         return None
@@ -126,19 +119,79 @@ def newest(tags: list[str]) -> str | None:
 
 
 def ci_state(runs: list[dict[str, object]]) -> str:
-    """green, red, running or none, from `gh run list --limit 1`."""
+    """Combine the workflow runs for the newest pushed commit."""
     if not runs:
         return "none"
-    latest = runs[0]
-    if latest.get("status") != "completed":
-        return "running"
-    return "green" if latest.get("conclusion") == "success" else "red"
+    sha = runs[0].get("headSha")
+    current = [run for run in runs if run.get("headSha") == sha]
+    if any(
+        r.get("status") == "completed"
+        and r.get("conclusion") not in {"success", "skipped", "neutral"}
+        for r in current
+    ):
+        return "red"
+    return "running" if any(r.get("status") != "completed" for r in current) else "green"
 
 
 def answers(text: str) -> dict[str, str]:
-    """The top-level `key: value` pairs of a .copier-answers.yml (quotes stripped)."""
-    pairs = (line.split(":", 1) for line in text.splitlines() if ":" in line and line[:1].strip())
-    return {key.strip(): value.strip().strip("\"'") for key, value in pairs}
+    """The simple top-level pairs of a .copier-answers.yml."""
+    result = {}
+    for line in text.splitlines():
+        match = re.fullmatch(r"([\w-]+):[ \t]*(.*)", line)
+        if not match:
+            continue
+        key, value = match.groups()
+        value = value.strip()
+        if value.startswith(("'", '"')):
+            quote = value[0]
+            match = re.fullmatch(rf"{quote}([^\n{quote}]*){quote}(?:\s+#.*)?", value)
+            if not match:
+                continue
+            value = match[1]
+        elif value.startswith(("[", "{", "|", ">", "*", "&", "!")):
+            continue
+        else:
+            value = re.split(r"\s+#", value, maxsplit=1)[0].strip()
+        result[key] = value
+    return result
+
+
+def source_path(text: str) -> str | None:
+    """Read the supported YAML scalar forms of _src_path."""
+    lines = text.splitlines()
+    source = None
+    for index, line in enumerate(lines):
+        if not re.match(r"(?:_src_path(?=[:\s]|$)|['\"]_src_path['\"])", line):
+            continue
+        scalar = line
+        end = index + 1
+        while end < len(lines) and lines[end].startswith((" ", "\t")) and lines[end].strip():
+            scalar += " " + lines[end].strip()
+            end += 1
+        match = re.fullmatch(
+            r"(?:_src_path|'_src_path'|\"_src_path\"):[ \t]*"
+            r"(?:'((?:[^']|'')*)'|\"([^\"\\]*)\"|([^'\"\[\]{} \t|>*&!#](?:[^#]|(?<![ \t])#)*?))"
+            r"[ \t]*(?:[ \t]+#.*)?",
+            scalar,
+        )
+        following = next(
+            (row for row in lines[end:] if row.strip() and not row.lstrip().startswith("#")),
+            "",
+        )
+        if not match or following.startswith((" ", "\t")) or source is not None:
+            msg = "cannot read _src_path in answers"
+            raise ValueError(msg)
+        source = (
+            match[1].replace("''", "'")
+            if match[1] is not None
+            else match[2]
+            if match[2] is not None
+            else match[3].strip()
+        )
+        if not source:
+            msg = "cannot read _src_path in answers"
+            raise ValueError(msg)
+    return source
 
 
 def on_template(text: str | None) -> str | None:
@@ -146,16 +199,17 @@ def on_template(text: str | None) -> str | None:
     if text is None:
         return None
     found = answers(text)
-    source = found.get("_src_path", "").removesuffix("/").removesuffix(".git")
-    if not source.lower().endswith(TEMPLATE.lower()) or not found.get("_commit"):
+    source = (source_path(text) or "").removesuffix("/").removesuffix(".git")
+    if not source.lower().endswith(TEMPLATE.lower()):
         return None
-    return found["_commit"]
+    return found.get("_commit", "")
 
 
 def template_state(commit: str | None, latest: str | None) -> str:
-    if commit is None:
-        return "not on the template"
-    if latest is None or commit == latest:
+    """Describe the discovered template version against the latest release."""
+    if not commit or latest is None:
+        return "version unknown"
+    if commit == latest:
         return "current"
     return f"behind: {commit} -> {latest}"
 
@@ -171,14 +225,21 @@ class Status:
 
     @property
     def bad(self) -> bool:
-        red = "red" in {self.ci, self.nightly}
-        return bool(self.error) or red or self.template.startswith("behind")
+        return (
+            bool(self.error)
+            or self.ci != "green"
+            or (bool(self.nightly) and self.nightly != "green")
+            or self.template.startswith(("behind", "version unknown"))
+        )
 
     def line(self, width: int) -> str:
-        head = f"{self.repo.name:<{width}}  {self.repo.role:<9}"
+        head = f"{self.repo.slug:<{width}}  {self.repo.role:<9}"
         if self.error:
             return f"{head}  error: {self.error}"
-        parts = [f"main {self.ci}", f"renovate {self.renovate}"]
+        parts = [
+            f"{self.repo.default_branch or 'no default branch'} {self.ci}",
+            f"renovate {self.renovate}",
+        ]
         if self.nightly:
             parts.append(f"nightly {self.nightly}")
         if self.template:
@@ -186,39 +247,117 @@ class Status:
         return f"{head}  " + "  ".join(parts)
 
 
+def push_runs(repo: Repo) -> list[dict[str, object]]:
+    """Read and validate every push run for the discovered branch tip."""
+    branch = quote(repo.default_branch or "", safe="")
+    path = (
+        f"repos/{repo.slug}/actions/runs?branch={branch}&head_sha={repo.tip_oid}"
+        "&event=push&per_page=100"
+    )
+    runs: list[dict[str, object]] = []
+    total = None
+    page = 1
+    while True:
+        data: dict[str, object] = fleet_discovery.typed(
+            json.loads(out(["gh", "api", path if page == 1 else f"{path}&page={page}"])),
+            dict,
+            "runs response",
+        )
+        count = fleet_discovery.typed(data.get("total_count"), int, "runs total_count")
+        rows: list[object] = fleet_discovery.typed(data.get("workflow_runs"), list, "workflow_runs")
+        if count < 0 or (total is not None and total != count):
+            msg = "inconsistent runs total_count"
+            raise ValueError(msg)
+        total = count
+        for row in rows:
+            run = fleet_discovery.typed(row, dict, "workflow run")
+            if (
+                run.get("head_sha") != repo.tip_oid
+                or run.get("head_branch") != repo.default_branch
+                or not isinstance(run.get("status"), str)
+                or (run.get("status") == "completed" and not isinstance(run.get("conclusion"), str))
+            ):
+                msg = "invalid workflow run"
+                raise ValueError(msg)
+            runs.append(run)
+        if len(runs) == total:
+            return runs
+        if not rows or len(runs) > total:
+            msg = f"workflow run count mismatch: read {len(runs)}, expected {total}"
+            raise ValueError(msg)
+        page += 1
+
+
+def nightly_state(branch: str) -> str:
+    """Use the nightly reporter's queries and decision through fleet's command runner."""
+
+    def read(path: str) -> str:
+        data = out(["gh", "api", path])
+
+        def invalid(key: str) -> None:
+            msg = f"invalid nightly run {key}"
+            raise ValueError(msg)
+
+        for run in json.loads(data)["workflow_runs"]:
+            if not isinstance(run.get("id"), int) or isinstance(run["id"], bool) or run["id"] < 1:
+                invalid("id")
+            for key in ("created_at", "status"):
+                if not isinstance(run.get(key), str) or not run[key].strip():
+                    invalid(key)
+            try:
+                created = datetime.fromisoformat(run["created_at"])
+            except ValueError:
+                msg = "invalid nightly run created_at"
+                raise ValueError(msg) from None
+            if created.utcoffset() is None:
+                invalid("created_at")
+            if run["status"] == "completed" and (
+                not isinstance(run.get("conclusion"), str) or not run["conclusion"].strip()
+            ):
+                invalid("conclusion")
+        return data
+
+    branch = quote(branch, safe="")
+    started = nightly.newest(read=read, branch=branch)
+    ended = nightly.newest("&status=completed", read=read, branch=branch)
+    decision = nightly.decision(started, ended, datetime.now(UTC))
+    return {"open": "red", "closed": "green", "": "running"}[decision]
+
+
 def repo_status(repo: Repo, latest: str | None) -> Status:
+    """Collect a repository's push, nightly, Renovate and template status."""
     status = Status(repo)
     try:
-        fields = "conclusion,status,workflowName"
-        argv = ["gh", "run", "list", "-R", repo.slug, "--branch", "main", "--limit", "1"]
-        runs = json.loads(out([*argv, "--json", fields]) or "[]")
-        status.ci = ci_state(runs)
-        if repo.role == "template":
-            nightly = [*argv, "--event", "schedule", "--json", fields]
-            status.nightly = ci_state(json.loads(out(nightly) or "[]"))
+        if repo.default_branch is not None and repo.tip_oid:
+            status.ci = ci_state(push_runs(repo))
+            if repo.role == "template":
+                status.nightly = nightly_state(repo.default_branch)
+        else:
+            status.ci = "none"
         argv = ["gh", "pr", "list", "-R", repo.slug, "--author", "app/renovate"]
         status.renovate = len(json.loads(out([*argv, "--json", "number,title"]) or "[]"))
-        if repo.role == "generated":
-            commit = on_template(contents(repo.slug, ".copier-answers.yml"))
-            status.template = template_state(commit, latest)
-    except CommandError as error:
+        if repo.template_version is not None:
+            status.template = template_state(repo.template_version, latest)
+    except (CommandError, ValueError) as error:
         status.error = str(error)
     return status
 
 
 def status(repos: list[Repo], *, strict: bool) -> int:
+    """Report fleet status in order after concurrent repository queries."""
     argv = ["gh", "api", f"repos/{TEMPLATE}/tags", "--paginate", "--jq", ".[].name"]
     try:
         latest = newest(out(argv).split())
     except CommandError as error:
         print(f"fleet: template-core tags: {error}", file=sys.stderr)
         latest = None
-    statuses = [repo_status(repo, latest) for repo in repos]
-    width = max((len(r.name) for r in repos), default=0)
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        statuses = list(executor.map(lambda repo: repo_status(repo, latest), repos))
+    width = max((len(r.slug) for r in repos), default=0)
     print(f"newest template-core: {latest or 'unknown'}")
     for found in statuses:
         print(found.line(width))
-    return 1 if strict and any(s.bad for s in statuses) else 0
+    return 1 if strict and (latest is None or any(s.bad for s in statuses)) else 0
 
 
 # --- pins -----------------------------------------------------------------------------------
@@ -238,6 +377,7 @@ def floating(text: str) -> list[tuple[int, str]]:
 
 
 def workflows(repo: Repo) -> list[str]:
+    """List workflow files on a repository's default branch."""
     result = run(["gh", "api", f"repos/{repo.slug}/contents/.github/workflows"])
     if result.returncode != 0:
         if "HTTP 404" in result.stderr:
@@ -249,16 +389,29 @@ def workflows(repo: Repo) -> list[str]:
     return sorted(str(e["path"]) for e in entries if e.get("type") == "file")
 
 
+def repo_pins(repo: Repo) -> tuple[list[str], str]:
+    """Collect a repository's pin findings without printing from a worker."""
+    lines = []
+    try:
+        for path in workflows(repo):
+            for number, uses in floating(contents(repo.slug, path) or ""):
+                lines.append(f"{repo.slug}:{path}:{number}: uses {uses}")
+    except CommandError as error:
+        return lines, f"{repo.slug}: error: {error}"
+    return lines, ""
+
+
 def pins(repos: list[Repo]) -> int:
+    """Check repositories concurrently, reporting in fleet order."""
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        results = list(executor.map(repo_pins, repos))
     flagged = errors = 0
-    for repo in repos:
-        try:
-            for path in workflows(repo):
-                for number, uses in floating(contents(repo.slug, path) or ""):
-                    print(f"{repo.name}:{path}:{number}: uses {uses}")
-                    flagged += 1
-        except CommandError as error:
-            print(f"{repo.name}: error: {error}", file=sys.stderr)
+    for lines, error in results:
+        for line in lines:
+            print(line)
+        flagged += len(lines)
+        if error:
+            print(error, file=sys.stderr)
             errors += 1
     if flagged or errors:
         return 1
@@ -685,10 +838,11 @@ def clean(repos: list[Repo], root: Path, *, apply_it: bool, hours: float) -> int
 
 
 def main(argv: list[str]) -> int:
+    """Dispatch the requested command, refusing private fleet output in CI."""
     parser = argparse.ArgumentParser(prog="tools/fleet.py", description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
     status_cmd = commands.add_parser("status", help="CI, Renovate and template version per repo")
-    status_cmd.add_argument("--strict", action="store_true", help="exit 1 if red or behind")
+    status_cmd.add_argument("--strict", action="store_true", help="exit 1 unless status is healthy")
     commands.add_parser("pins", help="own-repo workflow calls not pinned exactly")
     clean_cmd = commands.add_parser("clean", help="merged branches, worktrees, orphaned containers")
     clean_cmd.add_argument("--apply", action="store_true", help="remove them (default: report)")
@@ -697,12 +851,32 @@ def main(argv: list[str]) -> int:
         "--hours", type=float, default=24, help="leave worktrees touched in the last HOURS"
     )
     args = parser.parse_args(argv)
-    repos = load(FLEET)
+    if args.command == "clean":
+        return clean(load(FLEET), args.root, apply_it=args.apply, hours=args.hours)
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        print(
+            "fleet: status and pins cannot run in GitHub Actions: "
+            "public CI logs could expose private repository names",
+            file=sys.stderr,
+        )
+        return 1
+    try:
+        accounts = fleet_discovery.discover(ROOT, OWNERS, TEMPLATE, on_template, out)
+    except (ValueError, OSError) as error:
+        print(f"fleet: discovery failed: {error}", file=sys.stderr)
+        return 1
+    for account in accounts:
+        print(
+            f"{account.owner}: read {account.read} repositories, "
+            f"{len(account.repositories)} in fleet"
+        )
+    repos = sorted(
+        (repo for account in accounts for repo in account.repositories),
+        key=lambda r: (ROLES.index(r.role), r.owner.lower(), r.name.lower()),
+    )
     if args.command == "status":
         return status(repos, strict=args.strict)
-    if args.command == "pins":
-        return pins(repos)
-    return clean(repos, args.root, apply_it=args.apply, hours=args.hours)
+    return pins(repos)
 
 
 if __name__ == "__main__":

@@ -21,7 +21,8 @@ import pytest
 
 from tests.conftest import COMBOS, JOB, params, pytest_itemcollected
 from tests.kit.combinations import COMBINATION, RENDERED, Combinations
-from tests.kit.gate import clean_env
+from tests.kit.docker import host_env
+from tests.kit.gate import clean_env, devcontainer_env
 from tests.kit.github_job import in_github_job
 from tests.kit.render import TEMPLATE
 from tools import ci_ran
@@ -92,6 +93,15 @@ def test_the_template_update_tests_run_in_ci_but_not_in_a_local_check() -> None:
     assert "tests/test_update.py::" not in collected(command("test"))
     for target in ("test-selected", "test-full"):
         assert "test_a_deleted_seed_stays_deleted" in collected(command(target)), target
+
+
+def test_a_rendered_project_never_inherits_ci(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Some targets do less outside CI: a test would pass on one machine and fail on another."""
+    monkeypatch.setenv("CI", "true")
+    for env in (clean_env(), devcontainer_env(tmp_path), host_env()):
+        assert "CI" not in env
 
 
 def test_only_a_mounted_command_file_is_a_github_job(tmp_path: Path) -> None:

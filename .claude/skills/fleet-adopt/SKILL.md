@@ -1,6 +1,9 @@
 ---
 name: fleet-adopt
-description: Bring an existing repo that was not generated from template-core onto it (the app-generic-mcp path, #37), keeping its code and history. Use when the user wants an existing project to join the template fleet.
+description: >-
+  Bring an existing repo that was not generated from template-core onto it (the app-generic-mcp
+  path, #37), keeping its code and history. Use when the user wants an existing project to join
+  the template fleet.
 user-invocable: true
 disable-model-invocation: true
 allowed-tools:
@@ -18,5 +21,5 @@ A checklist; each step is a make target in the repo or a skill.
    template doesn't cover goes in `project.mk` or a config overlay.
 4. `make check` green in the new tree; then replace the old repo's tree with it in one commit on a
    branch of the old repo (its history stays), and open a PR.
-5. After merge, `make repo-apply` there, add the repo to `fleet.toml` (role generated) in
-   template-core, and `make fleet-status` shows it `current`.
+5. After merge, `make repo-apply` there; `make fleet-status` discovers its template answers
+   and shows it `current`.

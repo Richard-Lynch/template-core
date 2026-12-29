@@ -463,7 +463,7 @@ def ask(url: str, token: str = "") -> tuple[int, object]:
     """The status and JSON that ``url`` answers; status 0 when there was no answer at all."""
     headers = {"Accept": "application/json"} | ({"Authorization": f"Bearer {token}"} if token else {})
     try:
-        # noqa's reason: the address is GitHub's API or the repo's GALAXY_SERVER, never a user's
+        # S310: the address is GitHub's API or the repo's GALAXY_SERVER, never a user's
         with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30) as answer:  # noqa: S310
             return answer.status, json.load(answer)
     except urllib.error.HTTPError as error:
