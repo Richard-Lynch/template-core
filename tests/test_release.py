@@ -117,9 +117,9 @@ def test_make_release_asks_for_the_full_run_first() -> None:
     printed = subprocess.run(
         argv, cwd=TEMPLATE, env=clean_env(), capture_output=True, text=True, check=True
     ).stdout
-    assert printed.splitlines() == [
-        "python3 -m tools.full_run require",
-        "python3 tools/dev.py dk release tag v9.9.9 ",
+    assert [line.split() for line in printed.splitlines()] == [
+        ["python3", "-m", "tools.full_run", "require"],
+        ["python3", "tools/dev.py", "dk", "release", "tag", "v9.9.9"],
     ]
 
 

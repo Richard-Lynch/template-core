@@ -1,1 +1,1 @@
-Add make targets for fixed modes; the old ARGS spellings still work.
+Generated repos get `bootstrap-local`, `bootstrap-public`, `friction-dry-run`, `release-pr-dry-run` and `module-remove-keep-code` targets. The old ARGS spellings still work. If a permission rule of your own asks before `make bootstrap` or `make module-remove`, add the new names to it too.

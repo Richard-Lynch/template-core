@@ -1843,4 +1843,5 @@ def test_mode_targets_in_rendered_project(project: Project) -> None:
         assert 'dk module remove "$MODULE_NAME" --keep-code --extra' in output
     if project.library:
         output = make(project.path, "--dry-run", "release-pr-dry-run", "ARGS=--extra")
+        assert "tools/dev.py --with-args" in output
         assert 'dk release pr --lock "uv lock --directory python" --dry-run' in output
