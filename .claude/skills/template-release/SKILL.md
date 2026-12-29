@@ -17,7 +17,7 @@ approves each acting run.
 1. `make release-pr-dry-run`: the version the fragments call for and the section it would
    write. Confirm the version with the user (patch: fixes; minor: new options or pins; major: a
    removed or renamed owned file, or anything that breaks a generated repo; `breaking` and
-   `removed` fragments make it a major). Pre-stable, breaks are allowed (D67).
+   `removed` fragments make it a major). Until v3 every release is a 2.x, breaking or not (D212).
 2. `make release-pr`: it rebuilds `release/next` from origin/main (force-push), bumps
    `[project].version`, writes the CHANGELOG section, deletes the fragments, runs `uv lock` and
    opens or updates the PR. Add the "Take it with `make update VERSION=vX.Y.Z`" line and any
@@ -30,6 +30,7 @@ approves each acting run.
    the tree is clean and up to date with origin, that commit's full run and every other CI run on
    it passed, VERSION is
    newer than the last tag and matches `[project].version`, and the bump is big enough (a file
-   removed from `template/` since the last tag needs a major).
+   removed from `template/` since the last tag needs a major, unless `.github/release-rules.json`
+   names it, as D212 has it until v3).
 5. `make release VERSION=vX.Y.Z`: the annotated tag is pushed; Renovate opens a copier PR in every
    generated repo, whose CI decides.

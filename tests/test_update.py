@@ -21,7 +21,14 @@ from tests.kit.files import (
     assert_line,
     assert_text,
 )
-from tests.kit.gate import assert_lint_clean, assert_warning_free, make, targets, web_setup
+from tests.kit.gate import (
+    assert_lint_clean,
+    assert_warning_free,
+    devcontainer_env,
+    make,
+    targets,
+    web_setup,
+)
 from tests.kit.render import TEMPLATE, TemplateRepo, commit, git, render, update
 
 # Not in the local `make check`: slow, and few changes reach them (D156). CI runs them on every PR.
@@ -104,7 +111,6 @@ ANSIBLE_SHARED = [
     ".github/rulesets/ci-ansible.json",
     ".github/rulesets/tags.json",
     ".github/workflows/ansible-disclose.yml",
-    ".github/workflows/ansible-release.yml",
     ".github/workflows/ansible.yml",
     "docs/template/README.md",
     "docs/template/ansible.md",
@@ -355,6 +361,53 @@ def test_a_stack_added_by_a_plain_update_lacks_its_seeds(
     assert_absent(out, "python/ruff.toml", "python/src/demo_proj/main.py")
 
 
+DESTINATIONS = ("publish_github_ansible", "publish_galaxy_ansible")
+
+
+@pytest.mark.parametrize("rooted", [False, True], ids=["in-ansible", "at-the-root"])
+@pytest.mark.parametrize("github", [True, False])
+@pytest.mark.parametrize("galaxy", [True, False])
+def test_a_collection_from_before_the_destinations_takes_them(
+    tmp_path: Path, *, rooted: bool, github: bool, galaxy: bool
+) -> None:
+    """D211, from v2.8.0, whose one workflow waited for GALAXY_PUBLISH. The update alone turns
+    nothing on, and says so where the variable was the switch; each answer brings its own job, and
+    turned off again leaves nothing."""
+    repo = TemplateRepo.at(tmp_path / "template-core", BEFORE_PUBLISH_IMAGE)
+    out = released_project(repo, tmp_path / "p", stacks=["ansible"])
+    workflows = out / ".github" / "workflows"
+    assert "GALAXY_PUBLISH" in (workflows / "ansible-release.yml").read_text()
+    if rooted:
+        for name in ("galaxy.yml", "meta", "plugins", "roles", "tests", "CHANGELOG.md"):
+            (out / "ansible" / name).rename(out / name)
+        with (out / "project.mk").open("a") as mine:
+            mine.write("ANSIBLE_COLLECTION := .\n")
+        commit(out, "at the root")
+    repo.release_working_tree("v1.1.0")
+    chosen: dict[str, object] = dict(zip(DESTINATIONS, (github, galaxy), strict=True))
+
+    update(out, {name: True for name, on in chosen.items() if on})
+
+    assert_no_conflicts(out)
+    assert_answers(out, **chosen)
+    jobs = {"publish-github": github, "immutable-release": github, "publish-galaxy": galaxy}
+    assert_absent(out, ".github/workflows/ansible-release.yml")  # the old one, and no conflict
+    release = workflows / "ansible-publish.yml"
+    assert release.exists() is (github or galaxy)
+    if release.exists():
+        assert all((f"\n  {job}:\n" in release.read_text()) is on for job, on in jobs.items())
+    assert ("retired-switch" in (workflows / "ansible.yml").read_text()) is not galaxy
+    root = out if rooted else out / "ansible"
+    assert f"collection.py {root} build --committed" in make(out, "-n", "ansible-release-build")
+    commit(out, "take v1.1.0")
+
+    update(out, dict.fromkeys(DESTINATIONS, False))
+
+    assert_absent(out, ".github/workflows/ansible-publish.yml")
+    assert_text(workflows / "ansible.yml", "retired-switch")
+    assert_no_conflicts(out)
+
+
 @pytest.mark.parametrize("stack", sorted(STACKS))
 def test_add_stack_then_remove_stack(
     template_repo: TemplateRepo, tmp_path: Path, stack: str
@@ -577,7 +630,9 @@ def test_an_update_from_before_the_checks_block_passes_after_docs_index(tmp_path
     assert_absent(out, "python/changelog.d/README.md")  # a seed: copier may leave the bare dir
     assert (out / "python" / "CHANGELOG.md").read_text() == changelog
     git(out, "update-ref", "refs/remotes/origin/main", "HEAD")  # as if pushed
-    assert "not in use" in make(out, "python-fragments")  # no changelog.d/: the flow is off
+    # no changelog.d/: the flow is off. As CI runs it: elsewhere a pushed commit is not looked at
+    in_ci = devcontainer_env(out) | {"CI": "true"}
+    assert "not in use" in make(out, "python-fragments", env=in_ci)
 
     make(out, "docs-index")
     assert_text(out / "REPO.md", "## Required checks", "<!-- dk:checks -->", "make check-core")
@@ -829,8 +884,8 @@ def test_an_update_that_left_a_conflict_is_set_aside_and_then_declined(tmp_path:
 
 def rendered_files(out: Path) -> dict[str, str]:
     """Every file of a rendered project, without what an answers file says of its own render: where
-    its template was, and the answer that the release before did not ask for."""
-    own = ("_commit:", "_src_path:", "publish_image:")
+    its template was, and the answers that the release before did not ask for."""
+    own = ("_commit:", "_src_path:", "publish_image:", *(f"{name}:" for name in DESTINATIONS))
     found = {}
     for path in sorted(p for p in out.rglob("*") if p.is_file()):
         text = path.read_text(errors="replace")
@@ -842,7 +897,18 @@ def rendered_files(out: Path) -> dict[str, str]:
 
 # A path that later work changed, on purpose, for a repo that publishes no image: it is left out of
 # the comparison below, with the pull request that changed it. Empty when the answer arrived.
-CHANGED_SINCE: dict[str, str] = {
+CHANGED_SINCE: dict[str, str] = dict.fromkeys(
+    (
+        "ansible/collection.py",
+        "ansible/galaxy.yml",
+        "ansible/stack.mk",
+        "docs/template/ansible.md",
+        ".github/workflows/ansible.yml",
+        ".github/workflows/ansible-release.yml",
+        "renovate.json5",
+    ),
+    "https://github.com/Richard-Lynch/template-core/issues/503 (a collection's destinations)",
+) | {
     ".claude/settings.json": "https://github.com/Richard-Lynch/template-core/pull/534",
     ".claude/skills/template-friction/SKILL.md": "https://github.com/Richard-Lynch/template-core/pull/534",
     ".claude/skills/template-module/SKILL.md": "https://github.com/Richard-Lynch/template-core/pull/534",

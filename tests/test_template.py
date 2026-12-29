@@ -288,7 +288,7 @@ STACK_TARGETS = {
     "ansible": {
         "ansible-setup", "ansible-check", "ansible-lint", "ansible-sanity", "ansible-test",
         "ansible-build", "ansible-upgrade", "ansible-add", "ansible-gates", "ansible-disclose",
-        "ansible-release-status", "ansible-release-notes",
+        "ansible-release-status", "ansible-release-notes", "ansible-release-build",
     },
     "deploy": {
         "play", "deploy", "deploy-setup", "deploy-check", "deploy-units", "deploy-lint",
@@ -543,7 +543,7 @@ def test_a_ci_caller_and_required_checks_per_stack(project: Project) -> None:
     stacks = answers(project.path)["stacks"]
     assert isinstance(stacks, list)
     checked = [s for s in stacks if s not in SERVICE_STACKS]
-    other = {"ansible-disclose", "ansible-release", "docs", "release", "runner-guards"}
+    other = {"ansible-disclose", "ansible-publish", "docs", "release", "runner-guards"}
     other |= {"cd", "image", "template-drift"}
     assert ("cd" in workflows) is project.deploy
     assert ("image" in workflows) is bool(project.platforms)  # which no ruleset requires
@@ -710,9 +710,9 @@ def test_a_library_releases_from_changelog_fragments(project: Project) -> None:
 def test_the_ansible_stack_is_a_collection_with_its_gate_and_release(project: Project) -> None:
     """https://github.com/Richard-Lynch/template-core/issues/45: the ansible stack is a collection
     in ansible/ whose gate is one required check, and whose release publishes galaxy.yml's version
-    once: from the `release` environment, in a job with no repository code, and only when the repo
-    turned publishing on. Beside a python library it keeps its own tag. Nothing of it reaches a
-    repo without the stack."""
+    once: from the `release` environment, in jobs with no repository code, to the destinations the
+    repo answered yes to (their jobs: tests/test_ansible_publish.py). Beside a python library it
+    keeps its own tag. Nothing of it reaches a repo without the stack."""
     workflows = project.path / ".github" / "workflows"
     ruleset = project.path / ".github" / "rulesets" / "ci-ansible.json"
     settings_json = read_json5(project.path / ".github" / "repo-settings.json")
@@ -720,7 +720,7 @@ def test_the_ansible_stack_is_a_collection_with_its_gate_and_release(project: Pr
     assert isinstance(environments, dict)
     for path in (project.path / "ansible", workflows / "ansible.yml", ruleset):
         assert path.exists() is project.ansible, path
-    assert (workflows / "ansible-release.yml").exists() is project.ansible
+    assert (workflows / "ansible-publish.yml").exists() is bool(project.publishes)
     assert (workflows / "ansible-disclose.yml").exists() is project.ansible
     assert ("release" in environments) is project.ansible
     if not project.ansible:
@@ -740,19 +740,13 @@ def test_the_ansible_stack_is_a_collection_with_its_gate_and_release(project: Pr
     assert f"collection.py {project.path} build" in rooted
     assert_text(ruleset, '"context": "ansible / make ansible-check (devcontainer)"')
     assert required_checks(project, "ci-ansible")[1:] == ["disclosure gate"]
-    release = load(workflows / "ansible-release.yml")
+    if not project.publishes:
+        return
+    release = load(workflows / "ansible-publish.yml")
     assert isinstance(release, dict)
-    jobs = release["jobs"]
-    publish = jobs["publish"]
-    assert publish["environment"] == "release"
-    assert publish["permissions"] == {"contents": "write"}
-    assert "vars.GALAXY_PUBLISH == 'true'" in publish["if"]
-    assert "needs.build.outputs.released == 'false'" in publish["if"]
-    assert not any("checkout" in str(step.get("uses", "")) for step in publish["steps"])
-    secret_jobs = [name for name, job in jobs.items() if "secrets." in json.dumps(job)]
-    assert secret_jobs == ["publish"]
     prefix = "ansible-v" if project.library else "v"
-    assert f"ANSIBLE_TAG_PREFIX={prefix} " in json.dumps(jobs["build"])
+    assert f"ANSIBLE_TAG_PREFIX={prefix} " in json.dumps(release["jobs"]["build"])
+    assert f'== \\"{prefix}${{VERSION}}\\"' in json.dumps(release["jobs"]["tag"])
 
 
 def stack_module(project: Project) -> types.ModuleType:

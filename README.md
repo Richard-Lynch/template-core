@@ -62,6 +62,8 @@ Questions (asked once, stored in `.copier-answers.yml`; each layer's live in its
 | Q11 | (stack) `db`      | db     | off                       | Postgres in `db/services.yaml`; with an app: SQLAlchemy + Alembic, `make db-*`, hello's repository (D106–D108) |
 | Q12 | `publish_image`  | python | `true`                    | apps: every push to `main` publishes the prod image as `ghcr.io/<owner>/<repo>/api:sha-<commit>` and prints the pin, tag and digest (`.github/workflows/image.yml`, `make python-image`; D206). Off: neither is rendered |
 | Q13 | `image_platforms` | python | `linux/amd64`            | with `publish_image`: `linux/amd64`, `linux/arm64` or both, each built on a hosted runner of its own, never under emulation; both are joined under the one tag |
+| Q14 | `publish_github_ansible` | ansible | `false`          | a change of `galaxy.yml`'s version is released on GitHub: tarball, `SHA256SUMS`, notes, immutable (D211) |
+| Q15 | `publish_galaxy_ansible` | ansible | `false`          | the same tarball is published to Ansible Galaxy, in a job of its own. Both off: no release workflow   |
 
 Two more core questions say whose the repo is: `repo_owner` (default `github_owner`), the account it
 lives under, and `codeowners` (default `@<github_owner>`, or `@<repo_owner>/maintainers` when the
@@ -218,7 +220,7 @@ plugin in [cc-marketplace](https://github.com/Richard-Lynch/cc-marketplace).
 | H2  | A fleet value (cooldown, Python window) | Change the constant in its layer's `copier.*.yml`; tag a minor                                                                                        |
 | H3  | A new per-repo choice                   | New question with a default in its layer's `copier.*.yml`; add it to `layer.toml` axes                                                                |
 | H4  | A dependency floor                      | At least `cooldown_days` old (D35)                                                                                                                    |
-| H5  | Remove/rename an owned file             | Copier deletes files the template drops; tag a major and say so in the tag message                                                                    |
+| H5  | Remove/rename an owned file             | Copier deletes files the template drops; until v3, name its old path in `.github/release-rules.json` and say so in the fragment (D212); after it, tag a major                                                                    |
 | H6  | A new layer                             | `template/<layer>/` with `layer.toml`, `copier.<layer>.yml`, `PURPOSE.md`, `stack.mk`; include it in `copier.yml`; the tiers and contracts pick it up |
 | H7  | Required checks                         | Job names in `workflows-python` and the rulesets (`main.json`: the core's; `ci-<stack>.json`: a stack's) move together, and with `template/REPO.md.jinja`'s `dk:checks` rows (D141) |
 
@@ -239,7 +241,8 @@ generated libraries use, D143), Python at the root:
 3. `make full-run` on the host: every combination and every end-to-end test on main's newest commit
    (D156), unless it has a full run already. Wait for it to pass.
 4. `make release VERSION=vX.Y.Z` on the host from that main (preview first with `make release-dry-run VERSION=vX.Y.Z`): the tag. It
-   refuses a commit without a full run that passed. A removed template file still needs a major, which it enforces. Renovate opens the copier
+   refuses a commit without a full run that passed. It refuses a minor when a
+   template file is gone, unless `.github/release-rules.json` names the path (D212). Renovate opens the copier
    PR everywhere.
 
 Step 4 also wants every other CI run on that commit green and finished, the morning's nightly report

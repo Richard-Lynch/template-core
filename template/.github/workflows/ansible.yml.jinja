@@ -23,3 +23,22 @@ jobs:
       target: ansible-check # ansible-lint, ansible-test sanity and units, the Galaxy build
       audit: "" # the tools are no shipped dependency: the collection's are galaxy.yml's
       image: false # the core's caller pushes the devcontainer image
+{%- if not publish_galaxy_ansible %}
+
+  # GALAXY_PUBLISH was the switch before the answers publish_*_ansible: a repo that still sets it
+  # would stop publishing without a word. Not a required check: it only has to be seen.
+  retired-switch:
+    name: GALAXY_PUBLISH is retired
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - env:
+          GALAXY_PUBLISH: {% raw %}${{ vars.GALAXY_PUBLISH }}{% endraw %}
+        run: |
+          [ "$GALAXY_PUBLISH" = true ] || exit 0
+          echo "::error::this repo's variable GALAXY_PUBLISH published to Galaxy and GitHub, and is no longer read." \
+            "To go on: make update ARGS='-d publish_galaxy_ansible=true -d publish_github_ansible=true'." \
+            "To stop: gh variable delete GALAXY_PUBLISH"
+          exit 1
+{%- endif %}

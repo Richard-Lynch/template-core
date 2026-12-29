@@ -26,21 +26,27 @@ the repo's root everything else the template put there (TEMPLATE_PATHS).
   private addresses, device MACs, email addresses and secret references have no place in a
   published collection's repo. Exemptions are read from `.disclose-allow` as the default branch
   has it, so a branch cannot widen its own.
-- `build`: the Galaxy tarball in ansible/dist/, with its sha256 beside it.
-- `status`: `namespace=`, `name=`, `version=`, `tag=` and `released=true|false` (a GitHub release
-  of that tag exists; needs GH_TOKEN and GITHUB_REPOSITORY), one per line, for CI.
+- `build`: the collection's tarball in ansible/dist/, with its sha256 beside it. The same files give
+  the same bytes, whenever and wherever they are built, and what was built is installed from a
+  directory outside the checkout. `--committed` (a release) refuses files that differ from HEAD.
+- `status`: `namespace=`, `name=`, `version=`, `tag=`, `release=true|false` and `warning=`, one per
+  line, for ansible-publish.yml: whether this commit is the one that releases galaxy.yml's version
+  to the destinations in `--publish` (needs GH_TOKEN, GITHUB_REPOSITORY and GITHUB_SHA).
 - `notes`: the CHANGELOG.md section of galaxy.yml's version, for the GitHub release.
 """
 
 import argparse
+import gzip
 import hashlib
 import importlib.metadata
+import io
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import tomllib
 import urllib.error
@@ -294,14 +300,82 @@ def units(root: Path, pythons: list[str]) -> None:
         run("ansible-test", "units", "--venv", "--python", version, "--color", cwd=copy, env=env)
 
 
-def build(root: Path) -> None:
+def as_json(value: object) -> bytes:
+    """As ansible-galaxy writes a collection's MANIFEST.json and FILES.json."""
+    return json.dumps(value, indent=True, sort_keys=True).encode()
+
+
+def normalise(tarball: Path) -> None:
+    """Rewrite ``tarball`` so that the same files always give the same bytes.
+
+    ansible-galaxy lists files in the directory's order and stamps the archive with the clock. A
+    release that is run again has to build what the first run published, or it could not finish it.
+    """
+    with tarfile.open(tarball, "r:gz") as built:
+        members = {member.name: member for member in built.getmembers()}
+        # a symlink stays one: it may point at a directory, or at the collection itself
+        files_in = [member for member in members.values() if member.isfile() or member.islnk()]
+        content = {member.name: file.read() for member in files_in if (file := built.extractfile(member))}
+    files = json.loads(content["FILES.json"])
+    files["files"].sort(key=lambda entry: entry["name"])
+    content["FILES.json"] = as_json(files)
+    manifest = json.loads(content["MANIFEST.json"])
+    manifest["file_manifest_file"]["chksum_sha256"] = hashlib.sha256(content["FILES.json"]).hexdigest()
+    content["MANIFEST.json"] = as_json(manifest)
+    first = ["MANIFEST.json", "FILES.json"]  # where ansible-galaxy looks for them
+    with (
+        tarball.open("wb") as raw,
+        gzip.GzipFile(filename="", fileobj=raw, mode="wb", mtime=0) as packed,
+        tarfile.open(fileobj=packed, mode="w") as archive,
+    ):
+        for name in [*first, *sorted(members.keys() - first)]:
+            member = tarfile.TarInfo(name)
+            old = members[name]
+            if name not in content:
+                member.type, member.linkname = old.type, old.linkname
+            member.mode = 0o755 if old.isdir() or old.mode & 0o100 else 0o644
+            data = content.get(name, b"")
+            member.size = len(data)
+            archive.addfile(member, io.BytesIO(data))
+
+
+def try_install(tarball: Path, namespace: str, name: str, version: str) -> None:
+    """Install ``tarball`` where neither the checkout nor Galaxy can help it, and check every file."""
+    with tempfile.TemporaryDirectory() as scratch:
+        there = Path(scratch)
+        env = {"ANSIBLE_COLLECTIONS_PATH": scratch}
+        run(
+            "ansible-galaxy", "collection", "install", str(tarball), "-p", scratch, "--offline", "--no-deps",
+            cwd=there, env=env,
+        )  # fmt: skip
+        manifest = there / "ansible_collections" / namespace / name / "MANIFEST.json"
+        found = json.loads(manifest.read_text())["collection_info"] if manifest.is_file() else {}
+        if (found.get("namespace"), found.get("name"), found.get("version")) != (namespace, name, version):
+            msg = f"{tarball.name} does not install as {namespace}.{name} {version}"
+            raise CollectionError(msg)
+        run(
+            "ansible-galaxy", "collection", "verify", f"{namespace}.{name}", "-p", scratch, "--offline",
+            cwd=there, env=env,
+        )  # fmt: skip
+
+
+def build(root: Path, *, committed: bool = False) -> None:
     namespace, name, version = identity(root, release=True)
-    copy, env = workspace(root, new_files=False)
+    if committed:
+        changed = git("diff", "--name-only", "HEAD", "--", ".", cwd=root)
+        if changed is None or changed:
+            msg = f"a release is built from a commit, and these differ from it: {changed or 'no commit here'}"
+            raise CollectionError(" ".join(msg.split()))
+    copy, env = workspace(root, install=False, new_files=False)
     shutil.rmtree(DIST, ignore_errors=True)
     run("ansible-galaxy", "collection", "build", "--output-path", str(DIST), cwd=copy, env=env)
     tarball = DIST / f"{namespace}-{name}-{version}.tar.gz"
+    normalise(tarball)
+    try_install(tarball, namespace, name, version)
     digest = hashlib.sha256(tarball.read_bytes()).hexdigest()
-    (DIST / "sha256").write_text(f"{digest}  {tarball.name}\n")
+    # `sha256` is the name releases had before SHA256SUMS: the same line, for who reads the old one
+    for sums in ("SHA256SUMS", "sha256"):
+        (DIST / sums).write_text(f"{digest}  {tarball.name}\n")
     print(f"built {tarball} (sha256 {digest})")
 
 
@@ -385,37 +459,86 @@ def disclose(_root: Path, commit: str = "HEAD") -> None:
         run("devkit", "disclose", "--repo", str(repo), "--sha", head, *scope, cwd=repo)
 
 
-def released(tag: str) -> bool:
-    """Whether the GitHub release of ``tag`` exists.
+def ask(url: str, token: str = "") -> tuple[int, object]:
+    """The status and JSON that ``url`` answers; status 0 when there was no answer at all."""
+    headers = {"Accept": "application/json"} | ({"Authorization": f"Bearer {token}"} if token else {})
+    try:
+        # S310: the address is GitHub's API or the repo's GALAXY_SERVER, never a user's
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30) as answer:  # noqa: S310
+            return answer.status, json.load(answer)
+    except urllib.error.HTTPError as error:
+        return error.code, None
+    except (OSError, ValueError) as error:
+        print(f"no answer from {url}: {error}", file=sys.stderr)
+        return 0, None
+
+
+def github(path: str, *, absent: bool = False) -> object:
+    """What GitHub's API says of this repo's ``path``; None for a 404 where ``absent`` is an answer.
 
     Raises:
-        CollectionError: GitHub gave anything but a yes or a no.
+        CollectionError: GitHub gave no answer to go by.
     """
-    repo, token = os.environ.get("GITHUB_REPOSITORY"), os.environ.get("GH_TOKEN")
-    if not repo or not token:
-        msg = "status needs GITHUB_REPOSITORY and GH_TOKEN (it asks GitHub for the release)"
-        raise CollectionError(msg)
     api = os.environ.get("GITHUB_API_URL", "https://api.github.com")
-    request = urllib.request.Request(  # noqa: S310
-        f"{api}/repos/{repo}/releases/tags/{tag}",
-        headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"},
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=30) as answer:  # noqa: S310
-            json.load(answer)
-    except urllib.error.HTTPError as error:
-        if error.code == 404:  # noqa: PLR2004
-            return False
-        msg = f"GitHub answered {error.code} for the release {tag}"
-        raise CollectionError(msg) from None
-    return True
+    code, answer = ask(f"{api}/repos/{os.environ['GITHUB_REPOSITORY']}/{path}", os.environ["GH_TOKEN"])
+    if code == 404 and absent:  # noqa: PLR2004 an HTTP status
+        return None
+    if code != 200:  # noqa: PLR2004 an HTTP status
+        msg = f"GitHub answered {code or 'nothing'} for {path}"
+        raise CollectionError(msg)
+    return answer
 
 
-def status(root: Path, prefix: str) -> None:
+def tagged(tag: str) -> str | None:
+    """The commit ``tag`` is at, or None without such a tag."""
+    refs = github(f"git/matching-refs/tags/{tag}")  # also finds v1.2.30 for v1.2.3
+    if not isinstance(refs, list) or f"refs/tags/{tag}" not in [ref["ref"] for ref in refs]:
+        return None
+    commit = github(f"commits/tags/{tag}")
+    return str(commit["sha"]) if isinstance(commit, dict) else None
+
+
+def on_galaxy(namespace: str, name: str, version: str) -> bool | None:
+    """Whether Galaxy has the version; None when it does not say, which must not stop the others."""
+    server = os.environ.get("GALAXY_SERVER") or "https://galaxy.ansible.com"
+    index = f"{server}/api/v3/plugin/ansible/content/published/collections/index"
+    code, _ = ask(f"{index}/{namespace}/{name}/versions/{version}/")
+    return {200: True, 404: False}.get(code)
+
+
+def status(root: Path, prefix: str, publish: list[str]) -> None:
+    """Whether this commit releases galaxy.yml's version.
+
+    A version belongs to the commit its tag is at: that commit releases it, however often it is
+    run, and no other does. So an ordinary merge releases nothing, and neither does a merge after a
+    release that failed half way: the warning says what is missing.
+    """
+    if missing := [key for key in ("GITHUB_REPOSITORY", "GH_TOKEN", "GITHUB_SHA") if not os.environ.get(key)]:
+        msg = f"status needs {', '.join(missing)} (it asks GitHub which commit the version's tag is at)"
+        raise CollectionError(msg)
     namespace, name, version = identity(root, release=True)
     tag = f"{prefix}{version}"
+    at, warning = tagged(tag), ""
+    release = at in (None, os.environ["GITHUB_SHA"])
+    if at is None and "galaxy" in publish and on_galaxy(namespace, name, version):
+        release = False
+        warning = (
+            f"Galaxy has {namespace}.{name} {version}, and no tag {tag} says which commit that is:"
+            " nothing is released. Release the next version"
+        )
+    elif not release:
+        lacking = []
+        if "github" in publish and github(f"releases/tags/{tag}", absent=True) is None:
+            lacking.append("GitHub")
+        if "galaxy" in publish and on_galaxy(namespace, name, version) is False:
+            lacking.append("Galaxy")
+        if lacking:
+            warning = (
+                f"{' and '.join(lacking)} has no release of {version}, whose tag {tag} is at {at}: this push"
+                " releases nothing. Re-run that commit's release, or release the next version"
+            )
     facts = {"namespace": namespace, "name": name, "version": version, "tag": tag}
-    facts["released"] = "true" if released(tag) else "false"
+    facts |= {"release": "true" if release else "false", "warning": warning}
     print("\n".join(f"{key}={value}" for key, value in facts.items()))
 
 
@@ -433,7 +556,7 @@ def notes(root: Path) -> None:
 
 
 ACTIONS = {
-    "lint": lint, "gates": gates, "disclose": disclose, "build": build, "notes": notes,
+    "lint": lint, "gates": gates, "disclose": disclose, "notes": notes,
 }  # fmt: skip
 ON_PYTHONS = {"sanity": sanity, "units": units}
 
@@ -441,15 +564,21 @@ ON_PYTHONS = {"sanity": sanity, "units": units}
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("root", type=Path, help="the collection's directory (galaxy.yml's)")
-    parser.add_argument("action", choices=[*ACTIONS, *ON_PYTHONS, "status"])
+    parser.add_argument("action", choices=[*ACTIONS, *ON_PYTHONS, "build", "status"])
     parser.add_argument("--pythons", nargs="*", default=[], help="sanity, units: the managed hosts' Pythons")
     parser.add_argument("--tag-prefix", default="v", help="status: the release tag before the version")
+    parser.add_argument(
+        "--publish", nargs="*", default=[], choices=["github", "galaxy"], help="status: where releases go"
+    )
+    parser.add_argument("--committed", action="store_true", help="build: refuse files that differ from HEAD")
     parser.add_argument("--commit", default="HEAD", help="disclose: the last commit to read")
     args = parser.parse_args()
     root = args.root.resolve()
     try:
         if args.action == "status":
-            status(root, args.tag_prefix)
+            status(root, args.tag_prefix, args.publish)
+        elif args.action == "build":
+            build(root, committed=args.committed)
         elif args.action == "disclose":
             disclose(root, args.commit)
         elif args.action in ON_PYTHONS:

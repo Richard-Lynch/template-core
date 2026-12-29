@@ -19,13 +19,13 @@ How the ansible stack (`ansible/`: one Ansible collection) is checked, built and
   | `make ansible-gates` | ansible-devkit's static checks of roles, plugins and molecule scenarios (below) |
   | `make ansible-sanity` | `ansible-test sanity` on each ansible-core it tests, and its compile and import tests on the managed hosts' Pythons (your `tests/sanity/ignore-*.txt` apply) |
   | `make ansible-test` | `ansible-test units` over `tests/unit/` on each of them and on those Pythons; nothing without it |
-  | `make ansible-build` | `ansible-galaxy collection build` into `ansible/dist/`, with its sha256 |
+  | `make ansible-build` | the collection's tarball and its `SHA256SUMS` into `ansible/dist/`, installed once outside the checkout |
   | `make ansible-release-notes` | `CHANGELOG.md` has the section of `galaxy.yml`'s version |
 
 - ansible-test only works inside `ansible_collections/<namespace>/<name>/`, so each target runs on
   a copy of the files git knows (tracked, and new files it does not ignore) under
   `/tmp/ansible-workspace`, with the collections `galaxy.yml` depends on installed beside it from
-  Galaxy. A file `.gitignore` lists is not checked and not built. `make ansible-build` takes tracked
+  Galaxy (the build needs none of them). A file `.gitignore` lists is not checked and not built. `make ansible-build` takes tracked
   files only: `git add` a new role to build it, and a stray local file never reaches the tarball.
 - The checks run on the devcontainer's Python, and what runs on a managed host on that host's too
   (below). ansible-lint, the gates and the build use the locked
@@ -98,42 +98,95 @@ holds one version: the one the collection's callers run. To move to the next, ex
 
 ## Releasing
 
-A release is a merged change to `version` in `galaxy.yml`:
+A release is a merged change to `version` in `galaxy.yml`. Where it goes is two answers, each off until
+you turn it on, and neither needs the other:
 
-1. In one PR, change `version` and add its `## [x.y.z]` section to `CHANGELOG.md` (the release's
-   notes; the release fails without it).
-2. On the push to main, `ansible-release.yml` asks whether the tag of that version has a GitHub
-   release. If it has, nothing happens: an unchanged version is never published again.
-3. If not, it builds the tarball in the devcontainer. A tag and a Galaxy version can't be taken back, so
-   it then checks Galaxy and the key, creates the tag, and only then publishes to Galaxy, checks that
-   Galaxy serves exactly that tarball, and creates the GitHub release with it. If GitHub refuses the
-   tag, nothing is published.
+| Answer | What a release does |
+| --- | --- |
+| `publish_github_ansible` | a GitHub release of the tag, with the tarball, `SHA256SUMS` and the changelog section |
+| `publish_galaxy_ansible` | the same tarball on Ansible Galaxy |
 
-The tag is `v<version>`; in a repo that also releases a python library, `ansible-v<version>`, so
-each module has its own version, tag and release.
+With both off there is no workflow that publishes: a pull request still builds the collection and installs
+the result, and nothing is published. For a collection used by its own operators, GitHub alone is
+enough and needs no Galaxy account. Add Galaxy when others are to find it there or depend on it by name.
 
-**Publishing is off until you turn it on.** Until then the run stops after the build and keeps
-the tarball as the run's `collection` artifact. To turn it on:
+**To release:** in one PR, change `version` and add its `## [x.y.z]` section to `CHANGELOG.md` (the
+release's notes; the gate fails without it). On the push to main, `ansible-publish.yml` runs:
 
-1. `make repo-apply` (it creates the `release` environment, deployable from main only).
-2. Put the Galaxy API token of the namespace's owner in 1Password, then set it as the `release`
-   environment's secret `GALAXY_API_KEY`.
-3. Only if a ruleset restricts who creates the release tag: let a GitHub App that is installed on the
+1. `build` asks whether this commit releases the version: yes if the version's tag does not exist, or
+   is at this commit. An ordinary merge, with an unchanged version, stops here. It builds the tarball in
+   the devcontainer, with no secret.
+2. `tag` creates the tag: `v<version>`, or `ansible-v<version>` in a repo that also releases a python
+   library. If GitHub refuses it, nothing is published.
+3. `publish-github` and `publish-galaxy`, side by side. Neither knows of the other: when one fails, the
+   other still completes. Each first compares what is already published with this tarball.
+4. `immutable-release` checks that GitHub locked the release's files. It is a check of its own: when it
+   fails, the release is complete and only that is wrong.
+
+A pull request publishes nothing. No job but `build` runs the repo's code, and only the others have a
+secret or may write.
+
+### Turning a destination on
+
+1. `make update ARGS="-d publish_github_ansible=true"` (or `publish_galaxy_ansible`, or both), in a PR.
+2. On that branch, before the merge: `make repo-apply`. It creates the `release` environment,
+   deployable from main only, and for GitHub turns on the repo's immutable releases. That setting
+   is for every release of the repo from then on; `make repo-check` reports it when it is off. Where an
+   organisation applies settings with a tool of its own, check that it knows `immutable_releases`.
+3. For Galaxy: put the API token of the namespace's owner in 1Password, then set it as the `release`
+   environment's secret `GALAXY_API_KEY`. A GitHub owner's name gives no right to a Galaxy namespace.
+4. Only if a ruleset restricts who creates the release tag: let a GitHub App that is installed on the
    repo with `contents: write` bypass that rule, and give the `release` environment the App's id as the
    variable `RELEASE_APP_ID` and its private key as the secret `RELEASE_APP_PRIVATE_KEY`. Without them the
    workflow's own token creates the tag.
-4. Set the repo's Actions variable `GALAXY_PUBLISH` to `true`.
 
-The publishing job is the only one that reads the secrets, and it runs no code from the repo.
-The check before the tag shows that Galaxy knows the key, not that the key may publish to the
-namespace: if the upload is refused for that, replace the key and re-run.
+If the current version has no tag yet, that merge releases it. If it has one, the first release to reach
+the new destination is the next version; until then the run warns that the version is not there.
 
-After a failure, use **Re-run failed jobs** on that run: a version Galaxy already has is not
-uploaded twice, and the run still holds the tarball it built. A new build of the same version has
-another sha256 (the build is not reproducible), so a fresh run stops at "Galaxy serves ..., this
-run built ..." rather than release a tarball Galaxy does not serve. A later commit can't finish the
-version either: its tag is at the first one. If the first run's artifact is gone, release the next
-patch version.
+### From GALAXY_PUBLISH
+
+The Actions variable `GALAXY_PUBLISH` did what both answers do now, and is no longer read. A repo that
+still sets it to `true` gets a failing check, `GALAXY_PUBLISH is retired`, on its update PR, because
+that update alone would stop its releases. To go on as before:
+`make update ARGS="-d publish_galaxy_ansible=true -d publish_github_ansible=true"`, then delete the
+variable once that is merged (`gh variable delete GALAXY_PUBLISH`). The `release` environment and its
+secrets stay as they are, and nothing already released is published again.
+
+### When a release fails
+
+The same commit always builds the same bytes, and nothing published is ever replaced, so running again is
+safe. **Re-run failed jobs** runs only what is missing; **Re-run all jobs** also compares what is there.
+GitHub offers both for 30 days after the first run. After that, release the next version.
+
+| What happened | What to do |
+| --- | --- |
+| A job failed (a key, a network error, a destination that was down) | mend the cause, then **Re-run failed jobs** |
+| The build's files are gone (the repo keeps artifacts for less than 30 days) | **Re-run all jobs** on that same run |
+| "the draft of ... holds other files" | delete that draft, which nobody could see, and re-run |
+| Galaxy refused or could not import the tarball | mend the key or the namespace and re-run; for the collection's own fault, release the next version |
+| "is published with other files", "Galaxy serves ..., this commit builds ..." | release the next version |
+| A later merge warns that the version is missing somewhere | re-run the run of the commit its tag is at, or release the next version |
+| `immutable-release` failed | nothing for this version; `make repo-apply` covers the next |
+
+### Using a release from GitHub
+
+`SHA256SUMS` is one line, `<sha256>  <namespace>-<name>-<version>.tar.gz` (`sha256` is the same file under
+its old name). From an empty directory:
+
+```sh
+gh release download v1.2.3 --repo <owner>/<repo> --pattern '*.tar.gz' --pattern SHA256SUMS
+sha256sum --check --strict SHA256SUMS
+ansible-galaxy collection install ./<namespace>-<name>-1.2.3.tar.gz -p ./collections --offline --no-deps
+```
+
+- `--offline --no-deps` installs this file alone and never asks Galaxy. Install what its `galaxy.yml`
+  depends on first, the same way or from a mirror.
+- The checksum file sits beside the tarball, so alone it only proves the download. To pin a release, keep the
+  version **and** the sha256 in your own repo, taken when you reviewed it, and compare with that. GitHub's
+  own word on both is in `gh api repos/<owner>/<repo>/releases/tags/v1.2.3`: `immutable`, and each asset's
+  `digest`.
+- Renovate can propose the next version (datasource `github-releases`). A proposal is not an approval: the
+  new sha256 is reviewed like any change, and merging it installs nothing by itself.
 
 ## Who may create a release tag, and other rules of your own
 

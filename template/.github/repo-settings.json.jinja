@@ -16,6 +16,9 @@
     "{{ environment }}": { "branches": ["main"] }{% if not loop.last %},{% endif %}
 {%- endfor %}
   },
+{%- if 'ansible' in stacks and publish_github_ansible %}
+  "immutable_releases": true,
+{%- endif %}
   "pages": {{ '{ "branch": "gh-pages", "path": "/" }' if 'python' in stacks and has_docs else 'null' }}
 {%- if 'python' in stacks and kind == 'library' %},
   "labels": [

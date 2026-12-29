@@ -19,6 +19,11 @@ another). The body is the bullet's text; the release adds the PR number.
 | `security`   | a vulnerability fixed                          | patch                      |
 | `notes`      | plain-language notes (extra; not collected)    | none: it needs a typed one |
 
+**Until v3 every release is a 2.x** (D212): don't use `breaking` or `removed`, which would make it a
+major. Pick `added` or `changed`, and say in bold what a repo has to do. A template file that is
+removed or renamed is named by its old path under `template_owned` in `.github/release-rules.json`,
+or `make release` refuses.
+
 `make check` fails a PR that changes a shipped path without a fragment, or that edits
 `[project].version` or a CHANGELOG version heading outside a `release/*` branch. When generated
 repos see no change, label the PR `no-changelog` instead; Renovate's PRs carry it.

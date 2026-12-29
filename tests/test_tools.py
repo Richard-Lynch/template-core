@@ -724,6 +724,43 @@ def test_apply_never_deletes_a_ruleset_it_was_not_told_to(
     assert {path.split("?")[0] for path in live_rulesets} == {"repos/o/r/rulesets"}
 
 
+@pytest.mark.parametrize("declared", [True, False])
+@pytest.mark.parametrize("live", [True, False])
+def test_immutable_releases_are_turned_on_and_never_off(
+    dev: ModuleType, pinned: Pinned, monkeypatch: pytest.MonkeyPatch,
+    declared: bool, live: bool,
+) -> None:  # fmt: skip
+    """`dk` does not know the setting, so dev.py compares and applies it around `dk`."""
+    settings = pinned.dockerfile.parents[1] / ".github" / "repo-settings.json"
+    settings.parent.mkdir()
+    settings.write_text(json.dumps({"immutable_releases": True} if declared else {}))
+    asked: list[tuple[str, ...]] = []
+
+    def capture(*argv: str) -> str:
+        if argv[:3] == ("gh", "repo", "view"):
+            return "o/r"
+        asked.append(argv)
+        return json.dumps({"enabled": live})
+
+    monkeypatch.setattr(dev, "capture", capture)
+    path = "repos/o/r/immutable-releases"
+    dev.main(["dk", "repo", "apply"])
+    on = ("gh", "api", "--method", "PUT", path)
+    assert asked == ([("gh", "api", path)] if declared else []) + (
+        [on] if declared and not live else []
+    )
+    pinned.ran.clear()
+    if declared and not live:
+        with pytest.raises(dev.DevError, match="immutable releases: want on, live off"):
+            dev.main(["dk", "repo", "check"])
+    else:
+        dev.main(["dk", "repo", "check"])
+    assert [argv[-2:] for argv in pinned.ran] == [["repo", "check"]]  # dk's own findings too
+    asked.clear()
+    dev.main(["dk", "repo", "check", "--rulesets-only"])  # CI's token may not read the setting
+    assert asked == []
+
+
 def test_a_make_targets_args_are_split_as_a_shell_does_and_run_by_none(
     dev: ModuleType, pinned: Pinned, monkeypatch: pytest.MonkeyPatch
 ) -> None:
