@@ -842,7 +842,16 @@ def rendered_files(out: Path) -> dict[str, str]:
 
 # A path that later work changed, on purpose, for a repo that publishes no image: it is left out of
 # the comparison below, with the pull request that changed it. Empty when the answer arrived.
-CHANGED_SINCE: dict[str, str] = {}
+CHANGED_SINCE: dict[str, str] = {
+    ".claude/settings.json": "https://github.com/Richard-Lynch/template-core/pull/534",
+    ".claude/skills/template-friction/SKILL.md": "https://github.com/Richard-Lynch/template-core/pull/534",
+    ".claude/skills/template-module/SKILL.md": "https://github.com/Richard-Lynch/template-core/pull/534",
+    ".claude/skills/template-release/SKILL.md": "https://github.com/Richard-Lynch/template-core/pull/534",
+    "docs/template/lifecycles.md": "https://github.com/Richard-Lynch/template-core/pull/534",
+    "make/bridge.mk": "https://github.com/Richard-Lynch/template-core/pull/534",
+    "python/stack.mk": "https://github.com/Richard-Lynch/template-core/pull/534",
+    "tools/dev.py": "https://github.com/Richard-Lynch/template-core/pull/534",
+}
 EVERY_STACK = {
     "stacks": ["ansible", "deploy", "python", "db", "web"],
     "interfaces": ["rest", "mcp", "cli", "worker"],
