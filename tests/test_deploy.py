@@ -1247,7 +1247,15 @@ def test_what_reaches_a_host_or_github_is_behind_a_prompt(tmp_path: Path) -> Non
     out = render(tmp_path / "p", stacks=["deploy"], ask_targets=["seed", "deploy"])
     permissions = json.loads((out / ".claude" / "settings.json").read_text())["permissions"]
     asked = [rule for rule in permissions["ask"] if re.fullmatch(r"Bash\(make [\w-]+ \*\)", rule)]
-    names = ["seed", "deploy", "play", "repo-apply", "bootstrap"]
+    names = [
+        "seed",
+        "deploy",
+        "play",
+        "repo-apply",
+        "bootstrap",
+        "bootstrap-local",
+        "bootstrap-public",
+    ]
     assert asked == [f"Bash(make {name} *)" for name in names]
     assert permissions["ask"][-1] == "Bash(uv run *deploy/*)"
     assert {"Read(~/.config/demo-proj/**)", "Read(./**/*.env)"} <= set(permissions["deny"])

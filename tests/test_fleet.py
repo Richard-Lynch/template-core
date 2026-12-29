@@ -410,7 +410,7 @@ def test_clean_reports_merged_branches_and_orphaned_containers(
             "it has changes (or untracked files)"
         ),
         f"  docker: container other ({root / 'app-gone'} is gone): running",
-        "would remove (ARGS=--apply removes it):",
+        "would remove (make fleet-clean-apply removes it):",
         f"  Richard-Lynch/template-core: worktree {root / 'wt-done'} (done: merged)",
         "  Richard-Lynch/template-core: branch done (merged)",
         "  Richard-Lynch/template-core: branch merged (merged)",

@@ -5,6 +5,7 @@ user-invocable: true
 disable-model-invocation: false
 allowed-tools:
   - Bash(make fleet-status:*)
+  - Bash(make fleet-status-strict:*)
 ---
 
 # Propagate a release (F2)
@@ -15,4 +16,4 @@ allowed-tools:
 2. A template-core release: Renovate opens a copier PR in every generated repo; each repo's CI
    decides. A red one is fixed in that repo, or reported as friction (L14) if the template caused it.
 3. `make fleet-status` until every generated repo shows `current` and no Renovate PR is waiting
-   (`ARGS=--strict` fails while anything is behind or red).
+   (`make fleet-status-strict` fails while anything is behind or red).

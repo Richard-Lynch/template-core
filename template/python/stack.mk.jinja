@@ -2,10 +2,12 @@
 # this one feeds the composites (`make setup`, `lint`, `check`, `fix`, `test`, `audit`, `upgrade`).
 # Stack-internal targets are `python-*`; lifecycle and CI verbs keep their plain names.
 {%- if kind == 'library' %}
-HOST_TARGETS += release-pr
+HOST_TARGETS += release-pr release-pr-dry-run
 
-release-pr: ## host: open or update the one release PR (release/next, rebuilt from origin/main) from python/changelog.d/: [ARGS=--dry-run]
-	@python3 tools/dev.py --with-args dk release pr --lock "uv lock --directory python"
+release-pr: ## host: open or update the one release PR from python/changelog.d/
+release-pr-dry-run: ## host: preview the release PR from python/changelog.d/
+release-pr release-pr-dry-run:
+	@python3 tools/dev.py --with-args dk release pr --lock "uv lock --directory python" $(if $(filter release-pr-dry-run,$@),--dry-run)
 {%- endif %}
 {%- if kind == 'app' and publish_image %}
 HOST_TARGETS += python-image
@@ -111,7 +113,7 @@ test-on: ## python: tests on another interpreter in its own venv: PYTHON=3.13 [A
 	$(FLOOR_NOTE)
 {%- if kind == 'app' %}
 
-.PHONY: serve smoke python-smoke module module-remove deps deps-sync example-off{% if 'worker' in interfaces %} worker-ping{% endif %}
+.PHONY: serve smoke python-smoke module module-remove module-remove-keep-code deps deps-sync example-off{% if 'worker' in interfaces %} worker-ping{% endif %}
 serve: ## python: dev server with reload (REST /api, OpenAPI /docs, MCP /mcp); `make urls` for its address
 	$(UV) run uvicorn {{ package_name }}.main:app --reload --reload-dir src --host 0.0.0.0 --port 8000
 
@@ -132,10 +134,12 @@ module: ## python: add a module of a kind (`make module` alone lists them): NAME
 module: export MODULE_NAME := $(value NAME)
 module: export MODULE_DESCRIPTION := $(value DESCRIPTION)
 
-module-remove: ## python: remove a module, its tests, registry lines and index entry: NAME=notes [ARGS=--keep-code]
+module-remove: ## python: remove a module, its tests, registry lines and index entry: NAME=notes
+module-remove-keep-code: ## python: remove a module but keep its code: NAME=notes
+module-remove module-remove-keep-code:
 	$(if $(value NAME),,$(error NAME is required, e.g. make module-remove NAME=notes))
-	dk module remove "$$MODULE_NAME" $(ARGS)
-module-remove: export MODULE_NAME := $(value NAME)
+	dk module remove "$$MODULE_NAME" $(if $(filter module-remove-keep-code,$@),--keep-code) $(ARGS)
+module-remove module-remove-keep-code: export MODULE_NAME := $(value NAME)
 
 {% if 'db' in stacks -%}
 # A database that ran the example's migration loses its table at its next upgrade

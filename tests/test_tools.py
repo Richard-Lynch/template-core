@@ -1245,7 +1245,7 @@ def test_a_public_bootstrap_stops_before_it_publishes_an_email(
         dev.main(["bootstrap", "--public"])
     message = str(stopped.value)
     assert "public history for good: me@example.com\n" in message
-    assert f'    git config user.email {NOREPLY}\n    make bootstrap ARGS="--public"\n' in message
+    assert f"    git config user.email {NOREPLY}\n    make bootstrap-public\n" in message
     assert 'make bootstrap ARGS="--public --publish-email"' in message
     assert [c[:2] for c in host.ran()] == [["git", "init"], ["gh", "api"]]
     # What the message says to do, then again.
@@ -1333,9 +1333,7 @@ def test_a_bare_rerun_checks_what_it_pushes_to_a_public_repo(
     root, host = fresh_copy
     commit_as(monkeypatch, NOREPLY, NOREPLY)
     host.refuse_push = True
-    with pytest.raises(
-        dev.DevError, match=r'push failed: .* `make bootstrap ARGS="--public"` again'
-    ):
+    with pytest.raises(dev.DevError, match=r"push failed: .* `make bootstrap-public` again"):
         dev.main(["bootstrap", "--public"])
     host.refuse_push = False
     commit_as(monkeypatch, "me@example.com", NOREPLY)

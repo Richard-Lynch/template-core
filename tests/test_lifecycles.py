@@ -25,7 +25,7 @@ EXTERNAL_SKILLS = {"cc-marketplace"}
 FRONTMATTER = re.compile(r"\A---\n(.*?)\n---\n", re.DOTALL)
 ROW_IDS = [row.id for row in ROWS]
 # What a skill may run: make targets, and git only to look.
-LOOK_OR_MAKE = re.compile(r"Bash\((make [\w-]+|git (status|diff)):\*\)")
+LOOK_OR_MAKE = re.compile(r"Bash\((make [\w-]+(?::\*)?|git (?:status|diff):\*)\)")
 
 
 def skill_dir(row: Lifecycle) -> Path:
@@ -106,7 +106,7 @@ def test_the_skill_drives_the_rows_targets_through_make(row: Lifecycle) -> None:
     assert isinstance(allowed, list)
     body = path.read_text()
     for target in row.targets:
-        approved = f"Bash(make {target}:*)" in allowed
+        approved = f"Bash(make {target}:*)" in allowed or f"Bash(make {target})" in allowed
         if target in row.ask:  # acts on GitHub as the user: they approve each run
             assert not approved, f"{name}: pre-approves `make {target}`, which must ask"
         else:
