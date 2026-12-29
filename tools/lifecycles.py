@@ -43,7 +43,7 @@ class Lifecycle:
 
     @property
     def kind(self) -> str:
-        """L for a repo's lifecycle, F for a fleet workflow (fleet.toml)."""
+        """L for a repo's lifecycle, F for a fleet workflow."""
         return self.id[0]
 
     @property
@@ -55,15 +55,14 @@ class Lifecycle:
     @property
     def condition(self) -> str:
         """The copier condition a generated repo has this row under ('' for every repo)."""
-        parts = [] if self.layer in {"core", "fleet"} else [f"'{self.layer}' in stacks"]
+        parts = [] if self.layer == "core" else [f"'{self.layer}' in stacks"]
         return " and ".join([*parts, *([f"({self.when})"] if self.when else [])])
 
 
 def sources() -> dict[str, Path]:
-    """Each layer's lifecycles.toml (the core's, the root file, first), then fleet.toml."""
+    """Each layer's lifecycles.toml (the core's, the root file, first)."""
     layers = sorted((ROOT / "template").glob("*/lifecycles.toml"))
-    found = {"core": ROOT / "lifecycles.toml"} | {path.parent.name: path for path in layers}
-    return found | {"fleet": ROOT / "fleet.toml"}
+    return {"core": ROOT / "lifecycles.toml"} | {path.parent.name: path for path in layers}
 
 
 def parse(layer: str, raw: dict[str, object]) -> Lifecycle:
