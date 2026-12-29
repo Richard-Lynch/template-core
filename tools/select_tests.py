@@ -104,7 +104,6 @@ RULES = (
     Rule("uv.lock", "everything", ENVIRONMENT),
     Rule("tests/test_*.py", "no e2e", CODE),
     Rule("tools/", "no e2e", CODE),
-    Rule("fleet.toml", "no e2e", CODE),
     Rule("lifecycles.toml", "no e2e", CODE),
     Rule(".editorconfig", "no e2e", CONFIG),
     Rule(".githooks/", "no e2e", CONFIG),
