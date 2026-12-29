@@ -106,6 +106,16 @@ def test_a_removal_named_in_the_rules_ships_in_a_minor(checkout: Path) -> None:
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+def test_no_fragment_makes_a_major_until_v3() -> None:
+    """D212. Until then such a change is `added` or `changed`, and says in bold what to do."""
+    held = [
+        p.name
+        for kind in ("breaking", "removed")
+        for p in TEMPLATE.glob(f"changelog.d/*.{kind}.md")
+    ]
+    assert held == []
+
+
 # Changelog fragments (D146): dk's, with Python at the root. The make targets pass `--layout flat`.
 FLAT = ("--layout", "flat")
 

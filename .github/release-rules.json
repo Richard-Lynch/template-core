@@ -1,5 +1,5 @@
 {
-  "template_owned": ["template/.github/workflows/ansible-release.yml.jinja"],
+  "template_owned": [],
   "shipped": ["template/**", "copier.yml"],
   "pin_files": [],
   "pin_line": "^$"

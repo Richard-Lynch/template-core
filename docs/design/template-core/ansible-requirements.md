@@ -24,7 +24,7 @@ already gives it to every repo), **collection** (stays the collection's own file
 | 5 | Galaxy dependencies installed beside the collection from `galaxy.yml` ranges | 7 (common is depended on by 6) | devkit `reusable-ci` | **stack**: `collection.py` installs them for every check |
 | 6 | ansible-core matrix 2.19, 2.20, 2.21 | all 8 | devkit `reusable-ci` input | **stack**: `ANSIBLE_CORE_VERSIONS`, a declared list sanity and the unit tests run on. One entry (2.21, what the callers run); a second for the length of a move, in one line of `project.mk`, then removed (expand and contract, D189). **Dropped**: a standing three-version matrix |
 | 7 | One stable required check | all 8 (`ci / gate`) | devkit `reusable-ci` | **stack**: `ansible / make ansible-check (devcontainer)` in `ci-ansible.json`, beside the core's |
-| 8 | Build the Galaxy tarball, with a digest | all 8 | devkit `reusable-release` | **stack**: `make ansible-build`, in the gate and the release |
+| 8 | Build the Galaxy tarball, with a digest | all 8 | devkit `reusable-release` | **stack**: `make ansible-build`, in the gate and the release. A root-layout collection names the helpers it ships from `tools/` in `ANSIBLE_INCLUDE` (D213) |
 | 9 | Release on a version change only (R1, R2): version from `galaxy.yml`, notes from `CHANGELOG.md` | all 8 | devkit `reusable-release` | **stack**: `ansible-publish.yml`, to the destinations the repo answered yes to (D211); an unchanged version releases nothing |
 | 10 | Publish to Galaxy once, and check Galaxy serves the built tarball | all 8 | devkit `reusable-release` (`GALAXY_API_KEY` in the `release` environment) | **stack**: `publish-galaxy` job, the same `release` environment and secret names, no repository code; off until `publish_galaxy_ansible` (D211) |
 | 11 | Tag and GitHub release with the tarball | all 8 | devkit `reusable-release`, tag made by a release App | **stack**: the tag first, then `publish-github` beside the Galaxy job (D211), with the release App's token when the `release` environment has one (`RELEASE_APP_ID`, `RELEASE_APP_PRIVATE_KEY`), else the job's own |
@@ -66,6 +66,29 @@ template's files are left out: the core's hooks (zizmor, hadolint, actionlint) c
 baseline or exclude names them (D188). That takes all of `.github/` and `project.mk` with them, a
 collection's own workflow included (row 19): zizmor holds its action pins, and nothing holds an
 ad-hoc install written there (https://github.com/Richard-Lynch/template-core/issues/385).
+
+## How the Pi collection retires its own builder
+
+https://github.com/code-is-magic/ansible-collection-pi was not one of the eight. It builds a complete
+operator archive with a script of its own, because the stack left out `tools/`, where two files its
+controller needs and one its deployment check imports live. Compared on 2026-12-29, at its `main`, with the
+three named: the stack's build then holds all that the script's does, except `tools/benchmark.py`,
+`tools/check.py` and `tools/role_tests.py`. It holds 13 files more, all for development.
+
+1. Take a release of template-core with `ANSIBLE_INCLUDE`, with `publish_github_ansible` on, and run
+   `make repo-apply` before the merge.
+2. In `project.mk`: `ANSIBLE_INCLUDE := tools/namespace.py tools/deploy_callbacks/demo_deployment.py
+   tools/collection.py`. Add `tools/benchmark.py` if operators are to run it from the archive
+   (`docs/operator.md` tells them of it); the other two only check the checkout.
+   Named files are under the gate too. Tried on a copy of the repo: lint, the static gates and the build
+   pass; `make ansible-sanity` fails on 91 formatting findings (pep8), in `tools/collection.py`. Format it.
+3. In `galaxy.yml`'s `build_ignore`, add `"*/PURPOSE.md"`, `.ansible-lint`, `tests/sanity` and `ui/.gitignore`.
+4. Drop the building half of `tools/collection.py`. Keep `PREFIX` and `tooling`, which `deploy.py` and a test
+   import, but `tooling` has to leave out the scripts that step 2 does not name: `deploy.py` refuses to run
+   when a file it expects is not installed. Keep its check of the installed files, over the tarball of
+   `make ansible-build`. Then `collection-release` and its step in `check.yml` go.
+5. `v1.0.0` stays as it is. Its tag is at an older commit, so nothing is published again: the first release
+   built this way is the next version. That release, and any pin to it, is its owner's to approve.
 
 ## What is open, in one place
 

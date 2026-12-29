@@ -5,6 +5,10 @@
 # The collection is the directory with galaxy.yml: ansible/. A collection that still keeps
 # galaxy.yml at the repo's root says so in project.mk: `ANSIBLE_COLLECTION := .`
 ANSIBLE_COLLECTION ?= ansible
+# With galaxy.yml at the root, the files of your own in tools/ that the collection ships, each by name:
+# checked and built with the rest of it (docs/template/ansible.md, "A helper in tools/").
+ANSIBLE_INCLUDE ?=
+export ANSIBLE_INCLUDE
 # The ansible-core versions `ansible-sanity` and `ansible-test` run on: one. A move to another adds
 # it here for as long as the move takes (docs/template/ansible.md, "Moving to another ansible-core").
 ANSIBLE_CORE_VERSIONS ?= 2.21

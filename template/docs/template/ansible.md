@@ -223,6 +223,31 @@ collection's top-level directories (`meta/`, `plugins/`, `roles/`, `tests/`) a `
 are never checked or built as the collection's: `.ansible-lint` and `build_ignore` need not name
 them.
 
+### A helper in tools/
+
+`tools/` is the template's directory, so nothing in it is built, a file of your own included. If a playbook
+or a role needs one at runtime, name it in `project.mk`:
+
+```make
+ANSIBLE_INCLUDE := tools/namespace.py tools/callbacks/progress.py
+```
+
+Each is then linted, tested and built like the rest of the collection. Name files that git tracks, one by
+one: a directory, a pattern, a link, or a file of the template's fails every check. A file that only
+development needs stays out. In `ansible/` there is nothing to name: everything tracked there is built.
+
+### From a builder of your own
+
+1. Name in `ANSIBLE_INCLUDE` what your builder ships from `tools/`, and in `build_ignore` what it leaves out.
+2. Build both, and compare the lists of files (`tar -tzf <tarball> | sort`) until every difference is one you
+   want. The checksums differ even then: never replace the file of a version that is already released.
+3. Turn on where releases go ("Turning a destination on"), then remove the builder and its workflow. Its
+   checks of what an installed collection does are still worth keeping, as tests over `make ansible-build`'s
+   tarball.
+4. If the current version is released, it must have its tag (`v<version>`) before that merge: then nothing is
+   published, and the next version is the first that the template builds. Without the tag, the merge
+   releases the current version again, as other bytes.
+
 ## Rules for agents
 
 - Change the version only to release, and always with its `CHANGELOG.md` section.

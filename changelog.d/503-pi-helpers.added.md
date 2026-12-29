@@ -1,0 +1,1 @@
+An Ansible collection with `galaxy.yml` at the repo's root can ship helpers of its own from `tools/`: name each file in `ANSIBLE_INCLUDE` in `project.mk`, and it is checked and built with the rest. Nothing changes for a repo that names none. (`docs/template/ansible.md`, "A helper in tools/")
