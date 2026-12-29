@@ -20,6 +20,7 @@ from tests.kit.docker import host_env
 from tests.kit.gate import make
 from tests.kit.host import FAKE_CLI, FAKE_DOCKER, RUNNING_CLI, Host
 from tests.kit.render import commit, git, render
+from tests.kit.signals import assert_make_signalled
 
 STUB = """import json, sys
 print(json.dumps(sys.argv[1:]))
@@ -524,7 +525,10 @@ def test_a_signal_leaves_nothing_that_waits_for_docker(
     process = start(fake_host, "make", "fix")
     until(lambda: len(fake_host.waiting()) >= (1 if hangs == "ps" else 2), "it waits for Docker")
     send(process.pid, signum)
-    assert process.wait(60) == -signum
+    code = process.wait(60)
+    assert_make_signalled(
+        code, signum, (fake_host.bin / "said").read_text(), group=send is os.killpg
+    )
     until(lambda: not fake_host.waiting(), "nothing waits")
     assert "Traceback" not in (fake_host.bin / "said").read_text()
 

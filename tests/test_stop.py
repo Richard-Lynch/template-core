@@ -21,6 +21,7 @@ import pytest
 from tests.kit import docker
 from tests.kit.host import FAKE_OP, RUNNING_CLI, RUNNING_DOCKER, Host
 from tests.kit.render import TEMPLATE, commit, git
+from tests.kit.signals import assert_make_signalled
 
 pytestmark = pytest.mark.skipif(
     not Path("/proc").is_dir(), reason="dev.py's part in the container reads Linux's /proc"
@@ -168,8 +169,11 @@ def test_a_stopped_target_stops_all_it_started_and_nothing_else(
     send(process.pid, signum)
     code = process.wait(DEADLINE_S)
     assert alive(servers) == set()
-    # make turns a SIGQUIT into a failure of its own, to dump no core.
-    assert code == -signum or (signum == signal.SIGQUIT and code > 0)
+    if signum == signal.SIGQUIT:
+        # make turns a SIGQUIT into a failure of its own, to dump no core.
+        assert code == -signum or code > 0
+    else:
+        assert_make_signalled(code, signum, bridge.stderr.read_text(), group=send is os.killpg)
     bridge.assert_told(servers, signum)
     assert "Traceback" not in bridge.stderr.read_text()
     assert "may still run" not in bridge.stderr.read_text()
@@ -211,7 +215,8 @@ def test_a_target_stopped_while_1password_asks_starts_nothing(bridge: Bridge) ->
     until(lambda: (bridge.bin / "op.pid").read_text().endswith("\n"), "op has its id written")
     asking = int((bridge.bin / "op.pid").read_text())
     os.killpg(process.pid, signal.SIGTERM)
-    assert process.wait(DEADLINE_S) == -signal.SIGTERM
+    code = process.wait(DEADLINE_S)
+    assert_make_signalled(code, signal.SIGTERM, bridge.stderr.read_text(), group=True)
     assert alive({asking}) == set()
     assert bridge.servers() == set()
     assert "Traceback" not in bridge.stderr.read_text()
