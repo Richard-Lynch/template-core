@@ -77,12 +77,17 @@ class CommandError(Exception):
     """A command failed; its message is the command and its stderr."""
 
 
+def without_url_credentials(text: str) -> str:
+    """Remove URL userinfo while keeping the rest of a diagnostic readable."""
+    return re.sub(r"(\b[a-zA-Z][a-zA-Z0-9+.-]*://)[^/\s<>\"']*@", r"\1", text)
+
+
 def out(argv: list[str]) -> str:
     result = run(argv)
     if result.returncode != 0:
         command = " ".join(a for a in argv[:5] if not a.startswith("/"))
         why = result.stderr.strip() or f"exit {result.returncode}"
-        msg = f"{command}: {why}"
+        msg = without_url_credentials(f"{command}: {why}")
         raise CommandError(msg)
     return result.stdout
 
@@ -382,6 +387,28 @@ def git(checkout: Path, *argv: str) -> str:
     return out(["git", "-C", str(checkout), *argv])
 
 
+def origin(checkout: Path) -> tuple[str | None, str]:
+    """Read the configured identity, before Git applies transport URL rewrites."""
+    result = run(["git", "-C", str(checkout), "config", "--get-all", "remote.origin.url"])
+    if result.returncode:
+        if result.returncode == 1 and not result.stderr:
+            return None, "missing origin"
+        return None, f"unreadable origin (git config exit {result.returncode})"
+    urls = result.stdout.splitlines()
+    if len(urls) != 1:
+        return None, "multiple or empty origin URLs"
+    match = re.fullmatch(
+        r"(?:https://(?:[^/@\s]+@)?github\.com/|ssh://(?:[^/@\s]+@)?github\.com/|"
+        r"git@github\.com:)([\w.-]+)/([\w.-]+?)(?:\.git)?",
+        urls[0],
+        re.IGNORECASE,
+    )
+    if match is None:
+        return None, "unrecognized origin URL"
+    slug = f"{match[1]}/{match[2]}"
+    return slug, f"github.com/{slug}"
+
+
 def merged_prs(repo: Repo) -> dict[str, dict[str, int]]:
     """Branch name -> {head commit: PR number} of the repo's merged PRs ({} if gh fails)."""
     argv = ["gh", "pr", "list", "-R", repo.slug, "--state", "merged", "--limit", "500"]
@@ -480,10 +507,18 @@ def plan(repos: list[Repo], root: Path, hours: float) -> Plan:
         containers = []
     running = {c.folder for c in containers if c.state == "running"}
     busy = busy_check(hours, process_cwds(), running, time.time())
+    planned: set[Path] = set()
     for repo in repos:
         checkout = root / repo.name
         if not (checkout / ".git").exists():
             continue
+        slug, description = origin(checkout)
+        if slug is None or slug.lower() != repo.slug.lower():
+            found.kept.append(f"{repo.name}: expected github.com/{repo.slug}, found {description}")
+            continue
+        if checkout in planned:
+            continue
+        planned.add(checkout)
         try:
             git(checkout, "fetch", "--prune", "--quiet")
             worktrees = parse_worktrees(git(checkout, "worktree", "list", "--porcelain"))
@@ -539,7 +574,8 @@ def apply(found: Plan, root: Path) -> int:
         if result.returncode == 0:
             print(f"✓ {' '.join(argv)}")
         else:
-            print(f"✗ {' '.join(argv)}: {result.stderr.strip()}", file=sys.stderr)
+            why = result.stderr.strip() or f"exit {result.returncode}"
+            print(without_url_credentials(f"✗ {' '.join(argv)}: {why}"), file=sys.stderr)
             failed += 1
     return 1 if failed else 0
 

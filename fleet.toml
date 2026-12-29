@@ -42,6 +42,7 @@ note = "the pilot (was app-mr-potato-head); regenerates on v2.0.0 (#36)"
 [[repo]]
 name = "app-generic-mcp"
 role = "generated"
+owner = "code-is-magic"
 note = "being adopted (#37): not on the template until then"
 
 [[repo]]

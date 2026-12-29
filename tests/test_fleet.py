@@ -217,6 +217,9 @@ def checkout(tmp_path: Path) -> Path:
     git(work, "commit", "--quiet", "-m", "squashed (#5)")
     git(work, "push", "--quiet", "origin", "main")
     (root / "wt-wip" / "notes.txt").write_text("not committed\n")
+    url = "https://github.com/Richard-Lynch/template-core.git"
+    git(work, "remote", "set-url", "origin", url)
+    git(work, "config", f"url.{origin.as_uri()}.insteadOf", url)
     (tmp_path / "fleet.toml").write_text('[[repo]]\nname = "template-core"\nrole = "template"\n')
     return root
 
@@ -292,3 +295,144 @@ def test_clean_reports_merged_branches_and_orphaned_containers(
     assert ["docker", "rm", "c2"] in log
     assert ["docker", "volume", "rm", "template-core-gone_data"] in log
     assert not [argv for argv in log if {"c1", "c3"} & set(argv)]
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://github.com/Richard-Lynch/template-core.git",
+        "HTTPS://GITHUB.COM/richard-lynch/TEMPLATE-CORE",
+        "git@github.com:Richard-Lynch/template-core.git",
+        "ssh://git@github.com/Richard-Lynch/template-core",
+        "https://user:secret-token@github.com/Richard-Lynch/template-core.git",
+    ],
+)
+def test_clean_accepts_github_origins(checkout: Path, url: str) -> None:
+    work = checkout / "template-core"
+    git(work, "remote", "set-url", "origin", url)
+    slug, description = fleet.origin(work)
+    assert slug is not None
+    assert slug.lower() == "richard-lynch/template-core"
+    assert "secret-token" not in description
+
+
+def test_clean_refuses_wrong_or_missing_origin_before_fetch_and_apply(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    work = checkout / "template-core"
+    repo = fleet.Repo("template-core", "template")
+    git(work, "remote", "set-url", "origin", "https://user:secret-token@github.com/other/repo.git")
+    real = fleet.run
+    commands: list[list[str]] = []
+
+    def run(argv: list[str]) -> subprocess.CompletedProcess[str]:
+        commands.append(argv)
+        if argv[0] == "git":
+            return real(argv)
+        return fake({"docker ps": "", "lsof": "p1\nn/elsewhere\n"})(argv)
+
+    monkeypatch.setattr(fleet, "run", run)
+    assert fleet.clean([repo], checkout, apply_it=True, hours=0) == 0
+    output = capsys.readouterr()
+    assert (
+        "expected github.com/Richard-Lynch/template-core, found github.com/other/repo" in output.out
+    )
+    assert "secret-token" not in output.out + output.err
+    assert "merged" in git(work, "branch", "--format=%(refname:short)").splitlines()
+    assert (checkout / "wt-done").exists()
+    assert not any("fetch" in argv or argv[0] == "gh" for argv in commands)
+
+    git(work, "remote", "remove", "origin")
+    assert fleet.clean([repo], checkout, apply_it=True, hours=0) == 0
+    assert "found missing origin" in capsys.readouterr().out
+
+
+def test_clean_plans_only_matching_owner_once(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    real = fleet.run
+    commands: list[list[str]] = []
+
+    def run(argv: list[str]) -> subprocess.CompletedProcess[str]:
+        commands.append(argv)
+        if argv[0] == "git":
+            return real(argv)
+        return fake({"docker ps": "", "lsof": "p1\nn/elsewhere\n", "gh pr list": "[]"})(argv)
+
+    monkeypatch.setattr(fleet, "run", run)
+    matching = fleet.Repo("template-core", "template")
+    other = fleet.Repo("template-core", "template", owner="code-is-magic")
+    assert fleet.clean([other, matching, matching], checkout, apply_it=False, hours=0) == 0
+    output = capsys.readouterr().out
+    assert "expected github.com/code-is-magic/template-core" in output
+    assert output.count("  branch merged (merged)") == 1
+    assert sum("fetch" in argv for argv in commands) == 1
+    assert sum(argv[:3] == ["gh", "pr", "list"] for argv in commands) == 1
+
+
+def test_clean_reports_unreadable_origin_and_hides_git_errors(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    real = fleet.run
+    repo = fleet.Repo("template-core", "template")
+
+    def run(argv: list[str]) -> subprocess.CompletedProcess[str]:
+        if "--get-all" in argv:
+            return subprocess.CompletedProcess(argv, 2, "", "https://user:secret-token@example.com")
+        if argv[0] == "git":
+            return real(argv)
+        return fake({"docker ps": "", "lsof": "p1\nn/elsewhere\n"})(argv)
+
+    monkeypatch.setattr(fleet, "run", run)
+    assert fleet.clean([repo], checkout, apply_it=True, hours=0) == 0
+    output = capsys.readouterr()
+    assert "unreadable origin (git config exit 2)" in output.out
+    assert "secret-token" not in output.out + output.err
+    assert (checkout / "wt-done").exists()
+
+    def failed_fetch(argv: list[str]) -> subprocess.CompletedProcess[str]:
+        if "fetch" in argv:
+            return subprocess.CompletedProcess(
+                argv, 1, "", "fatal: could not read https://user:secret-token@example.com/repo"
+            )
+        return run(argv) if "--get-all" not in argv else real(argv)
+
+    monkeypatch.setattr(fleet, "run", failed_fetch)
+    assert fleet.clean([repo], checkout, apply_it=False, hours=0) == 0
+    output = capsys.readouterr()
+    assert "fatal: could not read https://example.com/repo" in output.err
+    assert "secret-token" not in output.out + output.err
+
+    with pytest.raises(fleet.CommandError) as error:
+        fleet.git(
+            checkout / "template-core", "fetch", "https://user:command-secret@example.com/repo"
+        )
+    assert "https://example.com/repo" in str(error.value)
+    assert "command-secret" not in str(error.value)
+    assert "secret-token" not in str(error.value)
+
+
+def test_clean_reports_failed_worktree_removal_without_credentials(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    real = fleet.run
+
+    def run(argv: list[str]) -> subprocess.CompletedProcess[str]:
+        if "worktree" in argv and "remove" in argv:
+            return subprocess.CompletedProcess(
+                argv, 128, "", "fatal: locked by https://user:secret-token@example.com/repo"
+            )
+        if argv[0] == "git":
+            return real(argv)
+        return fake({"docker ps": "", "lsof": "p1\nn/elsewhere\n", "gh pr list": "[]"})(argv)
+
+    monkeypatch.setattr(fleet, "run", run)
+    assert (
+        fleet.clean([fleet.Repo("template-core", "template")], checkout, apply_it=True, hours=0)
+        == 1
+    )
+    output = capsys.readouterr()
+    assert "worktree remove" in output.err
+    assert "fatal: locked by https://example.com/repo" in output.err
+    assert "secret-token" not in output.out + output.err
+    assert (checkout / "wt-done").exists()
