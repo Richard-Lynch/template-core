@@ -2,7 +2,9 @@
 
 import base64
 import json
+import os
 import subprocess
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -1470,26 +1472,67 @@ def test_clean_fetches_default_despite_restricted_refspec(
     assert "invented-feature" in git(work, "branch", "--format=%(refname:short)").splitlines()
 
 
-def test_conditional_branch_removal_preserves_moved_ref(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_branch_removal_preserves_moved_ref(tmp_path: Path) -> None:
     git(tmp_path, "init", "--quiet", "--initial-branch=trunk")
     commit(tmp_path, "initial")
     git(tmp_path, "branch", "invented-feature")
     tip = git(tmp_path, "rev-parse", "invented-feature").strip()
     commit(tmp_path, "later")
     later = git(tmp_path, "rev-parse", "HEAD").strip()
-    real = fleet.run
-
-    def run(argv: list[str]) -> subprocess.CompletedProcess[str]:
-        if "update-ref" in argv:
-            git(tmp_path, "update-ref", "refs/heads/invented-feature", later)
-        return real(argv)
-
-    monkeypatch.setattr(fleet, "run", run)
+    git(tmp_path, "update-ref", "refs/heads/invented-feature", later)
     branch = fleet.Branch("invented-feature", "merged", tip=tip)
     assert (
         fleet.apply_branch("invented-owner/invented-repo", branch, {(branch.name, tip)}, tmp_path)
-        == 1
+        == 0
     )
     assert git(tmp_path, "rev-parse", "invented-feature").strip() == later
+
+
+def test_clean_keeps_branch_in_paused_rebase(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    work = checkout / "template-core"
+    tree = checkout / "rebasing"
+    git(work, "worktree", "add", "--quiet", str(tree), "merged")
+    monkeypatch.setenv("GIT_SEQUENCE_EDITOR", "sed -i.bak 's/^pick /edit /'")
+    git(tree, "rebase", "-i", "HEAD~1")
+    real = fleet.run
+    other = fake({"docker ps": "", "lsof": "p1\nn/elsewhere\n", "gh pr list": "[]"})
+    monkeypatch.setattr(fleet, "run", lambda argv: real(argv) if argv[0] == "git" else other(argv))
+    repo = fleet.Repo("template-core", "template", owner="Richard-Lynch", default_branch="main")
+
+    assert fleet.clean([repo], checkout, apply_it=True, hours=0) == 1
+    output = capsys.readouterr()
+    assert "branch merged (merged)" in output.out
+    assert "branch -D -- merged" in output.err
+    assert "merged" in git(work, "branch", "--format=%(refname:short)").splitlines()
+    assert (Path(git(tree, "rev-parse", "--absolute-git-dir").strip()) / "rebase-merge").exists()
+
+
+def test_clean_does_not_refresh_index_while_planning(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    work = checkout / "template-core"
+    tree = checkout / "wt-done"
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "2020-01-01T00:00:00Z")
+    git(tree, "commit", "--quiet", "--amend", "--no-edit", "--date=2020-01-01T00:00:00Z")
+    git(work, "merge", "--quiet", "--no-ff", "-m", "merge amended done", "done")
+    git(work, "push", "--quiet", str(checkout.parent / "origin.git"), "main")
+    tracked = tree / "done"
+    tracked.write_text(tracked.read_text())
+    gitdir = Path(git(tree, "rev-parse", "--absolute-git-dir").strip())
+    old = time.time() - 3 * 86400
+    for path in (tree, tracked, gitdir / "HEAD", gitdir / "index"):
+        os.utime(path, (old, old))
+    real = fleet.run
+    other = fake({"docker ps": "", "lsof": "p1\nn/elsewhere\n", "gh pr list": "[]"})
+    monkeypatch.setattr(fleet, "run", lambda argv: real(argv) if argv[0] == "git" else other(argv))
+    repo = fleet.Repo("template-core", "template", owner="Richard-Lynch", default_branch="main")
+
+    assert fleet.clean([repo], checkout, apply_it=True, hours=24) == 0
+    output = capsys.readouterr().out
+    assert f"worktree {tree} (done: merged)" in output
+    assert "branch done (merged)" in output
+    assert "changed since it was listed" not in output
+    assert not tree.exists()
+    assert "done" not in git(work, "branch", "--format=%(refname:short)").splitlines()

@@ -700,7 +700,7 @@ def busy_check(
 
     def busy(path: str) -> str | None:
         try:
-            touched = last_touched(path)  # before `git status`, which may rewrite the index
+            touched = last_touched(path)
         except CommandError, OSError, ValueError:
             return "cannot read worktree git metadata or last activity"
         if path in running:
@@ -711,7 +711,7 @@ def busy_check(
             return "a process is working in it"
         if now - touched < hours * 3600:
             return f"touched in the last {hours:g}h"
-        status = run(["git", "-C", path, "status", "--porcelain"])
+        status = run(["git", "--no-optional-locks", "-C", path, "status", "--porcelain"])
         return (
             "cannot read worktree status"
             if status.returncode != 0
@@ -853,24 +853,14 @@ def apply_branch(name: str, branch: Branch, branches: set[tuple[str, str]], chec
         print(f"{name}: branch {branch.name} changed since it was listed")
         return 0
     try:
-        checked = parse_worktrees(git(checkout, "worktree", "list", "--porcelain"))
-        if any(wt.branch == branch.name for wt in checked):
+        tip = git(checkout, "rev-parse", "--verify", f"refs/heads/{branch.name}").strip()
+        if tip != branch.tip:
             print(f"{name}: branch {branch.name} changed since it was listed")
             return 0
-        git(checkout, "update-ref", "-d", f"refs/heads/{branch.name}", branch.tip)
-        # Match branch -D: remove the branch's configuration if it exists.
-        pattern = rf"^branch\.{re.escape(branch.name)}\."
-        config = run(["git", "-C", str(checkout), "config", "--get-regexp", pattern])
-        if config.returncode == 0:
-            git(checkout, "config", "--remove-section", f"branch.{branch.name}")
-        elif config.returncode != 1:
-            fail_recheck("cannot read branch configuration")
-        print(f"✓ {name}: branch {branch.name} removed")
     except CommandError as error:
         print(f"{name}: branch {branch.name}: {error}", file=sys.stderr)
         return 1
-
-    return 0
+    return int(not action(name, ["git", "-C", str(checkout), "branch", "-D", "--", branch.name]))
 
 
 def apply_repository(name: str, found: Plan, root: Path, repos: list[Repo], hours: float) -> int:
