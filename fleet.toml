@@ -44,6 +44,12 @@ name = "app-generic-mcp"
 role = "generated"
 note = "being adopted (#37): not on the template until then"
 
+[[repo]]
+name = "ansible-collection-pi"
+owner = "code-is-magic"
+role = "generated"
+note = "Ansible collection adoption in progress (https://github.com/code-is-magic/ansible-collection-pi/pull/10)"
+
 [[lifecycle]]
 id = "F1"
 name = "Release a tool repo"
