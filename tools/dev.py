@@ -84,6 +84,7 @@ if sys.version_info < NEEDS_PYTHON:
     )
 
 ROOT = Path(__file__).resolve().parents[1]
+# renovate: datasource=npm depName=@devcontainers/cli
 DEVCONTAINER_CLI_VERSION = "0.91.0"
 # What the dev container is built from: a change to any of these rebuilds it (S1).
 HASHED = (".devcontainer/**/*", "compose.yaml", "*/services.yaml")
