@@ -81,7 +81,7 @@ update, D22): `cooldown_days` (7), `library_pythons` (3.13–3.15), `library_dev
 `coverage_floor` (95), `github_owner`, `workflows_repo` + `workflows_ref` (an exact tag,
 Renovate-bumped), `renovate_repo`, and the organisation's `org_owner`, `org_workflows_ref` and
 `org_workflows_web_ref`. Each release `<name>_ref` has its commit in `<name>_sha`, which its own
-repo has confirmed (`make workflow-pins`, L17, D216). The hidden `reseed` (never stored) is how `make add-stack` brings a
+repo has confirmed (`make workflow-pins`, L17, D218). The hidden `reseed` (never stored) is how `make add-stack` brings a
 new stack's seeds.
 
 A repo's own Renovate rules go in a `renovate.json` of its own, which extends the template's
@@ -139,6 +139,7 @@ directly, and CI runs the same targets.
 | A13 | Clean up              | person, the template's e2e | host                     | `make clean`                                           | Its compose project: containers, volumes, images (shared caches stay) |
 | A14 | Change the template   | person, Claude Code        | this repo's devcontainer | `make check`, `make e2e`, `make dogfood`               | The same shape as a generated repo (D38)                              |
 | A15 | Publish an app's image | GitHub Actions            | runner (no devcontainer) | `image.yml` → `make python-image`, on pushes to `main` | The job's own token writes the package; never on a pull request's code (D206) |
+| A16 | Edit in VS Code on the host | person                 | host                     | `make editor`                                          | The host can't use the devcontainer's Linux venv; the path is the same (D216) |
 
 ## Lifecycles
 
@@ -284,6 +285,7 @@ template/             the generated repo as Jinja sources, core at the root
 tests/kit/            the test kit (render, files, gate, answers, docs, docker, tiers)
 tests/                test_template (every combination), test_contracts, test_update, test_module,
                       test_tools (dev.py), test_bridge, test_stop (a stopped command),
+                      test_editor (VS Code's environments),
                       test_forwarding (settings and secrets), test_repo (dogfood), test_tiers,
                       test_gate (what `make check` runs here and in CI), test_e2e
 lifecycles.toml       every lifecycle L1-L12 (a layer adds rows in template/<layer>/lifecycles.toml)

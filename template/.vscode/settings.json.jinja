@@ -1,0 +1,24 @@
+// managed by template-core, 3-way merged on `make update`: the environment of each uv project, at the
+// same path on the host (`make editor`) and in the devcontainer (`make setup`). tools/editor.py
+// reads this file too. Add settings of your own below: an update keeps them.
+{
+{%- set projects = (['python'] if 'python' in stacks else []) + (['ansible'] if 'ansible' in stacks else []) + ([ansible_project] if ansible_project else []) %}
+{%- set ansible = 'ansible' if 'ansible' in stacks else ansible_project %}
+{%- if projects %}
+  "python.useEnvironmentsExtension": true,
+  "python.defaultInterpreterPath": "${workspaceFolder}/{{ projects[0] }}/.venv/bin/python",
+{%- endif %}
+{%- if ansible %}
+  "ansible.python.interpreterPath": "${workspaceFolder}/{{ ansible }}/.venv/bin/python",
+{%- endif %}
+  "python-envs.pythonProjects": [
+{%- for project in projects %}
+    {
+      "path": "{{ project }}",
+      "envManager": "ms-python.python:venv",
+      "packageManager": "ms-python.python:pip"
+    }{{ "," if not loop.last }}
+{%- endfor %}
+{%- if projects %}
+  {% endif %}]
+}

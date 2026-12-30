@@ -139,14 +139,16 @@ jobs:
     steps: *e2e-steps
 
   e2e-deploy:
-    name: e2e deploy
+    name: e2e deploy and editor
     needs: already
     if: *unless-tested
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions: *e2e-permissions
     env:
-      TESTS: tests/test_e2e.py::test_deploy
+      TESTS: >-
+        tests/test_e2e.py::test_deploy
+        tests/test_e2e.py::test_editor
     steps: *e2e-steps
 
   e2e:

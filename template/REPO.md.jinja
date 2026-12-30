@@ -40,7 +40,7 @@ below are generated: `make docs-index` rewrites them, and `make lint` fails whil
 {%- if 'python' in stacks %}
 - [`python/`](python/PURPOSE.md): The python stack - the package, its tests, its tool config and its make targets.
 {%- endif %}
-- [`tools/`](tools/PURPOSE.md): The host bootstrap (dev.py), the one piece of behaviour copied into every repo.
+- [`tools/`](tools/PURPOSE.md): The host bootstrap (dev.py) and the editor's environments (editor.py), copied into every repo.
 {%- if 'web' in stacks %}
 - [`web/`](web/PURPOSE.md): The web stack - the React app, its tests, its tool config and its make targets.
 {%- endif %}

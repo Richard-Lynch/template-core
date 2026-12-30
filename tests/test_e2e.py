@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -38,7 +39,7 @@ from tests.kit.docker import (
     project_name,
     service_logs,
 )
-from tests.kit.files import ca_check_script
+from tests.kit.files import ca_check_script, load
 from tests.kit.gate import WARNING, assert_no_diff, assert_warning_free
 from tests.kit.host import FAKE_OP
 from tests.kit.render import TemplateRepo, add_module, commit, git, render, update
@@ -63,6 +64,50 @@ ANSWERS: dict[str, dict[str, object]] = {
     "db": {"stacks": ["db"]},  # no python: Postgres for a repo of another stack (web, say)
     "web": {"stacks": ["python", "web"], "kind": "app", "interfaces": ["rest", "mcp"]},
     "ansible": {"stacks": ["ansible"]},  # a standalone collection
+    "editor": {"stacks": [], "ansible_project": "automation"},  # an Ansible project of its own
+}
+# To write a lock: a GitHub job's UV_LOCKED=1 would only check one.
+UNLOCKED = {"UV_LOCKED": "false"}
+# That project: a module that uses one of its own, on another Python than the dev image's.
+AUTOMATION = {
+    ".python-version": "3.13\n",
+    "ansible.cfg": "[defaults]\nlibrary = plugins/modules\nmodule_utils = plugins/module_utils\n",
+    "pyproject.toml": """\
+[project]
+name = "automation"
+version = "0"
+requires-python = ">=3.13"
+dependencies = ["ansible-core==2.21.*"]
+[dependency-groups]
+dev = ["ansible-lint", "pyrefly"]
+[tool.uv]
+package = false
+exclude-newer = "7 days"
+""",
+    "plugins/modules/probe.py": """\
+import sys
+
+from ansible.module_utils.basic import AnsibleModule
+
+
+def main() -> None:
+    module = AnsibleModule(argument_spec={})
+    module.exit_json(changed=False, ran_on=sys.prefix)
+
+
+main()
+""",
+    "PURPOSE.md": """\
+---
+name: automation
+purpose: An Ansible project of the repo's own.
+owner: project
+committed: true
+contents: [plugins/]
+---
+
+# automation
+""",
 }
 
 
@@ -86,6 +131,11 @@ def workspace(
     )
     dc = Devcontainer(out)
     try:
+        if own := ANSWERS[kind].get("ansible_project"):
+            for file, text in AUTOMATION.items():
+                (out / str(own) / file).parent.mkdir(parents=True, exist_ok=True)
+                (out / str(own) / file).write_text(text)
+            host(out, "uv", "--directory", str(own), "lock", env=UNLOCKED)
         # git init, the devcontainer (postCreate `make setup`: hooks, the lockfiles), and the first
         # commit with the hooks running in it; the committed devcontainer-lock.json is left as it is
         # (D83), so the tree is clean after it.
@@ -1113,7 +1163,7 @@ def check_operator(dc: Devcontainer, workspace: Path, tarball: str) -> None:
     )
     (workspace / "ansible" / "dist" / "play.yml").write_text(play)
     script = f"""set -eu
-        bin=/tmp/ansible-venv/bin
+        bin=/opt/ansible-venv/bin
         there=$(mktemp -d)
         cp ansible/dist/{tarball} ansible/dist/SHA256SUMS ansible/dist/play.yml "$there"
         cd "$there"
@@ -1166,6 +1216,9 @@ def test_ansible(workspace: Path) -> None:
         "uv.lock",
     }  # the stack's own
     check_operator(dc, workspace, name)
+    check_editor(dc, "ansible", "Python 3.14.", "ansible-core ", "ansible-lint ")
+    own = "ansible_collections.richard_lynch.e2e_ansible.plugins.filter"
+    check_imports(dc, "ansible", f"{own}.greeting", f"{own}.greetings")
     # only what git tracks is built (https://github.com/Richard-Lynch/template-core/issues/410)
     strays = ("ansible/notes.txt", "ansible/.env", "ansible/roles/hello/tasks/local.yml")
     for stray in strays:
@@ -1193,6 +1246,103 @@ def test_ansible(workspace: Path) -> None:
     check_shellcheck(dc, workspace)
     check_older_pythons(dc, workspace)
     check_disclosure(dc, workspace)
+
+
+def check_editor(dc: Devcontainer, project: str, *versions: str) -> None:
+    """Host and devcontainer: `<project>/.venv` is the checkout's own locked environment.
+
+    ``versions``: what both have to say of it. Pyrefly then gets what VS Code would give it, the
+    interpreter in .vscode/settings.json, and nothing else.
+    """
+    workspace = dc.workspace
+    python = f"{workspace}/{project}/.venv/bin/python"
+    on_host = host(workspace, "make", "editor")
+    inside = dc.exec("make", "editor-check")
+    for said in (on_host, inside):
+        (line,) = [line for line in said.splitlines() if line.startswith(f"{project}: ")]
+        for wanted in (python, *versions):
+            assert wanted in line, line
+    # the same path, and an environment for each: what is in the host's is not in the other
+    (workspace / project / ".venv" / "of-the-host").touch()
+    assert "of-the-host" not in dc.exec("ls", f"{project}/.venv")
+    (workspace / project / ".venv" / "of-the-host").unlink()
+    assert git(workspace, "status", "--porcelain") == ""
+
+
+def check_imports(dc: Devcontainer, project: str, right: str, wrong: str) -> None:
+    """Pyrefly with the editor's interpreter: no finding, and one for a misspelt import."""
+    settings = load(dc.workspace / ".vscode" / "settings.json")
+    assert isinstance(settings, dict)
+    path = settings["ansible.python.interpreterPath"]
+    python = path.replace("${workspaceFolder}", str(dc.workspace))
+    # A collection's environment has no Pyrefly, as the editor's comes with its extension. This one
+    # is a dev tool of this repo, as its uv.lock says: one program file, which both can run.
+    pyrefly = dc.workspace / "logs" / "pyrefly"
+    shutil.copy2(Path(sys.executable).parent / "pyrefly", pyrefly)
+    argv = [str(pyrefly), "check", "--python-interpreter-path", python]
+    scratch = dc.workspace / project / "plugins" / "scratch.py"
+
+    def on_host(argv: list[str], *, ok: bool) -> str:
+        return host(dc.workspace, *argv, ok=ok)
+
+    def inside(argv: list[str], *, ok: bool) -> str:
+        return dc.exec("sh", "-c", shlex.join(argv) + ("" if ok else "; [ $? = 1 ]"))
+
+    try:
+        for run in (on_host, inside):
+            scratch.write_text(f"import {right} as found\n\nprint(found)\n")
+            assert "missing-import" not in run([*argv, str(scratch)], ok=True)
+            assert right in run([python, str(scratch)], ok=True)  # the real module, imported
+            scratch.write_text(f"import {wrong} as found\n\nprint(found)\n")
+            assert f"`{wrong}` [missing-import]" in run([*argv, str(scratch)], ok=False)
+    finally:
+        scratch.unlink()
+        pyrefly.unlink()
+
+
+@pytest.mark.parametrize("workspace", ["editor"], indirect=True)
+def test_editor(workspace: Path) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/507: a repo with an Ansible project of
+    its own, on the host and in the devcontainer, in the first checkout and in a second worktree
+    with another lock: each has the environment that its own lock says."""
+    dc = Devcontainer(workspace)
+    config = f"ansible config {workspace}/automation/ansible.cfg"
+    check_editor(dc, "automation", "Python 3.13.", "ansible-core 2.21.", "ansible-lint ", config)
+    check_imports(dc, "automation", "ansible.module_utils.basic", "ansible.module_utils.basik")
+    # its own module, run by Ansible on the environment's Python
+    probe = f"cd {workspace}/automation && .venv/bin/ansible localhost -m probe"
+    for ran in (host(workspace, "sh", "-c", probe), dc.exec("sh", "-c", probe)):
+        assert f'"ran_on": "{workspace}/automation/.venv"' in ran
+
+    worktree = workspace.parent / "e2e-editor-worktree"
+    git(workspace, "worktree", "add", "--quiet", "-b", "older", str(worktree))
+    try:
+        pyproject = worktree / "automation" / "pyproject.toml"
+        pyproject.write_text(pyproject.read_text().replace("==2.21.*", "==2.20.*"))
+        host(worktree, "uv", "--directory", "automation", "lock", env=UNLOCKED)
+        git(worktree, *IDENTITY, "commit", "--quiet", "--no-verify", "-am", "older")
+        second = Devcontainer(worktree)
+        host(worktree, "make", "up")
+        config = f"ansible config {worktree}/automation/ansible.cfg"
+        check_editor(second, "automation", "Python 3.13.", "ansible-core 2.20.", config)
+        check_editor(dc, "automation", "Python 3.13.", "ansible-core 2.21.")  # as it was
+    finally:
+        host(worktree, "make", "clean")
+        assert_cleaned(worktree)
+
+    # an absent dependency: said by name, and what puts it back does
+    python = "automation/.venv/bin/python"
+    drop = ["uv", "pip", "uninstall", "--quiet", "--python", python, "jinja2"]
+    host(workspace, *drop)
+    lost = host(workspace, "python3", "tools/editor.py", "check", ok=False)
+    assert "automation: .venv is not what uv.lock says; run `make editor`" in lost
+    assert "jinja2" in lost
+    host(workspace, "make", "editor")
+    dc.exec(*drop)
+    with pytest.raises(pytest.fail.Exception, match=r"(?s)run `make setup`.*jinja2"):
+        dc.exec("make", "editor-check")
+    dc.exec("make", "setup")
+    dc.exec("make", "editor-check")
 
 
 @dataclass

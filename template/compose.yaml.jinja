@@ -20,7 +20,7 @@ services:
     build:
       context: .devcontainer
       args:
-        PYTHON_VERSION: "{{ (python_version if kind == 'app' else library_dev_python) if 'python' in stacks else '3.14' }}"
+        PYTHON_VERSION: "{{ dev_python }}"
     command: ["sleep", "infinity"]
     # Process 1 is Docker's init: it passes the stop signal on, so a stop takes no 10-second wait to
     # be killed, and it reaps orphans (https://github.com/Richard-Lynch/template-core/issues/300).
@@ -61,6 +61,22 @@ services:
       - ${DEV_WORKSPACE:?run python3 tools/dev.py env}:${DEV_WORKSPACE}
       - ${DEV_GIT_COMMON:?run python3 tools/dev.py env}:${DEV_GIT_COMMON}
       - venv:/opt/venv
+{%- if 'ansible' in stacks %}
+      - ansible-venv:/opt/ansible-venv
+{%- endif %}
+{%- if 'python' in stacks or 'ansible' in stacks or ansible_project %}
+      # Each venv a second time, where the editor looks (.vscode/settings.json): the same path as on
+      # the host, whose own .venv, for another system, stays hidden here (docs/template/core.md).
+{%- endif %}
+{%- if 'python' in stacks %}
+      - venv:${DEV_WORKSPACE:?run python3 tools/dev.py env}/python/.venv
+{%- endif %}
+{%- if 'ansible' in stacks %}
+      - ansible-venv:${DEV_WORKSPACE:?run python3 tools/dev.py env}/ansible/.venv
+{%- endif %}
+{%- if ansible_project %}
+      - venv:${DEV_WORKSPACE:?run python3 tools/dev.py env}/{{ ansible_project }}/.venv
+{%- endif %}
       - uv-cache:/cache/uv
 {%- if 'web' in stacks %}
       - pnpm-store:/cache/pnpm
@@ -104,6 +120,9 @@ services:
 {%- endif %}
 volumes:
   venv: # this checkout's; `make clean` removes it
+{%- if 'ansible' in stacks %}
+  ansible-venv: # the ansible stack's tools, likewise
+{%- endif %}
   uv-cache:
     external: true # shared by every checkout; dev.py env creates it, `make clean` keeps it
 {%- if 'web' in stacks %}
