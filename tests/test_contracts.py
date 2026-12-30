@@ -155,7 +155,7 @@ def test_a_new_stack_changes_nothing_for_a_repo_without_it(tmp_path: Path) -> No
     before = stack_choices(git(TEMPLATE, "show", f"{base}:{core}"))
     added = stack_choices((TEMPLATE / core).read_text()) - before
     if not added:
-        pytest.skip(f"no stack is added since {base[:12]}")
+        return  # nothing to compare; a skip would be a lost test (tests/kit/combinations.py)
     old, new = tmp_path / "old", tmp_path / "new"
     archive = tmp_path / "base.tar"
     git(TEMPLATE, "archive", f"--output={archive}", base, "copier.yml", "template")
