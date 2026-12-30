@@ -63,7 +63,8 @@ Questions (asked once, stored in `.copier-answers.yml`; each layer's live in its
 | Q12 | `publish_image`  | python | `true`                    | apps: every push to `main` publishes the prod image as `ghcr.io/<owner>/<repo>/api:sha-<commit>` and prints the pin, tag and digest (`.github/workflows/image.yml`, `make python-image`; D206). Off: neither is rendered |
 | Q13 | `image_platforms` | python | `linux/amd64`            | with `publish_image`: `linux/amd64`, `linux/arm64` or both, each built on a hosted runner of its own, never under emulation; both are joined under the one tag |
 | Q14 | `publish_github_ansible` | ansible | `false`          | a change of `galaxy.yml`'s version is released on GitHub: tarball, `SHA256SUMS`, notes, immutable (D211) |
-| Q15 | `publish_galaxy_ansible` | ansible | `false`          | the same tarball is published to Ansible Galaxy, in a job of its own. Both off: no release workflow   |
+| Q15 | `publish_galaxy_ansible` | ansible | `false`          | the same tarball is published to Ansible Galaxy, in a job of its own |
+| Q16 | `publish_openartifact_ansible` | ansible | `false` | the same tarball through an approved group to a hosted deploy target. All off means no release workflow |
 
 Two more core questions say whose the repo is: `repo_owner` (default `github_owner`), the account it
 lives under, and `codeowners` (default `@<github_owner>`, or `@<repo_owner>/maintainers` when the
