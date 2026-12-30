@@ -34,6 +34,8 @@ def fake(answers: dict[str, Answer], log: list[list[str]] | None = None) -> Fake
                 code, text = answer if isinstance(answer, tuple) else (0, answer)
                 stdout, stderr = ("", text) if code else (text, "")
                 return subprocess.CompletedProcess(argv, code, stdout, stderr)
+        if line == "docker volume ls --quiet --filter name=^uv-shared$":
+            return subprocess.CompletedProcess(argv, 0, "", "")
         msg = f"unexpected command: {line}"
         raise AssertionError(msg)
 
@@ -1536,3 +1538,132 @@ def test_clean_does_not_refresh_index_while_planning(
     assert "changed since it was listed" not in output
     assert not tree.exists()
     assert "done" not in git(work, "branch", "--format=%(refname:short)").splitlines()
+
+
+def test_shared_environment_plan_and_recheck(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = tmp_path.resolve()
+    gone = root / "gone"
+    other = root.parent / "outside"
+    project = fleet.dev.project_name_for(gone)
+    outside = fleet.dev.project_name_for(other)
+    busy = root / "busy"
+    busy_id = fleet.dev.project_name_for(busy)
+
+    def note(p: Path) -> str:
+        return base64.b64encode((str(p) + "\n").encode()).decode()
+
+    listing = (
+        f"{project}\t{note(gone)}\n{outside}\t{note(other)}\nunknown\t\n{busy_id}\t{note(busy)}\n"
+    )
+    state = {"listing": listing, "projects": busy_id}
+
+    def out(argv: list[str]) -> str:
+        if argv[1:3] == ["volume", "ls"]:
+            return "uv-shared\n"
+        if argv[1] == "ps":
+            return state["projects"]
+        return state["listing"]
+
+    monkeypatch.setattr(fleet, "out", out)
+    monkeypatch.setattr(fleet.dev, "helper_image", lambda: "image")
+    eligible, kept = fleet.shared_environments(root)
+    assert eligible == [(project, str(gone))]
+    assert len(kept) == 2
+    assert any("invalid checkout note" in item for item in kept)
+    assert any("container exists for missing checkout" in item for item in kept)
+    removed = []
+    monkeypatch.setattr(fleet.dev, "remove_shared_environment", removed.append)
+    state["projects"] += "\n" + project
+    assert fleet.apply(fleet.Plan(environments=eligible), root, [], 0) == 0
+    assert not removed
+    assert "changed since it was listed" in capsys.readouterr().out
+    state["projects"] = ""
+    state["listing"] = f"{project}\t{note(root / 'changed')}\n"
+    assert fleet.apply(fleet.Plan(environments=eligible), root, [], 0) == 0
+    assert not removed
+    state["listing"] = listing
+    gone.mkdir()
+    assert fleet.apply(fleet.Plan(environments=eligible), root, [], 0) == 0
+    assert not removed
+    gone.rmdir()
+    assert fleet.apply(fleet.Plan(environments=eligible), root, [], 0) == 0
+    assert removed == [project]
+
+
+def test_shared_environment_listing_failure_is_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(fleet, "docker_containers", list)
+    monkeypatch.setattr(fleet, "process_cwds", dict)
+
+    def fail(root: Path) -> tuple[list[tuple[str, str]], list[str]]:
+        msg = "listing failed"
+        raise fleet.CommandError(msg)
+
+    monkeypatch.setattr(fleet, "shared_environments", fail)
+    assert fleet.plan([], tmp_path, 0).environments == []
+    assert "listing failed: shared environments skipped" in capsys.readouterr().err
+
+
+def test_no_shared_volume_needs_no_helper(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(fleet, "out", lambda argv: "")
+    monkeypatch.setattr(fleet.dev, "helper_image", lambda: pytest.fail("no volume"))
+    assert fleet.shared_environments(tmp_path) == ([], [])
+
+
+def test_shared_environment_existing_and_outside_are_silent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path.resolve()
+    existing = root / "existing"
+    existing.mkdir()
+    outside = root.parent / "outside"
+
+    def entry(path: Path) -> str:
+        note = base64.b64encode((str(path) + "\n").encode()).decode()
+        return f"{fleet.dev.project_name_for(path)}\t{note}\n"
+
+    def out(argv: list[str]) -> str:
+        if argv[1:3] == ["volume", "ls"]:
+            return "uv-shared\n"
+        if argv[1] == "ps":
+            return fleet.dev.project_name_for(existing)
+        return entry(existing) + entry(outside)
+
+    monkeypatch.setattr(fleet, "out", out)
+    monkeypatch.setattr(fleet.dev, "helper_image", lambda: "image")
+    assert fleet.shared_environments(root) == ([], [])
+
+
+def test_shared_environment_uncheckable_path_is_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path.resolve()
+    path = root / "inaccessible"
+    project = fleet.dev.project_name_for(path)
+    note = base64.b64encode(str(path).encode()).decode()
+
+    def out(argv: list[str]) -> str:
+        if argv[1:3] == ["volume", "ls"]:
+            return "uv-shared\n"
+        if argv[1] == "ps":
+            return ""
+        return f"{project}\t{note}\n"
+
+    stat = Path.stat
+
+    def inaccessible(self: Path, *, follow_symlinks: bool = True) -> os.stat_result:
+        if self == path:
+            msg = "denied"
+            raise PermissionError(msg)
+        return stat(self, follow_symlinks=follow_symlinks)
+
+    monkeypatch.setattr(fleet, "out", out)
+    monkeypatch.setattr(fleet.dev, "helper_image", lambda: "image")
+    monkeypatch.setattr(Path, "stat", inaccessible)
+    eligible, kept = fleet.shared_environments(root)
+    assert not eligible
+    assert len(kept) == 1
+    assert "cannot check checkout" in kept[0]

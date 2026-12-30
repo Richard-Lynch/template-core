@@ -34,7 +34,7 @@ $(foreach goal,deploy-check deploy-lint check,$(eval PRIVATE_ENV_FOR_$(goal) += 
 endif
 ifeq ($(IN_DEVCONTAINER),1)
 # Its own venv: /opt/venv is the python stack's.
-DEPLOY_UV := DEPLOY_STATE=/tmp/deploy UV_PROJECT_ENVIRONMENT=/tmp/deploy-venv uv --directory deploy
+DEPLOY_UV := UV_LINK_MODE=copy DEPLOY_STATE=/tmp/deploy UV_PROJECT_ENVIRONMENT=/tmp/deploy-venv uv --directory deploy
 STACK_SETUP += deploy-setup
 STACK_CHECK += deploy-check
 STACK_TEST += deploy-test

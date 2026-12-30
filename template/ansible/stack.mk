@@ -72,7 +72,7 @@ $(foreach goal,$(ANSIBLE_GATE_GOALS),$(eval PRIVATE_ENV_FOR_$(goal) += ANSIBLE_C
 endif
 ifeq ($(IN_DEVCONTAINER),1)
 # Its own venv: /opt/venv is the python stack's. The editor sees it as ansible/.venv (compose.yaml).
-ANSIBLE_UV := UV_PROJECT_ENVIRONMENT=/opt/ansible-venv uv --directory ansible
+ANSIBLE_UV := UV_PROJECT_ENVIRONMENT=$(patsubst %/venv,%/ansible-venv,$(UV_PROJECT_ENVIRONMENT)) uv --directory ansible
 ANSIBLE_RUN = $(ANSIBLE_UV) run python collection.py $(abspath $(ANSIBLE_COLLECTION))
 # The same on each ansible-core of the list, laid over the locked tools: $(call ANSIBLE_RUN_ON,<action>)
 ANSIBLE_RUN_ON = $(if $(strip $(ANSIBLE_CORE_VERSIONS)),,$(error ANSIBLE_CORE_VERSIONS is empty: nothing would be tested))set -e; for core in $(ANSIBLE_CORE_VERSIONS); do \

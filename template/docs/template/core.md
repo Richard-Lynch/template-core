@@ -16,6 +16,7 @@ ones this repo has).
 | `.github/` | CI (`core.yml` and one caller per layer), rulesets, repository settings |
 | `tools/dev.py` | the host bootstrap (`make` on the host calls it) |
 | `.vscode/settings.json`, `tools/editor.py` | the environment VS Code uses for each uv project ([below](#vs-code-on-the-host-and-in-the-devcontainer)) |
+| `tools/protect_venv.py` | protects shared package files after setup |
 | `REPO.md`, `*/PURPOSE.md` | the self-describing docs and their generated index |
 | `docs/`, `data/`, `logs/` | your docs (bar `docs/template/`), local data, session output |
 
@@ -267,7 +268,7 @@ devcontainer, in the first checkout and in every worktree; the environment there
 
 | Where VS Code runs | What `<project>/.venv` is | Made by |
 | --- | --- | --- |
-| "Reopen in Container" | this checkout's volume, mounted over the directory | `make setup`, when the devcontainer is made |
+| "Reopen in Container" | this checkout's environment in the shared volume, mounted over the directory | `make setup`, when the devcontainer is made |
 | the host | a venv in this checkout, on the Python of `<project>/.python-version` | `make editor` (needs uv), again after a change of `uv.lock` |
 
 - `make editor` on the host and `make editor-check` in the devcontainer print, for each project, the
@@ -288,6 +289,28 @@ devcontainer, in the first checkout and in every worktree; the environment there
   it: keep both sides' settings.
 - An environment is never shared: the check and `make editor` refuse a `.venv` that is a link, or
   whose programs are another checkout's (a copied checkout's, say), and change nothing there.
+
+### Shared Python package files
+
+Docker Engine 26 or newer is needed for volume subpaths. The external `uv-shared` volume holds
+uv's cache at `/uv/cache` and each checkout's own environments under `/uv/envs/<checkout id>/`.
+A second checkout installs its own environment, but identical package files are hard-linked to the
+cache, saving disk space. The first checkout after this change downloads packages once again.
+`make clean` removes only this checkout's environments, after its containers stop; the shared cache
+and other checkouts remain. `uv cache clean` removes cached links without breaking environments.
+
+`make setup` makes shared package files read-only so an in-place edit cannot change another
+checkout: an in-place edit fails with "Permission denied". To debug a file in a directory you own,
+copy and replace it (`cp x y && mv y x`), then run `chmod u+w x` to make the copy writable.
+It is this checkout's own until the next reinstall. Run `make setup` again after installing packages
+to protect new shared files.
+Metadata remains writable for uv. Root can still edit these files, so avoid editing them as root.
+
+When the interpreter of `python/` or `ansible/` changes, `make setup` fails once and works the
+second time.
+
+The previous external `uv-cache` volume can be removed once every checkout has updated and no older
+checkout needs it; Docker refuses to remove it while a container uses it.
 
 ### Check it in VS Code by hand
 

@@ -103,6 +103,7 @@ def test_expected_files(project: Project) -> None:
         ".devcontainer/devcontainer.json": True,
         "tools/dev.py": True,
         "tools/editor.py": True,
+        "tools/protect_venv.py": True,
         ".vscode/settings.json": True,
         "tools/stack.py": False,  # `dk stack` (#25)
         "tools/repo.py": False,  # behaviour is devkit-core's `dk` (AC6)
@@ -1084,8 +1085,24 @@ def test_compose_devcontainer(project: Project) -> None:
     assert dev["build"]["context"] == ".devcontainer"
     python = "3.14" if not project.library else const("library_dev_python")
     assert dev["build"]["args"]["PYTHON_VERSION"] == python
-    assert "venv:/opt/venv" in dev["volumes"]
-    assert compose["volumes"]["uv-cache"] == {"external": True}
+    subpath = "envs/${COMPOSE_PROJECT_NAME:?run python3 tools/dev.py env}/venv"
+    mount = {
+        "type": "volume",
+        "source": "uv-shared",
+        "target": "/opt/venv",
+        "volume": {"subpath": subpath},
+    }
+    assert mount in dev["volumes"]
+    assert "uv-shared:/uv" in dev["volumes"]
+    assert dev["environment"]["UV_PROJECT_ENVIRONMENT"] == f"/uv/{subpath}"
+    assert compose["volumes"]["uv-shared"] == {"external": True}
+    setup = (project.path / "Makefile").read_text().split("\nsetup:", 1)[1].split("\n\n", 1)[0]
+    assert setup.strip().splitlines()[-1].strip() == "@python3 tools/protect_venv.py"
+    dockerfile = (project.path / ".devcontainer" / "Dockerfile").read_text()
+    assert "UV_CACHE_DIR=/uv/cache" in dockerfile
+    assert "UV_LINK_MODE=hardlink" in dockerfile
+    assert "UV_PROJECT_ENVIRONMENT=/opt/venv" in dockerfile
+    assert "/cache/uv" not in dockerfile
     # docker-outside-of-docker reaches the host's socket directly, never through its socat proxy,
     # which cuts an exec's output once its stdin closes (#50).
     assert dev["group_add"] == ["0"]
@@ -1131,7 +1148,16 @@ def test_compose_stack_services(project: Project) -> None:
     if "worker" in project.interfaces:
         worker = compose["services"]["worker"]
         assert worker["build"] == dev["build"]
-        assert "venv:/opt/venv" in worker["volumes"]
+        subpath = "envs/${COMPOSE_PROJECT_NAME:?run python3 tools/dev.py env}/venv"
+        mount = {
+            "type": "volume",
+            "source": "uv-shared",
+            "target": "/opt/venv",
+            "volume": {"subpath": subpath},
+        }
+        assert mount in worker["volumes"]
+        assert {**mount, "target": f"/uv/{subpath}"} in worker["volumes"]
+        assert "uv-shared:/uv" not in worker["volumes"]
         assert worker["environment"]["DATABASE_URL"] == url
         assert worker["command"][-1].endswith(
             "exec sh ../.devcontainer/supervise.sh /opt/venv/bin/watchfiles"
@@ -1203,8 +1229,8 @@ def test_an_init_runs_every_service_but_postgres(project: Project) -> None:
 @pytest.mark.parametrize("project", ALL, indirect=True)
 def test_only_the_install_compiles_bytecode(project: Project) -> None:
     """https://github.com/Richard-Lynch/template-core/issues/313: `make setup` compiles what it
-    installs in the venv's volume; Python itself writes none, or it would land in the checkout. As
-    a variable, uv would also check every installed file on each `uv run`."""
+    installs in the checkout's shared-volume environment; Python itself writes none, or it would
+    land in the checkout. As a variable, uv would check every installed file on each `uv run`."""
     if project.python:
         setup = (project.path / "python" / "stack.mk").read_text()
         assert setup.count("$(UV) sync --all-groups --compile-bytecode\n") == 1

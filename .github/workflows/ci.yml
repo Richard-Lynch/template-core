@@ -135,7 +135,9 @@ jobs:
     timeout-minutes: 20
     permissions: *e2e-permissions
     env:
-      TESTS: tests/test_e2e.py::test_ansible
+      TESTS: >-
+        tests/test_e2e.py::test_ansible
+        tests/test_e2e.py::test_an_existing_checkout_moves_to_the_shared_environment
     steps: *e2e-steps
 
   e2e-deploy:

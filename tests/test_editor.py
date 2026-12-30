@@ -5,6 +5,7 @@ are venvs of the interpreter the tests run on, and a stand-in for uv answers for
 tests/test_e2e.py has the real ones, in the devcontainer and on the host.
 """
 
+import importlib.util
 import json
 import os
 import shutil
@@ -129,20 +130,24 @@ def test_each_uv_project_has_one_interpreter_path_everywhere(project: Project) -
     # the devcontainer has this checkout's volume at each of those paths, the one `make` fills
     compose = load(project.path / "compose.yaml")
     assert isinstance(compose, dict)
-    mounts = [mount.rsplit(":", 1) for mount in compose["services"]["dev"]["volumes"]]
     volume = {"python": "venv", "ansible": "ansible-venv"}
     own = "${DEV_WORKSPACE:?run python3 tools/dev.py env}"
     nested = {name: mount for name, mount in volume.items() if name in want}
     volumes = compose["services"]["dev"]["volumes"]
-    assert [v for v in volumes if v.endswith("/.venv")] == [
-        f"{mount}:{own}/{name}/.venv" for name, mount in nested.items()
+    mounts = [v for v in volumes if isinstance(v, dict)]
+    project_id = "${COMPOSE_PROJECT_NAME:?run python3 tools/dev.py env}"
+    for name, mount in nested.items():
+        subpath = f"envs/{project_id}/{mount}"
+        expected = {"type": "volume", "source": "uv-shared", "volume": {"subpath": subpath}}
+        assert {**expected, "target": f"{own}/{name}/.venv"} in mounts
+        assert {**expected, "target": f"/opt/{mount}"} in mounts
+    assert [v["target"] for v in mounts if v["target"].endswith("/.venv")] == [
+        f"{own}/{name}/.venv" for name in nested
     ]
-    for mount in nested.values():
-        assert [mount, f"/opt/{mount}"] in mounts
-        assert mount in compose["volumes"]
+    assert compose["volumes"]["uv-shared"] == {"external": True}
     if project.ansible:
         stack = (project.path / "ansible" / "stack.mk").read_text()
-        assert "UV_PROJECT_ENVIRONMENT=/opt/ansible-venv" in stack
+        assert "$(patsubst %/venv,%/ansible-venv,$(UV_PROJECT_ENVIRONMENT))" in stack
         # the host's uv takes the Python that the devcontainer has
         python = (project.path / "ansible" / ".python-version").read_text().strip()
         assert python == compose["services"]["dev"]["build"]["args"]["PYTHON_VERSION"]
@@ -151,7 +156,11 @@ def test_each_uv_project_has_one_interpreter_path_everywhere(project: Project) -
 @pytest.mark.parametrize("project", ALL, indirect=True)
 def test_setup_and_the_host_target_make_and_check_them(project: Project) -> None:
     setup = make(project.path, "--dry-run", "setup")
-    assert setup.index("editor.py sync") < setup.index("editor.py check")
+    assert (
+        setup.index("editor.py sync")
+        < setup.index("editor.py check")
+        < setup.index("protect_venv.py")
+    )
     if project.ansible:
         assert setup.index("sync --all-groups") < setup.index(" link")
     host = clean_env() | {"IN_DEVCONTAINER": "0"}
@@ -169,7 +178,10 @@ def test_an_ansible_project_of_your_own(tmp_path: Path) -> None:
     assert settings(out)["python.defaultInterpreterPath"] == path
     assert settings(out)["ansible.python.interpreterPath"] == path
     compose = (out / "compose.yaml").read_text()
-    assert "- venv:${DEV_WORKSPACE:?run python3 tools/dev.py env}/tools/automation/.venv" in compose
+    assert (
+        "target: ${DEV_WORKSPACE:?run python3 tools/dev.py env}/tools/automation/.venv" in compose
+    )
+    assert "subpath: envs/${COMPOSE_PROJECT_NAME:?run python3 tools/dev.py env}/venv" in compose
     assert "redhat.ansible" in (out / ".devcontainer" / "devcontainer.json").read_text()
 
 
@@ -372,7 +384,7 @@ def test_another_ansible_config_fails(tmp_path: Path, editor: Editor) -> None:
 
 
 def test_sync_installs_the_lock_into_the_project_s_own_venv(tmp_path: Path, editor: Editor) -> None:
-    """Whatever environment is active: the devcontainer's UV_PROJECT_ENVIRONMENT is /opt/venv."""
+    """An environment setting does not change the host editor path."""
     project = own_project(tmp_path / "out")
     done = editor(tmp_path / "out", "sync", UV_PROJECT_ENVIRONMENT="/opt/venv")
     assert done.returncode == 0, done.stderr
@@ -382,6 +394,116 @@ def test_sync_installs_the_lock_into_the_project_s_own_venv(tmp_path: Path, edit
     done = editor(tmp_path / "out", "sync")
     assert done.returncode == 1
     assert "automation/uv.lock is missing" in done.stderr
+
+
+def test_shared_mount_installs_through_uv_and_creates_relocatable_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spec = importlib.util.spec_from_file_location(
+        "editor_shared_test", Path("template/tools/editor.py")
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, spec.name, module)
+    spec.loader.exec_module(module)
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / ".venv").mkdir()
+    (project / "pyproject.toml").touch()
+    (project / "uv.lock").touch()
+    shared = tmp_path / "shared"
+    shared.symlink_to(project / ".venv", target_is_directory=True)
+    fake = tmp_path / "uv"
+    fake.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALLS"\n')
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("CALLS", str(tmp_path / "calls"))
+    monkeypatch.setenv("UV_PROJECT_ENVIRONMENT", str(shared))
+    monkeypatch.setattr(module, "IN_DEVCONTAINER", True)
+    assert module.uv(project, "--locked").returncode == 0
+    assert (tmp_path / "calls").read_text().splitlines() == [
+        f"--directory {project} venv --relocatable {shared}",
+        f"--directory {project} sync --all-groups --locked",
+    ]
+    monkeypatch.setattr(module, "IN_DEVCONTAINER", False)
+    assert module.install_path(project) == project / ".venv"
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        (True, "sync", True, False, ["sync", "venv", "sync"]),
+        (True, "venv", True, False, ["venv"]),
+        (True, "venv", False, False, ["venv"]),
+        (True, "sync", False, False, ["sync"]),
+        (True, "sync", True, True, ["sync", "venv"]),
+        (False, "sync", True, False, ["sync"]),
+    ],
+    ids=[
+        "sync-emptied",
+        "venv-emptied",
+        "venv-not-emptied",
+        "not-emptied",
+        "second-failure",
+        "host",
+    ],
+)
+def test_retry_only_an_emptied_shared_environment(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    case: tuple[bool, str, bool, bool, list[str]],
+) -> None:
+    shared_mount, failure, empties, always, expected = case
+    spec = importlib.util.spec_from_file_location(
+        "editor_retry_test", Path("template/tools/editor.py")
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, spec.name, module)
+    spec.loader.exec_module(module)
+    project = tmp_path / "project"
+    target = project / ".venv"
+    target.mkdir(parents=True)
+    (project / "pyproject.toml").touch()
+    (project / "uv.lock").touch()
+    (target / "bin").mkdir()
+    (target / "bin" / "python").symlink_to(target / "missing-interpreter")
+    if failure == "sync":
+        (target / "pyvenv.cfg").touch()
+    shared = tmp_path / "shared"
+    shared.symlink_to(target, target_is_directory=True)
+    fake = tmp_path / "uv"
+    fake.write_text(
+        "#!/bin/sh\n"
+        'action="$3"\n'
+        'echo "$action" >> "$CALLS"\n'
+        'if [ "$ALWAYS" = 1 ] || { [ "$action" = "$FAILURE" ] && [ ! -f "$FAILED" ]; }; then\n'
+        '  touch "$FAILED"\n'
+        '  if [ "$EMPTIES" = 1 ]; then rm -rf "$UV_PROJECT_ENVIRONMENT/"*; fi\n'
+        '  echo "failure on $action" >&2\n'
+        "  exit 1\n"
+        "fi\n"
+        'if [ "$action" = venv ]; then touch "$UV_PROJECT_ENVIRONMENT/pyvenv.cfg"; fi\n'
+    )
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("CALLS", str(tmp_path / "calls"))
+    monkeypatch.setenv("FAILED", str(tmp_path / "failed"))
+    monkeypatch.setenv("FAILURE", failure)
+    monkeypatch.setenv("EMPTIES", str(int(empties)))
+    monkeypatch.setenv("ALWAYS", str(int(always)))
+    monkeypatch.setenv("UV_PROJECT_ENVIRONMENT", str(shared))
+    monkeypatch.setattr(module, "IN_DEVCONTAINER", shared_mount)
+
+    done = module.uv(project, "--locked")
+
+    assert (tmp_path / "calls").read_text().splitlines() == expected
+    recovered = shared_mount and failure == "sync" and empties and not always
+    assert done.returncode == (0 if recovered else 1)
+    if done.returncode:
+        assert done.stderr.strip() == f"failure on {expected[-1]}"
 
 
 @pytest.mark.parametrize(

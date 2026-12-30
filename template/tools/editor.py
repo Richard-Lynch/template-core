@@ -132,6 +132,19 @@ def name(project: Path) -> str:
     return project.relative_to(ROOT).as_posix()
 
 
+def install_path(project: Path) -> Path:
+    """Use the shared mount when it is the same environment the editor sees."""
+    editor_venv = project / ".venv"
+    active = os.environ.get("UV_PROJECT_ENVIRONMENT")
+    if not IN_DEVCONTAINER or not active or not editor_venv.is_dir():
+        return editor_venv
+    environment = Path(active)
+    for candidate in (environment, environment.parent / "ansible-venv"):
+        if candidate.is_dir() and candidate.samefile(editor_venv):
+            return candidate
+    return editor_venv
+
+
 def uv(project: Path, *options: str) -> subprocess.CompletedProcess[str]:
     """`uv sync` for the project's own .venv, whatever environment this runs in."""
     if not shutil.which("uv"):
@@ -143,14 +156,36 @@ def uv(project: Path, *options: str) -> subprocess.CompletedProcess[str]:
             msg = f"{name(project)}/{needed} is missing{hint if needed == 'uv.lock' else ''}"
             raise EditorError(msg)
     env = {key: value for key, value in os.environ.items() if key != "VIRTUAL_ENV"}
-    env["UV_PROJECT_ENVIRONMENT"] = str(project / ".venv")
-    return subprocess.run(
-        ["uv", "--directory", str(project), "sync", "--all-groups", *options],
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    target = install_path(project)
+    env["UV_PROJECT_ENVIRONMENT"] = str(target)
+    shared = target != project / ".venv" and "--check" not in options
+
+    def attempt() -> subprocess.CompletedProcess[str]:
+        if shared and not (target / "pyvenv.cfg").is_file():
+            # Scripts must also run through the editor's second mount of the same directory.
+            created = subprocess.run(
+                ["uv", "--directory", str(project), "venv", "--relocatable", str(target)],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if created.returncode:
+                return created
+        return subprocess.run(
+            ["uv", "--directory", str(project), "sync", "--all-groups", *options],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    existed = shared and (target / "pyvenv.cfg").is_file()
+    done = attempt()
+    if done.returncode and existed and not (target / "pyvenv.cfg").is_file():
+        # uv may empty the root-owned mount but cannot replace it when its interpreter is gone.
+        return attempt()
+    return done
 
 
 def refuse_links(project: Path) -> None:
@@ -268,7 +303,9 @@ def ansible_config(project: Path, site: Path) -> str:
     there = Path(module[1]).parent
     if not there.is_dir() or not there.samefile(site):
         fix = f"remove {name(project / '.venv')} and {FIX}"
-        msg = f"{name(project)}: {name(command)} runs the ansible-core of {there}, not its own: {fix}"
+        msg = (
+            f"{name(project)}: {name(command)} runs the ansible-core of {there}, not its own: {fix}"
+        )
         raise EditorError(msg)
     own = project / "ansible.cfg"
     if own.is_file() and Path(said[1]).resolve() != own.resolve():
