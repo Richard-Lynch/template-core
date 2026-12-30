@@ -157,7 +157,7 @@ No. You can't write a Ruff rule in Python, and there is no third-party plugin AP
    - Naming (`N`), complexity (`C90`, `PLR09xx` thresholds), per-file ignores.
 2. **ast-grep for genuinely custom structural rules.** Write YAML pattern rules ("never call `model_validate` without `strict=True`", "every FastAPI route must declare `response_model`"). It's a Rust tool with autofix, run from prek and CI.
 3. **prek `pygrep`/builtin hooks for regex-level bans.** Use them for things like no `print(`, no `breakpoint()`, no TODO without a ticket ID.
-4. **Semgrep** if you also want cross-language security rules. It's heavier; use it only if Bloomberg already runs it.
+4. **Semgrep** if you also want cross-language security rules. It's heavier; use it only if your organisation already runs it.
 5. **Contribute upstream.** Ruff accepts rules for widely used third-party libraries (it already has FastAPI `FAST` and Airflow `AIR` rules), so a Pydantic or Prefect rule could land there.
 
 The standard: policy goes into `TID251` first; anything structural goes into an `astgrep/` rules folder run by prek. Never add flake8 back.
@@ -184,7 +184,7 @@ For strict and opinionated, switch from "defaults + extend-select" to **`select 
 | O14 | `TID252` | Ban relative imports (`ban-relative-imports = "all"`) | On |
 | O15 | `INP` | No implicit namespace packages (missing `__init__.py`) | On |
 | O16 | `FAST`, `ASYNC`, `PT`, `S`, `PERF`, `FURB`, `C4`, `PIE`, `RET`, `SIM`, `N`, `A` | FastAPI, async, pytest, security, performance, modernisation, naming, builtin-shadowing | All on |
-| O17 | `CPY` | Copyright header in every file (stable in 0.16) | Off unless Bloomberg policy requires |
+| O17 | `CPY` | Copyright header in every file (stable in 0.16) | Off unless company policy requires |
 | O18 | `COM812`, `ISC001` | Trailing commas / implicit concat | Off: conflict with the formatter |
 
 ```toml
@@ -988,7 +988,7 @@ show_signature_annotations = true
 
 - **New projects:** Zensical.
 - **Existing MkDocs + Material sites:** point Zensical at the existing `mkdocs.yml` first. If a plugin you depend on isn't mapped yet, stay put (or use ProperDocs) and re-check quarterly.
-- **If the docs are business-critical or internal at Bloomberg** and alpha status is unacceptable, Sphinx + MyST is the conservative fallback.
+- **If the docs are business-critical or internal to a company** and alpha status is unacceptable, Sphinx + MyST is the conservative fallback.
 
 ### Companion tools that round out the docs stack
 
