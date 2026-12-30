@@ -21,7 +21,6 @@ import tarfile
 import tomllib
 from collections import Counter
 from pathlib import Path, PurePosixPath
-from typing import cast
 
 import pathspec
 import pytest
@@ -55,11 +54,11 @@ def copier_settings() -> dict[str, object]:
     return settings
 
 
-def rendered_patterns(key: str, project: Project) -> list[str]:
+def rendered_patterns(key: str, package: str, *, ansible_project: bool) -> list[str]:
     patterns = copier_settings()[key]
     assert isinstance(patterns, list)
-    seeds = "automation" if project.ansible_project else ".no-ansible-project"  # the default root
-    names = {"package_name": project.package}
+    seeds = "automation" if ansible_project else ".no-ansible-project"  # the default root
+    names = {"package_name": package}
     names |= {"ansible_project_seeds": seeds, "ansible_project_top": seeds}
     text = [str(p) for p in patterns]
     for name, value in names.items():
@@ -258,7 +257,10 @@ def project_path_problems(project: Project, path: str) -> list[str]:
 @pytest.mark.parametrize("project", ALL, indirect=True)
 def test_ownership(project: Project) -> None:
     """Every path is owned, seeded or example, and says which; no project path is written."""
-    seeded = pathspec.GitIgnoreSpec.from_lines(rendered_patterns("_skip_if_exists", project))
+    patterns = rendered_patterns(
+        "_skip_if_exists", project.package, ansible_project=project.ansible_project
+    )
+    seeded = pathspec.GitIgnoreSpec.from_lines(patterns)
     listed = headerless(project.path)
     wrong = [
         f"{path}: it is {owner}, and says {said or 'nothing'}"
@@ -288,10 +290,7 @@ def test_labels_agree_with_template_why(
     out = render(tmp_path / "demo-proj", given, template=released.path, vcs_ref="v1.0.0")
     commit(out)
     paths, listed = files(out), headerless(out)
-    patterns = [
-        str(seed).replace("{{ package_name }}", "demo_proj")
-        for seed in cast("list[object]", copier_settings()["_skip_if_exists"])
-    ]
+    patterns = rendered_patterns("_skip_if_exists", "demo_proj", ansible_project=given is POPULATED)
     seeded = pathspec.GitIgnoreSpec.from_lines(patterns)
     why = subprocess.run(
         ["dk", "template-why", *paths], cwd=out, capture_output=True, text=True, check=True
@@ -441,7 +440,10 @@ def test_renovate_ignores_exactly_the_owned_files_it_could_update(project: Proje
     the copier PR), and nothing else but the dependency folders: not seeds, examples or the
     project's files, which Renovate keeps current. Each owned file's entry is precise: a
     character-class first letter is never a substring."""
-    seeded = pathspec.GitIgnoreSpec.from_lines(rendered_patterns("_skip_if_exists", project))
+    patterns = rendered_patterns(
+        "_skip_if_exists", project.package, ansible_project=project.ansible_project
+    )
+    seeded = pathspec.GitIgnoreSpec.from_lines(patterns)
     example = (
         f"python/src/{project.package}/modules/hello/",
         "python/tests/modules/hello/",
