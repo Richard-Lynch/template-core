@@ -6,6 +6,20 @@ versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by 
 
 ## [2.14.0] - 2026-12-30
 
+Take it with `make update VERSION=v2.14.0`, or let Renovate open the pull request.
+
+**Before you update.** The devcontainer now needs Docker Engine 26 or newer: check
+`docker version` on every machine that starts it.
+
+**After you update.** The next `make` makes the devcontainer again, and the first checkout on a
+machine downloads its Python packages once more. A stack that nobody uses for an hour stops itself
+and keeps its data; the next `make` starts it. For another time, set it for the project with
+`make update ARGS="-d idle_stop_minutes=120"` or for the machine with
+`git config --global template-core.idleStopMinutes 120`; 0 turns it off.
+
+A push runs no checks any more. If your project has hooks with `stages: [pre-push]`, `make lint`
+and CI now run them, so a step of your own that ran that stage in CI can go.
+
 ### Added
 
 - An unused devcontainer stack stops itself while keeping its data. Set the idle time per project or machine, or disable it. (#591)
