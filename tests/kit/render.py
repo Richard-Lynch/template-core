@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
+from typing import Literal
 
 import yaml
 from copier import run_copy, run_update
@@ -73,10 +74,23 @@ def commit(cwd: Path, message: str = "commit") -> str:
 
 
 def update(
-    dst: Path, data: dict[str, object] | None = None, /, *, vcs_ref: str | None = None
+    dst: Path,
+    data: dict[str, object] | None = None,
+    /,
+    *,
+    vcs_ref: str | None = None,
+    conflict: Literal["inline", "rej"] = "inline",
 ) -> Path:
     """`copier update` ``dst`` (committed) to ``vcs_ref`` (default: the newest tag)."""
-    run_update(dst, data=data or {}, vcs_ref=vcs_ref, defaults=True, overwrite=True, quiet=True)
+    run_update(
+        dst,
+        data=data or {},
+        vcs_ref=vcs_ref,
+        conflict=conflict,
+        defaults=True,
+        overwrite=True,
+        quiet=True,
+    )
     return dst
 
 
