@@ -6,6 +6,11 @@ versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by 
 
 ## [2.13.0] - 2026-12-30
 
+Take it with `make update VERSION=v2.13.0`. Existing Ansible projects keep their current
+installer. For private dependencies, follow [the reader guide](template/docs/template/ansible.md#a-shared-private-reader).
+Merge the preparation update with your lock first. Protect the reader environment, verify a
+manual refresh, then activate the reader in a separate update.
+
 ### Added
 
 - A stack for an Ansible project of your own, `ansible-project`: a site play with its inventory and roles, run by hand from a machine that reaches the hosts. `make ansible-project-check`, CI's required check, resolves the inventory without connecting to it, refuses a host named in a play or role, and has Molecule converge, converge again and verify on two synthetic targets. `make add-stack STACK=ansible-project` writes an example into `automation/`; `ansible_project_root` and `ansible_project_adopt=true` take a project that is already there and write nothing in it. No deploy workflow, runner, credential or release comes with it (`docs/template/ansible-project.md`, https://github.com/Richard-Lynch/template-core/issues/497). (#565)
