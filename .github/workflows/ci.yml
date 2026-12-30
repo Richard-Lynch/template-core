@@ -139,7 +139,7 @@ jobs:
     steps: *e2e-steps
 
   e2e-deploy:
-    name: e2e deploy and editor
+    name: e2e deploy, editor and ansible-project
     needs: already
     if: *unless-tested
     runs-on: ubuntu-latest
@@ -149,6 +149,7 @@ jobs:
       TESTS: >-
         tests/test_e2e.py::test_deploy
         tests/test_e2e.py::test_editor
+        tests/test_e2e.py::test_ansible_project
     steps: *e2e-steps
 
   e2e:
@@ -174,7 +175,7 @@ jobs:
           ANSIBLE: ${{ needs.e2e-ansible.result }}
           DEPLOY: ${{ needs.e2e-deploy.result }}
         run: |
-          echo "gate: $GATE; app: $APP; web and rebuild: $WEB; library, hooks and db: $LIBRARY; ansible: $ANSIBLE; deploy: $DEPLOY"
+          echo "gate: $GATE; app: $APP; web and rebuild: $WEB; library, hooks and db: $LIBRARY; ansible: $ANSIBLE; deploy and ansible-project: $DEPLOY"
           want=success; [ -z "$RELIED_ON" ] || want=skipped
           [ "$GATE" = "$want" ] && [ "$APP" = "$want" ] && [ "$WEB" = "$want" ] && [ "$LIBRARY" = "$want" ] && [ "$ANSIBLE" = "$want" ] && [ "$DEPLOY" = "$want" ]
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
