@@ -514,14 +514,13 @@ def test_the_goals_typed_decide_about_the_coverage_floor(tmp_path: Path) -> None
 
 
 def caller(project: Project, name: str) -> dict[str, object]:
-    """The one job of ``.github/workflows/<name>.yml``: workflows-python, by exact tag."""
+    """The one job of ``.github/workflows/<name>.yml``: workflows-python, by its commit."""
     workflow = load(project.path / ".github" / "workflows" / f"{name}.yml")
     assert isinstance(workflow, dict)
     assert list(workflow["jobs"]) == [name]
     job = workflow["jobs"][name]
-    owner, repo, ref = const("github_owner"), const("workflows_repo"), const("workflows_ref")
-    assert re.fullmatch(r"v\d+\.\d+\.\d+", str(ref)), "workflows are called by exact tag (OD-6)"
-    assert job["uses"] == f"{owner}/{repo}/.github/workflows/python.yml@{ref}"
+    owner, repo, sha = const("github_owner"), const("workflows_repo"), const("workflows_sha")
+    assert job["uses"] == f"{owner}/{repo}/.github/workflows/python.yml@{sha}"
     # pull-requests: read for the gate's fragments check (D145), which workflows-python's gate
     # job asks for in every caller (a job may hold no more than its caller grants)
     want = {"contents": "read", "packages": "write", "pull-requests": "read"}
@@ -650,10 +649,9 @@ def test_the_runner_guards_run_on_every_repo(project: Project) -> None:
     (job,) = workflow["jobs"].values()
     assert job["runs-on"] == "ubuntu-latest"
     assert job["permissions"] == {"contents": "read"}
-    ref = const("ansible_devkit_ref")
-    assert re.fullmatch(r"v\d+\.\d+\.\d+", str(ref)), "ansible-devkit is pinned to a release"
+    sha = const("ansible_devkit_sha")
     assert job["env"]["DEVKIT"] == (
-        f"git+https://github.com/{const('github_owner')}/ansible-devkit@{ref}"
+        f"git+https://github.com/{const('github_owner')}/ansible-devkit@{sha}"
     )
     steps = job["steps"]
     uses = [s["uses"] for s in steps if "uses" in s]
@@ -1530,9 +1528,8 @@ def test_a_repo_in_the_organisation_calls_its_copies(tmp_path: Path) -> None:
     """D193: `repo_owner` alone moves the workflows, their tags, the Renovate preset, the zizmor
     policy and the code owner to the organisation's; nothing new is stored."""
     org, home = str(const("org_owner")), str(const("github_owner"))
-    ref, web_ref = const("org_workflows_ref"), const("org_workflows_web_ref")
-    for value in (ref, web_ref):
-        assert re.fullmatch(r"v\d+\.\d+\.\d+", str(value)), "called by exact tag (OD-6)"
+    ref = f"{const('org_workflows_sha')} # {const('org_workflows_ref')}"
+    web_ref = f"{const('org_workflows_web_sha')} # {const('org_workflows_web_ref')}"
     out = render(tmp_path / "p", stacks=["python", "web"], repo_owner=org)
     workflows = out / ".github" / "workflows"
     used = {
@@ -1549,7 +1546,7 @@ def test_a_repo_in_the_organisation_calls_its_copies(tmp_path: Path) -> None:
     zizmor = load(out / "zizmor.yml")
     assert isinstance(zizmor, dict)
     policies = zizmor["rules"]["unpinned-uses"]["config"]["policies"]
-    assert policies == {f"{org}/*": "ref-pin", "*": "hash-pin"}
+    assert policies == {"*": "hash-pin"}
     codeowners = out / ".github" / "CODEOWNERS"
     assert codeowners.read_text().splitlines()[1] == f"* @{org}/maintainers"
     # These owned files name the home account only for what has no copy: ansible-devkit, and links.
@@ -1567,7 +1564,8 @@ def test_a_repo_in_the_organisation_calls_its_copies(tmp_path: Path) -> None:
     assert left == []
     stored = set(answers(out))
     assert "repo_owner" in stored
-    assert not stored & {"org_owner", "shared_owner", "shared_workflows_ref", "org_workflows_ref"}
+    constants = {"shared_workflows_ref", "shared_workflows_sha", "org_workflows_ref"}
+    assert not stored & {"org_owner", "shared_owner", *constants}
 
 
 def test_a_pull_request_cannot_change_its_disclosure_gate(tmp_path: Path) -> None:

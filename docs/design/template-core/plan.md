@@ -399,7 +399,7 @@ also needs a `workflows-ansible` (or ansible-devkit's callers) when it's built.
 | Pin                                 | Home in template-core                              | Repos receive via                |
 | ----------------------------------- | -------------------------------------------------- | -------------------------------- |
 | devkit-core                         | dev Dockerfile ARG + `# renovate:`                 | copier PR                        |
-| workflows-*                         | `copier.yml` constant (exact tag) + custom manager | copier PR                        |
+| workflows-*                         | constants (tag and commit, D222) + custom manager    | copier PR                        |
 | config-renovate                     | `renovate_ref` constant; preset `#vX.Y.Z`          | copier PR                        |
 | images, tool ARGs, devcontainer CLI | Dockerfile / dev.py + managers                     | copier PR                        |
 | template version                    | `_commit`                                          | Renovate copier manager (proven) |
@@ -606,7 +606,8 @@ The issues were triaged on 2026-11-30, and epic #12 tracks this list as a checkl
 - **OD-4: decided, yes.** Async use-case ports for every app.
 - **OD-5: decided, yes, documented.** `worker` requires `db` because the queue (procrastinate) is
   Postgres-backed. Enforced by a validator, explained in the python layer's PURPOSE.md and AGENTS.md.
-- **OD-6: decided, yes.** Exact tags plus Renovate PRs; no floating majors.
+- **OD-6: decided, yes.** Exact tags plus Renovate PRs; no floating majors. Since D222 a caller names
+  that tag's commit, with the tag as its comment.
 - **OD-7: decided, yes.** `devkit-core` / `dk` (confirm `dk` is free on PATH in the build).
 - **OD-8: decided, yes.** `uvx copier copy` is the one raw command in L1, inside the `new-repo` skill.
 - **OD-9: decided, yes.** `repo apply` stays on the host.

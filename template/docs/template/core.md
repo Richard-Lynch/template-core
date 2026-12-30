@@ -132,7 +132,8 @@ for a name with anything but letters, digits, `-`, `_`, `.` and spaces, and make
   on make's command line (your shell's history).
 - **CI** doesn't ask 1Password, and the template's own jobs pass on none of yours: keep a target that
   needs a secret out of `make check`. In a workflow of your own, give the job's secret to
-  workflows-python's `devcontainer-run` action, as a `NAME=value` line in its `env`.
+  workflows-python's `devcontainer-run` action, as a `NAME=value` line in its `env`. Name the action
+  by its commit with the release as the comment, as `make lint` asks of every action.
 - **A variable that is already set** on the host is used instead of 1Password's, and `make` says so.
 - **When it can't be had,** the target doesn't start, and `make` says why: no `op`, not signed in, a
   wrong reference, an empty field, no answer within a minute, `IS_HEADLESS_HOOK=1` (it can't wait for
