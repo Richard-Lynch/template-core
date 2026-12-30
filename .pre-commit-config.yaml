@@ -2,7 +2,7 @@
 # image) plus a Python project's at the root. template/ holds Jinja sources, so the parsers skip it;
 # the fast tests parse and lint every rendered file instead. .prekignore keeps the template's own
 # prek configs from being discovered as projects of this repo.
-default_install_hook_types: [pre-commit, pre-push]
+default_install_hook_types: [pre-commit]
 exclude: ^docs/design/
 repos:
   - repo: builtin
@@ -91,4 +91,4 @@ repos:
         entry: uv run pyrefly check
         language: system
         pass_filenames: false
-        stages: [pre-push]
+        types: [python] # the type check follows a Python change; `make check` and CI run it always

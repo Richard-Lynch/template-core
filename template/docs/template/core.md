@@ -42,8 +42,8 @@ them, so the same command works in every repo.
 Run `make fix` before `make check`. The gate's hooks are the commit's, and some of them fix what they
 find (Ruff, trailing whitespace; Prettier only reports). A hook that fixes a file fails the run,
 which stops there and names the file: look at the change, then run it again. A commit does the same
-(prek says `files were modified by this hook`): `git add` the fixed files and commit again. A push
-or CI fails too, and there the fix goes in a new commit.
+(prek says `files were modified by this hook`): `git add` the fixed files and commit again. CI
+fails too, and there the fix goes in a new commit.
 
 In every layer the template owns, `make lint`, and so `make check`, takes every file git doesn't
 ignore, the ones you have not added yet too: no `git add` first. It never writes to git's index. A
@@ -52,12 +52,15 @@ hook that changes a new file fails and names it. In a layer of your own, lint wi
 ones. Files that only your own global gitignore covers count as new, since the devcontainer
 doesn't see it: list them in `.gitignore`. Two checks look at staged files only, so for a new file
 they first run at the commit: its size, and gitleaks' search for secrets. The git hooks take the
-files being committed or pushed. A hook that reads the whole tree (typos, the import rules, the type
+files being committed. A hook that reads the whole tree (typos, the import rules, the type
 checkers) sees new files as well.
 
-A push runs every step of a commit again on the files being pushed, and each layer's type checker,
-which a commit leaves out. The report is on stderr; look in it for `Failed`, since steps that passed
-can follow. `make check` runs the same checks.
+**Git hooks are a convenience, not the gate** (D228). A commit runs the quick checks, about 2 s
+(Pyrefly is in, `tsc` is left out: `make check` and CI run it). A push runs no hook
+and starts no container; to push is not to have run the gate, CI decides. A commit whose hooks take over
+5 s says so and shows how to see each hook's time (`python3 tools/dev.py run prek run --verbose`): move a slow
+check to `make check`. A project's own hook with `stages: [pre-push]` does not run on a push; `make
+lint`, so `make check` and CI, runs it.
 
 The first `make` with a new dev image pin needs the network: `tools/dev.py` checks that the pinned
 devkit-core commit is its release tag's, and stops if it isn't. It remembers a proven pin in
@@ -166,7 +169,7 @@ Ctrl-C, `kill`, `timeout` or a closed terminal ends a `make <target>` on the hos
 the devcontainer, with everything that started: a server's reloader and workers, a test run's
 workers. They get the same signal, have 10 seconds to end, and are then killed; `make` returns after
 that. Other commands in the same devcontainer aren't touched. A git hook works the same way, so a
-commit or push you interrupt is refused and its checks stop.
+commit you interrupt is refused and its checks stop.
 
 `kill -9` can't be noticed, so it leaves the command running in the devcontainer. A program that both
 detaches itself and clears its environment isn't found either. When Docker doesn't answer, or a
@@ -174,7 +177,7 @@ process can't be ended (one of root's, say), `make` says so. `make down` stops w
 
 ### When Docker doesn't answer
 
-A `make <target>` on the host, a commit or a push first asks Docker about the devcontainer. If an
+A `make <target>` on the host or a commit first asks Docker about the devcontainer. If an
 answer takes over 10 seconds, a line on stderr says so; after 60 seconds the command stops with an
 error. Check whether `docker ps` hangs too. If it does, Docker has to be restarted, which stops every
 project's containers. If you are an agent, ask the user to do that instead of trying again.
@@ -196,9 +199,8 @@ and the command for you to run (usually `make up`). When the devcontainer is rea
 as always, however long it takes, so give the hook a timeout too. `make bootstrap`, which sets a new
 repo up, isn't covered: it can write before it stops.
 
-The git hooks are gates: with the variable set and no devcontainer ready, a commit or push is
-refused, never let through unchecked. A push that only deletes branches or tags has nothing to
-check, so it goes through, as it does without the variable.
+The git hooks are gates: with the variable set and no devcontainer ready, a commit is
+refused, never let through unchecked.
 
 The template ships no Claude Code hook that formats before a commit: git's pre-commit hook already
 runs the formatters, on what is being committed. If you want one for yourself, put this in

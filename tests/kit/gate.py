@@ -35,7 +35,8 @@ def clean_env() -> dict[str, str]:
 def devcontainer_env(out: Path) -> dict[str, str]:
     """Run as inside the devcontainer, with this repo's tool venv (D43): nothing is installed.
 
-    `uv lock --check` is skipped: there is no lock offline (the e2e checks it). The package is
+    `uv lock --check` is skipped: there is no lock offline (the e2e checks it); so is Pyrefly, which
+    needs the project's synced venv (the e2e runs it, and a commit hook of it, D228). The package is
     importable from its source, as the project's own venv installs it (import-linter needs it).
     """
     env = clean_env() | {
@@ -45,7 +46,7 @@ def devcontainer_env(out: Path) -> dict[str, str]:
         "PREK_HOME": str(out.parent / f".prek-{out.name}"),
     }
     if (out / "python").is_dir():
-        env["SKIP"] = "uv-lock"
+        env["SKIP"] = "uv-lock,pyrefly"
         env["PYTHONPATH"] = str(out / "python" / "src")
     return env
 
@@ -77,12 +78,28 @@ def assert_targets(out: Path, want: Iterable[str]) -> None:
     assert have == wanted, f"missing {sorted(wanted - have)}, unexpected {sorted(have - wanted)}"
 
 
-# The kit's own SKIP (devcontainer_env): prek says so in every run without python's hooks (web/'s).
-OWN_SKIP = "warning: selector `SKIP=uv-lock` did not match any hooks"
+# The kit's own SKIPs (devcontainer_env): prek says so in every run without python's hooks (web/'s):
+# one line for one selector, a heading and one line each for several. Any other selector that
+# matches nothing, a misspelled hook, is still a warning.
+OWN_SKIPS = ("uv-lock", "pyrefly")
+OWN_SELECTORS = {f"SKIP={name}" for name in OWN_SKIPS}
+UNMATCHED = re.compile(
+    r"^warning: (?:selector `SKIP=([^`\n]*)` did not match any hooks"
+    r"|the following selectors did not match any hooks or projects:((?:\n  - `[^`\n]*`)+))$",
+    re.MULTILINE,
+)
+
+
+def without_own_skips(output: str) -> str:
+    def own(found: re.Match[str]) -> str:
+        selectors = [f"SKIP={found[1]}"] if found[1] else re.findall(r"`([^`\n]*)`", found[2])
+        return "" if all(name in OWN_SELECTORS for name in selectors) else found[0]
+
+    return UNMATCHED.sub(own, output)
 
 
 def assert_warning_free(output: str) -> None:
-    found = [m.group(0) for m in WARNING.finditer(output) if m.group(0).strip() != OWN_SKIP]
+    found = [m.group(0) for m in WARNING.finditer(without_own_skips(output))]
     assert not found, "warnings:\n" + "\n".join(found)
 
 

@@ -38,9 +38,8 @@ to take a secret from 1Password.
 your settings; give it a made-up one in `python/smoke.toml`: [how](#settings-for-make-smoke).
 {%- endif %}
 
-**A commit is not type-checked.** The git hooks run Ruff and the other lint checks at each commit,
-but Pyrefly only at the push. Before you hand on a commit without pushing it, run
-`make check`: it type-checks every stack (`make python-types` is Pyrefly alone).
+**The hooks are a convenience.** They run Ruff, Pyrefly and the other quick checks at each commit,
+and nothing at a push. `make check` and CI are the gate: `make python-types` is Pyrefly alone.
 {%- if kind == 'app' and 'mcp' in interfaces %}
 
 **MCP.** Claude Code picks up this checkout's MCP server from `.mcp.json`: a stdio bridge to the app

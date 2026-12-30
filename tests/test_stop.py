@@ -343,27 +343,21 @@ def test_a_command_that_cannot_be_stopped_is_reported(bridge: Bridge) -> None:
 
 
 @pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGTERM])
-@pytest.mark.parametrize("command", ["commit", "push"])
-def test_a_stopped_commit_or_push_is_refused_and_stops_its_checks(
-    bridge: Bridge, command: str, signum: signal.Signals
+def test_a_stopped_commit_is_refused_and_stops_its_checks(
+    bridge: Bridge, signum: signal.Signals
 ) -> None:
-    out, remote = bridge.out, bridge.out.parent / "remote.git"
+    out = bridge.out
     head = commit(out)
-    git(out, "init", "--quiet", "--bare", str(remote))
     git(out, "config", "core.hooksPath", ".githooks")
     git(out, "config", "user.name", "t")
     git(out, "config", "user.email", "t@example.com")
-    argv = {
-        "commit": ("git", "commit", "--quiet", "--allow-empty", "-m", "x"),
-        "push": ("git", "push", "--quiet", str(remote), "HEAD:refs/heads/main"),
-    }[command]
+    argv = ("git", "commit", "--quiet", "--allow-empty", "-m", "x")
     process, checks = bridge.serve(*argv)
     os.killpg(process.pid, signum)
     assert process.wait(DEADLINE_S) != 0
     until(lambda: not alive(checks), "the checks have ended")  # git may not wait for its hook
     bridge.assert_told(checks, signum)
     assert git(out, "rev-parse", "HEAD").strip() == head
-    assert git(remote, "for-each-ref") == ""
 
 
 def test_an_e2e_probe_past_its_deadline_fails(monkeypatch: pytest.MonkeyPatch) -> None:
