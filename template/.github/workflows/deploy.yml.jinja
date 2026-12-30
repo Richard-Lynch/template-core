@@ -1,6 +1,6 @@
 # managed by template-core: the deploy stack's checks (the required one: .github/rulesets/ci-deploy.json).
 # GitHub-hosted, no secret, no host reached: the deploy itself is cd.yml, on a push to main.
-# The logic lives in {{ shared_owner }}/{{ workflows_repo }}, called by exact tag (OD-6).
+# The logic lives in {{ shared_owner }}/{{ workflows_repo }}, called by commit (D223).
 name: deploy
 on:
   pull_request:
@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   deploy:
-    uses: {{ shared_owner }}/{{ workflows_repo }}/.github/workflows/python.yml@{{ shared_workflows_ref }}
+    uses: {{ shared_owner }}/{{ workflows_repo }}/.github/workflows/python.yml@{{ shared_workflows_sha }} # {{ shared_workflows_ref }}
     # The ceiling the called workflow declares (its image-cache job writes packages); with
     # `image: false` that job never runs here, and every job that does keeps read-only tokens.
     permissions:

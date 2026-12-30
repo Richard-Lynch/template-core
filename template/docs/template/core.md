@@ -132,7 +132,8 @@ for a name with anything but letters, digits, `-`, `_`, `.` and spaces, and make
   on make's command line (your shell's history).
 - **CI** doesn't ask 1Password, and the template's own jobs pass on none of yours: keep a target that
   needs a secret out of `make check`. In a workflow of your own, give the job's secret to
-  workflows-python's `devcontainer-run` action, as a `NAME=value` line in its `env`.
+  workflows-python's `devcontainer-run` action, as a `NAME=value` line in its `env`. Name the action
+  by its commit with the release as the comment, as `make lint` asks of every action.
 - **A variable that is already set** on the host is used instead of 1Password's, and `make` says so.
 - **When it can't be had,** the target doesn't start, and `make` says why: no `op`, not signed in, a
   wrong reference, an empty field, no answer within a minute, `IS_HEADLESS_HOOK=1` (it can't wait for
@@ -396,3 +397,20 @@ repo's root, which the template never writes. Renovate reads only the first conf
 - Keep the `extends` line. Without it nothing of the template's applies: Renovate opens PRs against
   template-owned files, and template releases stop arriving.
 - Leave `ignorePaths` out: a list of yours replaces the template's instead of adding to it.
+
+## Files without an ownership header
+
+Every other file the template writes here says in its first lines whose it is: `managed by
+template-core` (owned: an update changes it) or `Seeded by template-core` (yours: an update leaves it
+alone). These can't say it themselves. `make template-why FILE=<path>` says the same of any file.
+
+A file seeded before it had a header stays as it is, since an update leaves it alone, and `make
+template-why` then calls it owned. Add the line `Seeded by template-core: yours.` as a comment at its
+top to set that right.
+
+| Files | Owner | Why there is no header |
+| --- | --- | --- |
+| `.claude/settings.json` | owned | JSON has no comments |
+| `.github/repo-settings.json`, `.github/rulesets/*.json` | owned | JSON has no comments |
+| `.devcontainer/devcontainer-lock.json` | owned | a lock file, in the devcontainer CLI's own format |
+| `.copier-answers.yml` | owned | copier writes it, with a header of its own |

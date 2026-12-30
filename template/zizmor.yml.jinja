@@ -1,9 +1,0 @@
-# managed by template-core
-# zizmor policy: third-party actions are hash-pinned; our own reusable workflows are called by an
-# exact tag ({{ shared_owner }}/workflows-python@vX.Y.Z), which Renovate bumps (OD-6).
-rules:
-  unpinned-uses:
-    config:
-      policies:
-        {{ shared_owner }}/*: ref-pin
-        "*": hash-pin

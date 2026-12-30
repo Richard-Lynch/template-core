@@ -14,6 +14,8 @@
 // - devcontainer feature locks (.devcontainer/devcontainer-lock.json, here and in template/): the
 //   version, digest and integrity of each feature, bumped together by the regex manager below within
 //   the major devcontainer.json names (Renovate's devcontainer manager does not update the lock).
+// - the devcontainer CLI in tools/dev.py, here and in template/, through the preset's manager for a
+//   marked pin in a Python file (a project ignores its copy: it comes with the template);
 // - template/web/package.json's exact versions through the npm manager (no lockfile here: a project's
 //   pnpm-lock.yaml is its own);
 // Floors in template/python/pyproject.toml.jinja are bumped by hand (D35).

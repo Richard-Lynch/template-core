@@ -34,6 +34,7 @@ from tests.kit.gate import (
     web_setup,
 )
 from tests.kit.render import TEMPLATE, TemplateRepo, commit, git, render, update
+from tools.workflow_pins import constants, question_files
 
 # Not in the local `make check`: slow, and few changes reach them (D156). CI runs them on every PR.
 pytestmark = pytest.mark.update
@@ -998,6 +999,49 @@ def rendered_files(out: Path) -> dict[str, str]:
     return found
 
 
+# The files that got an ownership header, or a table of those without one, after this release
+# (https://github.com/Richard-Lynch/template-core/issues/515).
+BEFORE_HEADERS = "v2.11.0"
+COMMON = "python/src/demo_proj/modules/common"
+SEEDED_LABELLED = (
+    "ansible/plugins/filter/greeting.yml",
+    "ansible/roles/hello/README.md",
+    "ansible/roles/hello/defaults/main.yml",
+    "ansible/roles/hello/meta/argument_specs.yml",
+    "ansible/roles/hello/meta/main.yml",
+    "python/src/demo_proj/__init__.py",
+    "python/src/demo_proj/cli.py",
+    "python/src/demo_proj/modules/__init__.py",
+    f"{COMMON}/MODULE.md",
+    f"{COMMON}/__init__.py",
+    f"{COMMON}/adapters/__init__.py",
+    f"{COMMON}/adapters/clock.py",
+    f"{COMMON}/adapters/db.py",
+    f"{COMMON}/domain/__init__.py",
+    f"{COMMON}/ports/__init__.py",
+    f"{COMMON}/ports/outbound.py",
+    "python/tests/__init__.py",
+    "python/tests/modules/__init__.py",
+    "python/tests/modules/common/__init__.py",
+    "python/tests/modules/common/test_clock.py",
+    "python/tests/modules/common/test_db.py",
+    "web/tsconfig.json",
+)
+OWNED_LABELLED = (
+    "python/astgrep/rules/fastapi-route-needs-return-type.yml",
+    "python/astgrep/rules/httpx-client-needs-timeout.yml",
+    "python/astgrep/rules/no-any-param.yml",
+    "python/astgrep/rules/suppression-needs-reason.yml",
+    "python/astgrep/tests/httpx-client-needs-timeout-test.yml",
+    "python/astgrep/tests/suppression-needs-reason-test.yml",
+    "python/sgconfig.yml",
+    "python/src/demo_proj/migrations/__init__.py",
+    "python/src/demo_proj/migrations/script.py.mako",
+    "python/src/demo_proj/migrations/versions/__init__.py",
+    "python/src/demo_proj/migrations/versions/hello_0001_echoes.py",
+)
+
+
 # A path that later work changed, on purpose, for a repo that publishes no image: it is left out of
 # the comparison below, with the pull request that changed it. Empty when the answer arrived.
 CHANGED_SINCE: dict[str, str] = (
@@ -1062,6 +1106,24 @@ CHANGED_SINCE: dict[str, str] = (
         ),
         "https://github.com/Richard-Lynch/template-core/issues/523 (collection source)",
     )
+    | dict.fromkeys(
+        (
+            ".github/workflows/core.yml",
+            ".github/workflows/deploy.yml",
+            ".github/workflows/docs.yml",
+            ".github/workflows/python.yml",
+            ".github/workflows/release.yml",
+            ".github/workflows/runner-guards.yml",
+            ".github/workflows/template-drift.yml",
+            ".github/workflows/web.yml",
+            "zizmor.yml",
+        ),
+        "https://github.com/Richard-Lynch/template-core/issues/510 (callers at a commit)",
+    )
+    | dict.fromkeys(
+        (*SEEDED_LABELLED, *OWNED_LABELLED, "docs/template/web.md"),
+        "https://github.com/Richard-Lynch/template-core/issues/515 (ownership headers)",
+    )
 )
 EVERY_STACK = {
     "stacks": ["ansible", "deploy", "python", "db", "web"],
@@ -1100,17 +1162,108 @@ def test_a_repo_that_publishes_no_image_renders_as_the_release_before_did(
     )
 
 
+def test_an_update_labels_owned_files_and_leaves_seeded_ones_alone(tmp_path: Path) -> None:
+    """A seeded file is the project's from the first copy, so its new header reaches new projects
+    only. An owned file gets its header beside an edit made here, with no conflict."""
+    repo = TemplateRepo.at(tmp_path / "template-core", BEFORE_HEADERS)
+    out = released_project(repo, tmp_path / "p", **EVERY_STACK)
+    edited = out / "python/astgrep/rules/no-any-param.yml"
+    edited.write_text(edited.read_text() + "# ours\n")
+    commit(out, "an edit to an owned file")
+    before = {path: (out / path).read_text() for path in (*SEEDED_LABELLED, *OWNED_LABELLED)}
+    repo.release_working_tree("v1.1.0")
+
+    update(out)
+
+    assert_no_conflicts(out)
+    assert {path: (out / path).read_text() for path in SEEDED_LABELLED} == {
+        path: before[path] for path in SEEDED_LABELLED
+    }
+    for path in OWNED_LABELLED:
+        header, _, rest = (out / path).read_text().partition("\n")
+        assert "managed by template-core" in header, path
+        assert rest == before[path], path
+
+
+BEFORE_COMMIT_PINS = "v2.11.0"
+CALLERS = {
+    f".github/workflows/{name}.yml"
+    for name in ("core", "template-drift", "python", "web", "ansible", "deploy", "docs", "release")
+}
+OWN_CALLER = ".github/workflows/mine.yml"
+
+
+def with_a_caller_of_its_own(repo: TemplateRepo, dst: Path) -> Path:
+    out = released_project(repo, dst, **EVERY_STACK, kind="library")
+    call = "Richard-Lynch/workflows-python/.github/workflows/python.yml@v4.0.1"
+    (out / OWN_CALLER).write_text(f"on: push\njobs:\n  x:\n    uses: {call}\n")
+    commit(out, "a caller of the project's own")
+    return out
+
+
+def test_an_update_moves_the_callers_from_the_tag_to_its_commit(tmp_path: Path) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/510: a project's own caller stays."""
+    repo = TemplateRepo.at(tmp_path / "template-core", BEFORE_COMMIT_PINS)
+    out = with_a_caller_of_its_own(repo, tmp_path / "p")
+    own = (out / OWN_CALLER).read_bytes()
+    ours = re.compile(r"uses: (?:Richard-Lynch)/\S+@(.+)$", re.MULTILINE)
+    before = {name: ours.findall((out / name).read_text()) for name in CALLERS}
+    assert all(refs and all(ref.startswith("v") for ref in refs) for refs in before.values())
+    repo.release_working_tree("v1.1.0")
+    update(out)
+    assert_no_conflicts(out)
+    assert (out / OWN_CALLER).read_bytes() == own
+    for name in CALLERS:
+        refs = ours.findall((out / name).read_text())
+        assert len(refs) == len(before[name]), name
+        assert all(re.fullmatch(r"[0-9a-f]{40} # v[0-9.]+", ref) for ref in refs), (name, refs)
+
+
+def test_a_moved_pin_changes_only_the_commit_and_its_release(
+    template_repo: TemplateRepo, tmp_path: Path
+) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/240, AC1: what Renovate's bump of one
+    pair in the template brings a project."""
+    out = with_a_caller_of_its_own(template_repo, tmp_path / "p")
+    constants = template_repo.path / "template" / "copier.core.yml"
+    pair = re.compile(
+        r"(workflows_ref:\n.*\n  default: )(v\S+)"
+        r"( .*\n.*\nworkflows_sha:\n.*\n  default: )(\w+)( # )\S+"
+    )
+    text = constants.read_text()
+    found = pair.search(text)
+    assert found is not None
+    tag, sha, new = found[2], found[4], ("v99.0.0", "e" * 40)
+    constants.write_text(pair.sub(rf"\g<1>{new[0]}\g<3>{new[1]}\g<5>{new[0]}", text, count=1))
+    commit(template_repo.path, "a new release")
+    git(template_repo.path, "tag", "v1.1.0")
+    update(out)
+    diff = git(out, "diff", "--unified=0", "--no-color")
+    changed = set(git(out, "diff", "--name-only").split())
+    assert changed == (CALLERS - {".github/workflows/web.yml"}) | {".copier-answers.yml"}
+    lines = [ln for ln in diff.splitlines() if re.match(r"[-+](?![-+]{2} |_commit: )", ln)]
+    gone = [ln[1:] for ln in lines if ln.startswith("-")]
+    come = [ln[1:] for ln in lines if ln.startswith("+")]
+    assert gone
+    assert all(f"@{sha} # {tag}" in line for line in gone)
+    assert come == [ln.replace(f"@{sha} # {tag}", f"@{new[1]} # {new[0]}") for ln in gone]
+
+
 def test_an_existing_collection_opts_in_to_the_third_destination(tmp_path: Path) -> None:
     old = TemplateRepo.at(tmp_path / "release", "v2.10.1")
     repo = released_project(
         old, tmp_path / "project", stacks=["ansible"], publish_github_ansible=True
     )
     workflow = repo / ".github" / "workflows" / "ansible-publish.yml"
-    before = workflow.read_bytes()
+    before = workflow.read_text()
+    (python,) = [c for c in constants(question_files()) if c.name == "workflows"]
+    pinned = f"/devcontainer-run@{python.sha} # {python.tag}"
+    want, moved = re.subn(r"/devcontainer-run@v\S+", pinned, before)  # by tag until v2.11.0
+    assert moved == 2
     old.release_working_tree("v1.1.0")
     update(repo)
     assert_no_conflicts(repo)
-    assert workflow.read_bytes() == before
+    assert workflow.read_text() == want, "only the shared action's reference changed"
     assert_answers(repo, publish_openartifact_ansible=False)
     commit(repo, "take the update")
     update(repo, {"publish_openartifact_ansible": True})

@@ -561,3 +561,16 @@ stopped service comes back with `make down up`.
   The exception is the template's own `tests/test_worker.py`: two of its tests, of the queue's
   migrations and of the worker's log, use a queue in a new, empty Postgres database of their own.
 - `make worker-ping` defers `ping` and waits for this checkout's worker to finish it.
+
+## Files without an ownership header
+
+Every other file of this stack says in its first lines whose it is ([core.md](core.md) has the words).
+These can't say it themselves:
+
+| Files | Owner | Why there is no header |
+| --- | --- | --- |
+| `.mcp.json` | owned | JSON has no comments |
+| `python/.python-version` | owned | one version, read by several tools |
+| `python/src/*/py.typed` | owned | an empty marker file |
+| `python/scaffold/*/src/**`, `python/scaffold/*/tests/**` | owned | `make module` would copy it into your module; each kind's `copier.yml` has it |
+| `python/src/*/modules/hello/**`, `python/tests/modules/hello/**` | example | generated from the scaffold; updated while the example is on, removed by `make example-off` |

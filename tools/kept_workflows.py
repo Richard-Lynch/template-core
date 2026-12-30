@@ -1,10 +1,11 @@
-"""The shared workflows a generated repo calls, kept here as they are at the pinned tag (D177).
+"""The shared workflows a generated repo calls, kept here as they are at the pinned release (D177).
 
 tests/test_workflows_contract.py reads the copies in tests/kit/workflows/, so a PR's checks need no
 download. A copy's path names its repo and tag: move a pin and the tests fail until `make dogfood`
-has fetched the files at the new one. What a path can't show is a copy that was edited, or a tag
-that was moved, so a full run (`make check-full`: nightly and before a release) runs this module,
-which compares every copy with GitHub.
+has fetched the files at the new one. They are fetched at the commit the call names, so a moved
+tag changes nothing here. What a path can't show is a copy that was edited, so a full run
+(`make check-full`: nightly and before a release) runs this module, which compares every copy with
+GitHub.
 """
 
 import re
@@ -43,12 +44,12 @@ def constants(env: jinja2.Environment, repo_owner: str | None) -> dict[str, obje
 
 
 def calls(call: re.Pattern[str] = CALL) -> set[str]:
-    """Every reusable workflow the template calls: `owner/repo/.github/workflows/x.yml@tag`.
+    """Every reusable workflow the template calls: `owner/repo/.github/workflows/x.yml@sha # tag`.
 
     Or every other text of its workflows that ``call`` finds.
 
     For a repo of the default owner and for one in the organisation, which calls its own copies at
-    their own tags (D193).
+    their own releases (D193).
     """
     env = jinja2.Environment(undefined=jinja2.StrictUndefined, autoescape=False)  # ruff: ignore[jinja2-autoescape-false] renders workflow names, not HTML
     org = str(constants(env, None)["org_owner"])
@@ -64,7 +65,8 @@ def kept(call: str) -> Path:
     """Where a called workflow's copy is: not under a `.github/`, where Renovate would edit it."""
     name, ref = call.split("@")
     owner, repo, *_, file = name.split("/")
-    return KEPT / owner / f"{repo}@{ref}" / file
+    sha, _, tag = ref.partition(" # ")
+    return KEPT / owner / f"{repo}@{tag or sha}" / file
 
 
 def fetch(call: str) -> str:
@@ -76,7 +78,7 @@ def fetch(call: str) -> str:
     Raises:
         RuntimeError: the answer isn't the file, such as a redirect (no error to curl).
     """
-    name, ref = call.split("@")
+    name, ref = call.split(" # ", maxsplit=1)[0].split("@")
     owner, repo, path = name.split("/", 2)
     url = f"{RAW}/{owner}/{repo}/{ref}/{path}"
     argv = ["curl", "-fsS", "--max-time", str(TIMEOUT), "--retry", "5", "--retry-max-time", "300"]

@@ -9,11 +9,13 @@ import errno
 import os
 import re
 import shutil
+import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+import yaml
 
 from tests.kit import tiers
 from tests.kit.files import load
@@ -89,6 +91,9 @@ def world(built: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World
     made = World(tmp_path / "template-core", tmp_path / "github")
     monkeypatch.setattr(workflow_pins, "ROOT", made.root)
     monkeypatch.setattr(workflow_pins, "GITHUB", str(made.github))
+    # What the workflows call is read from this copy too.
+    monkeypatch.setattr(kept_workflows, "ROOT", made.root)
+    monkeypatch.setattr(tiers, "TEMPLATE", made.root)
     assert workflow_pins.main(["update"]) == 0
     return made
 
@@ -135,24 +140,152 @@ def test_the_updater_changes_only_the_commits(world: World) -> None:
     assert world.files() == before
 
 
-@pytest.mark.parametrize("fixture", ["blank", "populated"])
+def workflows(top: Path) -> dict[str, str]:
+    found = {p.name: p.read_text() for p in (top / ".github" / "workflows").glob("*.yml")}
+    assert found
+    return found
+
+
+def used(node: object) -> list[dict[str, object]]:
+    """Every job and step that `uses` something, as YAML reads the workflow."""
+    inside = node.values() if isinstance(node, dict) else node if isinstance(node, list) else []
+    here = [node] if isinstance(node, dict) and "uses" in node else []
+    return here + [each for value in inside for each in used(value)]
+
+
+REFERENCE = re.compile(r"(?:\buses: |git\+https://github\.com/)([\w.-]+/[\w.-]+)[^\s@]*@(.+)$")
+COMMIT = re.compile(r"[0-9a-f]{40} # v[0-9]\S*")
+POPULATED: dict[str, object] = {
+    "stacks": ["python", "web", "db", "ansible", "deploy"],
+    "kind": "library",  # release.yml, and docs.yml with has_docs
+    "has_docs": True,
+    "publish_github_ansible": True,
+    "publish_galaxy_ansible": True,
+    "publish_openartifact_ansible": True,
+}
+
+
+@pytest.fixture(scope="module", params=["blank", "populated"])
+def generated(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A repo of each owner, with no stack or with all of them."""
+    top = tmp_path_factory.mktemp(request.param)
+    answers = POPULATED if request.param == "populated" else {"stacks": []}
+    for owner in ("Richard-Lynch", "code-is-magic"):
+        render(top / owner / "demo-proj", answers, repo_owner=owner)
+    return top
+
+
 @pytest.mark.parametrize("owner", ["Richard-Lynch", "code-is-magic"])
-def test_a_generated_repo_calls_only_releases_with_a_commit(
-    tmp_path: Path, fixture: str, owner: str
+def test_every_reference_of_a_generated_repo_is_at_a_full_commit(
+    generated: Path, owner: str
 ) -> None:
-    """Every call of our own repos in a clean render, blank or with every stack, is at a release
-    this repo holds the commit of."""
-    stacks = [] if fixture == "blank" else ["python", "web", "db", "ansible", "deploy"]
-    more: dict[str, object] = {"kind": "library", "publish_github_ansible": True} if stacks else {}
-    out = render(tmp_path / "demo-proj", more, stacks=stacks, repo_owner=owner)
-    workflows = "\n".join(
-        path.read_text() for path in (out / ".github" / "workflows").glob("*.yml")
-    )
-    called = set(re.findall(rf"uses: ({owner}/[\w-]+)/\S+?@(\S+)", workflows))
+    """Standards RULE-0086, in a clean render: another repo's workflow, action or tool is named by
+    its commit with the release beside it, and ours by the very pair this repo has proven."""
     pins = [Pin.of(c) for c in workflow_pins.trusted(workflow_pins.question_files())]
-    assert called, "the render calls our workflows"
-    assert called <= {(pin.repo, pin.tag) for pin in pins}
-    assert len(called) == (2 if stacks else 1), "workflows-python, and workflows-web with web"
+    approved = {pin.repo: f"{pin.sha} # {pin.tag}" for pin in pins}
+    called: dict[str, set[str]] = {}
+    for file, text in workflows(generated / owner / "demo-proj").items():
+        found = [m for line in text.splitlines() if (m := REFERENCE.search(line))]
+        outside = [u for u in used(yaml.safe_load(text)) if not str(u["uses"]).startswith("./")]
+        assert len([m for m in found if "uses: " in m[0]]) == len(outside), f"{file}: all were read"
+        for m in found:
+            assert COMMIT.fullmatch(m[2]), f"{file}: {m[0]}"
+            if m[1].split("/")[0] in {repo.split("/")[0] for repo in approved}:
+                assert m[2] == approved[m[1]], f"{file}: {m[0]}"
+                called.setdefault(m[1], set()).add(file)
+    python, devkit = called.pop(f"{owner}/workflows-python"), called.pop(TRUSTED["ansible_devkit"])
+    assert devkit == {"runner-guards.yml"}
+    if generated.name.startswith("blank"):
+        assert (python, called) == ({"core.yml", "template-drift.yml"}, {})
+    else:
+        stacks = {"python.yml", "ansible.yml", "deploy.yml"}
+        releases = {"release.yml", "docs.yml", "ansible-publish.yml"}
+        assert python == {"core.yml", "template-drift.yml"} | stacks | releases
+        assert called == {f"{owner}/workflows-web": {"web.yml"}}
+
+
+@pytest.mark.parametrize("owner", ["Richard-Lynch", "code-is-magic"])
+def test_every_checkout_leaves_no_credentials(generated: Path, owner: str) -> None:
+    """Standards RULE-0102, in the generated workflows and in ours that they call."""
+    texts = workflows(generated / owner / "demo-proj")
+    texts |= {str(p): p.read_text() for p in (kept_workflows.KEPT / owner).rglob("*.yml")}
+    steps = [
+        (file, step)
+        for file, text in texts.items()
+        for step in used(yaml.safe_load(text))
+        if str(step["uses"]).startswith("actions/checkout@")
+    ]
+    assert len({file for file, _ in steps}) > len(texts) // 2, "the checkouts were read"
+    for file, step in steps:
+        options = step.get("with")
+        assert isinstance(options, dict), file
+        assert options.get("persist-credentials") is False, file
+
+
+def lint(repo: Path) -> subprocess.CompletedProcess[str]:
+    """The command the zizmor hook runs, without a token, so that it asks GitHub nothing."""
+    env = {k: v for k, v in os.environ.items() if k not in {"GH_TOKEN", "GITHUB_TOKEN"}}
+    argv = ["zizmor", "--offline", ".github/workflows"]
+    return subprocess.run(argv, cwd=repo, env=env, capture_output=True, text=True, check=False)
+
+
+@pytest.mark.parametrize("owner", ["Richard-Lynch", "code-is-magic"])
+def test_no_owner_is_exempt_from_the_pin_policy_and_the_callers_pass_it(
+    generated: Path, owner: str
+) -> None:
+    out = generated / owner / "demo-proj"
+    policy = load(out / "zizmor.yml")
+    assert policy == {"rules": {"unpinned-uses": {"config": {"policies": {"*": "hash-pin"}}}}}
+    assert (TEMPLATE / "zizmor.yml").read_text() == (out / "zizmor.yml").read_text(), "ours too"
+    passed = lint(out)
+    assert passed.returncode == 0, passed.stdout + passed.stderr
+
+
+@pytest.mark.parametrize("owner", ["Richard-Lynch", "code-is-magic"])
+def test_lint_fails_a_call_by_tag_whoever_owns_it(
+    generated: Path, owner: str, tmp_path: Path
+) -> None:
+    """Standards RULE-0086: a caller that passes at its commit fails with only the tag left."""
+    out = generated / owner / "demo-proj"
+    example = tmp_path / ".github" / "workflows" / "example.yml"
+    example.parent.mkdir(parents=True)
+    policy = tmp_path / "zizmor.yml"
+    shutil.copy(out / "zizmor.yml", policy)
+    pinned = (out / ".github" / "workflows" / "template-drift.yml").read_text()
+
+    def by_tag(repo: str) -> str:
+        text, count = re.subn(rf"(uses: {repo}\S*@)[0-9a-f]{{40}} # (v\S+)", r"\1\2", pinned)
+        assert count == 1, repo
+        return text
+
+    example.write_text(pinned)
+    assert lint(tmp_path).returncode == 0
+    for repo in (f"{owner}/workflows-python", "actions/checkout"):
+        example.write_text(by_tag(repo))
+        failed = lint(tmp_path)
+        assert failed.returncode != 0, repo
+        assert failed.stdout.count("error[unpinned-uses]") == 1, failed.stdout + failed.stderr
+        assert failed.stdout.count("error[") == 1, failed.stdout
+
+    # An exemption for the owner is what would let ours through, and only ours.
+    policy.write_text(policy.read_text() + f'        "{owner}/*": ref-pin\n')
+    example.write_text(by_tag(f"{owner}/workflows-python"))
+    assert lint(tmp_path).returncode == 0
+    example.write_text(by_tag("actions/checkout"))
+    assert lint(tmp_path).returncode != 0
+
+
+def test_this_repos_own_workflows_call_a_proven_release() -> None:
+    pins = [Pin.of(c) for c in workflow_pins.trusted(workflow_pins.question_files())]
+    approved = {pin.repo: f"{pin.sha} # {pin.tag}" for pin in pins}
+    found = [
+        m
+        for text in workflows(TEMPLATE).values()
+        for line in text.splitlines()
+        if (m := REFERENCE.search(line)) and m[1] in approved
+    ]
+    assert found
+    assert [m[0] for m in found if m[2] != approved[m[1]]] == []
 
 
 # --- a mismatched origin --------------------------------------------------------------------
@@ -469,35 +602,70 @@ def test_a_file_that_is_not_yaml_is_refused_without_quoting_it(
     refused(world, capsys, rf"^workflow-pins: {WEB}: not YAML, line \d+$", "update", "check")
 
 
+PYTHON = "uses: Richard-Lynch/workflows-python/.github/workflows/python.yml"
+SHARED = "uses: {{ shared_owner }}/{{ workflows_repo }}/.github/workflows/python.yml"
+DEVKIT = "run: git+https://github.com/{{ github_owner }}/ansible-devkit"
+
+
 @pytest.mark.parametrize(
     "call",
     [
-        "Richard-Lynch/workflows-python/.github/workflows/python.yml@main",
-        '"Richard-Lynch/workflows-python/.github/workflows/python.yml@v4"',
-        "richard-lynch/workflows-python/.github/workflows/python.yml@v0.0.1",
-        "{{ shared_owner }}/another/.github/actions/x@{{ shared_workflows_ref }}",
-        "Richard-Lynch/workflows-python/.github/workflows/python.yml",
+        f"{PYTHON}@main",
+        'uses: "Richard-Lynch/workflows-python/.github/workflows/python.yml@v4"',
+        f"{PYTHON}@{{{{ workflows_ref }}}}",
+        f"{PYTHON}@{{{{ workflows_ref }}}} # {{{{ workflows_ref }}}}",
+        f"{PYTHON}@{{{{ workflows_sha }}}}",
+        f"{PYTHON}@{{{{ workflows_sha }}}} # v0.0.1",
+        f"{PYTHON}@{{{{ workflows_sha }}}} # {{{{ workflows_ref }}}} or so",
+        f"{PYTHON}@{{{{ workflows_sha[:12] }}}} # {{{{ workflows_ref }}}}",
+        f"{PYTHON}@{{{{ org_workflows_sha }}}} # {{{{ workflows_ref }}}}",
+        f"{PYTHON}@{'e' * 40} # {{{{ workflows_ref }}}}",
+        f"{PYTHON}@ # {{{{ workflows_ref }}}}",
+        PYTHON,
+        PYTHON.replace("Richard", "richard") + "@v0.0.1",
+        f"{SHARED}@{{{{ shared_workflows_ref }}}}",
+        f"{SHARED}@{{{{ shared_workflows_sha }}}}",
+        SHARED.replace("{{ workflows_repo }}", "another")
+        + "@{{ shared_workflows_sha }} # {{ shared_workflows_ref }}",
+        f"{DEVKIT}@{{{{ ansible_devkit_ref }}}}",
+        f"{DEVKIT}@{{{{ ansible_devkit_sha }}}}",
+        f"{DEVKIT}@{{{{ workflows_sha }}}} # {{{{ ansible_devkit_ref }}}}",
+        DEVKIT,
     ],
 )
 def test_a_call_at_anything_but_a_pinned_release_is_refused(
-    world: World, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, call: str
+    world: World, capsys: pytest.CaptureFixture[str], call: str
 ) -> None:
-    monkeypatch.setattr(kept_workflows, "ROOT", world.root)
     assert workflow_pins.main(["check"]) == 0
     workflow = world.root / "template" / ".github" / "workflows" / "new.yml"
-    workflow.write_text(f"jobs:\n  x:\n    uses: {call} # why\n")
+    workflow.write_text(f"jobs:\n  x:\n    {call}\n")
     refused(world, capsys, "at something else than a pinned release", "check", "check-all")
 
 
+def test_a_call_at_a_proven_commit_is_accepted_however_it_is_written(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """So that the refusals above are of the reference, not of the line."""
+    workflow = world.root / "template" / ".github" / "workflows" / "new.yml"
+    c = world.constant("workflows")
+    quoted = PYTHON.replace("uses: ", 'uses: "') + f'@{world.released(c)}" # {c.tag}'
+    lines = [
+        f"{PYTHON}@{{{{ workflows_sha }}}} # {{{{ workflows_ref }}}}",
+        f"{SHARED}@{{{{ shared_workflows_sha }}}} # {{{{ shared_workflows_ref }}}}",
+        f"{DEVKIT}@{{{{ ansible_devkit_sha }}}} # {{{{ ansible_devkit_ref }}}}",
+        quoted,
+    ]
+    workflow.write_text("jobs:\n" + "".join(f"  x{n}:\n    {s}\n" for n, s in enumerate(lines)))
+    assert workflow_pins.main(["check"]) == 0, capsys.readouterr().err
+
+
 def test_a_call_that_follows_a_constant_to_another_owner_is_refused(
-    world: World, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+    world: World, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """The pins stay as they are; what the template puts before `@` no longer matches them."""
-    monkeypatch.setattr(kept_workflows, "ROOT", world.root)
-    monkeypatch.setattr(tiers, "TEMPLATE", world.root)
     assert workflow_pins.main(["check"]) == 0
     world.edit(CORE, "  default: Richard-Lynch\n", "  default: someone\n")
-    refused(world, capsys, "pinned release: someone/workflows-python/", "check", "check-all")
+    refused(world, capsys, "pinned release: .*someone/workflows-python/", "check", "check-all")
 
 
 # --- main ------------------------------------------------------------------------------------
@@ -527,8 +695,6 @@ def test_only_a_changed_pin_needs_github_but_in_a_full_run(
     assert workflow_pins.main(["check"]) == 0
     assert "ok, 0 checked on GitHub, 5 as on main" in capsys.readouterr().out
     refused(world, capsys, "cannot verify", "check-all")
-    # The calls are the real template's, at the release before.
-    monkeypatch.setattr(workflow_pins, "uncovered", lambda _: [])
     text = (world.root / CORE).read_text()
     ref, sha = pair(world, "workflows")
     new = git(world.github / c.repo, "rev-parse", "main").strip()

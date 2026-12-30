@@ -178,7 +178,7 @@ def test_no_shipped_workflow_or_hook_passes_args(tmp_path: Path) -> None:
         for path in shipped:
             text = path.read_text()
             assert not re.search(r"\bARGS\b", text), path
-            called |= set(re.findall(rf"uses: ({owner}/[\w./-]+\.yml@\S+)", text))
+            called |= set(re.findall(rf"uses: ({owner}/[\w./-]+\.yml@.+)$", text, re.MULTILINE))
     assert called == kept_workflows.calls(), "a copy of every workflow a rendered repo calls"
     runs = "\n".join(kept_workflows.kept(call).read_text() for call in called)
     for command in ('make "$TARGET"', "make test-on PYTHON=", 'make "$STACK-test"'):

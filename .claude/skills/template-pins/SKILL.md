@@ -32,6 +32,8 @@ Renovate moves both. By hand:
   `make workflow-pins`.
 - **a release never moves:** its repo's tag is at another commit than main holds. Find out why there;
   take a new release, never the moved one.
+- **called at something else than a pinned release:** a workflow in `template/` names one of our
+  repos without its commit and release. Write `@{{ <name>_sha }} # {{ <name>_ref }}`.
 - **cannot verify:** the message ends with git's reason. If GitHub didn't answer, keep the pins as
   they are and try again later. `couldn't find remote ref`: there is no such release.
   `expected commit type`: its tag is at no commit; take another release.

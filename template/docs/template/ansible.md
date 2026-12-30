@@ -331,3 +331,12 @@ development needs stays out. In `ansible/` there is nothing to name: everything 
   that never merges itself. Rules of your own go in `renovate.json` (docs/template/core.md).
 - A gate's finding is fixed in the role. A `devkit.toml` holds facts about the collection, not
   switches; `.disclose-allow` is for a fixture that cannot be written with a reserved example.
+
+## Files without an ownership header
+
+Every other file of this stack says in its first lines whose it is ([core.md](core.md) has the words).
+These can't say it themselves:
+
+| Files | Owner | Why there is no header |
+| --- | --- | --- |
+| `ansible/.python-version` | owned | one version, read by several tools |

@@ -9,6 +9,7 @@
 - every pin has a Renovate manager; the config overlays never replace the base's lists.
 """
 
+import ast
 import fnmatch
 import glob
 import importlib.util
@@ -17,7 +18,8 @@ import re
 import subprocess
 import tomllib
 from collections import Counter
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+from typing import cast
 
 import pathspec
 import pytest
@@ -27,39 +29,14 @@ from tests.conftest import Project, params
 from tests.kit.answers import answers
 from tests.kit.docs import assert_docs_check, assert_frontmatter
 from tests.kit.files import load
-from tests.kit.render import TEMPLATE, git, render
-from tests.kit.tiers import layers
+from tests.kit.render import TEMPLATE, TemplateRepo, commit, git, render
+from tests.kit.tiers import layers, questions
 
 ALL = params()
-SEEDED_HEADER = re.compile(r"seeded by template-core", re.IGNORECASE)
-MANAGED_HEADER = "managed by template-core"
-# Owned files that can't carry a header (no comment syntax) or are data rather than config.
-HEADERLESS = {
-    ".claude/settings.json",
-    ".copier-answers.yml",  # copier's own header
-    ".devcontainer/devcontainer-lock.json",  # the devcontainer CLI's format (D83)
-    ".mcp.json",
-    ".github/repo-settings.json",
-    ".github/rulesets/ci-ansible.json",
-    ".github/rulesets/ci-deploy.json",
-    ".github/rulesets/ci-python.json",
-    ".github/rulesets/main.json",
-    ".github/rulesets/release-tag-creation.json",
-    ".github/rulesets/tags.json",
-    ".github/rulesets/ci-web.json",
-    "ansible/.python-version",
-    "python/.python-version",
-    "python/sgconfig.yml",
-    "web/.prettierrc.json",  # JSON: no comment syntax (the root check-json hook parses it strictly)
-    "web/package.json",
-    "web/tsconfig.base.json",
-    "web/tsconfig.json",
-}
-HEADERLESS_GLOBS = ["python/src/*", "python/tests/*", "python/scaffold/*", "python/astgrep/*"]
-HEADERLESS_GLOBS += ["web/scaffold/*"]  # the module kind: its output is the project's
-HEADERLESS_GLOBS += [
-    "*/PURPOSE.md"
-]  # the header is a comment inside the frontmatter, checked there
+HEADER_LINES = 5  # where devkit-core's `dk template-why` looks for a header
+HEADERS = {"managed by template-core": "owned", "seeded by template-core": "seeded"}
+# A row of a layer doc's table of the files that can't carry a header: (`globs` | owner | why).
+HEADERLESS = re.compile(r"^\| (`[^|]+`) \| (owned|seeded|example) \| [^|]+ \|$", re.MULTILINE)
 
 
 class CopierLoader(yaml.SafeLoader):
@@ -150,32 +127,32 @@ def test_every_stack_has_a_stack_mk_and_the_lists_keep_their_names() -> None:
     assert not renamed
 
 
-def header_problems(project: Project, path: str, seeded: pathspec.PathSpec) -> list[str]:
-    """What is wrong with ``path``'s owner header: examples aren't seeds, seeds and owned say so."""
-    head = "\n".join((project.path / path).read_text().splitlines()[:8])
-    example = (
-        f"python/src/{project.package}/modules/hello/",
-        "python/tests/modules/hello/",
-        "web/src/modules/hello/",
-    )
-    seed_files = {s.lstrip("/") for s in rendered_patterns("_skip_if_exists", project)}
-    headerless = path in HEADERLESS or any(fnmatch.fnmatch(path, g) for g in HEADERLESS_GLOBS)
-    if path.startswith(example):
-        return (
-            [f"an example is owned while on, never seeded (S9): {path}"]
-            if seeded.match_file(path)
-            else []
+def headerless(out: Path) -> dict[str, str]:
+    """The files the docs list as having no header, as globs, and the owner they give each."""
+    return {
+        pattern: row[2]
+        for doc in sorted((out / "docs" / "template").glob("*.md"))
+        for row in HEADERLESS.finditer(
+            doc.read_text().partition("\n## Files without an ownership header\n")[2]
         )
-    if seeded.match_file(path):
-        named = path in seed_files and Path(path).name != "__init__.py" and not headerless
-        return (
-            [f"seeded without the seeded header: {path}"]
-            if named and not SEEDED_HEADER.search(head)
-            else []
-        )
-    if not headerless and MANAGED_HEADER not in head:
-        return [f"owned without the managed header: {path}"]
-    return []
+        for pattern in re.findall(r"`([^`]+)`", row[1])
+    }
+
+
+def label(out: Path, path: str, listed: dict[str, str]) -> str | None:
+    """Whose ``path`` says it is: its header (the earliest, in its first lines), else the docs."""
+    head = "\n".join((out / path).read_text().splitlines()[:HEADER_LINES]).lower()
+    said = [(head.index(words), owner) for words, owner in HEADERS.items() if words in head]
+    if said:
+        return min(said)[1]
+    return next((o for g, o in listed.items() if PurePosixPath(path).full_match(g)), None)
+
+
+def true_owner(path: str, package: str, seeded: pathspec.PathSpec) -> str:
+    """What an update does to ``path``, from copier.yml. The python example's code is `example`."""
+    if path.startswith((f"python/src/{package}/modules/hello/", "python/tests/modules/hello/")):
+        return "example"
+    return "seeded" if seeded.match_file(path) else "owned"
 
 
 def project_path_problems(project: Project, path: str) -> list[str]:
@@ -201,14 +178,59 @@ def project_path_problems(project: Project, path: str) -> list[str]:
 
 @pytest.mark.parametrize("project", ALL, indirect=True)
 def test_ownership(project: Project) -> None:
-    """Every path is owned, seeded or example; headers say which; no project path is written."""
+    """Every path is owned, seeded or example, and says which; no project path is written."""
     seeded = pathspec.GitIgnoreSpec.from_lines(rendered_patterns("_skip_if_exists", project))
+    listed = headerless(project.path)
     wrong = [
-        problem
+        f"{path}: it is {owner}, and says {said or 'nothing'}"
         for path in files(project.path)
-        for problem in header_problems(project, path, seeded) + project_path_problems(project, path)
+        if (owner := true_owner(path, project.package, seeded))
+        != (said := label(project.path, path, listed))
     ]
+    wrong += [p for path in files(project.path) for p in project_path_problems(project, path)]
     assert not wrong, "\n".join(wrong)
+    examples = [path for path in files(project.path) if "/modules/hello/" in path]
+    assert not [path for path in examples if seeded.match_file(path)], "never seeded (S9)"
+
+
+POPULATED: dict[str, object] = {
+    "stacks": list(layers()),
+    "interfaces": ["rest", "mcp", "cli", "worker"],
+    "has_docs": True,
+}
+
+
+@pytest.mark.parametrize("given", [{"stacks": []}, POPULATED], ids=["blank", "populated"])
+def test_labels_agree_with_template_why(
+    released: TemplateRepo, tmp_path: Path, given: dict[str, object]
+) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/515: `make template-why` gives each
+    file the owner that its label gives and that an update acts on. The labels break no file."""
+    out = render(tmp_path / "demo-proj", given, template=released.path, vcs_ref="v1.0.0")
+    commit(out)
+    paths, listed = files(out), headerless(out)
+    patterns = [
+        str(seed).replace("{{ package_name }}", "demo_proj")
+        for seed in cast("list[object]", copier_settings()["_skip_if_exists"])
+    ]
+    seeded = pathspec.GitIgnoreSpec.from_lines(patterns)
+    why = subprocess.run(
+        ["dk", "template-why", *paths], cwd=out, capture_output=True, text=True, check=True
+    ).stdout
+    assert "render skipped" not in why
+    resolved = dict(re.findall(r"^(\S.*)\n  owner: (\w+) ", why, re.MULTILINE))
+    assert resolved == {path: true_owner(path, "demo_proj", seeded) for path in paths}
+    assert resolved == {path: label(out, path, listed) for path in paths}
+    for path in paths:
+        text = (out / path).read_text()
+        if path.endswith(".py"):
+            ast.parse(text)
+        elif path.endswith((".json", ".json5", ".toml", ".yml", ".yaml")):
+            load(out / path)
+        assert "#!" not in "\n".join(text.splitlines()[1:3]), f"{path}: its shebang isn't first"
+    if given is POPULATED:
+        unused = [g for g in listed if not any(PurePosixPath(p).full_match(g) for p in paths)]
+        assert not unused, f"listed without a header, and not there: {unused}"
 
 
 def answer_sets() -> list[pytest.ParameterSet]:
@@ -429,6 +451,15 @@ def pinned_lines(root: Path, paths: list[str]) -> list[tuple[str, int, str]]:
     return found
 
 
+# config-renovate's manager for a pin in a Python file (its default.json5): the marker, then a line
+# whose first string literal is the version, or an image with its tag and digest.
+PYTHON_PIN = re.compile(
+    r"# renovate: datasource=(?P<datasource>\S+) depName=(?P<depName>\S+)\s*\n"
+    r"[^\n]*?[\"'](?:[^\"'\s:@]+:)?(?P<currentValue>[^\"'\s@]+)"
+    r"(?:@(?P<currentDigest>sha256:[a-f0-9]{64}))?[\"']"
+)
+
+
 def manager(rel: str, lines: str) -> str | None:
     """Which Renovate manager keeps this pin current, or None."""
     line, following = lines.split("\n", 1)
@@ -442,12 +473,16 @@ def manager(rel: str, lines: str) -> str | None:
         "config-renovate ARG manager": docker
         and renovate
         and re.match(r"ARG \w+_VERSION=", following),
+        "config-renovate Python manager": name.endswith(".py") and PYTHON_PIN.search(lines),
         "git-tags digest (renovate.json5)": docker
         and renovate
         and "datasource=git-tags" in line
         and re.match(r"ARG \w+_REF=[0-9a-f]{40}$", following),
         "docker-compose (renovate.json5)": name.startswith("services.yaml")
         and re.match(r"\s*image: \S+@sha256:[0-9a-f]{64}$", line),
+        "copier constant of ansible-devkit (renovate.json5), through a template update": name
+        == "runner-guards.yml"
+        and f"/ansible-devkit@{questions()['ansible_devkit_sha']['default']} #" in line,
         "copier constant (renovate.json5)": renovate
         and "default:" in line
         and re.match(r"copier(\.[\w-]+)?\.ya?ml$", name),
@@ -487,6 +522,32 @@ def test_every_pin_has_a_renovate_manager(tmp_path: Path) -> None:
         "template/.devcontainer/Dockerfile",
     ):
         assert any(re.search(p.strip("/"), path) for p in managed), path
+
+
+def test_renovate_moves_the_devcontainer_cli_pin_here_and_never_in_a_project(
+    tmp_path: Path,
+) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/553: the preset this repo extends reads
+    the pin in both copies of dev.py. A generated project ignores its copy, which is the template's,
+    so no project is offered the update; its own files in `tools/` are still read."""
+    config = load(TEMPLATE / "renovate.json5")
+    assert isinstance(config, dict)
+    assert "github>Richard-Lynch/config-renovate:default.json5" in config["extends"]
+    for path in ("tools/dev.py", "template/tools/dev.py"):
+        assert not renovate_ignores(path, config.get("ignorePaths", []))
+        text = (TEMPLATE / path).read_text()
+        (used,) = re.findall(r'^DEVCONTAINER_CLI_VERSION = "(.+)"$', text, re.MULTILINE)
+        (pin,) = PYTHON_PIN.finditer(text)
+        assert pin.groupdict() == {
+            "datasource": "npm",
+            "depName": "@devcontainers/cli",
+            "currentValue": used,
+            "currentDigest": None,
+        }, path
+    entries = ignore_paths(render(tmp_path / "demo-proj", stacks=[]))
+    assert renovate_ignores("tools/dev.py", entries)
+    own = ("tools/mine.py", "tools/dev.py.d/mine.py", "services/tools/dev.py")
+    assert [path for path in own if renovate_ignores(path, entries)] == []
 
 
 def test_own_tool_pins_skip_the_cooldown() -> None:

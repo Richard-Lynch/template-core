@@ -14,8 +14,9 @@ import pytest
 
 from tests.kit.gate import assert_warning_free, clean_env
 from tests.kit.timing import STEPS
+from tools.dev import DEVCONTAINER_CLI_VERSION
 
-DEVCONTAINER_CLI = ["npx", "--yes", "@devcontainers/cli@0.91.0"]
+DEVCONTAINER_CLI = ["npx", "--yes", f"@devcontainers/cli@{DEVCONTAINER_CLI_VERSION}"]
 CI_ENV = ["--remote-env", "CI=true", "--remote-env", "UV_LOCKED=1"]
 CHECKOUT_LABEL = "template-core.checkout"
 

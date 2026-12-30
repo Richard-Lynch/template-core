@@ -62,8 +62,10 @@ PAIR = re.compile(
     r"  when: false$",
     re.MULTILINE,
 )
-USES = re.compile(r"^\s*(?:- )?uses: *([^#\n]+)", re.MULTILINE)
-OURS = re.compile(r"^\s*(?:- )?uses: *([^#\n]*\{\{[^#\n]+)", re.MULTILINE)  # by a constant
+# What a workflow takes from another repo, with the comment beside it: `uses:`, or a tool from git.
+FROM = r"^[^#\n]*?(?:\buses: *|\bgit\+https://github\.com/)"
+USES = re.compile(FROM + r"(\S[^\n]*)", re.MULTILINE)
+OURS = re.compile(FROM + r"([^#\n]*\{\{[^\n]+)", re.MULTILINE)  # by a constant
 
 
 class PinError(Exception):
@@ -331,19 +333,22 @@ def prove(pin: Pin) -> None:
 
 
 def uncovered(pins: list[Pin]) -> list[str]:
-    """Calls of our own repos in the template's workflows at anything but a pinned release.
+    """What the template's workflows take from our own repos, but not at a pinned release.
+
+    That is its commit, with its tag as the comment.
 
     Ours: by the owner's name, or because the call is made of the template's constants, whatever
     owner those name.
     """
-    pinned = {(pin.repo, pin.tag) for pin in pins}
+    pinned = {(pin.repo, pin.sha, pin.tag) for pin in pins}
     owners = {repo.split("/")[0].lower() for repo in TRUSTED.values()}
     ours, found = kept_workflows.calls(OURS), set()
     for call in kept_workflows.calls(USES):
-        path, _, ref = call.strip().strip("\"'").partition("@")
+        name, _, release = call.partition("#")
+        path, _, ref = name.strip().strip("\"'").partition("@")
         owner, *rest = path.split("/")
         own = call in ours or owner.lower() in owners
-        if own and ("/".join([owner, *rest[:1]]), ref) not in pinned:
+        if own and ("/".join([owner, *rest[:1]]), ref, release.strip()) not in pinned:
             found.add(path)
     return sorted(found)
 
@@ -357,7 +362,10 @@ def check(*, every: bool) -> None:
     files = question_files()
     pins = [Pin.of(constant) for constant in trusted(files)]
     if calls := uncovered(pins):
-        msg = f"called at something else than a pinned release: {', '.join(calls)}"
+        msg = (
+            f"called at something else than a pinned release: {', '.join(calls)}"
+            " (write `@{{ <name>_sha }} # {{ <name>_ref }}`)"
+        )
         raise PinError(msg)
     main = on_main(files)
     for pin in pins:

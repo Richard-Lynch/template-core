@@ -1,3 +1,4 @@
+# Seeded by template-core: yours.
 """Postgres through SQLAlchemy (async, psycopg 3): the base for rows, the engine and the sessions.
 
 A module's repository (its ``adapters/db.py``) maps rows to its domain models and takes a session
