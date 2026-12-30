@@ -1,1 +1,0 @@
-Nothing to do in your repo: template-core now tests that the `zizmor.yml` you receive makes `make lint` fail a workflow or action called by tag, ours as well as anyone else's, and pass the same call at its commit (https://github.com/Richard-Lynch/template-core/issues/512).
