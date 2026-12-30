@@ -475,6 +475,14 @@ def idle_stop_minutes() -> int:
     return int(value)
 
 
+def kept_idle_minutes() -> int:
+    """The value .env has now (the default if none): `down` and `clean` don't need the setting."""
+    path = ROOT / ".env"
+    text = path.read_text() if path.is_file() else ""
+    found = re.search(r"^IDLE_STOP_MINUTES=([0-9]+)$", text, re.MULTILINE)
+    return int(found[1]) if found else IDLE_DEFAULT_MINUTES
+
+
 def env_file(*, validate_idle: bool = True) -> str:
     # DEV_WORKSPACE is the path exactly as the devcontainer CLI names it (no symlinks resolved).
     return (
@@ -482,7 +490,7 @@ def env_file(*, validate_idle: bool = True) -> str:
         f"CONFIG_HASH={config_hash()}\n"
         f"DEV_WORKSPACE={ROOT}\n"
         f"DEV_GIT_COMMON={git_common_dir()}\n"
-        f"IDLE_STOP_MINUTES={idle_stop_minutes() if validate_idle else IDLE_DEFAULT_MINUTES}\n"
+        f"IDLE_STOP_MINUTES={idle_stop_minutes() if validate_idle else kept_idle_minutes()}\n"
     )
 
 
@@ -1665,6 +1673,25 @@ def said_by_app(
     yield from (json.loads(line) for line in lines if line.strip())
 
 
+RELAY_WATCH_S = 30  # between two looks at the app's port
+RELAY_MISSES = 2  # looks in a row that find nobody, which end the relay
+
+
+def watch_app(interval: float, end: Callable[[int], object]) -> None:
+    """In the devcontainer: call ``end`` once nobody has listened on the app's port twice in a row.
+
+    A relay waits on its client's stdin for ever, which keeps the stack from stopping when the app
+    has gone. One look that finds nobody can be the reloader restarting the app.
+    """
+    missed = 0
+    while True:
+        time.sleep(interval)
+        missed = missed + 1 if app_answers() is None else 0
+        if missed >= RELAY_MISSES:
+            end(0)
+            return
+
+
 def relay() -> None:
     """In the devcontainer: `attach`'s end of the connection. It ends with its stdin.
 
@@ -1689,6 +1716,7 @@ def relay() -> None:
     hello = {"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": told["hello"]}
     exchange(hello, headers, told["name"])
     exchange({"jsonrpc": "2.0", "method": "notifications/initialized"}, headers, told["name"])
+    threading.Thread(target=watch_app, args=(RELAY_WATCH_S, os._exit), daemon=True).start()
     for line in sys.stdin:
         message = json.loads(line)
         given = (message, headers, told["name"])

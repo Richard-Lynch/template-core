@@ -225,13 +225,21 @@ class Watcher:
         if self.process is not None:
             self.process.wait()
 
+    def number(self, name: str) -> int:
+        """A counter that the stand-ins rewrite in place: empty while they do."""
+        while not (text := (self.root / name).read_text().strip()):
+            time.sleep(0.001)
+        return int(text)
+
     @property
     def calls(self) -> int:
-        return int((self.root / "count").read_text())
+        return self.number("count")
 
     def log(self) -> list[Ask]:
         path = self.root / "docker.log"
-        lines = path.read_text().splitlines() if path.exists() else []
+        text = path.read_text() if path.exists() else ""
+        lines = text.splitlines(keepends=True)
+        lines = [line for line in lines if line.endswith("\n")]  # one being written is not yet
         return [Ask(**json.loads(line)) for line in lines]
 
     def asked(self, word: str) -> list[Ask]:
@@ -248,7 +256,7 @@ class Watcher:
         return process.returncode
 
     def state(self) -> str:
-        rounds = (self.root / "rounds").read_text().strip()
+        rounds = self.number("rounds")
         return f"{self.calls} sleeps, {rounds} rounds, stderr {self.said('err')!r}"
 
     def stays_up(self, calls: int = 8) -> None:

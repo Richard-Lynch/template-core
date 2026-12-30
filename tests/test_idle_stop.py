@@ -238,3 +238,78 @@ def test_headless_docker_failure_does_not_ask_again(
     monkeypatch.setattr(dev, "stop", lambda *args: 0)
     monkeypatch.setattr(dev, "container_id", lambda *args: pytest.fail("asked Docker again"))
     assert dev.run(["true"]) == 1
+
+
+class Listening:
+    """What the app's port says at each look: True, False, or None (nobody)."""
+
+    def __init__(self, answers: list[bool | None]) -> None:
+        self.answers = iter(answers)
+
+    def __call__(self) -> bool | None:
+        try:
+            return next(self.answers)
+        except StopIteration:
+            msg = "no more looks"
+            raise RuntimeError(msg) from None
+
+
+@pytest.mark.parametrize(
+    ("answers", "ends"),
+    [
+        ([None, None], True),
+        ([True, None, None], True),
+        ([None, True, None, True], False),
+        ([None, False, None, False], False),
+        ([True, True, True], False),
+    ],
+    ids=[
+        "nobody twice",
+        "answered, then nobody twice",
+        "a refusal between",
+        "unhealthy",
+        "healthy",
+    ],
+)
+def test_a_relay_ends_when_nobody_listens_twice_in_a_row(
+    monkeypatch: pytest.MonkeyPatch, answers: list[bool | None], ends: bool
+) -> None:
+    monkeypatch.setattr(dev, "app_answers", Listening(answers))
+    ended: list[int] = []
+    if ends:
+        dev.watch_app(0, ended.append)
+    else:
+        with pytest.raises(RuntimeError, match="no more looks"):
+            dev.watch_app(0, ended.append)
+    assert ended == ([0] if ends else [])
+
+
+@pytest.mark.parametrize("current", [None, "15", "0"], ids=["no .env", "15", "0"])
+def test_down_keeps_the_idle_value_env_has_and_writes_nothing_it_need_not(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch, current: str | None
+) -> None:
+    """Even with a setting that is invalid, and a .env that can't be written."""
+    config(checkout, "--local", "bad")
+    for name, value in (("config_hash", "h"), ("project_name", "p"), ("git_common_dir", checkout)):
+        monkeypatch.setattr(dev, name, lambda value=value: value)
+    monkeypatch.setattr(dev, "make_mount_points", lambda: None)
+    monkeypatch.setattr(dev, "outdated", lambda: None)
+    path = checkout / ".env"
+    if current is not None:
+        path.write_text(dev.env_file(validate_idle=False).replace("60", current))
+        path.write_text(path.read_text().replace(f"={dev.IDLE_DEFAULT_MINUTES}", f"={current}"))
+    expected = current or str(dev.IDLE_DEFAULT_MINUTES)
+    writes: list[Path] = []
+    real = Path.write_text
+
+    def guarded(self: Path, data: str) -> int:
+        writes.append(self)
+        if current is not None:
+            msg = "read-only file system"
+            raise PermissionError(msg)
+        return real(self, data)
+
+    monkeypatch.setattr(Path, "write_text", guarded)
+    dev.refresh(validate_idle=False)
+    assert ("IDLE_STOP_MINUTES=" + expected + "\n") in (checkout / ".env").read_text()
+    assert writes == ([] if current is not None else [path])

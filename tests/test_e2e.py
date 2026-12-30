@@ -937,13 +937,13 @@ IDLE_WINDOW_S = 80  # one minute of idleness, the watcher's look every 30 s, and
 STOPPING = "/dev/shm/template-core-stopping"  # ruff: ignore[hardcoded-temp-file] there; the file the watcher writes before it stops
 WATCHER_COST = """
 import json, os
-needle = "stop-when-idle" + ".sh"  # not the text of this command line
 for name in os.listdir("/proc"):
     if not name.isdigit():
         continue
     try:
-        cmdline = open(f"/proc/{name}/cmdline", "rb").read().decode(errors="replace")
-        if needle not in cmdline or int(name) == os.getpid():
+        argv = open(f"/proc/{name}/cmdline", "rb").read().decode(errors="replace").split("\0")
+        # `sh <path>/stop-when-idle.sh <env file>`: not docker-init, whose command line has it too
+        if len(argv) < 2 or argv[0].rsplit("/", 1)[-1] != "sh" or not argv[1].endswith("-idle.sh"):
             continue
         stat = open(f"/proc/{name}/stat").read().rpartition(")")[2].split()
         status = open(f"/proc/{name}/status").read().splitlines()
@@ -1021,6 +1021,7 @@ def check_use_keeps_it_up(dc: Devcontainer, dev: str, capsys: pytest.CaptureFixt
         keeps_up(workspace, "a bridged command")
         assert sleeper.wait(60) == 0
     after = watcher_cost(dc)
+    assert before["pid"] == after["pid"] != 1
     seconds = after["uptime"] - before["uptime"]
     share = (after["ticks"] - before["ticks"]) / after["hz"] / seconds
     with capsys.disabled():
@@ -1104,10 +1105,11 @@ def check_deleted_folder_stops(workspace: Path) -> None:
     backup = workspace.parent / "e2e-idle-backup"
     shutil.copytree(workspace, backup, symlinks=True)
     try:
-        # Not all of it on every host (a mount point may refuse): what the watcher reads must go.
         shutil.rmtree(workspace, ignore_errors=True)
-        gone = (".env", ".devcontainer/stop-when-idle.sh", "tools/dev.py")
-        assert not [name for name in gone if (workspace / name).exists()]
+        # Only (empty) directories may stay: this Mac refuses to rmdir `.git` (EACCES), which the
+        # running dev container has bind-mounted a second time (DEV_GIT_COMMON). No file may.
+        left = [p for p in workspace.rglob("*") if p.is_file() or p.is_symlink()]
+        assert not left, left
         with STEPS.step(f"{workspace.name}: the folder is gone, and the stack stops itself"):
             until(lambda: not running(workspace), "every service stops", 180)
         docker("rm", "--force", *docker("ps", "--all", "--quiet", "--filter", label))
