@@ -24,7 +24,7 @@ uvx at the same pin). Before either runs it, `tools/dev.py` asks devkit-core onc
 commit is the release tag's, so a fork's commit can't pass for it (D167). A generated repo copies only `make/bridge.mk`,
 `make/core.mk` (the core's targets), `make/prek_lint.py` (the hooks over new files too, D171) and
 `tools/dev.py`. Related repos: [`workflows-python`](https://github.com/Richard-Lynch/workflows-python) (reusable
-workflows and the `devcontainer-run` action, called by commit, D222) and
+workflows and the `devcontainer-run` action, called by commit, D223) and
 [`config-renovate`](https://github.com/Richard-Lynch/config-renovate) (Renovate presets).
 
 ## Create a repo
@@ -83,7 +83,7 @@ update, D22): `cooldown_days` (7), `library_pythons` (3.13–3.15), `library_dev
 Renovate-bumped), `renovate_repo`, and the organisation's `org_owner`, `org_workflows_ref` and
 `org_workflows_web_ref`. Each release `<name>_ref` has its commit in `<name>_sha`, which its own
 repo has confirmed (`make workflow-pins`, L17, D219); the generated workflows call that commit, with
-the tag as its comment (D222). The hidden `reseed` (never stored) is how `make add-stack` brings a
+the tag as its comment (D223). The hidden `reseed` (never stored) is how `make add-stack` brings a
 new stack's seeds.
 
 A repo's own Renovate rules go in a `renovate.json` of its own, which extends the template's

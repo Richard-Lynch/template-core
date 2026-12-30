@@ -4,7 +4,7 @@
 # A release of a repo of ours is two of them: `<name>_ref`, its tag, and right below it
 # `<name>_sha`, the commit that tag is at in that repo. Renovate moves both together;
 # `make workflow-pins` writes the commit, and `make check` refuses one GitHub doesn't confirm (D219).
-# The workflows call `<repo>/...@<sha> # <ref>`, and `make check` refuses any other form (D222).
+# The workflows call `<repo>/...@<sha> # <ref>`, and `make check` refuses any other form (D223).
 
 # --- fleet-wide constants ---
 github_owner:
@@ -13,7 +13,7 @@ github_owner:
   when: false
 workflows_repo:
   type: str
-  default: workflows-python # reusable workflows, called by commit (D222)
+  default: workflows-python # reusable workflows, called by commit (D223)
   when: false
 workflows_ref:
   type: str
