@@ -34,6 +34,7 @@ from tests.kit.gate import (
     web_setup,
 )
 from tests.kit.render import TEMPLATE, TemplateRepo, commit, git, render, update
+from tools.workflow_pins import constants, question_files
 
 # Not in the local `make check`: slow, and few changes reach them (D156). CI runs them on every PR.
 pytestmark = pytest.mark.update
@@ -1076,6 +1077,20 @@ CHANGED_SINCE: dict[str, str] = (
         ),
         "https://github.com/Richard-Lynch/template-core/issues/523 (collection source)",
     )
+    | dict.fromkeys(
+        (
+            ".github/workflows/core.yml",
+            ".github/workflows/deploy.yml",
+            ".github/workflows/docs.yml",
+            ".github/workflows/python.yml",
+            ".github/workflows/release.yml",
+            ".github/workflows/runner-guards.yml",
+            ".github/workflows/template-drift.yml",
+            ".github/workflows/web.yml",
+            "zizmor.yml",
+        ),
+        "https://github.com/Richard-Lynch/template-core/issues/510 (callers at a commit)",
+    )
 )
 EVERY_STACK = {
     "stacks": ["ansible", "deploy", "python", "db", "web"],
@@ -1114,17 +1129,85 @@ def test_a_repo_that_publishes_no_image_renders_as_the_release_before_did(
     )
 
 
+BEFORE_COMMIT_PINS = "v2.11.0"
+CALLERS = {
+    f".github/workflows/{name}.yml"
+    for name in ("core", "template-drift", "python", "web", "ansible", "deploy", "docs", "release")
+}
+OWN_CALLER = ".github/workflows/mine.yml"
+
+
+def with_a_caller_of_its_own(repo: TemplateRepo, dst: Path) -> Path:
+    out = released_project(repo, dst, **EVERY_STACK, kind="library")
+    call = "Richard-Lynch/workflows-python/.github/workflows/python.yml@v4.0.1"
+    (out / OWN_CALLER).write_text(f"on: push\njobs:\n  x:\n    uses: {call}\n")
+    commit(out, "a caller of the project's own")
+    return out
+
+
+def test_an_update_moves_the_callers_from_the_tag_to_its_commit(tmp_path: Path) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/510: a project's own caller stays."""
+    repo = TemplateRepo.at(tmp_path / "template-core", BEFORE_COMMIT_PINS)
+    out = with_a_caller_of_its_own(repo, tmp_path / "p")
+    own = (out / OWN_CALLER).read_bytes()
+    ours = re.compile(r"uses: (?:Richard-Lynch)/\S+@(.+)$", re.MULTILINE)
+    before = {name: ours.findall((out / name).read_text()) for name in CALLERS}
+    assert all(refs and all(ref.startswith("v") for ref in refs) for refs in before.values())
+    repo.release_working_tree("v1.1.0")
+    update(out)
+    assert_no_conflicts(out)
+    assert (out / OWN_CALLER).read_bytes() == own
+    for name in CALLERS:
+        refs = ours.findall((out / name).read_text())
+        assert len(refs) == len(before[name]), name
+        assert all(re.fullmatch(r"[0-9a-f]{40} # v[0-9.]+", ref) for ref in refs), (name, refs)
+
+
+def test_a_moved_pin_changes_only_the_commit_and_its_release(
+    template_repo: TemplateRepo, tmp_path: Path
+) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/240, AC1: what Renovate's bump of one
+    pair in the template brings a project."""
+    out = with_a_caller_of_its_own(template_repo, tmp_path / "p")
+    constants = template_repo.path / "template" / "copier.core.yml"
+    pair = re.compile(
+        r"(workflows_ref:\n.*\n  default: )(v\S+)"
+        r"( .*\n.*\nworkflows_sha:\n.*\n  default: )(\w+)( # )\S+"
+    )
+    text = constants.read_text()
+    found = pair.search(text)
+    assert found is not None
+    tag, sha, new = found[2], found[4], ("v99.0.0", "e" * 40)
+    constants.write_text(pair.sub(rf"\g<1>{new[0]}\g<3>{new[1]}\g<5>{new[0]}", text, count=1))
+    commit(template_repo.path, "a new release")
+    git(template_repo.path, "tag", "v1.1.0")
+    update(out)
+    diff = git(out, "diff", "--unified=0", "--no-color")
+    changed = set(git(out, "diff", "--name-only").split())
+    assert changed == (CALLERS - {".github/workflows/web.yml"}) | {".copier-answers.yml"}
+    lines = [ln for ln in diff.splitlines() if re.match(r"[-+](?![-+]{2} |_commit: )", ln)]
+    gone = [ln[1:] for ln in lines if ln.startswith("-")]
+    come = [ln[1:] for ln in lines if ln.startswith("+")]
+    assert gone
+    assert all(f"@{sha} # {tag}" in line for line in gone)
+    assert come == [ln.replace(f"@{sha} # {tag}", f"@{new[1]} # {new[0]}") for ln in gone]
+
+
 def test_an_existing_collection_opts_in_to_the_third_destination(tmp_path: Path) -> None:
     old = TemplateRepo.at(tmp_path / "release", "v2.10.1")
     repo = released_project(
         old, tmp_path / "project", stacks=["ansible"], publish_github_ansible=True
     )
     workflow = repo / ".github" / "workflows" / "ansible-publish.yml"
-    before = workflow.read_bytes()
+    before = workflow.read_text()
+    (python,) = [c for c in constants(question_files()) if c.name == "workflows"]
+    pinned = f"/devcontainer-run@{python.sha} # {python.tag}"
+    want, moved = re.subn(r"/devcontainer-run@v\S+", pinned, before)  # by tag until v2.11.0
+    assert moved == 2
     old.release_working_tree("v1.1.0")
     update(repo)
     assert_no_conflicts(repo)
-    assert workflow.read_bytes() == before
+    assert workflow.read_text() == want, "only the shared action's reference changed"
     assert_answers(repo, publish_openartifact_ansible=False)
     commit(repo, "take the update")
     update(repo, {"publish_openartifact_ansible": True})

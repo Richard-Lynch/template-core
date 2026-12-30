@@ -4,6 +4,7 @@
 # A release of a repo of ours is two of them: `<name>_ref`, its tag, and right below it
 # `<name>_sha`, the commit that tag is at in that repo. Renovate moves both together;
 # `make workflow-pins` writes the commit, and `make check` refuses one GitHub doesn't confirm (D219).
+# The workflows call `<repo>/...@<sha> # <ref>`, and `make check` refuses any other form (D223).
 
 # --- fleet-wide constants ---
 github_owner:
@@ -12,7 +13,7 @@ github_owner:
   when: false
 workflows_repo:
   type: str
-  default: workflows-python # reusable workflows, called by exact tag (OD-6)
+  default: workflows-python # reusable workflows, called by commit (D223)
   when: false
 workflows_ref:
   type: str
@@ -75,7 +76,7 @@ ask_targets:
 # The organisation `org_owner` keeps its own copies of the shared workflows (workflows-python,
 # workflows-web) and of the Renovate presets (config-renovate), released at their own tags. A repo
 # that lives there calls those; every other repo calls `github_owner`'s. One answer, `repo_owner`,
-# decides it: the caller workflows, their tags, the Renovate preset and the zizmor policy follow
+# decides it: the caller workflows, their releases and the Renovate preset follow
 # (https://github.com/Richard-Lynch/template-core/issues/364). devkit-core, ansible-devkit and
 # template-core itself have no copy and stay at `github_owner`.
 org_owner:
@@ -97,6 +98,10 @@ shared_owner:
 shared_workflows_ref:
   type: str
   default: "{{ org_workflows_ref if shared_owner == org_owner else workflows_ref }}"
+  when: false
+shared_workflows_sha:
+  type: str
+  default: "{{ org_workflows_sha if shared_owner == org_owner else workflows_sha }}"
   when: false
 stacks:
   type: str

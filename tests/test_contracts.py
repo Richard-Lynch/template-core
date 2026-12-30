@@ -31,7 +31,7 @@ from tests.kit.answers import answers
 from tests.kit.docs import assert_docs_check, assert_frontmatter
 from tests.kit.files import load
 from tests.kit.render import TEMPLATE, git, render
-from tests.kit.tiers import layers
+from tests.kit.tiers import layers, questions
 
 ALL = params()
 SEEDED_HEADER = re.compile(r"seeded by template-core", re.IGNORECASE)
@@ -539,6 +539,9 @@ def manager(rel: str, lines: str) -> str | None:
         and re.match(r"ARG \w+_REF=[0-9a-f]{40}$", following),
         "docker-compose (renovate.json5)": name.startswith("services.yaml")
         and re.match(r"\s*image: \S+@sha256:[0-9a-f]{64}$", line),
+        "copier constant of ansible-devkit (renovate.json5), through a template update": name
+        == "runner-guards.yml"
+        and f"/ansible-devkit@{questions()['ansible_devkit_sha']['default']} #" in line,
         "copier constant (renovate.json5)": renovate
         and "default:" in line
         and re.match(r"copier(\.[\w-]+)?\.ya?ml$", name),
