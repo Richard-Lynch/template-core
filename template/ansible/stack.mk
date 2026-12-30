@@ -16,13 +16,20 @@ ANSIBLE_CORE_VERSIONS ?= 2.21
 # (3.11), Ubuntu 24.04 (3.12), Debian 13 (3.13). The compile and import sanity tests and the unit
 # tests run on each (docs/template/ansible.md, "The Pythons of the managed hosts").
 ANSIBLE_PYTHONS ?= 3.11 3.12 3.13
+# Part of `make editor`, on the host: the imports of the collection's own code, as `ansible-setup` has.
+HOST_TARGETS += ansible-editor
+.PHONY: ansible-editor
+ansible-editor: editor-sync
+	@ansible/.venv/bin/python ansible/collection.py $(abspath $(ANSIBLE_COLLECTION)) link
+editor: ansible-editor
+
 # Use the pipe even for the address. An isolated runner can have a private path.
 ifneq ($(filter-out undefined,$(origin ANSIBLE_COLLECTION_SOURCE) $(origin OPENARTIFACT_ANSIBLE_URL) $(origin OPENARTIFACT_ANSIBLE_TOKEN)),)
 $(foreach goal,ansible-check ansible-lint ansible-test ansible-sanity test check,$(eval PRIVATE_ENV_FOR_$(goal) += ANSIBLE_COLLECTION_SOURCE OPENARTIFACT_ANSIBLE_URL OPENARTIFACT_ANSIBLE_TOKEN))
 endif
 ifeq ($(IN_DEVCONTAINER),1)
-# Its own venv: /opt/venv is the python stack's.
-ANSIBLE_UV := UV_PROJECT_ENVIRONMENT=/tmp/ansible-venv uv --directory ansible
+# Its own venv: /opt/venv is the python stack's. The editor sees it as ansible/.venv (compose.yaml).
+ANSIBLE_UV := UV_PROJECT_ENVIRONMENT=/opt/ansible-venv uv --directory ansible
 ANSIBLE_RUN = $(ANSIBLE_UV) run python collection.py $(abspath $(ANSIBLE_COLLECTION))
 # The same on each ansible-core of the list, laid over the locked tools: $(call ANSIBLE_RUN_ON,<action>)
 ANSIBLE_RUN_ON = $(if $(strip $(ANSIBLE_CORE_VERSIONS)),,$(error ANSIBLE_CORE_VERSIONS is empty: nothing would be tested))set -e; for core in $(ANSIBLE_CORE_VERSIONS); do \
@@ -39,6 +46,7 @@ STACK_UPGRADE += ansible-upgrade
 
 ansible-setup: ## ansible: install its tools (creates/refreshes ansible/uv.lock; CI's UV_LOCKED=1 fails a stale one)
 	$(ANSIBLE_UV) sync --all-groups
+	$(ANSIBLE_RUN) link
 
 ansible-check: ansible-lint ansible-gates ansible-sanity ansible-test ansible-build ansible-release-notes ## ansible: the stack's gate (CI's ansible job)
 

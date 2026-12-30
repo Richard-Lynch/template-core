@@ -33,6 +33,9 @@ own in the root's tools/ is in the copy when ANSIBLE_INCLUDE names it.
 - `status`: `namespace=`, `name=`, `version=`, `tag=`, `release=true|false` and `warning=`, one per
   line, for ansible-publish.yml: whether this commit is the one that releases galaxy.yml's version
   to the destinations in `--publish` (needs GH_TOKEN, GITHUB_REPOSITORY and GITHUB_SHA).
+- `link`: the collection's code under its import name, `ansible_collections.<namespace>.<name>`, in the
+  environment this runs in. Ansible makes that name up when it loads a collection, so without the link
+  an editor, a type checker or plain Python finds nothing there. Links, not a copy: it is the code itself.
 - `notes`: the CHANGELOG.md section of galaxy.yml's version, for the GitHub release.
 """
 
@@ -47,6 +50,7 @@ import re
 import shutil
 import subprocess
 import sys
+import sysconfig
 import tarfile
 import tempfile
 import tomllib
@@ -62,17 +66,28 @@ STACK = Path(__file__).resolve().parent
 # `origin/main` would win over the short one, and could make a gate read nothing.
 DEFAULT_BRANCH = "refs/remotes/origin/main"
 DIST = STACK / "dist"
-OWN_FILES = {"collection.py", "collection_source.py", "stack.mk", "pyproject.toml", "uv.lock", "PURPOSE.md"}
+OWN_FILES = {
+    ".python-version",
+    "PURPOSE.md",
+    "collection.py",
+    "collection_source.py",
+    "pyproject.toml",
+    "pyrefly.toml",
+    "stack.mk",
+    "uv.lock",
+}
+# What `link` puts under the import name: never the whole directory, which holds the environment itself.
+LINKED = ("galaxy.yml", "meta", "playbooks", "plugins", "roles", "tests")
 # Beside a collection at the repo's root: what the template put there (a test in template-core
 # holds the list to a rendered repo). README.md, .gitignore and docs/ of your own are the collection's.
 TEMPLATE_PATHS = (
     ".claude", ".copier-answers.yml", ".devcontainer", ".editorconfig", ".gitattributes", ".githooks",
-    ".github", ".hadolint.yaml", ".mcp.json", ".pre-commit-config.yaml", "AGENTS.md", "CLAUDE.md",
+    ".github", ".hadolint.yaml", ".mcp.json", ".pre-commit-config.yaml", ".vscode", "AGENTS.md", "CLAUDE.md",
     "Makefile", "REPO.md", "_typos.toml", "compose.yaml", "data", "docs/PURPOSE.md", "docs/template",
     "logs", "make", "project.mk", "renovate.json5", "tools", "typos.base.toml", "zizmor.yml", STACK.name,
 )  # fmt: skip
 # The template's own in tools/, where a collection at the repo's root may keep helpers that it ships.
-TEMPLATE_TOOLS = ("tools/dev.py", "tools/PURPOSE.md")
+TEMPLATE_TOOLS = ("tools/dev.py", "tools/editor.py", "tools/PURPOSE.md")
 # ansible-devkit's checks of Ansible content. Its others are not run: the core's runner-guards.yml
 # runs workflow-fork-guard and lab-triggers, and the rest check an estate repo's rulebook, Home
 # Assistant plays and hard-coded facts, which a collection has none of.
@@ -386,9 +401,10 @@ def try_install(tarball: Path, namespace: str, name: str, version: str) -> None:
     with tempfile.TemporaryDirectory() as scratch:
         there = Path(scratch)
         env = {"ANSIBLE_COLLECTIONS_PATH": scratch}
+        # --force: site-packages has this collection already (`link`), and would count as the install
         run(
             "ansible-galaxy", "collection", "install", str(tarball), "-p", scratch, "--offline", "--no-deps",
-            cwd=there, env=env,
+            "--force", cwd=there, env=env,
         )  # fmt: skip
         manifest = there / "ansible_collections" / namespace / name / "MANIFEST.json"
         found = json.loads(manifest.read_text())["collection_info"] if manifest.is_file() else {}
@@ -584,6 +600,28 @@ def status(root: Path, prefix: str, publish: list[str]) -> None:
     print("\n".join(f"{key}={value}" for key, value in facts.items()))
 
 
+def link(root: Path) -> None:
+    """Put the collection's directories where ``ansible_collections.<namespace>.<name>`` is imported from."""
+    namespace, name, _version = identity(root)
+    if sys.prefix == sys.base_prefix:
+        msg = "this Python is no virtual environment: `make setup`, or `make editor` on the host, runs it in one"
+        raise CollectionError(msg)
+    home = Path(sysconfig.get_path("purelib")) / "ansible_collections"
+    for old in home.glob("*/*/*"):  # of an earlier identity too, or that name would still import
+        if old.is_symlink() and old.readlink().parent == root:
+            old.unlink()
+    there = home / namespace / name
+    there.mkdir(parents=True, exist_ok=True)
+    for entry in LINKED:
+        if not (root / entry).exists():
+            continue
+        if (there / entry).exists() or (there / entry).is_symlink():
+            msg = f"{there} holds an installed {namespace}.{name}, which would hide the code here: remove it"
+            raise CollectionError(msg)
+        (there / entry).symlink_to(root / entry)
+    print(f"{namespace}.{name} imports from {root}")
+
+
 def notes(root: Path) -> None:
     version = identity(root)[2]
     changelog = root / "CHANGELOG.md"
@@ -598,7 +636,7 @@ def notes(root: Path) -> None:
 
 
 ACTIONS = {
-    "lint": lint, "gates": gates, "disclose": disclose, "notes": notes,
+    "lint": lint, "gates": gates, "disclose": disclose, "link": link, "notes": notes,
 }  # fmt: skip
 ON_PYTHONS = {"sanity": sanity, "units": units}
 

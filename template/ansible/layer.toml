@@ -6,6 +6,9 @@ name = "ansible"
 requires = []
 # Paths outside ansible/ this layer may write (contract-tested).
 shared = [
+  ".devcontainer/devcontainer.json", # the editor's extensions
+  ".vscode/settings.json", # which environment the editor uses for the stack
+  "compose.yaml", # the stack's venv
   ".github/CODEOWNERS",
   ".github/repo-settings.json", # the `release` environment its release publishes from
   ".github/rulesets/ci-ansible.json",

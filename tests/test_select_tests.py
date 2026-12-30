@@ -30,6 +30,7 @@ EXPECTED = {
     "test_library": {"python"},
     "test_db_alone": {"db"},
     "test_ansible": {"ansible"},
+    "test_editor": set(),
     "test_deploy": {"deploy"},
 }
 PACKAGE = "{{ package_name }}"
@@ -148,7 +149,7 @@ def test_a_python_app_change_runs_the_web_test() -> None:
     """test_web's project is a python app behind the web stack."""
     plan = select(["template/python/src/{{ package_name }}/main.py.jinja"])
     assert f"{E2E}::test_web" in plan.e2e
-    skipped = ("test_ansible", "test_db_alone", "test_deploy")
+    skipped = ("test_ansible", "test_db_alone", "test_deploy", "test_editor")
     assert sorted(plan.skipped_e2e) == [f"{E2E}::{name}" for name in skipped]
 
 
