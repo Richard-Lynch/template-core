@@ -4,6 +4,14 @@ The template's releases: `v*` tags on main (v2.2.0 to v2.7.0 on the branch `v2`,
 `make update VERSION=vX.Y.Z`. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by their tags' commits.
 
+## [2.11.0] - 2026-12-30
+
+### Added
+
+- VS Code uses each project's own locked environment, on the host and in the devcontainer, in every worktree: `.vscode/settings.json` names `<project>/.venv` for `python/` and `ansible/`, `make editor` makes it on the host, and `make setup` and `make editor-check` say which versions are there or fail. Imports of a collection's own code (`ansible_collections.<namespace>.<name>`) resolve. A repo with an Ansible project of its own names it with the new answer `ansible_project`. **If you have a `.vscode/settings.json`, merge yours with it when you update; the devcontainer is rebuilt** (https://github.com/Richard-Lynch/template-core/issues/507). (#554)
+- Select an authenticated OpenArtifact Galaxy v3 endpoint for collection checks and deployments, with an explicit public Galaxy override. (#558)
+- Publish the same collection archive to an OpenArtifact group independently of GitHub and Ansible Galaxy. (#559)
+
 ## [2.10.1] - 2026-12-30
 
 Take it with `make update VERSION=v2.10.1`, or let Renovate open the pull request. A Python app

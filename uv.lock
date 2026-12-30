@@ -675,7 +675,7 @@ wheels = [
 
 [[package]]
 name = "template-core"
-version = "2.10.1"
+version = "2.11.0"
 source = { virtual = "." }
 
 [package.dev-dependencies]
