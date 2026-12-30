@@ -1,0 +1,72 @@
+# managed by template-core: runs on the default branch. Never run a PR's code with these credentials.
+name: Read Ansible originals
+on:
+{%- if registry_ansible == 'active' %}
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 4 1 * *'
+{%- endif %}
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Optional same-repository PR number for a proposed lock
+        required: false
+        type: string
+permissions: {}
+jobs:
+  originals:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: registry-read
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: {% raw %}${{ github.sha }}{% endraw %}
+          persist-credentials: false
+          sparse-checkout: |
+            ansible/registry_fetch.py
+            ansible/collections.lock.json
+          sparse-checkout-cone-mode: false
+      - name: Select the reviewed lock or read a proposed lock as data
+        id: lock
+        env:
+          GH_TOKEN: {% raw %}${{ github.token }}{% endraw %}
+          PR: {% raw %}${{ inputs.pr }}{% endraw %}
+        run: |
+          set -euo pipefail
+          target="$RUNNER_TEMP/lock.json"
+          if [[ -z "$PR" ]]; then
+            cp ansible/collections.lock.json "$target"
+          else
+            [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$PR" =~ ^[1-9][0-9]*$ ]]
+            sha=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" |
+              jq -er --arg repo "$GITHUB_REPOSITORY" '
+                select(.head.repo.full_name == $repo and .base.ref == "main" and .state == "open")
+                | .head.sha')
+            [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
+            gh api -H 'Accept: application/vnd.github.raw+json' \
+              "repos/$GITHUB_REPOSITORY/contents/ansible/collections.lock.json?ref=$sha" >"$target"
+          fi
+          echo "digest=$(sha256sum "$target" | cut -d' ' -f1)" >>"$GITHUB_OUTPUT"
+      - name: Verify the original archives with the short-lived reader
+        env:
+          OA_ACCESS_ID: {% raw %}${{ secrets.OA_ACCESS_ID }}{% endraw %}
+          OA_ACCESS_SECRET: {% raw %}${{ secrets.OA_ACCESS_SECRET }}{% endraw %}
+          OPENARTIFACT_READ_POLICY: "estate-{{ collection_name }}-read"
+          OPENARTIFACT_READ_AUDIENCE: "openartifact-estate-{{ collection_name }}-read"
+        run: |
+          python3 -I -B ansible/registry_fetch.py --github --url '{{ registry_url_ansible }}' \
+            --lock "$RUNNER_TEMP/lock.json" --dest "$RUNNER_TEMP/originals"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: {% raw %}ansible-${{ steps.lock.outputs.digest }}{% endraw %}
+          path: {% raw %}${{ runner.temp }}{% endraw %}/originals/*.tar.gz
+          if-no-files-found: error
+          retention-days: 45
+          compression-level: 0

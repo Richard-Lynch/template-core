@@ -39,3 +39,16 @@ publish_openartifact_ansible:
   help: Publish the collection to an OpenArtifact group with a hosted deploy target (docs/template/ansible.md)
   default: false
   when: "{{ 'ansible' in stacks }}"
+# Install the protected reader on main before enabling the consumer gate.
+registry_ansible:
+  type: str
+  help: Private dependency reader (prepare installs only the workflow and environment)
+  default: disabled
+  choices: [disabled, prepare, active]
+  when: "{{ 'ansible' in stacks }}"
+registry_url_ansible:
+  type: str
+  help: Publicly visible HTTPS URL of the private Galaxy v3 group, ending in /api/
+  default: ""
+  when: "{{ 'ansible' in stacks and registry_ansible != 'disabled' }}"
+  validator: "{% if registry_ansible != 'disabled' and not (registry_url_ansible | regex_search('^https://[A-Za-z0-9.-]+/repos/[A-Za-z0-9_-]+/api/$')) %}use https://host/repos/group/api/{% endif %}"

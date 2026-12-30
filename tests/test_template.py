@@ -288,6 +288,7 @@ def test_renovate_presets_name_their_json5_file(project: Project) -> None:
 
 STACK_TARGETS = {
     "ansible": {
+        "ansible-prefetch", "ansible-refresh",
         "ansible-setup", "ansible-check", "ansible-lint", "ansible-sanity", "ansible-test",
         "ansible-build", "ansible-upgrade", "ansible-add", "ansible-gates", "ansible-disclose",
         "ansible-release-status", "ansible-release-notes", "ansible-release-build",
