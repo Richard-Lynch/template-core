@@ -289,10 +289,12 @@ def bridged(
     monkeypatch.setattr(dev, "git_common_dir", lambda: tmp_path)
     if request.param == "docker":
         monkeypatch.setattr(
-            dev, "direct", lambda remote: dev.Direct(["docker", "exec", "c1"], dict(remote))
+            dev,
+            "direct",
+            lambda remote, _status: dev.Direct(["docker", "exec", "c1"], dict(remote)),
         )
     else:
-        monkeypatch.setattr(dev, "direct", lambda _: "")
+        monkeypatch.setattr(dev, "direct", lambda *_: "")
     calls: list[dict[str, Any]] = []
 
     def popen(argv: list[str], **_: object) -> MagicMock:

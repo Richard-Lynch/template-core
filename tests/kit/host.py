@@ -31,7 +31,12 @@ echo "docker $*" >> log
 [ -e sluggish ] && sleep 2
 case "$*" in # the bridged command, and the user's shell's environment
   "exec "*"cat /proc/self/environ"*)
-    for mark; do :; done
+    for arg; do
+      mark=$arg
+      case "$arg" in --env=*) labelled=${arg#--env=} ;; esac
+    done
+    # a startup file that never ends, in a process of its own that carries the call's mark
+    [ -e blocked ] && { echo $$ > probe.pid; exec env "$labelled" sleep 100; }
     printf 'a profile says hello\\n%sPROBED=yes\\0%s' "$mark" "$mark"
     exit 0 ;;
   "exec "*"--env-file "*)
@@ -193,7 +198,19 @@ class Host:
         if state == "foreign":
             del labels["devcontainer.local_folder"]
         (self.bin / "inspect").write_text(
-            json.dumps([{"Config": {"Labels": labels, "User": "dev", "Env": ["PATH=/bin"]}}])
+            json.dumps(
+                [
+                    {
+                        "Id": "c1",
+                        "State": {
+                            "Status": {"paused": "paused", "stopped": "exited"}.get(
+                                state, "running"
+                            )
+                        },
+                        "Config": {"Labels": labels, "User": "dev", "Env": ["PATH=/bin"]},
+                    }
+                ]
+            )
         )
         (self.bin / "all").write_text("" if state == "absent" else "c1\n")
         gone = state in {"absent", "stopped"}

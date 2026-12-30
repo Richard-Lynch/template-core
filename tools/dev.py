@@ -252,6 +252,7 @@ STOP_CLI_S = 2  # for the CLI to show the last output, once its command has ende
 # container's, then what the user's shell has (userEnvProbe), then --remote-env, then the config's
 # remoteEnv, which wins. Any case that isn't matched exactly is the CLI's to run (`direct` says
 # None): never a guess.
+METADATA_KEYS = ("remoteUser", "remoteEnv", "userEnvProbe")  # of the config, as the CLI reads them
 PROBE_FLAGS = {"loginInteractiveShell": "-lic", "loginShell": "-lc", "interactiveShell": "-ic"}
 PROBE_S = 20  # for the user's shell to say its environment; the CLI gives up on it at 10
 # In the container: the user's shell, as the CLI picks it ($SHELL, else the passwd entry's, else
@@ -456,10 +457,17 @@ def compose_down(*flags: str, quiet: bool = False) -> None:
     still in use by a container compose does not know about.
     """
     out = sys.stderr if quiet else None
+    INSPECTED.clear()
     if code := watched(compose("down", *flags), "the containers to stop", out):
         msg = f"docker compose down failed ({code})"
         raise DevError(msg)
     ask("docker", "network", "rm", f"{project_name()}_default")
+
+
+# What `dev_container` found out about the container of this checkout, for the same run to use (the
+# readiness check has asked Docker already, and a headless caller may not ask again, D174): the
+# `docker inspect` of it, as it was. Dropped when this run changes the container.
+INSPECTED: dict[str, Any] = {}
 
 
 def dev_container() -> dict[str, str] | None:
@@ -476,8 +484,9 @@ def dev_container() -> dict[str, str] | None:
     ).split()
     if not ids:
         return None
-    labels = json.loads(capture("docker", "inspect", ids[0]))[0]["Config"]["Labels"]
-    return labels or {}
+    INSPECTED.clear()
+    INSPECTED.update(json.loads(capture("docker", "inspect", ids[0]))[0])
+    return INSPECTED["Config"]["Labels"] or {}
 
 
 def outdated() -> str | None:
@@ -583,6 +592,7 @@ def up() -> None:
     if container_id():
         return
     argv = [*cli(), "up", "--workspace-folder", str(ROOT)]
+    INSPECTED.clear()
     if code := watched(argv, "the devcontainer to start", sys.stderr):
         msg = f"devcontainer up failed ({code})"
         raise DevError(msg)
@@ -749,7 +759,7 @@ def execute(
     if secrets:
         command = [*IN_CONTAINER, "receive", *command]
     remote = {name: os.environ[name] for name in given} | {STATUS_VAR: str(this.status)}
-    plan = direct(remote)
+    plan = direct(remote, this.status)
     if isinstance(plan, Direct):
         return run_direct(plan, [*EXIT_STATUS, *command], this, secrets)
     if plan:
@@ -823,20 +833,34 @@ def substituted(value: object, env: dict[str, str], local: dict[str, str]) -> st
     return None if "${" in done else done
 
 
-def probed(user: str, container: str, probe: str) -> dict[str, str] | None:
-    """What the user's shell has in its environment (`userEnvProbe`); None if it doesn't say."""
+def probed(user: str, container: str, probe: str, status: Path) -> dict[str, str] | None:
+    """What the user's shell has in its environment (`userEnvProbe`); None if it doesn't say.
+
+    A startup file that never ends must not leave its shell: the probe carries the call's own
+    mark (D176), so `stop` ends it with the rest of the call, which an error does as well, and
+    one signal to the host command does. So a probe that takes too long is an error and not a
+    second try through the CLI, which would wait on the same file. A headless caller (D174) gives
+    it only the seconds it gives Docker.
+    """
     mark = hashlib.sha256(os.urandom(16)).hexdigest()
-    argv = ["docker", "exec", "-u", user, container, "sh", "-c", PROBE, "sh", PROBE_FLAGS[probe]]
+    label = f"--env={STATUS_VAR}={status}"
+    argv = ["docker", "exec", "-u", user, label, container, "sh", "-c", PROBE, "sh"]
+    limit = HEADLESS_TIMEOUT_S if headless() else PROBE_S
     done = None
-    with contextlib.suppress(subprocess.TimeoutExpired, OSError):  # `direct` says that it failed
+    try:
         done = subprocess.run(
-            [*argv, mark],
+            [*argv, PROBE_FLAGS[probe], mark],
             stdin=subprocess.DEVNULL,
             capture_output=True,
             check=False,
-            timeout=PROBE_S,
+            timeout=limit,
         )
-    if done is None:
+    except subprocess.TimeoutExpired as error:
+        msg = f"the shell of the devcontainer's user didn't start in {limit}s (a startup file?)"
+        if headless():
+            raise not_ready(msg, "make down up") from error
+        raise DevError(msg) from error
+    except OSError:  # no docker: `direct` says that it failed
         return None
     found = re.search(
         re.escape(mark.encode()) + b"(.*)" + re.escape(mark.encode()), done.stdout, re.DOTALL
@@ -844,24 +868,48 @@ def probed(user: str, container: str, probe: str) -> dict[str, str] | None:
     if done.returncode != 0 or not found:
         return None
     pairs = (item.partition(b"=") for item in found[1].split(b"\0") if item)
-    return {
+    said = {
         k.decode(errors="surrogateescape"): v.decode(errors="surrogateescape") for k, _, v in pairs
     }
+    said.pop(STATUS_VAR, None)  # the mark is ours
+    return said
 
 
 class NotDirectError(Exception):
     """A case that `docker exec` can't be made for exactly as the CLI does: its reason."""
 
 
-def direct(remote: dict[str, str]) -> Direct | str:
+def direct(remote: dict[str, str], status: Path) -> Direct | str:
     """The `docker exec` for a command with ``remote`` as --remote-env; else why the CLI has to."""
     try:
-        return plan_direct(remote)
+        return plan_direct(remote, status)
     except NotDirectError as why:
         return str(why)
 
 
-def plan_direct(remote: dict[str, str]) -> Direct:
+def known_container() -> dict[str, Any] | None:
+    """The `docker inspect` of this checkout's running dev container, for `direct`.
+
+    What the readiness check found out in this run, else asked: never by a headless caller, whose
+    Docker questions have their three seconds (D174), so the CLI then, as before.
+    """
+    labels = (INSPECTED.get("Config") or {}).get("Labels") or {}
+    mine = labels.get("devcontainer.local_folder")
+    if INSPECTED and mine == str(ROOT):
+        running = (INSPECTED.get("State") or {}).get("Status") == "running"
+        return INSPECTED if running else None
+    if headless():
+        return None
+    container = container_id("--filter", "status=running")
+    inspected = ask("docker", "inspect", container) if container else None
+    if inspected is None or inspected.returncode != 0:
+        return None
+    with contextlib.suppress(ValueError, IndexError):  # not what Docker says: the CLI's
+        return dict(json.loads(inspected.stdout)[0])
+    return None
+
+
+def plan_direct(remote: dict[str, str], status: Path) -> Direct:
     """The plan of `direct`. Everything comes from the running container.
 
     Its metadata label (the merged devcontainer.json and features that built it: remoteUser,
@@ -869,13 +917,13 @@ def plan_direct(remote: dict[str, str]) -> Direct:
     What isn't plain (a variable that is not `containerEnv`, a null, a value that an environment
     file can't hold) is the CLI's: ``NotDirectError``.
     """
-    container = container_id("--filter", "status=running")
-    inspected = ask("docker", "inspect", container) if container else None
-    if container is None or inspected is None or inspected.returncode != 0:
+    found = known_container()
+    if found is None:
         msg = ""  # nothing to say: the CLI's own error will
         raise NotDirectError(msg)
+    container = found["Id"]
     try:
-        config = json.loads(inspected.stdout)[0]["Config"]
+        config = found["Config"]
         labels = config.get("Labels") or {}
         entries = json.loads(labels["devcontainer.metadata"])
         settings = jsonc(Path(labels["devcontainer.config_file"]).read_text())
@@ -886,6 +934,9 @@ def plan_direct(remote: dict[str, str]) -> Direct:
     if not isinstance(settings, dict) or not all(isinstance(entry, dict) for entry in entries):
         msg = "its configuration isn't what is expected"
         raise NotDirectError(msg)
+    # The CLI adds the configuration as it is now after the container's metadata, which has no
+    # remoteEnv of it if the container was made so (`--omit-config-remote-env-from-metadata`).
+    entries = [*entries, {k: settings[k] for k in METADATA_KEYS if k in settings}]
     base = {k: v for k, _, v in (item.partition("=") for item in config.get("Env") or [])}
     local = {"localWorkspaceFolder": str(ROOT), "localWorkspaceFolderBasename": ROOT.name}
     remote_user = next((e["remoteUser"] for e in reversed(entries) if e.get("remoteUser")), None)
@@ -903,7 +954,7 @@ def plan_direct(remote: dict[str, str]) -> Direct:
     if probe != "none" and probe not in PROBE_FLAGS:
         msg = f"it has the userEnvProbe {probe}"
         raise NotDirectError(msg)
-    shell_env = probed(user, container, probe) if probe != "none" else {}
+    shell_env = probed(user, container, probe, status) if probe != "none" else {}
     if shell_env is None:
         msg = "its shell didn't say its environment"
         raise NotDirectError(msg)
