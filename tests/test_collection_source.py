@@ -1,5 +1,6 @@
 """Both stacks use one installer on fresh copies and updates."""
 
+import hashlib
 import json
 import os
 import secrets
@@ -13,6 +14,7 @@ from tests.kit.gate import devcontainer_env
 from tests.kit.render import TemplateRepo, commit, render, update
 
 URL = "https://registry.example/repos/read/api/"
+ACTIVE = f"# managed by template-core\nactive\n{URL}\n"
 ENDPOINT = "OPENARTIFACT_ANSIBLE_URL"
 CREDENTIAL_NAME = "OPENARTIFACT_ANSIBLE_TOKEN"
 SOURCE = "ANSIBLE_COLLECTION_SOURCE"
@@ -180,3 +182,162 @@ def test_a_disposable_relay_requires_explicit_selection_and_no_token(project: Pa
     assert attempt[:3] == ["selected", "relay", False]
     settings[CREDENTIAL_NAME] = secrets.token_hex(20)
     assert invoke(project, "ansible-lint", error=CREDENTIAL_NAME, **settings) == []
+
+
+def test_prepared_consumer_keeps_native_installation(project: Path) -> None:
+    (project / "ansible/registry.url").write_text(ACTIVE.replace("active", "prepare"))
+    check_native(project)
+
+
+@pytest.mark.parametrize(
+    "marker",
+    [
+        URL,
+        ACTIVE.replace("#", ""),
+        ACTIVE.replace("active", "unknown"),
+        ACTIVE.replace("https:", "http:"),
+        ACTIVE.replace("example/", "example:65536/"),
+        ACTIVE + "extra\n",
+    ],
+)
+def test_malformed_marker_stops_before_installation(project: Path, marker: str) -> None:
+    (project / "ansible/registry.url").write_text(marker)
+    assert invoke(project, "ansible-lint", error="invalid ansible/registry.url") == []
+
+
+def test_dangling_marker_does_not_disable_the_lock(project: Path) -> None:
+    (project / "ansible/registry.url").symlink_to("missing")
+    assert invoke(project, "ansible-lint", error="unsafe ansible/registry.url") == []
+
+
+@pytest.fixture
+def locked(project: Path) -> Path:
+    stack = project / "ansible"
+    (stack / "registry.url").write_text(ACTIVE)
+    entries = [
+        {"name": name, "version": version, "sha256": hashlib.sha256(name.encode()).hexdigest()}
+        for name, version in [("demo.other", "1.2.4"), ("demo.indirect", "3.1.0")]
+    ]
+    (stack / "collections.lock.json").write_text(json.dumps({"collections": entries}))
+    installer = project.parent / "ansible-galaxy"
+    manifest = """
+if args[:2] == ["collection", "download"]:
+    folder = pathlib.Path(args[args.index("--download-path") + 1])
+    assert folder.is_dir() and not list(folder.iterdir())
+    (folder / "requirements.yml").write_text("ignored")
+    (folder / "demo-other-1.2.4.tar.gz").write_bytes(b"demo.other")
+    other = folder / "demo-indirect-3.1.0.tar.gz"
+    other.write_bytes(b"demo.indirect")
+    if (base / "corrupt").exists():
+        other.write_bytes(b"corrupt")
+    if (base / "wrong-name").exists():
+        other.rename(folder / "demo-indirect-3.1.1.tar.gz")
+    if (base / "extra").exists():
+        (folder / "extra").touch()
+if "--offline" in args and args[-1].endswith(".tar.gz"):
+    for archive in args[args.index("-p") + 2:]:
+        path = pathlib.Path(archive)
+        namespace, name, version = path.name.removesuffix(".tar.gz").split("-")
+        assert path.read_bytes() == (namespace + "." + name).encode()
+        destination = pathlib.Path(args[args.index("-p") + 1])
+        directory = destination / "ansible_collections" / namespace / name
+        directory.mkdir(parents=True)
+        info = dict(namespace=namespace, name=name, version=version)
+        (directory / "MANIFEST.json").write_text(json.dumps({"collection_info": info}))
+"""
+    installer.write_text(INSTALL.replace("sys.exit(3", manifest + "sys.exit(3"))
+    return project
+
+
+@pytest.mark.parametrize(
+    ("source", "cache", "ci"),
+    [("", "openartifact", ""), ("github", "github", ""), ("", "ci", "true")],
+)
+def test_locked_consumer(locked: Path, source: str, cache: str, ci: str) -> None:
+    folder = locked / "logs" / f"registry-{cache}"
+    folder.mkdir(parents=True, exist_ok=True)
+    archive = folder / "demo-other-1.2.4.tar.gz"
+    archive.write_bytes(b"demo.other")
+    (folder / "demo-indirect-3.1.0.tar.gz").write_bytes(b"demo.indirect")
+    settings = {"ANSIBLE_LOCK_SOURCE": source, "CI": ci}
+    archive_call, check_call = invoke(locked, "ansible-lint", **settings)
+    for args in [archive_call[3], check_call[3]]:
+        assert isinstance(args, list)
+        assert args[:3] == ["collection", "install", "--offline"]
+    assert isinstance(check_call[3], list)
+    assert check_call[3][-1] == RANGE
+    archive.write_bytes(b"corrupt")
+    assert not invoke(locked, "ansible-lint", error="could not verify", **settings)
+
+
+def test_galaxy_recovery_uses_only_exact_public_pins_then_installs_offline(locked: Path) -> None:
+    settings = {
+        SOURCE: "galaxy",
+        "ANSIBLE_GALAXY_SERVER_SELECTED_URL": URL,
+        "OP_SERVICE_ACCOUNT_TOKEN": secrets.token_hex(20),
+    }
+    download, archives, ranges = invoke(locked, "ansible-lint", **settings)
+    assert download[:3] == ["selected", "https://galaxy.ansible.com/", False]
+    args = download[3]
+    assert isinstance(args, list)
+    assert args[:5] == ["collection", "download", "--no-deps", "--no-cache", "--download-path"]
+    assert args[6:] == ["demo.other:1.2.4", "demo.indirect:3.1.0"]
+    assert not Path(args[5]).exists()
+    for call in (archives, ranges):
+        assert call[:3] == [None, None, False]
+        assert isinstance(call[3], list)
+        assert call[3][:3] == ["collection", "install", "--offline"]
+    assert isinstance(ranges[3], list)
+    assert ranges[3][-1] == RANGE
+
+
+@pytest.mark.parametrize("problem", ["corrupt", "wrong-name", "extra", "fail"])
+def test_galaxy_recovery_rejects_bad_download_before_install(locked: Path, problem: str) -> None:
+    (locked.parent / problem).touch()
+    reason = "locked Galaxy download failed" if problem == "fail" else "could not verify"
+    (download,) = invoke(locked, "ansible-lint", error=reason, **{SOURCE: "galaxy"})
+    assert isinstance(download[3], list)
+    assert download[3][:2] == ["collection", "download"]
+    assert not Path(download[3][5]).exists()
+
+
+def test_github_recovery_is_local_to_the_collection_stack(locked: Path) -> None:
+    folder = locked / "logs/registry-github"
+    folder.mkdir(parents=True)
+    (folder / "demo-other-1.2.4.tar.gz").write_bytes(b"demo.other")
+    (folder / "demo-indirect-3.1.0.tar.gz").write_bytes(b"demo.indirect")
+    archives, ranges, deploy = invoke(
+        locked, "ansible-lint", "deploy-lint", ANSIBLE_LOCK_SOURCE="github"
+    )
+    for row in [archives, ranges]:
+        assert isinstance(row[3], list)
+        assert "--offline" in row[3]
+    assert deploy[:3] == [None, None, False]
+    assert isinstance(deploy[3], list)
+    assert deploy[3][:5] == ["collection", "install", "-r", "requirements.yml", "-p"]
+
+
+def test_inline_dependency_cannot_bypass_the_lock(locked: Path) -> None:
+    galaxy = locked / "ansible" / "galaxy.yml"
+    block = 'dependencies:\n  demo.other: ">=1.2.3,<2.0.0"'
+    text = galaxy.read_text()
+    assert block in text
+    galaxy.write_text(text.replace(block, 'dependencies: {demo.missing: ">=2.0.0"}'))
+    assert not invoke(
+        locked,
+        "ansible-lint",
+        error="must include each galaxy.yml dependency",
+        ANSIBLE_LOCK_SOURCE="galaxy",
+    )
+    galaxy.write_text(text.replace(block, 'dependencies: {demo.other: ">=2.0.0"}'))
+    installer = locked.parent / "ansible-galaxy"
+    refusal = 'if args[-1] == "demo.other:>=2.0.0": sys.exit(1)\n'
+    installer.write_text(installer.read_text().replace("sys.exit(3", refusal + "sys.exit(3"))
+    _, _, ranges = invoke(
+        locked,
+        "ansible-lint",
+        ANSIBLE_LOCK_SOURCE="galaxy",
+        error="offline collection installation or dependency validation failed",
+    )
+    assert isinstance(ranges[3], list)
+    assert ranges[3][-1] == "demo.other:>=2.0.0"

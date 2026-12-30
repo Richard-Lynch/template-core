@@ -29,7 +29,7 @@ How the ansible stack (`ansible/`: one Ansible collection) is checked, built and
 - ansible-test only works inside `ansible_collections/<namespace>/<name>/`, so each target runs on
   a copy of the files git knows (tracked, and new files it does not ignore) under
   `/tmp/ansible-workspace`, with the collections `galaxy.yml` depends on installed beside it from
-  Galaxy (the build needs none of them). A file `.gitignore` lists is not checked and not built. `make ansible-build` takes tracked
+  the selected collection source (the build needs none of them). A file `.gitignore` lists is not checked and not built. `make ansible-build` takes tracked
   files only: `git add` a new role to build it, and a stray local file never reaches the tarball.
 - The checks run on the devcontainer's Python, and what runs on a managed host on that host's too
   (below). ansible-lint, the gates and the build use the locked
@@ -42,6 +42,8 @@ How the ansible stack (`ansible/`: one Ansible collection) is checked, built and
 
 ## Choosing the collection server
 
+For `registry_ansible=active` follow [the shared reader](#a-shared-private-reader).
+The environment options below apply to the default and preparation modes only.
 Run `make ansible-check` with the selected environment. The checks use the dependency ranges
 in this collection’s `galaxy.yml`. Publishing and Renovate use their existing settings.
 
@@ -77,6 +79,66 @@ reviewed lock and SHA-256 manifest to the exact release archives, verify the com
 install offline with dependency checks and verify installed names and versions before use.
 A project must supply that staging step and its reviewed hashes. No download failure selects
 another server or a GitHub snapshot automatically.
+
+## A shared private reader
+
+**R1 · Prepare.** For public collection dependencies only, set `registry_ansible=prepare`
+and `registry_url_ansible=https://HOST/repos/GROUP/api/` through `make update`. The address
+and policy names are visible in the generated project. Archive names and digests belong in
+`ansible/collections.lock.json` in the consumer repository. For each direct and transitive
+dependency record the exact version selected from the ranges in `galaxy.yml` and the
+SHA-256 of the original tarball. Review each against its independent source. For example,
+replace the placeholder before committing this entry.
+
+```json
+{"collections":[{"name":"ansible.posix","version":"2.1.0","sha256":"<64 lowercase hex digits>"}]}
+```
+
+Merge the preparation update before enabling checks. It installs the reader workflow on
+main without changing the current gate. Use the organisation's existing policy process to
+restrict the `registry-read` environment to main, deliver its dedicated `OA_ACCESS_ID`
+and `OA_ACCESS_SECRET` and verify the reader trust. The policy is
+`estate-<collection>-read`, the audience is `openartifact-estate-<collection>-read`.
+Bind it to the repository identity, owner, exact reader on main, GitHub-hosted runner,
+environment and main push, monthly schedule or manual dispatch. Only allow ten-minute reads on the private group
+and its required members. Keep the publisher separate.
+
+**R2 · Activate.** Once R1 is proven, run `make ansible-prefetch` on a trusted host
+in preparation mode. `make update ARGS="-d registry_ansible=active"` also prefetches
+before entering the container so the first gate can run with an empty cache.
+Remove temporary project-specific installers. On a trusted host, set
+`OPENARTIFACT_READ_VAULT` and `OPENARTIFACT_READ_ITEM` to the vault and title of the
+approved read-only API Credential item. Never export the registry token. Run
+`make ansible-prefetch` before the first gate after changing configuration, then
+`make ansible-check`. The host bridge fetches missing originals before ordinary
+checks. The installer verifies all hashes again and checks the requirements offline.
+Review code before invoking the host bridge. Use CI for untrusted changes.
+When replacing a lock, move the previous `logs/registry-openartifact` aside first.
+A mismatching cache stops the gate.
+
+**R3 · Hosted checks.** In preparation mode run `make ansible-refresh` from a trusted
+checkout after binding the reader. A manual refresh also requires HTTP 403 on an upload
+request containing no file. Wait for the main workflow to finish before activating.
+In active mode each main push and a monthly refresh fetch the originals from OpenArtifact.
+Only publish dependencies suitable for disclosure to every project reader.
+The main check requires the fresh run for its commit. Same-repository PRs can use verified
+originals retained for 45 days by lock digest. Each check verifies the bytes again offline.
+
+After changing versions, a writer runs `make ansible-refresh PR=123` for the open PR number
+then reruns the failed check. The main reader checks the PR source and reads its lock as data.
+It accepts only public names already reviewed on main. For a new dependency name, return to
+preparation with a working independent installer, approve the new lock and repeat activation.
+An expired artifact needs a refresh. A failed read never falls back automatically.
+
+**R4 · Recovery.** Use `make check ANSIBLE_LOCK_SOURCE=galaxy` for an explicit direct
+public installation where every required version exists with the locked digest. For GitHub recovery, first
+place the complete reviewed set of original release tarballs into an empty
+`logs/registry-github/`, then run `make check ANSIBLE_LOCK_SOURCE=github`.
+This selection only affects the locked collection. A deploy stack keeps its own installer.
+A GitHub source tree or repackaged collection can have a different digest.
+Do not relax the lock on a mismatch. To withdraw the private check, return the answer
+to `prepare` and verify a working independent route before retiring credentials.
+
 
 ## The Pythons of the managed hosts
 

@@ -72,6 +72,9 @@ OWN_FILES = {
     "PURPOSE.md",
     "collection.py",
     "collection_source.py",
+    "registry_fetch.py",
+    "registry.url",
+    "collections.lock.json",
     "pyproject.toml",
     "pyrefly.toml",
     "stack.mk",
@@ -247,6 +250,119 @@ def own_ignores(copy: Path, root: Path) -> None:
             ignores.write_text("".join(own))
 
 
+def locked_dependencies(root: Path) -> list[str]:
+    """Read the complete mapping, including flow-style YAML, for offline range validation."""
+    import registry_fetch
+    import yaml  # Included with ansible-core. Release-only commands never load this module.
+
+    try:
+        document = yaml.safe_load((root / "galaxy.yml").read_text(encoding="utf-8"))
+    except yaml.YAMLError as error:
+        raise CollectionError("invalid galaxy.yml") from error
+    if not isinstance(document, dict):
+        raise CollectionError("expected galaxy.yml to be a mapping")
+    required = document.get("dependencies")
+    if not isinstance(required, dict) or not required:
+        raise CollectionError("the active reader requires a non-empty dependencies mapping")
+    wanted = []
+    for name, constraint in required.items():
+        if (not isinstance(name, str) or not registry_fetch.FQCN.fullmatch(name)
+                or not isinstance(constraint, str) or not constraint.strip()):
+            raise CollectionError("invalid dependency name or range in galaxy.yml")
+        wanted.append(f"{name}:{constraint.strip()}")
+    return wanted
+
+
+def registry_active() -> bool:
+    """Only a missing marker disables the reader. A prepared marker keeps the old installer."""
+    marker = STACK / "registry.url"
+    try:
+        marker.lstat()
+    except FileNotFoundError:
+        return False
+    except OSError as error:
+        raise CollectionError("cannot inspect ansible/registry.url") from error
+    try:
+        if marker.is_symlink() or not marker.is_file():
+            raise CollectionError("unsafe ansible/registry.url")
+        header, state, endpoint = marker.read_text(encoding="utf-8").splitlines()
+    except (OSError, ValueError) as error:
+        raise CollectionError("invalid ansible/registry.url") from error
+    import registry_fetch
+
+    group = registry_fetch.GROUP.fullmatch(endpoint)
+    if (not header.startswith("#") or state not in {"prepare", "active"}
+            or not group or (group[2] and not 1 <= int(group[2]) <= 65535)):
+        raise CollectionError("invalid ansible/registry.url")
+    return state == "active"
+
+
+def download_galaxy(folder: Path, versions: dict[str, str], env: dict[str, str]) -> None:
+    """Fetch just the locked versions into a new directory, without private credentials."""
+    import collection_source
+
+    command = [
+        "ansible-galaxy", "collection", "download", "--no-deps", "--no-cache",
+        "--download-path", str(folder), *(f"{name}:{version}" for name, version in versions.items()),
+    ]
+    public = env | {
+        "ANSIBLE_GALAXY_SERVER_LIST": "selected",
+        "ANSIBLE_GALAXY_SERVER_SELECTED_URL": collection_source.PUBLIC,
+    }
+    try:
+        result = subprocess.run(
+            command, cwd=folder.parent, env=public, timeout=180, check=False,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+    except subprocess.TimeoutExpired as error:
+        raise CollectionError("locked Galaxy download timed out") from error
+    if result.returncode:
+        raise CollectionError("locked Galaxy download failed")
+    # Galaxy writes an install plan alongside its tarballs. Only our lock may select files.
+    plan = folder / "requirements.yml"
+    if not folder.is_symlink() and not plan.is_symlink() and plan.is_file():
+        plan.unlink()
+
+
+def install_lock(directory: Path, wanted: list[str], folder: Path | None) -> None:
+    """Bridge only verified original archives across the trust boundary."""
+    import registry_fetch
+
+    try:
+        pins = registry_fetch.read_lock(STACK / "collections.lock.json")
+        expected = {pin.name: pin.version for pin in pins}
+        if not pins or not {item.partition(":")[0] for item in wanted} <= expected.keys():
+            raise CollectionError("collections.lock.json must include each galaxy.yml dependency")
+        with tempfile.TemporaryDirectory() as scratch:
+            base = Path(scratch)
+            private = base / "originals"
+            private.mkdir()
+            cfg = base / "ansible.cfg"
+            cfg.write_text("[defaults]\n")
+            env = {name: os.environ[name] for name in ("PATH", "LANG", "LC_ALL") if name in os.environ}
+            env.update(HOME=scratch, ANSIBLE_CONFIG=str(cfg), ANSIBLE_COLLECTIONS_PATH=str(directory),
+                       ANSIBLE_COLLECTIONS_SCAN_SYS_PATH="false")
+            if folder is None:
+                download_galaxy(private, expected, env)
+            else:
+                registry_fetch.verify(folder, pins)
+                for pin in pins:
+                    shutil.copyfile(folder / pin.filename, private / pin.filename)
+            registry_fetch.verify(private, pins)
+            command = ["ansible-galaxy", "collection", "install", "--offline", "-p", str(directory)]
+            for args in ([str(private / pin.filename) for pin in pins], wanted):
+                result = subprocess.run([*command, *args], cwd=base, env=env, check=False)  # noqa: S603
+                if result.returncode:
+                    raise CollectionError("offline collection installation or dependency validation failed")
+            for pin in pins:
+                metadata = directory / "ansible_collections" / Path(*pin.name.split(".")) / "MANIFEST.json"
+                info = json.loads(metadata.read_bytes())["collection_info"]
+                if info["version"] != pin.version or f"{info['namespace']}.{info['name']}" != pin.name:
+                    raise CollectionError("installed collection differs from the lock")
+    except (OSError, KeyError, TypeError, ValueError) as error:
+        raise CollectionError("could not verify the locked collection originals") from error
+
+
 def workspace(root: Path, *, install: bool = True, new_files: bool = True) -> tuple[Path, dict[str, str]]:
     """A fresh copy of the collection where ansible-test accepts it, and its dependencies."""
     import collection_source  # not used by the standalone release-status and disclosure scripts
@@ -257,11 +373,22 @@ def workspace(root: Path, *, install: bool = True, new_files: bool = True) -> tu
         msg = "the repo's root is its Ansible project (ansible_project_root): give the collection a directory"
         raise CollectionError(msg)
 {%- endif %}
+    locked = install and registry_active()
+    scoped = os.environ.get("ANSIBLE_LOCK_SOURCE", "")
+    selection = scoped or os.environ.get("ANSIBLE_COLLECTION_SOURCE", "") or "openartifact"
+    if install and scoped and not locked:
+        raise CollectionError("ANSIBLE_LOCK_SOURCE requires an active collection lock")
+    if locked and (selection not in ("openartifact", "github", "galaxy") or collection_source.AUTH):
+        raise CollectionError("select only one supported collection source, without credentials")
     try:
-        source = collection_source.selected() if install else None
+        source = collection_source.selected() if install and not locked else None
     except collection_source.SourceError as error:
         raise CollectionError(str(error)) from error
     directory = WORKSPACE / source.key if source else WORKSPACE
+    if locked:
+        directory = WORKSPACE / "verified" / selection
+        if directory.exists():
+            shutil.rmtree(directory)
     copy = directory / "ansible_collections" / namespace / name
     shutil.rmtree(copy, ignore_errors=True)
     listed = subprocess.run(  # noqa: S603
@@ -283,8 +410,11 @@ def workspace(root: Path, *, install: bool = True, new_files: bool = True) -> tu
         raise CollectionError(msg)
     own_ignores(copy, root)
     env = {"ANSIBLE_COLLECTIONS_PATH": str(directory)}
-    if install and (wanted := dependencies(root)):
-        if source:
+    if install and (wanted := locked_dependencies(root) if locked else dependencies(root)):
+        if locked:
+            folder = "registry-ci" if os.environ.get("CI") == "true" else f"registry-{selection}"
+            install_lock(directory, wanted, None if selection == "galaxy" else STACK.parent / "logs" / folder)
+        elif source:
             try:
                 source.install(copy, directory, wanted)
             except collection_source.SourceError as error:
