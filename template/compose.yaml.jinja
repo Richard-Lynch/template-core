@@ -104,11 +104,13 @@ services:
     command:
       - sh
       - -c
+      # supervise.sh starts watchfiles again after a crash; no restart policy, which would bring it
+      # back after an engine restart without `dev` (D226).
       - until [ -f /opt/venv/.synced ]; do sleep 2; done;
-        exec /opt/venv/bin/watchfiles --filter python /opt/venv/bin/{{ project_name }}-worker src
+        exec sh ../.devcontainer/supervise.sh /opt/venv/bin/watchfiles --filter python
+        /opt/venv/bin/{{ project_name }}-worker src
     init: true # as dev's: it stops at once, also while it still waits
     working_dir: ${DEV_WORKSPACE:?run python3 tools/dev.py env}/python
-    restart: unless-stopped
     environment:
       DATABASE_URL: postgresql://app:app@db:5432/app # db/services.yaml's; db/.env.example
     depends_on:
