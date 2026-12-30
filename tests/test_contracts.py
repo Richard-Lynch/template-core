@@ -510,6 +510,15 @@ def pinned_lines(root: Path, paths: list[str]) -> list[tuple[str, int, str]]:
     return found
 
 
+# config-renovate's manager for a pin in a Python file (its default.json5): the marker, then a line
+# whose first string literal is the version, or an image with its tag and digest.
+PYTHON_PIN = re.compile(
+    r"# renovate: datasource=(?P<datasource>\S+) depName=(?P<depName>\S+)\s*\n"
+    r"[^\n]*?[\"'](?:[^\"'\s:@]+:)?(?P<currentValue>[^\"'\s@]+)"
+    r"(?:@(?P<currentDigest>sha256:[a-f0-9]{64}))?[\"']"
+)
+
+
 def manager(rel: str, lines: str) -> str | None:
     """Which Renovate manager keeps this pin current, or None."""
     line, following = lines.split("\n", 1)
@@ -523,6 +532,7 @@ def manager(rel: str, lines: str) -> str | None:
         "config-renovate ARG manager": docker
         and renovate
         and re.match(r"ARG \w+_VERSION=", following),
+        "config-renovate Python manager": name.endswith(".py") and PYTHON_PIN.search(lines),
         "git-tags digest (renovate.json5)": docker
         and renovate
         and "datasource=git-tags" in line
@@ -568,6 +578,32 @@ def test_every_pin_has_a_renovate_manager(tmp_path: Path) -> None:
         "template/.devcontainer/Dockerfile",
     ):
         assert any(re.search(p.strip("/"), path) for p in managed), path
+
+
+def test_renovate_moves_the_devcontainer_cli_pin_here_and_never_in_a_project(
+    tmp_path: Path,
+) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/553: the preset this repo extends reads
+    the pin in both copies of dev.py. A generated project ignores its copy, which is the template's,
+    so no project is offered the update; its own files in `tools/` are still read."""
+    config = load(TEMPLATE / "renovate.json5")
+    assert isinstance(config, dict)
+    assert "github>Richard-Lynch/config-renovate:default.json5" in config["extends"]
+    for path in ("tools/dev.py", "template/tools/dev.py"):
+        assert not renovate_ignores(path, config.get("ignorePaths", []))
+        text = (TEMPLATE / path).read_text()
+        (used,) = re.findall(r'^DEVCONTAINER_CLI_VERSION = "(.+)"$', text, re.MULTILINE)
+        (pin,) = PYTHON_PIN.finditer(text)
+        assert pin.groupdict() == {
+            "datasource": "npm",
+            "depName": "@devcontainers/cli",
+            "currentValue": used,
+            "currentDigest": None,
+        }, path
+    entries = ignore_paths(render(tmp_path / "demo-proj", stacks=[]))
+    assert renovate_ignores("tools/dev.py", entries)
+    own = ("tools/mine.py", "tools/dev.py.d/mine.py", "services/tools/dev.py")
+    assert [path for path in own if renovate_ignores(path, entries)] == []
 
 
 def test_own_tool_pins_skip_the_cooldown() -> None:

@@ -1,0 +1,1 @@
+The devcontainer CLI version in `tools/dev.py` is now kept current by Renovate in template-core, and reaches a repo with its template update: the rendered `ignorePaths` names `tools/dev.py`, so Renovate opens no pull request for it in the repo (https://github.com/Richard-Lynch/template-core/issues/553).
