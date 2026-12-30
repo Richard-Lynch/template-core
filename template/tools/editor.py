@@ -158,28 +158,33 @@ def uv(project: Path, *options: str) -> subprocess.CompletedProcess[str]:
     env = {key: value for key, value in os.environ.items() if key != "VIRTUAL_ENV"}
     target = install_path(project)
     env["UV_PROJECT_ENVIRONMENT"] = str(target)
-    if (
-        target != project / ".venv"
-        and "--check" not in options
-        and not (target / "pyvenv.cfg").is_file()
-    ):
-        # Scripts must also run through the editor's second mount of the same directory.
-        created = subprocess.run(
-            ["uv", "--directory", str(project), "venv", "--relocatable", str(target)],
+    shared = target != project / ".venv" and "--check" not in options
+
+    def attempt() -> subprocess.CompletedProcess[str]:
+        if shared and not (target / "pyvenv.cfg").is_file():
+            # Scripts must also run through the editor's second mount of the same directory.
+            created = subprocess.run(
+                ["uv", "--directory", str(project), "venv", "--relocatable", str(target)],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if created.returncode:
+                return created
+        return subprocess.run(
+            ["uv", "--directory", str(project), "sync", "--all-groups", *options],
             env=env,
             capture_output=True,
             text=True,
             check=False,
         )
-        if created.returncode:
-            return created
-    return subprocess.run(
-        ["uv", "--directory", str(project), "sync", "--all-groups", *options],
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+
+    done = attempt()
+    if done.returncode and shared and not (target / "pyvenv.cfg").is_file():
+        # uv may empty the root-owned mount but cannot replace it when its interpreter is gone.
+        return attempt()
+    return done
 
 
 def refuse_links(project: Path) -> None:

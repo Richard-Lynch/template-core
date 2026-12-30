@@ -431,6 +431,72 @@ def test_shared_mount_installs_through_uv_and_creates_relocatable_environment(
 
 
 @pytest.mark.parametrize(
+    "case",
+    [
+        (True, "sync", True, False, ["sync", "venv", "sync"]),
+        (True, "venv", True, False, ["venv", "venv", "sync"]),
+        (True, "sync", False, False, ["sync"]),
+        (True, "sync", True, True, ["sync", "venv"]),
+        (False, "sync", True, False, ["sync"]),
+    ],
+    ids=["sync-emptied", "venv-emptied", "not-emptied", "second-failure", "host"],
+)
+def test_retry_only_an_emptied_shared_environment(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    case: tuple[bool, str, bool, bool, list[str]],
+) -> None:
+    shared_mount, failure, empties, always, expected = case
+    spec = importlib.util.spec_from_file_location(
+        "editor_retry_test", Path("template/tools/editor.py")
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, spec.name, module)
+    spec.loader.exec_module(module)
+    project = tmp_path / "project"
+    target = project / ".venv"
+    target.mkdir(parents=True)
+    (project / "pyproject.toml").touch()
+    (project / "uv.lock").touch()
+    (target / "old-interpreter").touch()
+    if failure == "sync":
+        (target / "pyvenv.cfg").touch()
+    shared = tmp_path / "shared"
+    shared.symlink_to(target, target_is_directory=True)
+    fake = tmp_path / "uv"
+    fake.write_text(
+        "#!/bin/sh\n"
+        'action="$3"\n'
+        'echo "$action" >> "$CALLS"\n'
+        'if [ "$ALWAYS" = 1 ] || { [ "$action" = "$FAILURE" ] && [ ! -f "$FAILED" ]; }; then\n'
+        '  touch "$FAILED"\n'
+        '  if [ "$EMPTIES" = 1 ]; then rm -rf "$UV_PROJECT_ENVIRONMENT/"*; fi\n'
+        '  echo "failure on $action" >&2\n'
+        "  exit 1\n"
+        "fi\n"
+        'if [ "$action" = venv ]; then touch "$UV_PROJECT_ENVIRONMENT/pyvenv.cfg"; fi\n'
+    )
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("CALLS", str(tmp_path / "calls"))
+    monkeypatch.setenv("FAILED", str(tmp_path / "failed"))
+    monkeypatch.setenv("FAILURE", failure)
+    monkeypatch.setenv("EMPTIES", str(int(empties)))
+    monkeypatch.setenv("ALWAYS", str(int(always)))
+    monkeypatch.setenv("UV_PROJECT_ENVIRONMENT", str(shared))
+    monkeypatch.setattr(module, "IN_DEVCONTAINER", shared_mount)
+
+    done = module.uv(project, "--locked")
+
+    assert (tmp_path / "calls").read_text().splitlines() == expected
+    assert done.returncode == (1 if always or not empties or not shared_mount else 0)
+    if done.returncode:
+        assert done.stderr.strip() == f"failure on {expected[-1]}"
+
+
+@pytest.mark.parametrize(
     ("change", "why"),
     [
         (lambda s: s | {"python.defaultInterpreterPath": "/usr/bin/python3"}, "not a path in this"),

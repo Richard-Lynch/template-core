@@ -303,8 +303,11 @@ It is this checkout's own until the next reinstall. Run `make setup` again after
 to protect new shared files.
 Metadata remains writable for uv. Root can still edit these files, so avoid editing them as root.
 
-The previous external `uv-cache` volume is kept for older checkouts. Once every checkout has
-updated and no older checkout needs it, remove it on the host with `docker volume rm uv-cache`.
+When the interpreter of `python/` or `ansible/` changes, `make setup` fails once and works the
+second time.
+
+The previous external `uv-cache` volume can be removed once every checkout has updated and no older
+checkout needs it; Docker refuses to remove it while a container uses it.
 
 ### Check it in VS Code by hand
 

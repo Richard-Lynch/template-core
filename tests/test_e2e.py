@@ -1069,7 +1069,7 @@ def test_host_commits_and_worktrees_run_their_own_checkouts_hooks(workspace: Pat
     main_dc.exec(
         "sh",
         "-c",
-        'cd python && "$UV_PROJECT_ENVIRONMENT/bin/python" -m pytest -q '
+        'cd python && "$UV_PROJECT_ENVIRONMENT/bin/python" -m pytest -q --no-cov '
         "tests/modules/hello/test_db.py",
     )
 
