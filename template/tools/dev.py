@@ -2502,29 +2502,6 @@ def with_words(argv: list[str]) -> list[str]:
         raise DevError(msg) from None
 
 
-def up_as_use() -> None:
-    """`make up`, as a person's: on a running stack it runs a command, which counts as use.
-
-    Starting a stack that is just stopping is not told by `up` alone: it finds the container
-    running. The command sees the marker and refuses, so `make up` can't report success there.
-    """
-    devkit_ref()  # before any docker call, as `up` does
-    refresh()  # may drop a stale container, which was not running by then
-    was_running = bool(container_id("--filter", "status=running"))
-    up()
-    if not was_running:
-        return
-    with call() as this:
-        code = execute(["true"], this)
-        if this.status.is_file() and (status := this.status.read_text()):
-            if int(status):
-                msg = f"up check failed ({status.strip()})"
-                raise DevError(msg)
-        else:
-            msg = f"up check did not start (exit {code})"
-            raise DevError(msg)
-
-
 def main(argv: list[str]) -> int:
     argv = with_words(argv)
     name, args = "".join(argv[:1]), argv[1:]
@@ -2543,9 +2520,6 @@ def main(argv: list[str]) -> int:
         return 2
     if name == "env":
         devkit_ref()  # the devcontainer CLI, the editor and CI build the image next
-    if name == "up" and not headless():
-        up_as_use()
-        return 0
     alone[name]()
     return 0
 

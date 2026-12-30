@@ -135,23 +135,28 @@ def test_make_up_on_a_running_stack_is_use_and_cannot_report_a_stack_that_is_sto
 ) -> None:
     if marker:
         idle.marker.touch()
-    code, stderr, asked = idle.run("python3", "tools/dev.py", "up", headless=False)
+    code, stderr, asked = idle.run("make", "up", headless=False)
     if marker:
         assert code != 0
         assert "the devcontainer is just stopping" in stderr
-        assert "up check failed (75)" in stderr
     else:
         assert code == 0, stderr
     assert any(a.startswith(("docker exec", "devcontainer exec")) for a in asked)
 
 
-def test_make_up_on_a_stopped_stack_starts_it_with_no_check(idle: Idle) -> None:
-    idle.marker.touch()  # a leftover: the container that wrote it is not running
+def test_make_up_on_a_stopped_stack_starts_it_and_then_runs_the_command(idle: Idle) -> None:
+    # A leftover marker is not what a real start finds: it clears /dev/shm, where it lives.
     idle.container("stopped")
+    code, stderr, asked = idle.run("make", "up", headless=False)
+    assert code == 0, stderr
+    assert any(a.startswith("devcontainer up") for a in asked)
+
+
+def test_dev_py_up_alone_on_a_running_stack_runs_nothing_in_the_container(idle: Idle) -> None:
+    """The commit hook calls it before every commit: it must not cost one."""
     code, stderr, asked = idle.run("python3", "tools/dev.py", "up", headless=False)
     assert code == 0, stderr
     assert not any(a.startswith(("docker exec", "devcontainer exec")) for a in asked)
-    assert any(a.startswith("devcontainer up") for a in asked)
 
 
 def test_the_relay_refuses_while_the_stack_stops(idle: Idle) -> None:
