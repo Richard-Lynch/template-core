@@ -51,6 +51,7 @@ PYTHON_SHARED = [
     ".github/workflows/image.yml",  # an app's, while `publish_image` is on (D206)
     ".github/workflows/python.yml",
     ".mcp.json",
+    ".vscode/settings.json",  # the editor's projects
     "REPO.md",  # a seed: `dk stack` sets its stacks and index
     "compose.yaml",
     "docs/template/README.md",  # the layer docs index (D150)
@@ -107,12 +108,15 @@ ANSIBLE_SHARED = [
     "ansible/*",
     ".copier-answers.yml",
     "REPO.md",
+    ".devcontainer/devcontainer.json",  # the editor's extensions
     ".github/CODEOWNERS",
     ".github/repo-settings.json",
     ".github/rulesets/ci-ansible.json",
     ".github/rulesets/tags.json",
     ".github/workflows/ansible-disclose.yml",
     ".github/workflows/ansible.yml",
+    ".vscode/settings.json",  # the editor's projects
+    "compose.yaml",  # the volume of the collection's environment
     "docs/template/README.md",
     "docs/template/ansible.md",
     "renovate.json5",
@@ -915,29 +919,52 @@ def rendered_files(out: Path) -> dict[str, str]:
 
 # A path that later work changed, on purpose, for a repo that publishes no image: it is left out of
 # the comparison below, with the pull request that changed it. Empty when the answer arrived.
-CHANGED_SINCE: dict[str, str] = dict.fromkeys(
-    (
-        "ansible/collection.py",
-        "ansible/galaxy.yml",
-        "ansible/stack.mk",
-        "docs/template/ansible.md",
-        ".github/workflows/ansible.yml",
-        ".github/workflows/ansible-release.yml",
-        "renovate.json5",
-    ),
-    "https://github.com/Richard-Lynch/template-core/issues/503 (a collection's destinations)",
-) | {
-    ".claude/settings.json": "https://github.com/Richard-Lynch/template-core/pull/534",
-    ".claude/skills/template-friction/SKILL.md": "https://github.com/Richard-Lynch/template-core/pull/534",
-    ".claude/skills/template-module/SKILL.md": "https://github.com/Richard-Lynch/template-core/pull/534",
-    ".claude/skills/template-release/SKILL.md": "https://github.com/Richard-Lynch/template-core/pull/534",
-    "docs/template/lifecycles.md": "https://github.com/Richard-Lynch/template-core/pull/534",
-    "make/bridge.mk": "https://github.com/Richard-Lynch/template-core/pull/534",
-    "python/stack.mk": "https://github.com/Richard-Lynch/template-core/pull/534",
-    "tools/dev.py": "https://github.com/Richard-Lynch/template-core/issues/503 and https://github.com/Richard-Lynch/template-core/pull/534",
-    "python/Dockerfile": "https://github.com/Richard-Lynch/template-core/issues/401",
-    "docs/template/python.md": "https://github.com/Richard-Lynch/template-core/issues/401",
-}
+CHANGED_SINCE: dict[str, str] = (
+    dict.fromkeys(
+        (
+            "ansible/collection.py",
+            "ansible/galaxy.yml",
+            "ansible/stack.mk",
+            "docs/template/ansible.md",
+            ".github/workflows/ansible.yml",
+            ".github/workflows/ansible-release.yml",
+            "renovate.json5",
+        ),
+        "https://github.com/Richard-Lynch/template-core/issues/503 (a collection's destinations)",
+    )
+    | {
+        ".claude/settings.json": "https://github.com/Richard-Lynch/template-core/pull/534",
+        ".claude/skills/template-friction/SKILL.md": "https://github.com/Richard-Lynch/template-core/pull/534",
+        ".claude/skills/template-module/SKILL.md": "https://github.com/Richard-Lynch/template-core/pull/534",
+        ".claude/skills/template-release/SKILL.md": "https://github.com/Richard-Lynch/template-core/pull/534",
+        "docs/template/lifecycles.md": "https://github.com/Richard-Lynch/template-core/pull/534",
+        "make/bridge.mk": "https://github.com/Richard-Lynch/template-core/pull/534",
+        "python/stack.mk": "https://github.com/Richard-Lynch/template-core/pull/534",
+        "tools/dev.py": "https://github.com/Richard-Lynch/template-core/issues/503 and https://github.com/Richard-Lynch/template-core/pull/534",
+        "python/Dockerfile": "https://github.com/Richard-Lynch/template-core/issues/401",
+        "docs/template/python.md": "https://github.com/Richard-Lynch/template-core/issues/401",
+    }
+    | dict.fromkeys(
+        (
+            ".copier-answers.yml",  # `ansible_project`, where it is asked
+            ".devcontainer/Dockerfile",
+            ".devcontainer/devcontainer.json",
+            ".gitignore",
+            ".pre-commit-config.yaml",
+            ".vscode/settings.json",
+            "Makefile",
+            "REPO.md",
+            "ansible/.python-version",
+            "ansible/pyrefly.toml",
+            "compose.yaml",
+            "docs/template/core.md",
+            "make/core.mk",
+            "tools/PURPOSE.md",
+            "tools/editor.py",
+        ),
+        "https://github.com/Richard-Lynch/template-core/issues/507 (the editor's environments)",
+    )
+)
 EVERY_STACK = {
     "stacks": ["ansible", "deploy", "python", "db", "web"],
     "interfaces": ["rest", "mcp", "cli", "worker"],
