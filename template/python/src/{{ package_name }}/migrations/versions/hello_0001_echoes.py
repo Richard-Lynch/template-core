@@ -1,3 +1,4 @@
+# managed by template-core while the hello example is on; `make example-off` removes it.
 """The hello example's table: every echo it recorded (an example, removed by `make example-off`).
 
 Revision ID: hello0001

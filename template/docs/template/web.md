@@ -95,3 +95,14 @@ another module, of a fake outside a test, or of React in domain, ports or adapte
   `make web-upgrade` takes the fix once it is past the cooldown. An advisory the template accepts is
   in `pnpm-workspace.yaml`'s `audit.ignore`, with why and a revisit date; template-core's CI watches
   the date, yours never fails on it.
+
+## Files without an ownership header
+
+Every other file of this stack says in its first lines whose it is ([core.md](core.md) has the words).
+These can't say it themselves:
+
+| Files | Owner | Why there is no header |
+| --- | --- | --- |
+| `web/package.json`, `web/.prettierrc.json`, `web/tsconfig.base.json` | owned | JSON has no comments |
+| `web/scaffold/*/src/**` | owned | `make module` would copy it into your module; the kind's `copier.yml` has it |
+| `web/src/modules/hello/**` | owned | the example, generated from the scaffold; updated while it is on, removed by `make example-off` |

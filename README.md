@@ -106,7 +106,8 @@ Every path has one of four owners (plan §3), written into each directory's `PUR
 | **example** | owned while its toggle is on; off = gone | `python/src/<pkg>/modules/hello/` and its tests                                                                                          |
 | **project** | never written by the template            | every other module, `docs/` (outside `docs/template/`), `logs/`, `data/`                                                                 |
 
-Owned files say `managed by template-core`; seeded ones say `Seeded by template-core: yours`.
+Owned files say `managed by template-core`; seeded ones say `Seeded by template-core: yours`. A file that
+can't is in a table of its layer's doc, "Files without an ownership header" (`docs/template/<layer>.md`).
 
 | ID  | File(s)                                                                            | What                                                                                                     |
 | --- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
