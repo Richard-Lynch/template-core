@@ -1625,7 +1625,22 @@ def relay_say(message: dict[str, Any]) -> None:
         print(json.dumps(message), flush=True)
 
 
+IN_FLIGHT = [0]  # exchanges that wait for the app, which the relay's watch must not cut off
+FLIGHT = threading.Lock()
+
+
 def exchange(message: dict[str, Any], headers: dict[str, str], name: str) -> None:
+    """In the devcontainer: `exchange_one`, counted while it waits."""
+    with FLIGHT:
+        IN_FLIGHT[0] += 1
+    try:
+        exchange_one(message, headers, name)
+    finally:
+        with FLIGHT:
+            IN_FLIGHT[0] -= 1
+
+
+def exchange_one(message: dict[str, Any], headers: dict[str, str], name: str) -> None:
     """In the devcontainer: POST ``message`` to the app and print what it answers, or an error.
 
     http.client, as it uses no proxy and follows no redirect: a token goes to this port alone.
@@ -1681,13 +1696,14 @@ def watch_app(interval: float, end: Callable[[int], object]) -> None:
     """In the devcontainer: call ``end`` once nobody has listened on the app's port twice in a row.
 
     A relay waits on its client's stdin for ever, which keeps the stack from stopping when the app
-    has gone. One look that finds nobody can be the reloader restarting the app.
+    has gone. One look that finds nobody can be the reloader restarting the app. An app that shuts
+    down gracefully closes its port and still answers: not while a request waits.
     """
     missed = 0
     while True:
         time.sleep(interval)
         missed = missed + 1 if app_answers() is None else 0
-        if missed >= RELAY_MISSES:
+        if missed >= RELAY_MISSES and not IN_FLIGHT[0]:
             end(0)
             return
 

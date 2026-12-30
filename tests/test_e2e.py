@@ -941,7 +941,7 @@ for name in os.listdir("/proc"):
     if not name.isdigit():
         continue
     try:
-        argv = open(f"/proc/{name}/cmdline", "rb").read().decode(errors="replace").split("\0")
+        argv = open(f"/proc/{name}/cmdline", "rb").read().decode(errors="replace").split("\\0")
         # `sh <path>/stop-when-idle.sh <env file>`: not docker-init, whose command line has it too
         if len(argv) < 2 or argv[0].rsplit("/", 1)[-1] != "sh" or not argv[1].endswith("-idle.sh"):
             continue

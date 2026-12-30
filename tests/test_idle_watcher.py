@@ -227,7 +227,12 @@ class Watcher:
 
     def number(self, name: str) -> int:
         """A counter that the stand-ins rewrite in place: empty while they do."""
+        deadline = time.monotonic() + DEADLINE_S
         while not (text := (self.root / name).read_text().strip()):
+            if time.monotonic() > deadline:
+                alive = self.process is not None and self.process.poll() is None
+                msg = f"{self.root / name} stayed empty for {DEADLINE_S}s; the watcher is "
+                raise AssertionError(msg + ("alive" if alive else "gone"))
             time.sleep(0.001)
         return int(text)
 
@@ -358,9 +363,11 @@ class Fifo:
     def reading(self) -> bool:
         process = self.watcher.process
         assert process is not None
-        fds = Path("/proc", str(process.pid), "fd")
         with contextlib.suppress(OSError):  # the watcher has ended
-            return any(fd.readlink() == self.path for fd in fds.iterdir())
+            for fd in Path("/proc", str(process.pid), "fd").iterdir():
+                with contextlib.suppress(OSError):  # that descriptor has closed
+                    if fd.readlink() == self.path:
+                        return True
         return False
 
     def end(self) -> None:
