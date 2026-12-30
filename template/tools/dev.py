@@ -515,7 +515,8 @@ def helper_image() -> str:
     except OSError as exc:
         msg = f"cannot read {dockerfile}: {exc}"
         raise DevError(msg) from exc
-    match = re.search(r"^FROM (debian:[^\s@]+@sha256:[0-9a-f]{64}) AS dev$", source, re.MULTILINE)
+    digest = r"sha256:[0-9a-f]{64}"
+    match = re.search(rf"^FROM (debian:[^\s@]+@{digest}) AS dev$", source, re.MULTILINE)
     if not match:
         msg = f"{dockerfile}: pinned Debian dev base image not found"
         raise DevError(msg)
