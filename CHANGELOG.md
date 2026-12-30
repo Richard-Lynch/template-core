@@ -4,6 +4,24 @@ The template's releases: `v*` tags on main (v2.2.0 to v2.7.0 on the branch `v2`,
 `make update VERSION=vX.Y.Z`. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by their tags' commits.
 
+## [2.13.0] - 2026-12-30
+
+### Added
+
+- A stack for an Ansible project of your own, `ansible-project`: a site play with its inventory and roles, run by hand from a machine that reaches the hosts. `make ansible-project-check`, CI's required check, resolves the inventory without connecting to it, refuses a host named in a play or role, and has Molecule converge, converge again and verify on two synthetic targets. `make add-stack STACK=ansible-project` writes an example into `automation/`; `ansible_project_root` and `ansible_project_adopt=true` take a project that is already there and write nothing in it. No deploy workflow, runner, credential or release comes with it (`docs/template/ansible-project.md`, https://github.com/Richard-Lynch/template-core/issues/497). (#565)
+- Use an optional protected Ansible reader to stage verified collection archives for trusted workstations and isolated CI checks. (#584)
+
+### Changed
+
+- `make` targets and git hooks start their command in a running devcontainer with `docker exec` instead of `devcontainer exec`, about a second faster each; the user, directory, environment and `remoteEnv` are the same, and a case that can't be matched exactly still goes through the CLI. Run `make update`; nothing else to do. (#578)
+- Nothing to do in your repo: template-core now tests that the `zizmor.yml` you receive makes `make lint` fail a workflow or action called by tag, ours as well as anyone else's, and pass the same call at its commit (https://github.com/Richard-Lynch/template-core/issues/512). (#580)
+- Every file from the template now says whose it is: in its first lines, or, where a file can't carry a header (JSON, version files, module scaffolds), in the table "Files without an ownership header" of its layer's page in `docs/template/`. In a new project `make template-why` no longer calls files like `modules/common/` the template's when they are yours. An existing project gets the tables and a header line in eleven owned files (`python/astgrep/`, `python/sgconfig.yml`, the migrations package); its seeded files are left as they are, and `docs/template/core.md` says how to label them (https://github.com/Richard-Lynch/template-core/issues/515). (#581)
+
+### Fixed
+
+- An idle generated stack costs less: its Postgres is probed once a minute after it has started, and web and worker have no restart policy, so they no longer come back with the Docker engine without the dev container. A new `.devcontainer/supervise.sh` runs `vite` and `watchfiles`: it starts them again after a crash, and on a stop waits for them to shut down. A stopped service comes back with `make down up`; a worker whose Python process crashes under a live `watchfiles` still waits for the next change under `src/`. (#572)
+- A rejection left by `make update ARGS="--conflict rej"` now fails `make lint` and the commit: `.gitignore` listed `*.rej`, which hid it from the hook that looks for it. Files like `.env.local` and `.env.production` are now ignored as `.env` is, and `.env.example` is not. A file git already tracks stays tracked; to commit another one, add a line such as `!.env.shared` at the end of `.gitignore` (https://github.com/Richard-Lynch/template-core/issues/516). (#583)
+
 ## [2.12.0] - 2026-12-30
 
 Take it with `make update VERSION=v2.12.0`, or let Renovate open the pull request.

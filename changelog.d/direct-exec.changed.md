@@ -1,1 +1,0 @@
-`make` targets and git hooks start their command in a running devcontainer with `docker exec` instead of `devcontainer exec`, about a second faster each; the user, directory, environment and `remoteEnv` are the same, and a case that can't be matched exactly still goes through the CLI. Run `make update`; nothing else to do.
