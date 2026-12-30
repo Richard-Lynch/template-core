@@ -34,6 +34,9 @@ from tests.kit.docker import (
     Devcontainer,
     assert_cleaned,
     docker,
+    environment_directory,
+    environment_hash,
+    environment_size,
     host,
     host_env,
     networks,
@@ -43,7 +46,7 @@ from tests.kit.docker import (
 from tests.kit.files import ca_check_script, load
 from tests.kit.gate import WARNING, assert_no_diff, assert_warning_free
 from tests.kit.host import FAKE_OP
-from tests.kit.render import TemplateRepo, add_module, commit, git, render, update
+from tests.kit.render import TemplateRepo, add_module, commit, copy_template, git, render, update
 from tests.kit.timing import STEPS
 
 pytestmark = pytest.mark.e2e
@@ -1158,24 +1161,74 @@ def test_an_idle_stack_stops_itself(workspace: Path, capsys: pytest.CaptureFixtu
 
 
 def check_pushes(workspace: Path, scratch: Path) -> None:
-    """A type error passes the commit; the push is refused and names the step that failed
-    (https://github.com/Richard-Lynch/template-core/issues/275)."""
+    """Pyrefly stops a commit; a push runs no hook and starts no container, whatever it pushes
+    (https://github.com/Richard-Lynch/template-core/issues/590)."""
     remote = workspace.parent / "e2e-app.git"
     git(workspace, "init", "--quiet", "--bare", str(remote))
     scratch.write_text(CLEAN + 'Z: int = "three"\n')
-    host(workspace, "git", *IDENTITY, "commit", "--quiet", "-am", "type error")
-    push = ("git", "push", "--quiet", str(remote), "HEAD:refs/heads/main")
-    output = host(workspace, *push, ok=False)
-    assert re.findall(r"- hook id: (.+)", output) == ["pyrefly"]
-    assert "is not assignable to `int`" in output
-    *_, closing, refused = output.splitlines()
-    assert closing.startswith("pre-push: refused: see what failed above")
-    assert refused.startswith("error: failed to push some refs")
-    assert git(remote, "branch") == ""
-    scratch.write_text(CLEAN + "Z = 3\n")  # not as it was: a worktree commits CLEAN later
-    host(workspace, "git", *IDENTITY, "commit", "--quiet", "-am", "typed")
-    assert "refused" not in host(workspace, *push)
+    refused = host(workspace, "git", *IDENTITY, "commit", "-am", "type error", ok=False)
+    assert re.findall(r"- hook id: (.+)", refused) == ["pyrefly"]
+    assert "is not assignable to `int`" in refused
+    # A commit made without the hooks, to have a type error to push.
+    host(workspace, "git", *IDENTITY, "commit", "--quiet", "--no-verify", "-am", "type error")
+    host(workspace, "make", "down")
+    running = [
+        "docker",
+        "ps",
+        "--quiet",
+        "--filter",
+        f"label=devcontainer.local_folder={workspace}",
+    ]
+    assert not subprocess.run(running, capture_output=True, text=True, check=True).stdout.split()
+    started = time.monotonic()
+    pushed = host(workspace, "git", "push", "--quiet", str(remote), "HEAD:refs/heads/main")
+    assert time.monotonic() - started < 10  # starting the stack alone takes longer
+    assert "refused" not in pushed
+    assert not subprocess.run(running, capture_output=True, text=True, check=True).stdout.split()
     assert "main" in git(remote, "branch").split()
+    scratch.write_text(CLEAN + "Z = 3\n")  # not as it was: a worktree commits CLEAN later
+    host(workspace, "git", *IDENTITY, "commit", "--quiet", "-am", "typed")  # starts the stack
+
+
+def check_shared_worktree(main_dc: Devcontainer, worktree_dc: Devcontainer) -> str:
+    main_env = f"/uv/envs/{project_name(main_dc.workspace)}/venv"
+    worktree_env = f"/uv/envs/{project_name(worktree_dc.workspace)}/venv"
+    own, total = environment_size(worktree_dc, worktree_env)
+    assert total > 0
+    assert own / total < 0.15, (own, total)
+    main_hash = environment_hash(main_dc, main_env)
+    worktree_dc.exec("sh", "-c", "cd python && uv sync --all-groups --reinstall --compile-bytecode")
+    assert environment_hash(main_dc, main_env) == main_hash
+    python = f"{worktree_env}/bin/python"
+    version = worktree_dc.stdout(python, "-c", "import pytest; print(pytest.__version__)").strip()
+    other = "8.3.5" if version != "8.3.5" else "8.4.2"
+    worktree_dc.exec("uv", "pip", "install", "--python", python, f"pytest=={other}")
+    assert environment_hash(main_dc, main_env) == main_hash
+    assert (
+        worktree_dc.stdout(python, "-c", "import pytest; print(pytest.__version__)").strip()
+        == other
+    )
+    worktree_dc.exec("python3", "-m", "compileall", "-q", "-f", worktree_env)
+    assert environment_hash(main_dc, main_env) == main_hash
+    worktree_dc.exec("make", "setup")
+    assert environment_hash(main_dc, main_env) == main_hash
+    # Opening a shared package file for an in-place edit must be refused for the normal user.
+    probe = """import pathlib, sys
+files = (p for p in pathlib.Path(sys.argv[1]).rglob('*.py')
+         if '__pycache__' not in p.parts and not any(x.endswith('.dist-info') for x in p.parts)
+         and p.stat().st_nlink > 1)
+p = next(files)
+try:
+    with p.open('r+b'):
+        pass
+except PermissionError:
+    print('refused')
+else:
+    raise SystemExit('shared package file was writable')
+"""
+    assert "refused" in worktree_dc.stdout("python3", "-c", probe, worktree_env)
+
+    return main_hash
 
 
 @pytest.mark.parametrize("workspace", ["app"], indirect=True)
@@ -1241,9 +1294,20 @@ def test_host_commits_and_worktrees_run_their_own_checkouts_hooks(workspace: Pat
             os.utime(record, (year_ago, year_ago))
         host(workspace, "python3", "tools/dev.py", "run", "git", "gc", "--quiet")
         assert str(worktree) in git(workspace, "worktree", "list")
+        main_dc = Devcontainer(workspace)
+        main_env = f"/uv/envs/{project_name(workspace)}/venv"
+        main_hash = check_shared_worktree(main_dc, Devcontainer(worktree))
     finally:
         host(worktree, "make", "clean")
         assert_cleaned(worktree)
+    assert environment_directory(workspace)
+    assert environment_hash(main_dc, main_env) == main_hash
+    main_dc.exec(
+        "sh",
+        "-c",
+        'cd python && "$UV_PROJECT_ENVIRONMENT/bin/python" -m pytest -q --no-cov '
+        "tests/modules/hello/test_db.py",
+    )
 
 
 def check_fragments(dc: Devcontainer, workspace: Path) -> None:
@@ -1275,6 +1339,93 @@ def check_fragments(dc: Devcontainer, workspace: Path) -> None:
         git(workspace, "switch", "--quiet", "main")
         git(workspace, "branch", "--quiet", "-D", "feat/faster-merge")
         git(workspace, "update-ref", "-d", "refs/remotes/origin/main")
+
+
+def assert_mostly_linked(dc: Devcontainer, path: str) -> None:
+    own, total = environment_size(dc, path)
+    assert total > 0
+    assert (total - own) / total > 0.85, (own, total)
+
+
+def release_with_isolated_volume(repo: TemplateRepo, volume: str) -> None:
+    shutil.rmtree(repo.path / "template")
+    copy_template(repo.path)
+    replaced = []
+    for path in (repo.path / "template").rglob("*"):
+        if path.is_file() and b"uv-shared" in path.read_bytes():
+            path.write_bytes(path.read_bytes().replace(b"uv-shared", volume.encode()))
+            replaced.append(path)
+    assert replaced
+    assert not any(
+        b"uv-shared" in path.read_bytes()
+        for path in (repo.path / "template").rglob("*")
+        if path.is_file()
+    )
+    for path in (
+        repo.path / "template" / "compose.yaml.jinja",
+        repo.path / "template" / "tools" / "dev.py",
+    ):
+        assert volume.encode() in path.read_bytes()
+    commit(repo.path, "isolated shared environment")
+    git(repo.path, "tag", "v1.1.0")
+
+
+LAST_RELEASE = "v2.13.0"
+
+
+@pytest.mark.parametrize("workspace", ["library"])
+def test_an_existing_checkout_moves_to_the_shared_environment(
+    workspace: str, tmp_path: Path
+) -> None:
+    """A release checkout moves on its next ordinary host make and survives cache removal."""
+    name = "e2e-move-shared"
+    out = tmp_path / name
+    volume = f"{project_name(out)}-uv-test"
+    assert volume not in docker("volume", "ls", "--quiet")
+    repo = TemplateRepo.at(tmp_path / "template-core", LAST_RELEASE)
+    render(out, ANSWERS[workspace], template=repo.path, vcs_ref="v1.0.0", project_name=name)
+    dc = Devcontainer(out)
+    try:
+        host(out, "make", "bootstrap", "ARGS=--local", env=IDENTITY_ENV)
+        project_label = f"label=com.docker.compose.project={project_name(out)}"
+        venv_label = "label=com.docker.compose.volume=venv"
+        assert docker("volume", "ls", "-q", "--filter", project_label, "--filter", venv_label)
+        assert git(out, "status", "--porcelain") == ""
+
+        release_with_isolated_volume(repo, volume)
+        update(out, vcs_ref="v1.1.0")
+        assert_no_conflicts(out)
+        commit(out, "update template")
+        host(out, "make", "setup")
+        assert not docker("volume", "ls", "-q", "--filter", project_label, "--filter", venv_label)
+        assert environment_directory(out, volume)
+        env_path = f"/uv/envs/{project_name(out)}/venv"
+        linked = """import pathlib, sys
+assert any(p.is_file() and p.stat().st_nlink > 1
+           for p in pathlib.Path(sys.argv[1]).rglob('*.py'))
+"""
+        dc.exec("python3", "-c", linked, env_path)
+        # Inspect the actual mount before a destructive cache operation.
+        (cid,) = docker("ps", "-q", "--filter", f"label=devcontainer.local_folder={out}")
+        mounts = json.loads(subprocess.check_output(["docker", "inspect", cid], text=True))[0][
+            "Mounts"
+        ]
+        assert [m["Name"] for m in mounts if m["Destination"] == "/uv"] == [volume]
+        assert dc.stdout("sh", "-c", 'printf "%s" "$UV_CACHE_DIR"') == "/uv/cache"
+        before = environment_hash(dc, env_path)
+        dc.exec("uv", "cache", "prune")
+        assert environment_hash(dc, env_path) == before
+        dc.exec("uv", "cache", "clean")
+        assert environment_hash(dc, env_path) == before
+        dc.exec("make", "check")
+        dc.exec("make", "setup")
+    finally:
+        try:
+            host(out, "make", "clean")
+            assert_cleaned(out, volume)
+        finally:
+            if volume in docker("volume", "ls", "--quiet"):
+                docker("volume", "rm", volume)
 
 
 @pytest.mark.parametrize("workspace", ["library"], indirect=True)
@@ -1500,6 +1651,8 @@ def test_ansible(workspace: Path) -> None:
     """
     dc = Devcontainer(workspace)
     output = dc.exec("make", "check")
+    ansible_env = f"/uv/envs/{project_name(workspace)}/ansible-venv"
+    assert_mostly_linked(dc, ansible_env)
     for ran in ("ansible-lint", "ansible-test sanity", "ansible-test units", "devkit disclose"):
         assert f"+ {ran}" in output, ran
     assert output.count("+ devkit check ") == 11
@@ -1525,7 +1678,7 @@ def test_ansible(workspace: Path) -> None:
         "uv.lock",
     }  # the stack's own
     # built on the ansible-core it is tested on, not only on the locked one: the same bytes
-    build = "UV_PROJECT_ENVIRONMENT=/opt/ansible-venv uv --directory ansible run"
+    build = f"UV_PROJECT_ENVIRONMENT={ansible_env} uv --directory ansible run"
     build += f" --with 'ansible-core=={ANSIBLE_CORE}.*'"
     built_on = dc.exec(
         "sh", "-c", f"{build} ansible --version && {build} python collection.py $PWD/ansible build"

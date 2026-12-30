@@ -39,6 +39,10 @@ Rules for any agent working in template-core. Read [README.md](README.md) and
   - Nor does it add one to the full run unless it changes what other answers render. Otherwise its
     axis in `layer.toml` is the one value that renders the most (`[true]`), and a test of its own
     renders its modes on the smallest project that has it (`tests/test_ansible_publish.py`).
+- **Hooks are a convenience, not the gate** (D228). The commit hook adds about 2 s of lint and format;
+  a push runs no hook and starts no container. `make check` and CI decide. A check that takes over a
+  second or two goes in `make check`, not in a hook; a new hook with `stages: [pre-push]` is never
+  the answer.
 - **`make <target>` is the only entrypoint** (`make` lists them), on the host and in the
   devcontainer alike (D63). Never introduce another runner or document a raw tool command.
 - **Layers.** `template/` mirrors a generated repo: the core at its root, each stack in a plain

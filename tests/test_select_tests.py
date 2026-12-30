@@ -28,6 +28,7 @@ EXPECTED = {
     "test_a_changed_config_rebuilds_the_dev_container": {"python", "db"},
     "test_an_idle_stack_stops_itself": {"python", "db"},
     "test_host_commits_and_worktrees_run_their_own_checkouts_hooks": {"python", "db"},
+    "test_an_existing_checkout_moves_to_the_shared_environment": {"python"},
     "test_library": {"python"},
     "test_db_alone": {"db"},
     "test_ansible": {"ansible"},

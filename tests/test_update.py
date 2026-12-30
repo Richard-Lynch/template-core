@@ -1093,6 +1093,11 @@ CHANGED_SINCE: dict[str, str] = (
         "db/services.yaml": "https://github.com/Richard-Lynch/template-core/issues/568",
         ".devcontainer/supervise.sh": "https://github.com/Richard-Lynch/template-core/issues/568",
         "web/services.yaml": "https://github.com/Richard-Lynch/template-core/issues/568",
+        ".githooks/pre-commit": "https://github.com/Richard-Lynch/template-core/issues/590",
+        ".githooks/pre-push": "https://github.com/Richard-Lynch/template-core/issues/590",
+        "make/prek_lint.py": "https://github.com/Richard-Lynch/template-core/issues/590",
+        "python/.pre-commit-config.yaml": "https://github.com/Richard-Lynch/template-core/issues/590",
+        "web/.pre-commit-config.yaml": "https://github.com/Richard-Lynch/template-core/issues/590",
     }
     | dict.fromkeys(
         (
@@ -1152,6 +1157,23 @@ CHANGED_SINCE: dict[str, str] = (
         "https://github.com/Richard-Lynch/template-core/issues/515 (ownership headers)",
     )
 )
+for path in (
+    ".claude/skills/template-clean/SKILL.md",
+    ".devcontainer/Dockerfile",
+    "Makefile",
+    "ansible/collection.py",
+    "ansible/stack.mk",
+    "compose.yaml",
+    "deploy/stack.mk",
+    "docs/template/core.md",
+    "python/stack.mk",
+    "tools/PURPOSE.md",
+    "tools/dev.py",
+    "tools/editor.py",
+    "tools/protect_venv.py",
+):
+    issue = "https://github.com/Richard-Lynch/template-core/issues/569"
+    CHANGED_SINCE[path] = f"{CHANGED_SINCE[path]} and {issue}" if path in CHANGED_SINCE else issue
 EVERY_STACK = {
     "stacks": ["ansible", "deploy", "python", "db", "web"],
     "interfaces": ["rest", "mcp", "cli", "worker"],

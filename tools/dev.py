@@ -101,8 +101,9 @@ DEV_PORTS = {
 # checkout's path, so `clean` finds them.
 CHECKOUT_LABEL = "template-core.checkout"
 # Where compose.yaml mounts a venv inside the checkout, for the editor (.vscode/settings.json).
-VENV_MOUNT = re.compile(r"^ *- [\w-]+:\$\{DEV_WORKSPACE:[^}]*\}/(\S+/\.venv)$", re.MULTILINE)
-SHARED_VOLUMES = ("uv-cache", "pnpm-store")
+VENV_MOUNT = re.compile(r"^ *target: \$\{DEV_WORKSPACE:[^}]*\}/(\S+/\.venv)$", re.MULTILINE)
+UV_SHARED_VOLUME = "uv-shared"
+SHARED_VOLUMES = (UV_SHARED_VOLUME, "pnpm-store")
 APP_PORT = 8000  # of the app's dev server, in the devcontainer
 # `dk` on the host (`make repo-check|apply`: an admin gh token never enters the container, OD-9),
 # at the commit the dev image installs: the pin has one home, .devcontainer/Dockerfile, with its
@@ -418,10 +419,14 @@ def capture(*argv: str) -> str:
     return result.stdout.strip()
 
 
+def project_name_for(root: Path) -> str:
+    """A checkout's compose project, derived from its absolute path."""
+    base = re.sub(r"[^a-z0-9_-]", "", root.name.lower()).lstrip("-_") or "repo"
+    return f"{base}-{hashlib.sha256(str(root).encode()).hexdigest()[:8]}"
+
+
 def project_name() -> str:
-    """This checkout's compose project: its directory's name plus a hash of its path."""
-    base = re.sub(r"[^a-z0-9_-]", "", ROOT.name.lower()).lstrip("-_") or "repo"
-    return f"{base}-{hashlib.sha256(str(ROOT).encode()).hexdigest()[:8]}"
+    return project_name_for(ROOT)
 
 
 def config_hash() -> str:
@@ -553,11 +558,94 @@ def outdated() -> str | None:
     return None
 
 
+def helper_image() -> str:
+    """The pinned dev base image is also the volume helper's image."""
+    dockerfile = ROOT / ".devcontainer" / "Dockerfile"
+    try:
+        source = dockerfile.read_text()
+    except OSError as exc:
+        msg = f"cannot read {dockerfile}: {exc}"
+        raise DevError(msg) from exc
+    digest = r"sha256:[0-9a-f]{64}"
+    match = re.search(rf"^FROM (debian:[^\s@]+@{digest}) AS dev$", source, re.MULTILINE)
+    if not match:
+        msg = f"{dockerfile}: pinned Debian dev base image not found"
+        raise DevError(msg)
+    return match[1]
+
+
+def valid_checkout_id(project: str) -> bool:
+    return (
+        bool(project) and project not in (".", "..") and "/" not in project and "\\" not in project
+    )
+
+
+def run_shared_helper(script: str, project: str, *args: str) -> None:
+    if not valid_checkout_id(project):
+        msg = "invalid checkout id: expected one non-empty path component"
+        raise DevError(msg)
+    command = [
+        "docker",
+        "run",
+        "--rm",
+        "--mount",
+        f"source={UV_SHARED_VOLUME},target=/uv",
+        helper_image(),
+        "sh",
+        "-c",
+        script,
+        "sh",
+        project,
+        *args,
+    ]
+    if watched(command, "the shared environment helper"):
+        msg = "shared environment helper failed; Docker's error is above"
+        raise DevError(msg)
+
+
+def make_shared_environment() -> None:
+    script = (
+        'mkdir -p /uv/cache /uv/envs "/uv/envs/$1/venv" '
+        '"/uv/envs/$1/ansible-venv" && '
+        'chown root:root /uv/cache /uv/envs "/uv/envs/$1" '
+        '"/uv/envs/$1/venv" "/uv/envs/$1/ansible-venv" && '
+        'chmod 0755 /uv/envs "/uv/envs/$1" && '
+        'chmod 1777 /uv/cache "/uv/envs/$1/venv" "/uv/envs/$1/ansible-venv" && '
+        'printf "%s\\n" "$2" > "/uv/envs/$1/checkout"'
+    )
+    run_shared_helper(script, project_name(), str(ROOT))
+
+
+def remove_shared_environment(project: str) -> None:
+    run_shared_helper('rm -rf -- "/uv/envs/$1"', project)
+
+
+def old_volumes() -> None:
+    """Remove this project's pre-shared environments; Docker reports volumes still in use."""
+    for name in ("venv", "ansible-venv"):
+        volumes = capture(
+            "docker",
+            "volume",
+            "ls",
+            "--quiet",
+            "--filter",
+            f"label=com.docker.compose.project={project_name()}",
+            "--filter",
+            f"label=com.docker.compose.volume={name}",
+        ).split()
+        for volume in volumes:
+            result = ask("docker", "volume", "rm", volume)
+            if result.returncode:
+                print(f"volume {volume}: kept: {result.stderr.strip()}", file=sys.stderr)
+
+
 def env() -> None:
-    """Before a start (initializeCommand): `refresh`, and make the shared volumes."""
+    """Before a start (initializeCommand): refresh and prepare shared volumes."""
     for volume in SHARED_VOLUMES:
         capture("docker", "volume", "create", volume)
     refresh()
+    make_shared_environment()
+    old_volumes()
 
 
 def make_mount_points() -> None:
@@ -1312,7 +1400,7 @@ def clean() -> None:
 
     Its compose project (containers, network, its volumes, the images it built) and the images
     the devcontainer CLI layered on them, plus images labelled for this checkout. Shared caches (the
-    uv-cache and pnpm-store volumes, the build cache) stay.
+    uv-shared and pnpm-store volumes, the build cache) stay.
     """
     refresh(validate_idle=False)
     images: set[str] = set()
@@ -1321,6 +1409,12 @@ def clean() -> None:
         image = json.loads(capture("docker", "inspect", cid))[0]["Config"]["Image"]
         images |= {image, image.removesuffix("-uid")}
     compose_down("--volumes", "--rmi", "local", "--remove-orphans", quiet=True)
+    if capture("docker", "ps", "--all", "--quiet", "--filter", project):
+        msg = "cannot clean shared environment: containers of this project remain"
+        raise DevError(msg)
+    old_volumes()
+    if ask("docker", "volume", "inspect", UV_SHARED_VOLUME).returncode == 0:
+        remove_shared_environment(project_name())
     images.add(f"{project_name()}-dev")
     checkout = f"label={CHECKOUT_LABEL}={ROOT}"
     images |= set(capture("docker", "images", "--quiet", "--filter", checkout).split())

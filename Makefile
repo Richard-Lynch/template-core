@@ -51,6 +51,7 @@ ifeq ($(IN_DEVCONTAINER),1)
 setup: ## install dependencies and the git hooks (the devcontainer's postCreateCommand)
 	uv sync --all-groups
 	git config core.hooksPath .githooks
+	@python3 tools/protect_venv.py
 
 # CI's gate job runs this same `make check` (its name is a required check), so being in a GitHub job
 # picks `make test-selected` there. `CI` doesn't: it can be set in anyone's devcontainer.

@@ -27,6 +27,7 @@ services:
     # its stdin closes (a git hook's always is) while `devcontainer exec` still exits 0.
     group_add: ["0"]
     environment:
+      UV_PROJECT_ENVIRONMENT: /uv/envs/${COMPOSE_PROJECT_NAME:?run python3 tools/dev.py env}/venv
       CHECKOUT_ID: ${COMPOSE_PROJECT_NAME:?run python3 tools/dev.py env}
       DOCKER_HOST: unix:///var/run/docker-host.sock
       # Only this checkout and the common git dir are mounted, so every other worktree looks
@@ -39,9 +40,13 @@ services:
       # mounts name paths the host daemon can see.
       - ${DEV_WORKSPACE:?run python3 tools/dev.py env}:${DEV_WORKSPACE}
       - ${DEV_GIT_COMMON:?run python3 tools/dev.py env}:${DEV_GIT_COMMON}
-      - venv:/opt/venv
-      - uv-cache:/cache/uv
+      - type: volume
+        source: uv-shared
+        target: /opt/venv
+        volume:
+          subpath: envs/${COMPOSE_PROJECT_NAME:?run python3 tools/dev.py env}/venv
+      # One mount holds the cache and environments: hard links cannot cross mounts.
+      - uv-shared:/uv
 volumes:
-  venv:
-  uv-cache:
+  uv-shared:
     external: true

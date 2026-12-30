@@ -44,6 +44,7 @@ services:
     # its stdin closes (a git hook's always is) while `devcontainer exec` still exits 0.
     group_add: ["0"]
     environment:
+      UV_PROJECT_ENVIRONMENT: /uv/envs/${COMPOSE_PROJECT_NAME:?run python3 tools/dev.py env}/venv
       CHECKOUT_ID: ${COMPOSE_PROJECT_NAME:?run python3 tools/dev.py env}
       # Only this checkout and the common git dir are mounted, so every other worktree looks
       # missing: git's own gc must never prune their records (#59). Pruning is a host lifecycle.
@@ -64,24 +65,45 @@ services:
       # The checkout at its host path, and for a worktree its main checkout's git directory.
       - ${DEV_WORKSPACE:?run python3 tools/dev.py env}:${DEV_WORKSPACE}
       - ${DEV_GIT_COMMON:?run python3 tools/dev.py env}:${DEV_GIT_COMMON}
-      - venv:/opt/venv
+      - type: volume
+        source: uv-shared
+        target: /opt/venv
+        volume:
+          subpath: envs/${COMPOSE_PROJECT_NAME:?run python3 tools/dev.py env}/venv
 {%- if 'ansible' in stacks %}
-      - ansible-venv:/opt/ansible-venv
+      - type: volume
+        source: uv-shared
+        target: /opt/ansible-venv
+        volume:
+          subpath: envs/${COMPOSE_PROJECT_NAME:?run python3 tools/dev.py env}/ansible-venv
 {%- endif %}
 {%- if 'python' in stacks or 'ansible' in stacks or ansible_project %}
       # Each venv a second time, where the editor looks (.vscode/settings.json): the same path as on
       # the host, whose own .venv, for another system, stays hidden here (docs/template/core.md).
 {%- endif %}
 {%- if 'python' in stacks %}
-      - venv:${DEV_WORKSPACE:?run python3 tools/dev.py env}/python/.venv
+      - type: volume
+        source: uv-shared
+        target: ${DEV_WORKSPACE:?run python3 tools/dev.py env}/python/.venv
+        volume:
+          subpath: envs/${COMPOSE_PROJECT_NAME:?run python3 tools/dev.py env}/venv
 {%- endif %}
 {%- if 'ansible' in stacks %}
-      - ansible-venv:${DEV_WORKSPACE:?run python3 tools/dev.py env}/ansible/.venv
+      - type: volume
+        source: uv-shared
+        target: ${DEV_WORKSPACE:?run python3 tools/dev.py env}/ansible/.venv
+        volume:
+          subpath: envs/${COMPOSE_PROJECT_NAME:?run python3 tools/dev.py env}/ansible-venv
 {%- endif %}
 {%- if ansible_project %}
-      - venv:${DEV_WORKSPACE:?run python3 tools/dev.py env}/{{ ansible_project }}/.venv
+      - type: volume
+        source: uv-shared
+        target: ${DEV_WORKSPACE:?run python3 tools/dev.py env}/{{ ansible_project }}/.venv
+        volume:
+          subpath: envs/${COMPOSE_PROJECT_NAME:?run python3 tools/dev.py env}/venv
 {%- endif %}
-      - uv-cache:/cache/uv
+      # One mount holds the cache and environments: hard links cannot cross mounts.
+      - uv-shared:/uv
 {%- if 'web' in stacks %}
       - pnpm-store:/cache/pnpm
 {%- endif %}
@@ -122,16 +144,21 @@ services:
         condition: service_healthy
     volumes:
       - ${DEV_WORKSPACE:?run python3 tools/dev.py env}:${DEV_WORKSPACE}
-      - venv:/opt/venv
+      - type: volume
+        source: uv-shared
+        target: /opt/venv
+        volume:
+          subpath: envs/${COMPOSE_PROJECT_NAME:?run python3 tools/dev.py env}/venv
+      - type: volume
+        source: uv-shared
+        target: /uv/envs/${COMPOSE_PROJECT_NAME:?run python3 tools/dev.py env}/venv
+        volume:
+          subpath: envs/${COMPOSE_PROJECT_NAME:?run python3 tools/dev.py env}/venv
 {%- endif %}
 volumes:
-  venv: # this checkout's; `make clean` removes it
-{%- if 'ansible' in stacks %}
-  ansible-venv: # the ansible stack's tools, likewise
-{%- endif %}
-  uv-cache:
-    external: true # shared by every checkout; dev.py env creates it, `make clean` keeps it
+  uv-shared:
+    external: true # created by dev.py env, shared by every checkout
 {%- if 'web' in stacks %}
   pnpm-store:
-    external: true # like uv-cache: shared by every checkout
+    external: true # like uv-shared: shared by every checkout
 {%- endif %}

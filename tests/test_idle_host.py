@@ -57,15 +57,12 @@ class Idle(Host):
         self.program("prek", PREK)
         self.ran = self.out / "ran"
 
-    def repository(self) -> Path:
-        """Git hooks that run through dev.py; a bare remote to push to."""
+    def repository(self) -> None:
+        """Git hooks that run through dev.py."""
         git(self.out, "init", "--quiet")
         git(self.out, "config", "core.hooksPath", ".githooks")
         git(self.out, "config", "user.name", "t")
         git(self.out, "config", "user.email", "t@example.com")
-        remote = self.out.parent / "remote.git"
-        git(self.out, "init", "--quiet", "--bare", str(remote))
-        return remote
 
     def env_line(self) -> str:
         (line,) = (
@@ -100,25 +97,20 @@ def test_a_command_is_refused_while_the_stack_stops_and_runs_after(
     assert idle.ran.exists()
 
 
-def test_a_git_commit_and_push_are_refused_through_the_hooks_and_pass_after(idle: Idle) -> None:
-    remote = idle.repository()
+def test_a_git_commit_is_refused_through_the_hook_and_passes_after(idle: Idle) -> None:
+    idle.repository()
     head = commit(idle.out)
-    commit_command = ("git", "commit", "--quiet", "--allow-empty", "-m", "x")
-    push_command = ("git", "push", "--quiet", str(remote), "HEAD:refs/heads/main")
+    argv = ("git", "commit", "--quiet", "--allow-empty", "-m", "x")
     idle.marker.touch()
-    for argv in (commit_command, push_command):
-        code, stderr, _ = idle.run(*argv)
-        assert code != 0
-        assert "the devcontainer is just stopping" in stderr
+    code, stderr, _ = idle.run(*argv)
+    assert code != 0
+    assert "the devcontainer is just stopping" in stderr
     assert git(idle.out, "rev-parse", "HEAD").strip() == head
-    assert git(remote, "for-each-ref") == ""
     assert not (idle.bin / "prek.log").exists()
     idle.marker.unlink()
-    for argv in (commit_command, push_command):
-        code, stderr, _ = idle.run(*argv)
-        assert code == 0, stderr
+    code, stderr, _ = idle.run(*argv)
+    assert code == 0, stderr
     assert git(idle.out, "rev-parse", "HEAD").strip() != head
-    assert git(remote, "for-each-ref", "--format=%(refname)").strip() == "refs/heads/main"
     assert "hook-impl" in (idle.bin / "prek.log").read_text()
 
 

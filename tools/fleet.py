@@ -30,7 +30,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import quote
 
-from tools import fleet_discovery, nightly
+from tools import dev, fleet_discovery, nightly
 from tools.fleet_discovery import CommandError
 from tools.fleet_discovery import Repository as Repo
 
@@ -457,10 +457,17 @@ class Plan:
     kept: list[str] = field(default_factory=list)
     containers: list[Container] = field(default_factory=list)
     volumes: list[str] = field(default_factory=list)
+    environments: list[tuple[str, str]] = field(default_factory=list)
 
     @property
     def empty(self) -> bool:
-        lists = [*self.worktrees.values(), *self.branches.values(), self.containers, self.volumes]
+        lists = [
+            *self.worktrees.values(),
+            *self.branches.values(),
+            self.containers,
+            self.volumes,
+            self.environments,
+        ]
         return not any(lists)
 
 
@@ -790,6 +797,82 @@ def plan_repository(
     found.kept += [f"{repo.slug}: {why}" for why in kept]
 
 
+def checkout_note(project: str, sep: str, encoded: str) -> tuple[str, Path] | None:
+    try:
+        note = base64.b64decode(encoded, validate=True).decode().removesuffix("\n")
+        path = Path(note)
+        if (
+            sep
+            and note
+            and path.is_absolute()
+            and dev.valid_checkout_id(project)
+            and dev.project_name_for(path) == project
+        ):
+            return note, path
+    except ValueError:
+        return None
+    return None
+
+
+def shared_environments(root: Path) -> tuple[list[tuple[str, str]], list[str]]:
+    """List eligible environments, keeping unknown notes and every project with a container."""
+    volumes = out(["docker", "volume", "ls", "--quiet", "--filter", "name=^uv-shared$"]).split()
+    if "uv-shared" not in volumes:
+        return [], []
+    projects = set(
+        out(
+            ["docker", "ps", "--all", "--format", '{{.Label "com.docker.compose.project"}}']
+        ).splitlines()
+    )
+    script = (
+        'for d in /uv/envs/*; do [ -d "$d" ] || continue; '
+        'printf "%s\\t" "${d##*/}"; '
+        'if [ -r "$d/checkout" ]; then base64 -w0 "$d/checkout"; fi; printf "\\n"; done'
+    )
+    try:
+        image = dev.helper_image()
+    except dev.DevError as error:
+        raise CommandError(str(error)) from error
+    listing = out(
+        [
+            "docker",
+            "run",
+            "--rm",
+            "--mount",
+            "source=uv-shared,target=/uv,readonly",
+            image,
+            "sh",
+            "-c",
+            script,
+        ]
+    )
+    eligible, kept = [], []
+    for line in listing.splitlines():
+        project, sep, encoded = line.partition("\t")
+        decoded = checkout_note(project, sep, encoded)
+        if decoded is None:
+            kept.append(
+                f"shared environment {project}: missing, unreadable or invalid checkout note"
+            )
+            continue
+        note, path = decoded
+        try:
+            if path != path.resolve():
+                kept.append(f"shared environment {project}: invalid checkout note")
+                continue
+            if not path.is_relative_to(root) or path == root:
+                continue
+            path.stat()
+        except FileNotFoundError:
+            if project in projects:
+                kept.append(f"shared environment {project}: container exists for missing checkout")
+            else:
+                eligible.append((project, note))
+        except (OSError, RuntimeError) as error:
+            kept.append(f"shared environment {project}: cannot check checkout: {error}")
+    return eligible, kept
+
+
 def plan(repos: list[Repo], root: Path, hours: float, *, recheck: bool = False) -> Plan:
     found = Plan()
     try:
@@ -809,6 +892,13 @@ def plan(repos: list[Repo], root: Path, hours: float, *, recheck: bool = False) 
         groups.setdefault(repo.name, []).append(repo)
     for name, candidates in groups.items():
         plan_repository((name, candidates), root, found, busy, recheck=recheck)
+    try:
+        found.environments, env_kept = shared_environments(root)
+        found.kept += [f"docker: {why}" for why in env_kept]
+    except CommandError as error:
+        if recheck:
+            raise
+        print(f"docker: {error}: shared environments skipped", file=sys.stderr)
     found.containers, kept = plan_docker(containers, root, Path.exists)
     found.kept += [f"docker: {why}" for why in kept]
     orphaned = {c.id for c in found.containers}
@@ -831,10 +921,14 @@ def report(found: Plan) -> list[str]:
         items += [f"  {name}: branch {b.name} ({b.merged_by})" for b in found.branches[name]]
         if items:
             lines += items
-    if found.containers or found.volumes:
+    if found.containers or found.volumes or found.environments:
         lines.append("docker")
         lines += [f"  container {c.name} ({c.folder} is gone)" for c in found.containers]
         lines += [f"  volume {v}" for v in found.volumes]
+        lines += [
+            f"  shared environment {project} ({path} is gone)"
+            for project, path in found.environments
+        ]
     return lines
 
 
@@ -886,6 +980,22 @@ def apply_repository(name: str, found: Plan, root: Path, repos: list[Repo], hour
     return failed
 
 
+def apply_environments(environments: list[tuple[str, str]], root: Path) -> int:
+    failed = 0
+    for environment in environments:
+        try:
+            current, _ = shared_environments(root)
+            if environment not in current:
+                print(f"docker: shared environment {environment[0]} changed since it was listed")
+                continue
+            dev.remove_shared_environment(environment[0])
+            print(f"✓ docker: shared environment {environment[0]} removed")
+        except (CommandError, dev.DevError, OSError) as error:
+            print(f"docker: shared environment recheck or removal failed: {error}", file=sys.stderr)
+            failed += 1
+    return failed
+
+
 def apply(found: Plan, root: Path, repos: list[Repo], hours: float) -> int:
     failed = 0
 
@@ -910,6 +1020,7 @@ def apply(found: Plan, root: Path, repos: list[Repo], hours: float) -> int:
         for volume in found.volumes:
             if not action("docker", ["docker", "volume", "rm", volume]):
                 failed += 1
+    failed += apply_environments(found.environments, root)
     return 1 if failed else 0
 
 

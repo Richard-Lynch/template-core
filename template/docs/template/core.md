@@ -16,6 +16,7 @@ ones this repo has).
 | `.github/` | CI (`core.yml` and one caller per layer), rulesets, repository settings |
 | `tools/dev.py` | the host bootstrap (`make` on the host calls it) |
 | `.vscode/settings.json`, `tools/editor.py` | the environment VS Code uses for each uv project ([below](#vs-code-on-the-host-and-in-the-devcontainer)) |
+| `tools/protect_venv.py` | protects shared package files after setup |
 | `REPO.md`, `*/PURPOSE.md` | the self-describing docs and their generated index |
 | `docs/`, `data/`, `logs/` | your docs (bar `docs/template/`), local data, session output |
 
@@ -42,8 +43,8 @@ them, so the same command works in every repo.
 Run `make fix` before `make check`. The gate's hooks are the commit's, and some of them fix what they
 find (Ruff, trailing whitespace; Prettier only reports). A hook that fixes a file fails the run,
 which stops there and names the file: look at the change, then run it again. A commit does the same
-(prek says `files were modified by this hook`): `git add` the fixed files and commit again. A push
-or CI fails too, and there the fix goes in a new commit.
+(prek says `files were modified by this hook`): `git add` the fixed files and commit again. CI
+fails too, and there the fix goes in a new commit.
 
 In every layer the template owns, `make lint`, and so `make check`, takes every file git doesn't
 ignore, the ones you have not added yet too: no `git add` first. It never writes to git's index. A
@@ -52,12 +53,15 @@ hook that changes a new file fails and names it. In a layer of your own, lint wi
 ones. Files that only your own global gitignore covers count as new, since the devcontainer
 doesn't see it: list them in `.gitignore`. Two checks look at staged files only, so for a new file
 they first run at the commit: its size, and gitleaks' search for secrets. The git hooks take the
-files being committed or pushed. A hook that reads the whole tree (typos, the import rules, the type
+files being committed. A hook that reads the whole tree (typos, the import rules, the type
 checkers) sees new files as well.
 
-A push runs every step of a commit again on the files being pushed, and each layer's type checker,
-which a commit leaves out. The report is on stderr; look in it for `Failed`, since steps that passed
-can follow. `make check` runs the same checks.
+**Git hooks are a convenience, not the gate** (D228). A commit runs the quick checks, about 2 s
+(Pyrefly is in, `tsc` is left out: `make check` and CI run it). A push runs no hook
+and starts no container; to push is not to have run the gate, CI decides. A commit whose hooks take over
+5 s says so and shows how to see each hook's time (`python3 tools/dev.py run prek run --verbose`): move a slow
+check to `make check`. A project's own hook with `stages: [pre-push]` does not run on a push; `make
+lint`, so `make check` and CI, runs it.
 
 The first `make` with a new dev image pin needs the network: `tools/dev.py` checks that the pinned
 devkit-core commit is its release tag's, and stops if it isn't. It remembers a proven pin in
@@ -166,7 +170,7 @@ Ctrl-C, `kill`, `timeout` or a closed terminal ends a `make <target>` on the hos
 the devcontainer, with everything that started: a server's reloader and workers, a test run's
 workers. They get the same signal, have 10 seconds to end, and are then killed; `make` returns after
 that. Other commands in the same devcontainer aren't touched. A git hook works the same way, so a
-commit or push you interrupt is refused and its checks stop.
+commit you interrupt is refused and its checks stop.
 
 `kill -9` can't be noticed, so it leaves the command running in the devcontainer. A program that both
 detaches itself and clears its environment isn't found either. When Docker doesn't answer, or a
@@ -174,7 +178,7 @@ process can't be ended (one of root's, say), `make` says so. `make down` stops w
 
 ### When Docker doesn't answer
 
-A `make <target>` on the host, a commit or a push first asks Docker about the devcontainer. If an
+A `make <target>` on the host or a commit first asks Docker about the devcontainer. If an
 answer takes over 10 seconds, a line on stderr says so; after 60 seconds the command stops with an
 error. Check whether `docker ps` hangs too. If it does, Docker has to be restarted, which stops every
 project's containers. If you are an agent, ask the user to do that instead of trying again.
@@ -196,9 +200,8 @@ and the command for you to run (usually `make up`). When the devcontainer is rea
 as always, however long it takes, so give the hook a timeout too. `make bootstrap`, which sets a new
 repo up, isn't covered: it can write before it stops.
 
-The git hooks are gates: with the variable set and no devcontainer ready, a commit or push is
-refused, never let through unchecked. A push that only deletes branches or tags has nothing to
-check, so it goes through, as it does without the variable.
+The git hooks are gates: with the variable set and no devcontainer ready, a commit is
+refused, never let through unchecked.
 
 The template ships no Claude Code hook that formats before a commit: git's pre-commit hook already
 runs the formatters, on what is being committed. If you want one for yourself, put this in
@@ -262,7 +265,7 @@ If Docker refuses to stop a service, or can't be asked, three times in a row, `d
 its log says so; the other services may still run until the next `make` or `make down`.
 
 A command that arrives just as the stack stops is refused with a message. It did not run: run it
-again. A git hook that is refused stops the commit or push; nothing passes unchecked. A headless
+again. A git hook that is refused stops the commit; nothing passes unchecked. A headless
 caller, such as a hook run by an agent, is told that the devcontainer is not running. Run
 `make up`, which counts as use.
 
@@ -301,7 +304,7 @@ devcontainer, in the first checkout and in every worktree; the environment there
 
 | Where VS Code runs | What `<project>/.venv` is | Made by |
 | --- | --- | --- |
-| "Reopen in Container" | this checkout's volume, mounted over the directory | `make setup`, when the devcontainer is made |
+| "Reopen in Container" | this checkout's environment in the shared volume, mounted over the directory | `make setup`, when the devcontainer is made |
 | the host | a venv in this checkout, on the Python of `<project>/.python-version` | `make editor` (needs uv), again after a change of `uv.lock` |
 
 - `make editor` on the host and `make editor-check` in the devcontainer print, for each project, the
@@ -322,6 +325,28 @@ devcontainer, in the first checkout and in every worktree; the environment there
   it: keep both sides' settings.
 - An environment is never shared: the check and `make editor` refuse a `.venv` that is a link, or
   whose programs are another checkout's (a copied checkout's, say), and change nothing there.
+
+### Shared Python package files
+
+Docker Engine 26 or newer is needed for volume subpaths. The external `uv-shared` volume holds
+uv's cache at `/uv/cache` and each checkout's own environments under `/uv/envs/<checkout id>/`.
+A second checkout installs its own environment, but identical package files are hard-linked to the
+cache, saving disk space. The first checkout after this change downloads packages once again.
+`make clean` removes only this checkout's environments, after its containers stop; the shared cache
+and other checkouts remain. `uv cache clean` removes cached links without breaking environments.
+
+`make setup` makes shared package files read-only so an in-place edit cannot change another
+checkout: an in-place edit fails with "Permission denied". To debug a file in a directory you own,
+copy and replace it (`cp x y && mv y x`), then run `chmod u+w x` to make the copy writable.
+It is this checkout's own until the next reinstall. Run `make setup` again after installing packages
+to protect new shared files.
+Metadata remains writable for uv. Root can still edit these files, so avoid editing them as root.
+
+When the interpreter of `python/` or `ansible/` changes, `make setup` fails once and works the
+second time.
+
+The previous external `uv-cache` volume can be removed once every checkout has updated and no older
+checkout needs it; Docker refuses to remove it while a container uses it.
 
 ### Check it in VS Code by hand
 
