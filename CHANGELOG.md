@@ -7,7 +7,7 @@ versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by 
 ## [2.13.0] - 2026-12-30
 
 Take it with `make update VERSION=v2.13.0`. Existing Ansible projects keep their current
-installer. For private dependencies, follow [the reader guide](template/docs/template/ansible.md#a-shared-private-reader).
+installer. To fetch public collections through a private registry, follow [the reader guide](template/docs/template/ansible.md#a-shared-private-reader).
 Merge the preparation update with your lock first. Protect the reader environment, verify a
 manual refresh, then activate the reader in a separate update.
 
