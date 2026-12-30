@@ -30,15 +30,16 @@ BYTES = b"tarball"
 DIGEST = hashlib.sha256(BYTES).hexdigest()
 SUMS = f"{DIGEST}  {TARBALL}\n"
 FILES = {TARBALL: BYTES.decode(), "SHA256SUMS": SUMS, "sha256": SUMS}
-MODES = {"neither": (), "github": ("github",), "galaxy": ("galaxy",), "both": ("github", "galaxy")}
-MODES.update(
-    {
-        "openartifact": ("openartifact",),
-        "private-github": ("github", "openartifact"),
-        "private-galaxy": ("galaxy", "openartifact"),
-        "all": ("github", "galaxy", "openartifact"),
-    }
-)
+MODES: dict[str, tuple[str, ...]] = {
+    "neither": (),
+    "github": ("github",),
+    "galaxy": ("galaxy",),
+    "both": ("github", "galaxy"),
+    "openartifact": ("openartifact",),
+    "private-github": ("github", "openartifact"),
+    "private-galaxy": ("galaxy", "openartifact"),
+    "all": ("github", "galaxy", "openartifact"),
+}
 # curl, gh, jq and sleep: what they changed is in `did`, what they answer in the world's other keys.
 PRETEND = """\
 import json, os, pathlib, shutil, sys
