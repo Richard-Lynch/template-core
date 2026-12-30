@@ -982,7 +982,13 @@ def test_an_update_that_left_a_conflict_is_set_aside_and_then_declined(tmp_path:
 def rendered_files(out: Path) -> dict[str, str]:
     """Every file of a rendered project, without what an answers file says of its own render: where
     its template was, and the answers that the release before did not ask for."""
-    own = ("_commit:", "_src_path:", "publish_image:", *(f"{name}:" for name in DESTINATIONS))
+    own = (
+        "_commit:",
+        "_src_path:",
+        "publish_image:",
+        "publish_openartifact_ansible:",
+        *(f"{name}:" for name in DESTINATIONS),
+    )
     found = {}
     for path in sorted(p for p in out.rglob("*") if p.is_file()):
         text = path.read_text(errors="replace")
@@ -1077,3 +1083,22 @@ def test_a_repo_that_publishes_no_image_renders_as_the_release_before_did(
         "a repo without an image no longer renders as it did at "
         f"{BEFORE_PUBLISH_IMAGE}: if that is the change's purpose, add the path to CHANGED_SINCE"
     )
+
+
+def test_an_existing_collection_opts_in_to_the_third_destination(tmp_path: Path) -> None:
+    old = TemplateRepo.at(tmp_path / "release", "v2.10.1")
+    repo = released_project(
+        old, tmp_path / "project", stacks=["ansible"], publish_github_ansible=True
+    )
+    workflow = repo / ".github" / "workflows" / "ansible-publish.yml"
+    before = workflow.read_bytes()
+    old.release_working_tree("v1.1.0")
+    update(repo)
+    assert_no_conflicts(repo)
+    assert workflow.read_bytes() == before
+    assert_answers(repo, publish_openartifact_ansible=False)
+    commit(repo, "take the update")
+    update(repo, {"publish_openartifact_ansible": True})
+    assert_no_conflicts(repo)
+    assert_text(workflow, "publish-openartifact:", "publish-github:")
+    assert "publish-galaxy:" not in workflow.read_text()

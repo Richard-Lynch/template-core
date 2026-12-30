@@ -102,15 +102,15 @@ holds one version: the one the collection's callers run. To move to the next, ex
 
 ## Releasing
 
-A release is a merged change to `version` in `galaxy.yml`. Where it goes is two answers, each off until
-you turn it on, and neither needs the other:
+A release is a merged change to `version` in `galaxy.yml`. Choose destinations independently. Each starts disabled.
 
 | Answer | What a release does |
 | --- | --- |
 | `publish_github_ansible` | a GitHub release of the tag, with the tarball, `SHA256SUMS` and the changelog section |
 | `publish_galaxy_ansible` | the same tarball on Ansible Galaxy |
+| `publish_openartifact_ansible` | the same tarball through an OpenArtifact group to its hosted deploy target |
 
-With both off there is no workflow that publishes: a pull request still builds the collection and installs
+With all three off there is no workflow that publishes: a pull request still builds the collection and installs
 the result, and nothing is published. For a collection used by its own operators, GitHub alone is
 enough and needs no Galaxy account. Add Galaxy when others are to find it there or depend on it by name.
 
@@ -122,8 +122,8 @@ release's notes; the gate fails without it). On the push to main, `ansible-publi
    the devcontainer, with no secret.
 2. `tag` creates the tag: `v<version>`, or `ansible-v<version>` in a repo that also releases a python
    library. If GitHub refuses it, nothing is published.
-3. `publish-github` and `publish-galaxy`, side by side. Neither knows of the other: when one fails, the
-   other still completes. Each first compares what is already published with this tarball.
+3. `publish-github`, `publish-galaxy` and `publish-openartifact` run side by side when selected.
+   One destination can finish and be used while another fails or waits for an import.
 4. `immutable-release` checks that GitHub locked the release's files. It is a check of its own: when it
    fails, the release is complete and only that is wrong.
 
@@ -132,7 +132,7 @@ secret or may write.
 
 ### Turning a destination on
 
-1. `make update ARGS="-d publish_github_ansible=true"` (or `publish_galaxy_ansible`, or both), in a PR.
+1. `make update ARGS="-d publish_github_ansible=true"` (or any combination of the answers above), in a PR.
 2. On that branch, before the merge: `make repo-apply`. It creates the `release` environment,
    deployable from main only, and for GitHub turns on the repo's immutable releases. That setting
    is for every release of the repo from then on; `make repo-check` reports it when it is off. Where an
@@ -145,7 +145,31 @@ secret or may write.
    workflow's own token creates the tag.
 
 If the current version has no tag yet, that merge releases it. If it has one, the first release to reach
-the new destination is the next version; until then the run warns that the version is not there.
+the new destination is the next version. The build checks only public destinations for missing versions.
+
+### Publishing to OpenArtifact
+
+**P1 · Prepare.** Use a private Galaxy v3 group with a hosted deploy target, immutable releases
+and first-party names reserved. Check the group routes uploads to the intended repository and
+returns same-origin absolute links. Rehearse uploads of the original archives first. If a server
+rejects members such as symbolic links, stop. Never repack a signed-off release.
+
+**P2 · Authorise.** In the main-only `release` environment configure `OPENARTIFACT_ANSIBLE_URL`
+as `https://HOST/repos/GROUP/api/` and `OPENARTIFACT_ANSIBLE_RELEASE_REPO` as the hosted
+repository name for import polling. Configure `OPENARTIFACT_PUBLISH_POLICY` and
+`OPENARTIFACT_PUBLISH_AUDIENCE` to match the approved GitHub OIDC trust policy. Bind it to
+this repository, workflow, push to main and environment. Issue short-lived deploy tokens
+covering only group reads and the required hosted reads and writes. If ingress requires
+service authentication, supply the dedicated pair of secrets `OA_ACCESS_ID` and
+`OA_ACCESS_SECRET` in that environment. Use a separate identity for installing collections.
+
+**P3 · Enable and verify.** Review `make update ARGS="-d publish_openartifact_ansible=true"`
+and its rendered workflow before merging. The new job reuses the build's checked tarball,
+authenticates without a checkout, uploads through the group and polls the hosted import.
+It checks the group version and a fresh download against the build digest. Redirects, a
+different digest and an unexpected task path fail. Re-run failed jobs on the same commit.
+To stop future uploads take the same update with `false`, then retire the publisher's trust
+policy and ingress access separately. Published files stay in place.
 
 ### From GALAXY_PUBLISH
 
