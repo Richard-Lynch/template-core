@@ -65,7 +65,8 @@ CONNECTS_TO = {"delegate_to", "ansible_host", "ansible_ssh_host"}
 EVERY_HOST = {"all", "ungrouped", "*"}  # patterns that every inventory has
 EXPRESSION = re.compile(r"\{\{.*?\}\}", re.DOTALL)
 QUOTED = re.compile(r"(?P<before>.*?)(?P<quote>['\"])(?P<text>.*?)(?P=quote)", re.DOTALL)
-# What stands before a quoted text that is itself the host: `{{ 'x'`, `hostvars['x'`, `default('x'`.
+# What stands before a quoted text that is itself the host: an expression's opening braces,
+# `hostvars['x'`, `default('x'`, `or 'x'` and `else 'x'`.
 IS_THE_HOST = re.compile(r"(?:\{\{|\bhostvars\s*\[|\b(?:default|d)\(|\bor\b|\belse\b)\s*$")
 # Inventory sources that are read from a file. Any other kind asks a service, or is a program.
 STATIC_SOURCES = "yaml,ini,constructed"
