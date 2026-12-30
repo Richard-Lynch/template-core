@@ -352,3 +352,49 @@ def test_this_repo_lints_new_files_the_same_way() -> None:
     assert "\n\tpython3 make/prek_lint.py\n" in (TEMPLATE / "Makefile").read_text()
     for gitignore in (TEMPLATE / ".gitignore", TEMPLATE / "template" / ".gitignore"):
         assert "/.claude/worktrees/" in gitignore.read_text().splitlines()
+
+
+@pytest.mark.parametrize(("script", "code"), [("exit 1", 1), ("exit 0", 0)])
+def test_a_project_hook_at_the_push_stage_is_part_of_the_lint(
+    project: Path, script: str, code: int
+) -> None:
+    """D228: no git hook runs the push stage, so `make lint` (the script, here on own/) does; a
+    layer with no hook at that stage passes (the other tests here)."""
+    own_hook(project, script, stages=["pre-push"], pass_filenames=False)
+    (project / "own" / "probe").write_text("text\n")
+    done = lint_own(project)
+    assert done.returncode == code, done.stdout + done.stderr
+
+
+def test_the_gate_forgives_only_the_kits_own_unmatched_selectors() -> None:
+    own = "warning: selector `SKIP=uv-lock` did not match any hooks\n"
+    several = (
+        "warning: the following selectors did not match any hooks or projects:\n"
+        "  - `SKIP=uv-lock`\n  - `SKIP=pyrefly`\n"
+    )
+    assert_warning_free(own + several)
+    for output in (
+        "warning: selector `SKIP=misspelled-hook` did not match any hooks\n",
+        several.replace("pyrefly", "misspelled-hook"),
+        several + "  - `SKIP=misspelled.hook`\n",  # beside the kit's own: the whole block counts
+        several + "  - `misspelled`\n",
+    ):
+        with pytest.raises(AssertionError):
+            assert_warning_free(output)
+
+
+def test_an_explicit_stage_is_kept_and_no_push_run_is_added(project: Path) -> None:
+    """D228: a recipe that asks for the push stage itself (`--stage pre-push`) is not given the
+    script's own second run, which prek refuses (one `--stage`)."""
+    own_hook(project, "exit 0", stages=["pre-push"], pass_filenames=False)
+    (project / "own" / "probe").write_text("text\n")
+    done = subprocess.run(
+        ["python3", "make/prek_lint.py", "own/", "--stage", "pre-push"],
+        cwd=project,
+        env=devcontainer_env(project),
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr

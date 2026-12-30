@@ -23,8 +23,8 @@ config (typescript-eslint `strictTypeChecked`, `tsc` with `exactOptionalProperty
   did not finish, so it says nothing about your code. With no report and neither of those, the cause
   is not known: run the command by itself (`make run ARGS="cd web && <command>"`).
 - **A commit is not type-checked.** The git hooks run Prettier, ESLint and the lockfile check at
-  each commit, but `tsc` only at the push. Before you hand on a commit without pushing it, run
-  `make check`: it type-checks every stack (`make web-types` is `tsc` alone).
+  each commit, and nothing at a push. `tsc` runs in `make check` and CI (`make web-types` is `tsc`
+  alone).
 
 ## Rules for agents
 

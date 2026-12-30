@@ -937,24 +937,33 @@ def test_a_changed_config_rebuilds_the_dev_container(workspace: Path) -> None:
 
 
 def check_pushes(workspace: Path, scratch: Path) -> None:
-    """A type error passes the commit; the push is refused and names the step that failed
-    (https://github.com/Richard-Lynch/template-core/issues/275)."""
+    """Pyrefly stops a commit; a push runs no hook and starts no container, whatever it pushes
+    (https://github.com/Richard-Lynch/template-core/issues/590)."""
     remote = workspace.parent / "e2e-app.git"
     git(workspace, "init", "--quiet", "--bare", str(remote))
     scratch.write_text(CLEAN + 'Z: int = "three"\n')
-    host(workspace, "git", *IDENTITY, "commit", "--quiet", "-am", "type error")
-    push = ("git", "push", "--quiet", str(remote), "HEAD:refs/heads/main")
-    output = host(workspace, *push, ok=False)
-    assert re.findall(r"- hook id: (.+)", output) == ["pyrefly"]
-    assert "is not assignable to `int`" in output
-    *_, closing, refused = output.splitlines()
-    assert closing.startswith("pre-push: refused: see what failed above")
-    assert refused.startswith("error: failed to push some refs")
-    assert git(remote, "branch") == ""
-    scratch.write_text(CLEAN + "Z = 3\n")  # not as it was: a worktree commits CLEAN later
-    host(workspace, "git", *IDENTITY, "commit", "--quiet", "-am", "typed")
-    assert "refused" not in host(workspace, *push)
+    refused = host(workspace, "git", *IDENTITY, "commit", "-am", "type error", ok=False)
+    assert re.findall(r"- hook id: (.+)", refused) == ["pyrefly"]
+    assert "is not assignable to `int`" in refused
+    # A commit made without the hooks, to have a type error to push.
+    host(workspace, "git", *IDENTITY, "commit", "--quiet", "--no-verify", "-am", "type error")
+    host(workspace, "make", "down")
+    running = [
+        "docker",
+        "ps",
+        "--quiet",
+        "--filter",
+        f"label=devcontainer.local_folder={workspace}",
+    ]
+    assert not subprocess.run(running, capture_output=True, text=True, check=True).stdout.split()
+    started = time.monotonic()
+    pushed = host(workspace, "git", "push", "--quiet", str(remote), "HEAD:refs/heads/main")
+    assert time.monotonic() - started < 10  # starting the stack alone takes longer
+    assert "refused" not in pushed
+    assert not subprocess.run(running, capture_output=True, text=True, check=True).stdout.split()
     assert "main" in git(remote, "branch").split()
+    scratch.write_text(CLEAN + "Z = 3\n")  # not as it was: a worktree commits CLEAN later
+    host(workspace, "git", *IDENTITY, "commit", "--quiet", "-am", "typed")  # starts the stack
 
 
 def check_shared_worktree(main_dc: Devcontainer, worktree_dc: Devcontainer) -> str:

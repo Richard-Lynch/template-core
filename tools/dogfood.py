@@ -45,7 +45,6 @@ SHARED = (
     ".editorconfig",
     ".gitattributes",
     ".githooks/pre-commit",
-    ".githooks/pre-push",
     ".github/rulesets/tags.json",
     ".hadolint.yaml",
     "make/bridge.mk",

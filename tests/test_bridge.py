@@ -340,28 +340,21 @@ def test_without_the_variable_the_container_is_started(fake_host: Host) -> None:
     assert [a.split()[1] for a in asked if a.startswith("devcontainer ")] == ["up", "exec"]
 
 
-def test_a_headless_commit_or_push_is_refused_not_unchecked(fake_host: Host) -> None:
-    """git's hooks are gates: without a container to check in, nothing gets through."""
-    out, remote = fake_host.out, fake_host.out.parent / "remote.git"
+def test_a_headless_commit_is_refused_not_unchecked(fake_host: Host) -> None:
+    """The commit hook is a gate (the secret scan): without a container, nothing gets through."""
+    out = fake_host.out
     head = commit(out)
-    git(out, "init", "--quiet", "--bare", str(remote))
     git(out, "config", "core.hooksPath", ".githooks")
     git(out, "config", "user.name", "t")
     git(out, "config", "user.email", "t@example.com")
-    commands = {
-        "commit": ("git", "commit", "--quiet", "--allow-empty", "-m", "x"),
-        "push": ("git", "push", "--quiet", str(remote), "HEAD:refs/heads/main"),
-    }
+    argv = ("git", "commit", "--quiet", "--allow-empty", "-m", "x")
     fake_host.container("absent")
-    for argv in commands.values():
-        assert_refused(fake_host.run(*argv), "isn't running")
+    assert_refused(fake_host.run(*argv), "isn't running")
     assert git(out, "rev-parse", "HEAD").strip() == head
-    assert git(remote, "for-each-ref") == ""
     fake_host.container("running")
-    for argv in commands.values():
-        code, stderr, asked = fake_host.run(*argv)
-        assert code == 0, stderr
-        assert " prek hook-impl " in asked[-1]
+    code, stderr, asked = fake_host.run(*argv)
+    assert code == 0, stderr
+    assert " prek hook-impl " in asked[-1]
 
 
 # --- a Docker that doesn't answer (https://github.com/Richard-Lynch/template-core/issues/377) -----
@@ -586,7 +579,7 @@ runpy.run_path(sys.argv[0], run_name="__main__")
 
 @pytest.mark.parametrize(
     "command",
-    ["make fix", "make up", "make bootstrap", "git commit --allow-empty -mx", "git push", "mcp"],
+    ["make fix", "make up", "make bootstrap", "git commit --allow-empty -mx", "mcp"],
 )
 def test_an_old_python_is_named(fake_host: Host, tmp_path: Path, command: str) -> None:
     with_hooks(fake_host)
@@ -597,7 +590,6 @@ def test_an_old_python_is_named(fake_host: Host, tmp_path: Path, command: str) -
     server = json.loads((fake_host.out / ".mcp.json").read_text())["mcpServers"]["demo-proj"]
     others = {
         "mcp": [server["command"], *server["args"]],
-        "git push": ["git", "push", "origin", "HEAD:refs/heads/main"],
     }
     code, stderr, asked = fake_host.run(*others.get(command, command.split()), headless=False)
     assert code != 0
