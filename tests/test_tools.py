@@ -63,7 +63,7 @@ def test_the_hosts_python_can_read_it() -> None:
     """An older one too, down to 3.8, to say that it is too old. ruff formats for this repo's own,
     where `except (A, B):` loses its parentheses, a syntax error before 3.14: an exception with a
     name keeps them."""
-    for path in ("tools/dev.py", ".githooks/pre-commit", ".githooks/pre-push"):
+    for path in ("tools/dev.py", ".githooks/pre-commit"):
         source = (TEMPLATE / "template" / path).read_text()
         ast.parse(source, path, feature_version=(3, 8))
         ruff = ["ruff", "check", "--isolated", "--target-version=py38", "--select=E9", "-"]
@@ -474,52 +474,29 @@ def test_a_bridged_command_whose_status_never_arrives_fails(
 # --- .githooks ------------------------------------------------------------------------------------
 
 FAKE_DEV = "import sys\nfrom pathlib import Path\nprint(Path(__file__).resolve(), *sys.argv[1:])\n"
-# pre-push's stdin: one `<local ref> <local sha> <remote ref> <remote sha>` line per ref.
-ZERO = "0" * 40
-PUSH = f"refs/heads/main {'a' * 40} refs/heads/main {'b' * 40}\n"
-DELETE = f"(delete) {ZERO} refs/heads/old {'c' * 40}\n"
 
 
-@pytest.mark.parametrize("hook", ["pre-commit", "pre-push"])
-def test_a_hook_bridges_into_the_checkout_git_runs_it_in_not_its_own(
-    tmp_path: Path, hook: str
-) -> None:
+def test_a_hook_bridges_into_the_checkout_git_runs_it_in_not_its_own(tmp_path: Path) -> None:
     """A shared, absolute core.hooksPath runs one checkout's hook file for every worktree: the
     hook must still run the committing checkout's tools/dev.py (git runs hooks at its top)."""
     worktree = tmp_path / "worktree"
     (worktree / "tools").mkdir(parents=True)
     (worktree / "tools" / "dev.py").write_text(FAKE_DEV)
-    script = TEMPLATE / "template" / ".githooks" / hook
+    script = TEMPLATE / "template" / ".githooks" / "pre-commit"
     result = subprocess.run(
         [sys.executable, str(script), "origin"],
         cwd=worktree,
-        input=PUSH if hook == "pre-push" else "",
+        input="",
         capture_output=True,
         text=True,
         check=True,
     )
-    ran, *argv = (result.stdout if hook == "pre-commit" else result.stderr).split()
+    ran, *argv = result.stdout.split()
     assert Path(ran) == (worktree / "tools" / "dev.py").resolve()
     assert argv[:2] == ["run", "prek"]
     assert f"--hook-dir={worktree.resolve() / '.githooks'}" in argv
-    assert f"--hook-type={hook}" in argv
+    assert "--hook-type=pre-commit" in argv
     assert argv[-2:] == ["--", "origin"]
-
-
-@pytest.mark.parametrize("refs", [DELETE, DELETE * 2, ""])
-def test_a_delete_only_push_never_starts_the_devcontainer(tmp_path: Path, refs: str) -> None:
-    """#62: `git push --delete` pushes nothing to check: pre-push must not bridge (dev.py up)."""
-    (tmp_path / "tools").mkdir()
-    (tmp_path / "tools" / "dev.py").write_text("import sys\nsys.exit('bridged')\n")
-    result = subprocess.run(
-        [sys.executable, str(TEMPLATE / "template" / ".githooks" / "pre-push"), "origin"],
-        cwd=tmp_path,
-        input=refs,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
 
 
 def test_a_hook_outside_a_checkout_fails_loudly(tmp_path: Path) -> None:
@@ -549,23 +526,16 @@ try:
 except dev.DevError as error:
     sys.exit(f"dev.py: {{error}}")
 """
-# prek in the "devcontainer": echoes the hook's stdin (pre-push's refs) and fails.
-FAKE_PREK = "#!/bin/sh\ncat\nexit 5\n"
+# prek in the "devcontainer", verbose: a report with each hook's time, and a failure.
+FAKE_PREK = r"""#!/bin/sh
+printf 'quick one.....Passed\n- hook id: quick\n- duration: 0.10s\n\n  quiet noise\n'
+printf 'slow one......Passed\n- hook id: slow\n- duration: 3.20s\n\n  more noise\n'
+printf 'bad one.......Failed\n- hook id: bad\n- duration: 0.01s\n- exit code: 1\n\n  oops\n'
+exit 5
+"""
 
 
-@pytest.mark.parametrize(
-    ("hook", "refs"),
-    [("pre-commit", None), ("pre-push", PUSH), ("pre-push", DELETE + PUSH)],
-    ids=["pre-commit", "pre-push", "pre-push-mixed"],
-)
-@pytest.mark.parametrize("mode", ["", "cut"])
-def test_a_hook_fails_when_its_bridged_status_is_lost(
-    tmp_path: Path, hook: str, refs: str | None, mode: str
-) -> None:
-    """#50: git hands pre-commit /dev/null and pre-push its refs, then EOF; through socat the
-    stream is cut and `devcontainer exec` exits 0. The hook must fail, not pass unchecked; and when
-    the stream is whole, prek's own status and pre-push's refs go through. A push that deletes a
-    ref and updates another still bridges (#62)."""
+def run_hook(tmp_path: Path, mode: str, slow_s: str) -> subprocess.CompletedProcess[str]:
     checkout, bin_dir = tmp_path / "checkout", tmp_path / "bin"
     (checkout / "tools").mkdir(parents=True)
     bin_dir.mkdir()
@@ -576,24 +546,43 @@ def test_a_hook_fails_when_its_bridged_status_is_lost(
     (bin_dir / "prek").write_text(FAKE_PREK)
     (bin_dir / "prek").chmod(0o755)
     env = {k: v for k, v in os.environ.items() if k != "IN_DEVCONTAINER"}
-    env |= {"FAKE_CLI_MODE": mode, "PATH": f"{bin_dir}:{env['PATH']}"}
-    result = subprocess.run(
-        [sys.executable, str(TEMPLATE / "template" / ".githooks" / hook), "origin"],
+    env |= {"FAKE_CLI_MODE": mode, "PATH": f"{bin_dir}:{env['PATH']}", "PRE_COMMIT_SLOW_S": slow_s}
+    return subprocess.run(
+        [sys.executable, str(TEMPLATE / "template" / ".githooks" / "pre-commit"), "origin"],
         cwd=checkout,
-        input=refs,
-        stdin=None if refs else subprocess.DEVNULL,
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
         env=env,
         check=False,
     )
+
+
+@pytest.mark.parametrize("mode", ["", "cut"])
+def test_a_hook_fails_when_its_bridged_status_is_lost(tmp_path: Path, mode: str) -> None:
+    """#50: through socat the stream is cut and `devcontainer exec` exits 0. The hook must fail, not
+    pass unchecked; and when the stream is whole, prek's own status goes through."""
+    result = run_hook(tmp_path, mode, "5")
     if mode == "cut":
         assert result.returncode != 0
         assert "never reported its exit status" in result.stderr
     else:
         assert result.returncode == 5, result.stderr
-        assert result.stdout == ""
-        assert (refs or "") in result.stderr  # pre-push's report goes there
+
+
+def test_a_slow_hook_is_named_with_its_time_and_a_passing_hook_stays_quiet(tmp_path: Path) -> None:
+    """D228: a commit over the limit says which hook was the slowest and doesn't fail for that; the
+    report is what it was without prek's --verbose: a hook that failed shows its output."""
+    result = run_hook(tmp_path, "", "0")
+    assert "the slowest hook was slow one (3.2 s)" in result.stderr
+    assert "D228" in result.stderr
+    assert result.returncode == 5  # prek's own status, not the slowness
+    assert "oops" in result.stdout
+    assert "Failed" in result.stdout
+    assert "noise" not in result.stdout
+    assert "duration: 0.10s" not in result.stdout
+    quick = run_hook(tmp_path / "again", "", "5")
+    assert "slowest" not in quick.stderr
 
 
 # --- the devkit-core pin (https://github.com/Richard-Lynch/template-core/issues/203) --------------

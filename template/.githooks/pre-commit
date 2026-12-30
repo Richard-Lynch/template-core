@@ -1,23 +1,67 @@
 #!/usr/bin/env python3
 """git pre-commit hook (managed by template-core): prek, run in this checkout's devcontainer.
 
-Installed by `make setup` (core.hooksPath=.githooks), so a commit or push from the host or from the
-devcontainer runs the same hooks in the same environment (tools/dev.py).
+Installed by `make setup` (core.hooksPath=.githooks), so a commit from the host or from the
+devcontainer runs the same hooks in the same environment (tools/dev.py). The only hook: a push
+runs none (D228). A commit that takes over SLOW_S seconds says which hook was slowest.
 """
 
 import os
+import re
+import signal
+import subprocess
 import sys
+import time
 from pathlib import Path
 
-# git runs a hook at the top of the committing (or pushing) checkout's work tree: bridge into
-# *that* checkout's devcontainer, not this file's. A shared, absolute core.hooksPath (Claude Code
-# rewrites a relative one to the main checkout's path when it creates a worktree) would otherwise
-# run every worktree's hooks in the main checkout, against its index, checking nothing.
+SLOW_S = float(os.environ.get("PRE_COMMIT_SLOW_S", "5"))
+# prek --verbose: a hook's `- hook id:`, `- duration: 1.00s` and output follow its status line.
+STATUS = re.compile(
+    r"^(?P<name>.+?)\.{3,}(?:\(no files to check\))?(?P<status>Passed|Failed|Skipped)"
+)
+DURATION = re.compile(r"^- duration: (?P<seconds>[\d.]+)s")
+
+# git runs a hook at the top of the committing checkout's work tree: bridge into *that* checkout's
+# devcontainer, not this file's. A shared, absolute core.hooksPath (Claude Code rewrites a relative
+# one to the main checkout's path when it creates a worktree) would otherwise run every worktree's
+# hooks in the main checkout, against its index, checking nothing.
 checkout = Path.cwd()
 dev = checkout / "tools" / "dev.py"
 if not dev.is_file():
     sys.exit(f"{Path(__file__).name}: {checkout} has no tools/dev.py to run the hooks with")
 hooks = checkout / ".githooks"
-prek = ["prek", "hook-impl", f"--hook-dir={hooks}", "--script-version=4"]
+prek = ["prek", "--verbose", "hook-impl", f"--hook-dir={hooks}", "--script-version=4"]
 prek += ["--hook-type=pre-commit", "--", *sys.argv[1:]]  # workspace mode: no --config
-os.execv(sys.executable, [sys.executable, str(dev), "run", *prek])
+
+started = time.monotonic()
+took = {}
+name, status = "", ""
+# ruff: ignore[subprocess-without-shell-equals-true] this checkout's own dev.py
+with subprocess.Popen(
+    [sys.executable, dev, "run", *prek], stdout=subprocess.PIPE, text=True, errors="replace"
+) as bridge:
+    # A signal that ends the commit is dev.py's to handle: it stops the checks first. Wait for that.
+    for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT):
+        if signal.getsignal(number) != signal.SIG_IGN:
+            signal.signal(number, lambda signum, _: bridge.send_signal(signum))
+    for line in bridge.stdout or ():
+        if found := STATUS.match(line):
+            name, status = found["name"], found["status"]
+        elif found := DURATION.match(line):
+            took[name] = float(found["seconds"])
+        # A hook that passed has its report left out, as without --verbose; one that failed has it.
+        if status == "Passed" and (line.strip() == "" or line.startswith(("- ", "  "))):
+            continue
+        sys.stdout.write(line)
+        sys.stdout.flush()
+    code = bridge.wait()
+
+total = time.monotonic() - started
+if total > SLOW_S and took:
+    slowest = max(took, key=lambda hook: took[hook])
+    sys.stderr.write(
+        f"pre-commit: took {total:.1f} s; the slowest hook was {slowest} ({took[slowest]:.1f} s).\n"
+        "Hooks are a convenience that should add about 2 s: move a slow check to `make check`\n"
+        "and CI (DECISIONS.md D228).\n"
+    )
+sys.exit(128 - code if code < 0 else code)

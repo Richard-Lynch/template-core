@@ -932,7 +932,7 @@ def test_a_root_collection_s_lists_name_only_its_own_files_in_the_copy(project: 
         ignores.parent.mkdir(parents=True)
         kept = "# why\nplugins/modules/x.py validate-modules:doc-missing # ours\n"
         ignores.write_text(
-            kept + "tools/dev.py pylint:disallowed-name\n.githooks/pre-push shebang\n"
+            kept + "tools/dev.py pylint:disallowed-name\n.githooks/pre-commit shebang\n"
         )
         collection.own_ignores(copy, project.path)
         assert ignores.read_text() == kept

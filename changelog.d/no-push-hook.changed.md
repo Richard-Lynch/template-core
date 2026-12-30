@@ -1,0 +1,1 @@
+Git hooks add almost no time: a commit runs the quick checks (Pyrefly now among them), a push runs no hook and starts no container, and `tsc` runs in `make check` and CI only. A commit that takes over 5 s names its slowest hook. A hook of a project with `stages: [pre-push]` no longer runs on a push (D228).
