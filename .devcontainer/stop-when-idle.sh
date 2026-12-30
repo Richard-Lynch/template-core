@@ -30,6 +30,8 @@ main() {
     read_stat "$$"
     own_session=$session
     last_pid
+    # Before the first sleep: the folder can go before it ends, and the built-in value would stand.
+    read_setting
     while :; do
         previous=$last
         sleep "$interval" &

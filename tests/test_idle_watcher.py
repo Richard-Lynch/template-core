@@ -568,6 +568,14 @@ def test_a_change_in_the_env_file_is_taken_up_while_it_runs(make: Callable[..., 
     assert watcher.calls >= 3
 
 
+def test_the_setting_is_read_before_the_first_sleep(make: Callable[..., Watcher]) -> None:
+    """The env file can go before the first sleep ends: the built-in 60 must not take over."""
+    watcher = make("0")
+    watcher.step(1, f'rm "{watcher.env_file}"')
+    watcher.start()
+    watcher.stays_up(70)
+
+
 @pytest.mark.parametrize(
     "now",
     [None, "", "IDLE_STOP_MINUTES=\n", "IDLE_STOP_MINUTES=1x\n", "IDLE_STOP_MINUTES=9", "x\n"],
