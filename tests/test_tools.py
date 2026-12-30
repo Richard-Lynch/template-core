@@ -632,11 +632,11 @@ def test_the_command_a_slow_commit_points_to_shows_each_hooks_time(tmp_path: Pat
 
 # --- the devkit-core pin (https://github.com/Richard-Lynch/template-core/issues/203) --------------
 
-DEVKIT_CORE = "https://github.com/Richard-Lynch/devkit-core"
-# The pin as the first template release with it wrote it: an unedited one must keep working.
+DEVKIT_CORE = "https://github.com/code-is-magic/devkit-core"
+# Exercise the original release tag at the canonical Devkit repository.
 PIN = f"""\
 FROM x
-# renovate: datasource=git-tags depName=Richard-Lynch/devkit-core packageName={DEVKIT_CORE} version=v0.6.0
+# renovate: datasource=git-tags depName=code-is-magic/devkit-core packageName={DEVKIT_CORE} version=v0.6.0
 ARG DEVKIT_CORE_REF=74dc9694a51b64d63eed97496ed8e14ece7a4d12
 RUN uv tool install "git+{DEVKIT_CORE}@${{DEVKIT_CORE_REF}}" \\
     && dk --version
@@ -921,7 +921,7 @@ def test_a_pin_that_may_not_be_what_is_installed_is_refused(
         )
         + "# DEVKIT_CORE_REF=ours\nRUN dk help && echo \\\n  done\nUSER dev\n",
     ],
-    ids=["first-shipped", "shipped-now", "a-projects-lines-around-it"],
+    ids=["original-tag", "shipped-now", "a-projects-lines-around-it"],
 )
 def test_a_shipped_pin_is_accepted_whatever_is_around_it(
     dev: ModuleType, pinned: Pinned, dockerfile: str
@@ -1075,7 +1075,7 @@ def test_real_git_reads_the_tag_from_devkit_core_and_not_the_checkouts_config(
 ) -> None:
     """The same with real git and no network: this machine's config (a mirror, a proxy) is used, and
     the checkout's own, which code in the devcontainer can write, is not. Nor from inside a hook."""
-    upstream = tmp_path / "mirror" / "Richard-Lynch" / "devkit-core"
+    upstream = tmp_path / "mirror" / "code-is-magic" / "devkit-core"
     fork, root = tmp_path / "fork", tmp_path / "checkout"
     shas = {}
     for repo in (upstream, fork, root):

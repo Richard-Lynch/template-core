@@ -77,8 +77,8 @@ ask_targets:
 # workflows-web) and of the Renovate presets (config-renovate), released at their own tags. A repo
 # that lives there calls those; every other repo calls `github_owner`'s. One answer, `repo_owner`,
 # decides it: the caller workflows, their releases and the Renovate preset follow
-# (https://github.com/Richard-Lynch/template-core/issues/364). devkit-core, ansible-devkit and
-# template-core itself have no copy and stay at `github_owner`.
+# (https://github.com/Richard-Lynch/template-core/issues/364). The host launcher and image
+# install devkit-core from code-is-magic regardless of the generated repository owner.
 org_owner:
   type: str
   default: code-is-magic

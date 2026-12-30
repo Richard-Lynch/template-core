@@ -642,7 +642,7 @@ def test_own_tool_pins_skip_the_cooldown() -> None:
     annotation = re.compile(r"# renovate: datasource=git-tags depName=\S+ packageName=(\S+)")
     found = annotation.search((TEMPLATE / "template/.devcontainer/Dockerfile").read_text())
     assert found is not None
-    assert re.match(r"^https://github\.com/Richard-Lynch/", found.group(1))  # the preset's pattern
+    assert found.group(1) == "https://github.com/code-is-magic/devkit-core"
     assert not [rule for rule in config["packageRules"] if rule.get("groupName") == "own tools"], (
         "the own-tools rule lives in config-renovate's preset, not here"
     )
@@ -666,6 +666,7 @@ def test_dev_py_checks_the_devkit_pin_renovate_moves_and_the_image_installs() ->
     for path in (".devcontainer/Dockerfile", "template/.devcontainer/Dockerfile"):
         text = (TEMPLATE / path).read_text()
         (moved,) = renovate.finditer(text)
+        assert moved["depName"] == "code-is-magic/devkit-core"
         assert moved["packageName"] == dev.DEVKIT_CORE
         (proven,) = dev.DEVKIT_PIN.findall(text)
         assert proven == (moved["currentValue"], moved["currentDigest"])
