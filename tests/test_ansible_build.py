@@ -187,6 +187,7 @@ def test_what_is_built_is_installed_with_no_help(
         assert "--offline" in argv
         assert not Path(where).is_relative_to(repo)
     assert "--no-deps" in calls[1]
+    assert "--force" in calls[1]  # or the editor's links to the checkout count as installed
     wrong = build(repo, root, tmp_path, INSTALLS_AS="0.2.0")
     assert wrong.returncode == 1
     assert "does not install as richard_lynch.demo_proj 0.1.0" in wrong.stderr

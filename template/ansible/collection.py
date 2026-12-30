@@ -381,9 +381,10 @@ def try_install(tarball: Path, namespace: str, name: str, version: str) -> None:
     with tempfile.TemporaryDirectory() as scratch:
         there = Path(scratch)
         env = {"ANSIBLE_COLLECTIONS_PATH": scratch}
+        # --force: site-packages has this collection already (`link`), and would count as the install
         run(
             "ansible-galaxy", "collection", "install", str(tarball), "-p", scratch, "--offline", "--no-deps",
-            cwd=there, env=env,
+            "--force", cwd=there, env=env,
         )  # fmt: skip
         manifest = there / "ansible_collections" / namespace / name / "MANIFEST.json"
         found = json.loads(manifest.read_text())["collection_info"] if manifest.is_file() else {}
