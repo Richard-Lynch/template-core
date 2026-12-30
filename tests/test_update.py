@@ -20,6 +20,7 @@ from tests.kit.files import (
     assert_exists,
     assert_line,
     assert_text,
+    ca_check_script,
 )
 from tests.kit.gate import (
     assert_lint_clean,
@@ -778,6 +779,23 @@ def test_an_app_that_published_nothing_starts_to_with_the_update(tmp_path: Path)
     assert_answers(out, publish_image=True, image_platforms=["linux/amd64"])
 
 
+def test_an_app_from_before_the_ca_certificates_takes_them_with_the_update(tmp_path: Path) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/401: `python/Dockerfile` is owned, so
+    an app of the release that broke in production has the fixed prod stage after `make update`.
+    Its Dockerfile is then, byte for byte, the one a new app gets: the image that tests/test_e2e.py
+    builds and makes TLS calls from is this app's too."""
+    _, out = before_publish_image(tmp_path)
+    dockerfile = Path("python") / "Dockerfile"
+    assert "ca-certificates" not in (out / dockerfile).read_text()
+
+    make(out, "update", "MAKE=make -n")
+
+    assert_no_conflicts(out)
+    ca_check_script(out / dockerfile)
+    new = render(tmp_path / "new" / out.name)
+    assert (out / dockerfile).read_text() == (new / dockerfile).read_text()
+
+
 def test_an_app_that_declines_the_image_takes_the_update_without_it(tmp_path: Path) -> None:
     """Before updating, from the clean tree, with the version named: also what the release notes
     tell a repo to do in place of merging an automated update pull request."""
@@ -917,6 +935,8 @@ CHANGED_SINCE: dict[str, str] = dict.fromkeys(
     "make/bridge.mk": "https://github.com/Richard-Lynch/template-core/pull/534",
     "python/stack.mk": "https://github.com/Richard-Lynch/template-core/pull/534",
     "tools/dev.py": "https://github.com/Richard-Lynch/template-core/issues/503 and https://github.com/Richard-Lynch/template-core/pull/534",
+    "python/Dockerfile": "https://github.com/Richard-Lynch/template-core/issues/401",
+    "docs/template/python.md": "https://github.com/Richard-Lynch/template-core/issues/401",
 }
 EVERY_STACK = {
     "stacks": ["ansible", "deploy", "python", "db", "web"],

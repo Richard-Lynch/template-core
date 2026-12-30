@@ -25,7 +25,7 @@ from typing import Any
 
 import pytest
 
-from tests.kit.answers import answers
+from tests.kit.answers import answers, assert_no_conflicts
 from tests.kit.docker import (
     CHECKOUT_LABEL,
     CI_ENV,
@@ -38,6 +38,7 @@ from tests.kit.docker import (
     project_name,
     service_logs,
 )
+from tests.kit.files import ca_check_script
 from tests.kit.gate import WARNING, assert_no_diff, assert_warning_free
 from tests.kit.host import FAKE_OP
 from tests.kit.render import TemplateRepo, add_module, commit, git, render, update
@@ -412,6 +413,90 @@ def check_smoke(dc: Devcontainer) -> None:
     assert git(dc.workspace, "status", "--porcelain") == ""
 
 
+# Run as root in a throwaway container of the prod image: one of two CAs made here joins the
+# system's store, then the app's own user calls both servers with the app's HTTP client and no TLS
+# option.
+TLS_SETUP = """set -eu
+mkdir /tls && cd /tls
+for ca in trusted stranger; do
+  openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=$ca CA" -keyout $ca-ca.key \\
+    -addext "keyUsage=critical,keyCertSign,cRLSign" -out $ca-ca.crt
+  openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=localhost" -keyout $ca.key \\
+    -CA $ca-ca.crt -CAkey $ca-ca.key -addext "subjectAltName=DNS:localhost" \\
+    -addext "basicConstraints=critical,CA:FALSE" -out $ca.crt
+done
+cp trusted-ca.crt /usr/local/share/ca-certificates/
+update-ca-certificates >/dev/null
+chmod -R a+rX /tls
+exec setpriv --reuid=10001 --regid=10001 --clear-groups python -c "$TLS_CALLS"
+"""
+TLS_CALLS = """
+import http.server, json, ssl, threading
+import httpx2
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(204)
+        self.end_headers()
+    def log_message(self, *args):
+        pass
+
+def call(ca, host):
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(f"/tls/{ca}.crt", f"/tls/{ca}.key")
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        return str(httpx2.get(f"https://{host}:{server.server_port}/").status_code)
+    except httpx2.ConnectError as error:
+        return str(error)
+
+print(json.dumps({
+    "trusted": call("trusted", "localhost"),
+    "another name": call("trusted", "127.0.0.1"),
+    "stranger": call("stranger", "localhost"),
+}))
+"""
+
+
+# The same image with its store emptied: the Dockerfile's own last build step, as the app's user.
+NO_STORE = """set -eu
+rm -rf /etc/ssl/certs
+exec setpriv --reuid=10001 --regid=10001 --clear-groups python -c "$CA_CHECK"
+"""
+
+
+def check_tls(workspace: Path, image: str) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/401: with nothing set, the prod image's
+    HTTP client trusts what the system's store trusts, and still refuses a certificate of another CA
+    or for another name. No network: the servers are the container's own. And the build step that
+    passed for this image fails in it once its certificates are gone, so an image without them is
+    never built."""
+    run = ["docker", "run", "--rm", "--network=none", "--user=0"]
+    done = subprocess.run(
+        [*run, f"--env=TLS_CALLS={TLS_CALLS}", image, "sh", "-c", TLS_SETUP],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    said = json.loads(done.stdout)
+    assert said["trusted"] == "204", said
+    assert "CERTIFICATE_VERIFY_FAILED" in said["another name"], said
+    assert "CERTIFICATE_VERIFY_FAILED" in said["stranger"], said
+
+    script = ca_check_script(workspace / "python" / "Dockerfile")
+    refused = subprocess.run(
+        [*run, f"--env=CA_CHECK={script}", image, "sh", "-c", NO_STORE],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert refused.returncode == 1, refused.stdout + refused.stderr
+    assert "no CA certificates in /etc/ssl/certs" in refused.stderr, refused.stderr
+
+
 def check_image(workspace: Path) -> None:
     """`make python-image` on the host (D206): what `.github/workflows/image.yml` publishes, built
     here under a name of the test's. It is the stage the smoke test probed, a non-root user running
@@ -432,10 +517,44 @@ def check_image(workspace: Path) -> None:
     assert f"{image['Id']}={name}" in names
     assert len(names) > 1, "the smoke test's image is still here too"
     assert [row.split("=")[0] for row in names].count(image["Id"]) == 1, names
+    check_tls(workspace, name)
+
+
+AFFECTED = "v2.8.0"  # a release whose production image had no CA certificates (issue 401)
+
+
+def check_updated_app(tmp_path: Path) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/401, for an app that exists already:
+    one rendered from an affected release takes the update with no conflict, and the image it then
+    builds from its own sources passes the same checks as a new app's. It is locked here and has no
+    devcontainer: `make python-image` is a host target, and needs no more than the lockfile."""
+    name = "e2e-updated"
+    repo = TemplateRepo.at(tmp_path / "template-core", AFFECTED)
+    out = render(
+        tmp_path / "updated" / name,
+        ANSWERS["app"],
+        template=repo.path,
+        vcs_ref="v1.0.0",
+        project_name=name,
+    )
+    assert "ca-certificates" not in (out / "python" / "Dockerfile").read_text()
+    # The app has no lockfile yet, and a GitHub job's UV_LOCKED would only check one.
+    unlocked = {name: value for name, value in os.environ.items() if name != "UV_LOCKED"}
+    subprocess.run(["uv", "lock", "--directory", str(out / "python")], check=True, env=unlocked)
+    commit(out, "copier copy")
+    repo.release_working_tree("v1.1.0")
+    update(out, vcs_ref="v1.1.0")
+    assert_no_conflicts(out)
+    try:
+        image = f"{name}:e2e"
+        host(out, "make", "python-image", f"PYTHON_IMAGE={image}")
+        check_tls(out, image)
+    finally:
+        Devcontainer(out).remove()
 
 
 @pytest.mark.parametrize("workspace", ["app"], indirect=True)
-def test_app(workspace: Path) -> None:
+def test_app(workspace: Path, tmp_path: Path) -> None:
     dc = Devcontainer(workspace)
     gate(dc)
 
@@ -451,6 +570,7 @@ def test_app(workspace: Path) -> None:
 
     check_smoke(dc)
     check_image(workspace)
+    check_updated_app(tmp_path)
 
     check_interrupt(dc)
     check_mcp_bridge(dc)

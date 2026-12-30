@@ -2,6 +2,7 @@
 
 import fnmatch
 import json
+import re
 import tomllib
 from collections.abc import Iterable, Mapping
 from pathlib import Path
@@ -87,3 +88,17 @@ def assert_changed_only(repo: Path, allowed: Iterable[str]) -> None:
     patterns = list(allowed)
     stray = sorted(p for p in changed(repo) if not any(fnmatch.fnmatch(p, g) for g in patterns))
     assert not stray, f"changed outside {patterns}: {stray}"
+
+
+def ca_check_script(dockerfile: Path) -> str:
+    """https://github.com/Richard-Lynch/template-core/issues/401: an app's ``python/Dockerfile``
+    installs the system's CA certificates in its prod stage, and that stage's last build step, as
+    the app's user and offline, is a script that fails without them. Returns the script."""
+    prod = dockerfile.read_text().partition(" AS prod\n")[2]
+    assert re.search(r"^ +&& apt-get install .* ca-certificates ", prod, re.MULTILINE), dockerfile
+    before, _, rest = prod.partition("RUN --network=none python - <<'EOF'\n")
+    script, end, after = rest.partition("\nEOF\n")
+    assert end, f"{dockerfile} has no build step that checks the CA certificates"
+    assert re.findall(r"^USER .*", before, re.MULTILINE) == ["USER 10001:10001"]
+    assert not re.search(r"^(ADD|COPY|FROM|RUN|USER) ", after, re.MULTILINE)
+    return script

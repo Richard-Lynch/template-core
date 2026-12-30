@@ -32,7 +32,7 @@ from tests.kit.answers import answers, assert_answers, assert_no_conflicts, asse
 from tests.kit.combinations import LINTED
 from tests.kit.docker import host_env
 from tests.kit.docs import assert_docs_check, assert_links_resolve
-from tests.kit.files import assert_text, load
+from tests.kit.files import assert_text, ca_check_script, load
 from tests.kit.gate import assert_lint_clean, assert_targets, devcontainer_env, make
 from tests.kit.render import TEMPLATE, commit, git, render
 from tests.kit.tiers import layers, questions
@@ -1018,6 +1018,34 @@ def test_an_app_gives_smoke_made_up_settings_in_a_file_of_its_own(project: Proje
     )
     for said in ("Never a real credential", "`op://`", "`DATABASE_URL`", "commit it"):
         assert said in section, said
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
+def test_the_prod_image_is_not_built_without_ca_certificates(
+    project: Project, tmp_path: Path
+) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/401: the prod stage installs the
+    system's CA certificates, and its last build step, as the app's user and offline, runs the
+    script below. tests/test_e2e.py builds the image and calls HTTPS servers from it."""
+    if not project.app:
+        return
+    script = ca_check_script(project.path / "python" / "Dockerfile")
+
+    def check(store: Path) -> subprocess.CompletedProcess[str]:
+        env = os.environ | {"SSL_CERT_DIR": str(store), "SSL_CERT_FILE": str(tmp_path / "none")}
+        return subprocess.run(
+            [sys.executable, "-c", script], env=env, capture_output=True, text=True, check=False
+        )
+
+    system = Path("/etc/ssl/certs")
+    assert check(system).returncode == 0, check(system).stderr
+    unread = tmp_path / "unread"  # the bundle alone, under a name that OpenSSL doesn't look up
+    unread.mkdir()
+    shutil.copy(system / "ca-certificates.crt", unread)
+    for store in (tmp_path / "missing", unread):
+        refused = check(store)
+        assert refused.returncode == 1, refused.stdout
+        assert "no CA certificates in " in refused.stderr
 
 
 @pytest.mark.parametrize("project", ALL, indirect=True)
