@@ -67,6 +67,7 @@ Questions (asked once, stored in `.copier-answers.yml`; each layer's live in its
 | Q16 | `publish_openartifact_ansible` | ansible | `false` | the same tarball through an approved group to a hosted deploy target. All off means no release workflow |
 | Q17 | `ansible_project_root` | ansible-project | `automation` | where the Ansible project is (`site.yml`, `inventory/`, `roles/`), nested or not; the template's own files are in `ansible-project/` |
 | Q18 | `ansible_project_adopt` | ansible-project | `false`   | a project is there already: nothing is written in it. Off: an example is, and refused if the directory has files |
+| Q19 | `idle_stop_minutes` | core | `60` | minutes without use before the stack stops; 0 disables it |
 
 Two more core questions say whose the repo is: `repo_owner` (default `github_owner`), the account it
 lives under, and `codeowners` (default `@<github_owner>`, or `@<repo_owner>/maintainers` when the

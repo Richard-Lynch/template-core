@@ -42,6 +42,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SHARED = (
     ".claude/settings.json",
     ".devcontainer/Dockerfile",
+    ".devcontainer/stop-when-idle.sh",
     ".editorconfig",
     ".gitattributes",
     ".githooks/pre-commit",

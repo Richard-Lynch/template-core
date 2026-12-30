@@ -34,7 +34,7 @@ bootstrap-public: ## host: bootstrap a public GitHub repo
 bootstrap bootstrap-local bootstrap-public:
 	@python3 tools/dev.py --with-args bootstrap $(if $(filter bootstrap-local,$@),--local) $(if $(filter bootstrap-public,$@),--public)
 up: ## host: build/start this checkout's devcontainer
-	@python3 tools/dev.py up
+	@python3 tools/dev.py run true
 down: ## host: stop this checkout's containers (volumes are kept)
 	@python3 tools/dev.py down
 clean: ## host: remove all this checkout made in Docker (containers, volumes, images)

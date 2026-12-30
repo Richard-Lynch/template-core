@@ -21,7 +21,11 @@ services:
       context: .devcontainer
       args:
         PYTHON_VERSION: "{{ dev_python }}"
-    command: ["sleep", "infinity"]
+    # Stops the stack when unused: https://github.com/Richard-Lynch/template-core/issues/574
+    command:
+      - sh
+      - ${DEV_WORKSPACE:?run python3 tools/dev.py env}/.devcontainer/stop-when-idle.sh
+      - ${DEV_WORKSPACE:?run python3 tools/dev.py env}/.env
     # Process 1 is Docker's init: it passes the stop signal on, so a stop takes no 10-second wait to
     # be killed, and it reaps orphans (https://github.com/Richard-Lynch/template-core/issues/300).
     init: true

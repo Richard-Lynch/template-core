@@ -19,7 +19,7 @@ import tarfile
 import tempfile
 import threading
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -288,8 +288,7 @@ def check_interrupt(dc: Devcontainer) -> None:
             serve.terminate()  # make alone gets it
             code = serve.wait(60)
         finally:  # leaving the block waits for it; a server that it leaves goes with `workspace`
-            if serve.poll() is None:
-                os.killpg(serve.pid, signal.SIGKILL)
+            reap(serve)
         log.seek(0)
         said = log.read()
     assert code == -signal.SIGTERM, said
@@ -934,6 +933,231 @@ def test_a_changed_config_rebuilds_the_dev_container(workspace: Path) -> None:
     assert after != before
     assert after in (workspace / ".env").read_text()
     check_stop(workspace, "dev", "worker", "db")
+
+
+IDLE_WINDOW_S = 80  # one minute of idleness, the watcher's look every 30 s, and the stop itself
+STOPPING = "/dev/shm/template-core-stopping"  # ruff: ignore[hardcoded-temp-file] there; the file the watcher writes before it stops
+WATCHER_COST = """
+import json, os
+for name in os.listdir("/proc"):
+    if not name.isdigit():
+        continue
+    try:
+        argv = open(f"/proc/{name}/cmdline", "rb").read().decode(errors="replace").split("\\0")
+        # `sh <path>/stop-when-idle.sh <env file>`: not docker-init, whose command line has it too
+        if len(argv) < 2 or argv[0].rsplit("/", 1)[-1] != "sh" or not argv[1].endswith("-idle.sh"):
+            continue
+        stat = open(f"/proc/{name}/stat").read().rpartition(")")[2].split()
+        status = open(f"/proc/{name}/status").read().splitlines()
+    except OSError:
+        continue
+    hwm = next(int(line.split()[1]) for line in status if line.startswith("VmHWM:"))
+    ticks = sum(int(stat[i]) for i in (11, 12, 13, 14))  # utime, stime, and the children's
+    print(json.dumps({"pid": int(name), "hwm_kb": hwm, "ticks": ticks,
+                      "uptime": float(open("/proc/uptime").read().split()[0]),
+                      "hz": os.sysconf("SC_CLK_TCK")}))
+    break
+"""
+
+
+def watcher_cost(dc: Devcontainer) -> dict[str, float]:
+    """The watcher's high-water memory and cpu ticks, read in its container, with the time."""
+    found: dict[str, float] = json.loads(dc.stdout("python3", "-c", WATCHER_COST))
+    return found
+
+
+def running(workspace: Path) -> list[str]:
+    """The project's running containers."""
+    return docker(
+        "ps", "--quiet", "--filter", f"label=com.docker.compose.project={project_name(workspace)}"
+    )
+
+
+def until(done: Callable[[], object], what: str, limit_s: float) -> None:
+    deadline = time.monotonic() + limit_s
+    while not done():
+        assert time.monotonic() < deadline, f"not in {limit_s}s: {what}"
+        time.sleep(1)
+
+
+def keeps_up(workspace: Path, what: str) -> None:
+    """Still running at the end of a window in which only ``what`` was in use."""
+    assert running(workspace), f"the stack stopped while {what} was running"
+
+
+def project_service(workspace: Path, service: str) -> str:
+    (found,) = docker(
+        "ps", "--quiet", "--filter", f"label=com.docker.compose.project={project_name(workspace)}",
+        "--filter", f"label=com.docker.compose.service={service}",
+    )  # fmt: skip
+    return found
+
+
+def sql(workspace: Path, query: str) -> list[str]:
+    psql = ("psql", "--username=app", "--dbname=app", "--quiet", "--tuples-only", "--no-align")
+    return docker("exec", project_service(workspace, "db"), *psql, f"--command={query}")
+
+
+def background(workspace: Path, *argv: str) -> subprocess.Popen[bytes]:
+    """``argv`` as on the host, in a group of its own, its output dropped."""
+    return subprocess.Popen(
+        argv,
+        cwd=workspace,
+        env=host_env(),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+
+
+def reap(process: subprocess.Popen[bytes]) -> None:
+    """End a ``background`` process: ask, wait a minute, then kill its whole group and reap it."""
+    if process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(60)
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
+
+
+def check_use_keeps_it_up(dc: Devcontainer, dev: str, capsys: pytest.CaptureFixture[str]) -> None:
+    """Each of these alone keeps the stack up past the minute; the watcher costs next to nothing."""
+    workspace = dc.workspace
+    before = watcher_cost(dc)
+    with (
+        STEPS.step(f"{workspace.name}, host: a bridged command that sleeps past the minute"),
+        background(workspace, "make", "run", f"ARGS=sleep {IDLE_WINDOW_S}") as sleeper,
+    ):
+        time.sleep(IDLE_WINDOW_S - 2)
+        keeps_up(workspace, "a bridged command")
+        assert sleeper.wait(60) == 0
+    after = watcher_cost(dc)
+    assert before["pid"] == after["pid"] != 1
+    seconds = after["uptime"] - before["uptime"]
+    share = (after["ticks"] - before["ticks"]) / after["hz"] / seconds
+    with capsys.disabled():
+        sys.stdout.write(
+            f"\nthe watcher: VmHWM {after['hwm_kb']:.0f} kB, cpu {share:.5%} of a core"
+            f" over {seconds:.0f} s\n"
+        )
+    assert after["hwm_kb"] < 10 * 1024
+    assert share < 0.001
+
+    with STEPS.step(f"{workspace.name}, host: an editor's server, a detached docker exec"):
+        docker("exec", "--detach", dev, "sleep", str(IDLE_WINDOW_S))
+        time.sleep(IDLE_WINDOW_S - 2)
+        keeps_up(workspace, "a detached docker exec")
+        time.sleep(4)
+    with (
+        STEPS.step(f"{workspace.name}, host: make serve"),
+        background(workspace, "make", "serve") as serve,
+    ):
+        try:
+            assert json.loads(get(dc, "http://127.0.0.1:8000/healthz", limit_s=180))
+            time.sleep(IDLE_WINDOW_S - 2)
+            keeps_up(workspace, "make serve")
+        finally:
+            reap(serve)
+
+
+def check_unused_stops(workspace: Path, dev: str, image: str) -> None:
+    """Unused, every service ends; the containers and the data stay; another project's does not."""
+    project = project_name(workspace)
+    other = docker(
+        "run", "--detach", "--label", "com.docker.compose.project=e2e-idle-other", image,
+        "sleep", "3600",
+    )[0]  # fmt: skip
+    try:
+        with STEPS.step(f"{workspace.name}: unused, the stack stops itself"):
+            until(lambda: not running(workspace), "every service stops", 180)
+        every = docker(
+            "ps", "--all", "--quiet", "--filter", f"label=com.docker.compose.project={project}"
+        )
+        assert dev in every
+        assert docker("inspect", "--format", "{{.State.ExitCode}}", dev) == ["0"]
+        assert docker("volume", "ls", "--quiet", "--filter", f"name={project}_pgdata")
+        assert docker("ps", "--quiet", "--filter", f"id={other}") == [other[:12]]
+    finally:
+        docker("rm", "--force", other)
+
+
+def check_refused_while_stopping(dc: Devcontainer) -> None:
+    """A command that arrives as it stops: the marker is there, and nothing of it runs."""
+    workspace = dc.workspace
+    ran = "/tmp/idle-ran"  # ruff: ignore[hardcoded-temp-file] in the container
+    found = f"test -e {ran} && echo yes || echo no"
+    refusal = "the devcontainer is just stopping"
+    dc.exec("touch", STOPPING)
+    try:
+        assert refusal in host(workspace, "make", "run", f"ARGS=touch {ran}", ok=False)
+        assert "no" in dc.exec("sh", "-c", found)
+        head = git(workspace, "rev-parse", "HEAD")
+        scratch = workspace / "python" / "src" / "e2e_app" / "idle_scratch.py"
+        scratch.write_text(CLEAN)
+        host(workspace, "git", "add", str(scratch))
+        assert refusal in host(workspace, "git", *IDENTITY, "commit", "-m", "idle", ok=False)
+        assert git(workspace, "rev-parse", "HEAD") == head
+    finally:
+        dc.exec("rm", "-f", STOPPING)
+    host(workspace, "make", "run", f"ARGS=touch {ran}")
+    assert "yes" in dc.exec("sh", "-c", found)
+    host(workspace, "git", *IDENTITY, "commit", "--quiet", "-m", "idle")
+    assert git(workspace, "rev-parse", "HEAD") != head
+
+
+def check_deleted_folder_stops(workspace: Path) -> None:
+    """The checkout's folder deleted while it runs: unused, every service still stops. Cleaned by
+    the compose label, as `make clean` has no folder to run in; the folder comes back for the
+    fixture's own `make clean`."""
+    label = f"label=com.docker.compose.project={project_name(workspace)}"
+    backup = workspace.parent / "e2e-idle-backup"
+    shutil.copytree(workspace, backup, symlinks=True)
+    try:
+        shutil.rmtree(workspace, ignore_errors=True)
+        # Only (empty) directories may stay: this Mac refuses to rmdir `.git` (EACCES), which the
+        # running dev container has bind-mounted a second time (DEV_GIT_COMMON). No file may.
+        left = [p for p in workspace.rglob("*") if p.is_file() or p.is_symlink()]
+        assert not left, left
+        with STEPS.step(f"{workspace.name}: the folder is gone, and the stack stops itself"):
+            until(lambda: not running(workspace), "every service stops", 180)
+        docker("rm", "--force", *docker("ps", "--all", "--quiet", "--filter", label))
+        if networks := docker("network", "ls", "--quiet", "--filter", label):
+            docker("network", "rm", *networks)
+        if volumes := docker("volume", "ls", "--quiet", "--filter", label):
+            docker("volume", "rm", *volumes)
+        assert not docker("ps", "--all", "--quiet", "--filter", label)
+    finally:
+        shutil.copytree(backup, workspace, symlinks=True, dirs_exist_ok=True)
+        shutil.rmtree(backup)
+
+
+@pytest.mark.parametrize("workspace", ["app"], indirect=True)
+def test_an_idle_stack_stops_itself(workspace: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/574: a stack that nobody uses for the
+    set minutes ends, data in place; what is in use keeps it up, and a command that arrives as it
+    stops is refused and does not run."""
+    dc = Devcontainer(workspace)
+    where = f"label=devcontainer.local_folder={workspace}"
+    (dev,) = docker("ps", "--quiet", "--filter", where)
+    image = docker("inspect", "--format", "{{.Config.Image}}", dev)[0]
+    # One minute, set in the clone's git config: the next `make` takes it up in the container that
+    # runs, which is not recreated.
+    git(workspace, "config", "template-core.idleStopMinutes", "1")
+    host(workspace, "python3", "tools/dev.py", "env")
+    assert "IDLE_STOP_MINUTES=1\n" in (workspace / ".env").read_text()
+    assert dc.exec("grep", "-x", "IDLE_STOP_MINUTES=1", str(workspace / ".env")).strip()
+    assert docker("ps", "--quiet", "--filter", where) == [dev]
+    sql(workspace, "CREATE TABLE idle_probe (x int)")
+    sql(workspace, "INSERT INTO idle_probe VALUES (42)")
+
+    check_use_keeps_it_up(dc, dev, capsys)
+    check_unused_stops(workspace, dev, image)
+    host(workspace, "make", "run", "ARGS=true")  # the next `make` starts it
+    assert sql(workspace, "SELECT x FROM idle_probe") == ["42"]
+    check_refused_while_stopping(dc)
+    check_deleted_folder_stops(workspace)
 
 
 def check_pushes(workspace: Path, scratch: Path) -> None:
