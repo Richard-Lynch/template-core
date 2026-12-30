@@ -62,7 +62,7 @@ STACK = Path(__file__).resolve().parent
 # `origin/main` would win over the short one, and could make a gate read nothing.
 DEFAULT_BRANCH = "refs/remotes/origin/main"
 DIST = STACK / "dist"
-OWN_FILES = {"collection.py", "stack.mk", "pyproject.toml", "uv.lock", "PURPOSE.md"}
+OWN_FILES = {"collection.py", "collection_source.py", "stack.mk", "pyproject.toml", "uv.lock", "PURPOSE.md"}
 # Beside a collection at the repo's root: what the template put there (a test in template-core
 # holds the list to a rendered repo). README.md, .gitignore and docs/ of your own are the collection's.
 TEMPLATE_PATHS = (
@@ -221,8 +221,15 @@ def own_ignores(copy: Path, root: Path) -> None:
 
 def workspace(root: Path, *, install: bool = True, new_files: bool = True) -> tuple[Path, dict[str, str]]:
     """A fresh copy of the collection where ansible-test accepts it, and its dependencies."""
+    import collection_source  # not used by the standalone release-status and disclosure scripts
+
     namespace, name, _version = identity(root)
-    copy = WORKSPACE / "ansible_collections" / namespace / name
+    try:
+        source = collection_source.selected() if install else None
+    except collection_source.SourceError as error:
+        raise CollectionError(str(error)) from error
+    directory = WORKSPACE / source.key if source else WORKSPACE
+    copy = directory / "ansible_collections" / namespace / name
     shutil.rmtree(copy, ignore_errors=True)
     listed = subprocess.run(  # noqa: S603
         ["git", "ls-files", "-z", "--cached", *(["--others", "--exclude-standard"] if new_files else [])],  # noqa: S607
@@ -230,21 +237,27 @@ def workspace(root: Path, *, install: bool = True, new_files: bool = True) -> tu
     ).stdout  # fmt: skip
     check_included(root)
     for file in filter(None, listed.split("\0")):
-        source = root / file
+        original = root / file
         if template_owned(file, root):
             continue
         # a deleted file is still listed until it is staged; a link is copied as a link
-        if source.is_symlink() or source.is_file():
+        if original.is_symlink() or original.is_file():
             target = copy / file
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source, target, follow_symlinks=False)
+            shutil.copy2(original, target, follow_symlinks=False)
     if not (copy / "galaxy.yml").is_file():
         msg = "git does not track galaxy.yml: `git add` the collection first (only tracked files are built)"
         raise CollectionError(msg)
     own_ignores(copy, root)
-    env = {"ANSIBLE_COLLECTIONS_PATH": str(WORKSPACE)}
+    env = {"ANSIBLE_COLLECTIONS_PATH": str(directory)}
     if install and (wanted := dependencies(root)):
-        run("ansible-galaxy", "collection", "install", "-p", str(WORKSPACE), *wanted, cwd=copy)
+        if source:
+            try:
+                source.install(copy, directory, wanted)
+            except collection_source.SourceError as error:
+                raise CollectionError(str(error)) from error
+        else:
+            run("ansible-galaxy", "collection", "install", "-p", str(directory), *wanted, cwd=copy)
     return copy, env
 
 

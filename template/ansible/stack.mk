@@ -16,6 +16,9 @@ ANSIBLE_CORE_VERSIONS ?= 2.21
 # (3.11), Ubuntu 24.04 (3.12), Debian 13 (3.13). The compile and import sanity tests and the unit
 # tests run on each (docs/template/ansible.md, "The Pythons of the managed hosts").
 ANSIBLE_PYTHONS ?= 3.11 3.12 3.13
+# Use the pipe even for the address. An isolated runner can have a private path.
+FORWARD_ENV += ANSIBLE_COLLECTION_SOURCE
+$(foreach goal,ansible-check ansible-lint ansible-test ansible-sanity test check,$(eval PRIVATE_ENV_FOR_$(goal) += OPENARTIFACT_ANSIBLE_URL OPENARTIFACT_ANSIBLE_TOKEN))
 ifeq ($(IN_DEVCONTAINER),1)
 # Its own venv: /opt/venv is the python stack's.
 ANSIBLE_UV := UV_PROJECT_ENVIRONMENT=/tmp/ansible-venv uv --directory ansible

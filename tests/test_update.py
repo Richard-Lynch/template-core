@@ -939,6 +939,22 @@ CHANGED_SINCE: dict[str, str] = dict.fromkeys(
     "docs/template/python.md": "https://github.com/Richard-Lynch/template-core/issues/401",
     "web/pnpm-workspace.yaml": "https://github.com/Richard-Lynch/template-core/pull/551",
 }
+CHANGED_SINCE.update(
+    dict.fromkeys(
+        (
+            "ansible/.gitignore",
+            "ansible/PURPOSE.md",
+            "ansible/collection_source.py",
+            "deploy/PURPOSE.md",
+            "deploy/collection_source.py",
+            "deploy/play.py",
+            "deploy/cd.py",
+            "deploy/stack.mk",
+            "docs/template/deploy.md",
+        ),
+        "https://github.com/Richard-Lynch/template-core/issues/523 (collection source)",
+    )
+)
 EVERY_STACK = {
     "stacks": ["ansible", "deploy", "python", "db", "web"],
     "interfaces": ["rest", "mcp", "cli", "worker"],

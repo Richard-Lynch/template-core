@@ -36,6 +36,44 @@ How the ansible stack (`ansible/`: one Ansible collection) is checked, built and
   fails `make ansible-sanity`. The devcontainer has `shellcheck`, for your `*.sh` files; it has no
   PowerShell, which a `*.ps1` file needs.
 
+## Choosing the collection server
+
+Run `make ansible-check` with the selected environment. The checks use the dependency ranges
+in this collection’s `galaxy.yml`. Publishing and Renovate use their existing settings.
+
+**S1 · Default.** Leave the three variables below unset to keep the current installer and cache.
+To use OpenArtifact, export `OPENARTIFACT_ANSIBLE_URL` with the approved HTTPS address
+`https://HOST/repos/NAME/api/`. Give the trusted process a short-lived, read-only
+`OPENARTIFACT_ANSIBLE_TOKEN` through its environment. Keep credentials out of command lines,
+project files and logs. The host bridge passes both values to the requested check over a pipe.
+Only run it on code you trust, including the devcontainer and all targets a composite check runs.
+
+**S2 · Routing.** Setting the address selects OpenArtifact. Set
+`ANSIBLE_COLLECTION_SOURCE=openartifact` to require it even if the address goes missing.
+The installer uses one server, a clean home and a separate installation directory for each
+server. Missing credentials, a missing collection or a digest mismatch fail the install. Ansible
+follows links in server metadata, so qualify the HTTPS route first. Require same-origin links,
+no redirects and the complete dependency tree, including transitive dependencies.
+
+**S3 · CI.** The shared PR checks take no reader credentials. Never give a fork or PR job
+the token, an authenticated proxy, or permission to issue a reader identity. In a trusted job
+map repository or organisation variables of the same names into the step environment and
+obtain a short-lived token separately. The supplied reusable checks do not yet perform that
+exchange. Native Galaxy cannot add arbitrary access headers. Where a separate trusted job
+provides a disposable local relay, explicitly select `openartifact` with
+`http://127.0.0.1:PORT/<32 lowercase hex digits>/repos/NAME/api/` and no token in the client.
+Use an isolated runner, random path per run, upstream TLS and a read-only relay restricted to
+one repository. Keep every returned link on that relay, refuse redirects, suppress request
+logs and discard the workspace with the run. Installed Galaxy metadata can contain the path.
+
+**S4 · Rollback.** For an explicit public install set `ANSIBLE_COLLECTION_SOURCE=galaxy`.
+The installer uses public Galaxy alone without the OpenArtifact token. For GitHub recovery,
+unset all three variables and follow the project's verified snapshot procedure. Match the
+reviewed lock and SHA-256 manifest to the exact release archives, verify the complete set,
+install offline with dependency checks and verify installed names and versions before use.
+A project must supply that staging step and its reviewed hashes. No download failure selects
+another server or a GitHub snapshot automatically.
+
 ## The Pythons of the managed hosts
 
 A module runs on the managed host's Python, which is older than the devcontainer's. `ANSIBLE_PYTHONS`
