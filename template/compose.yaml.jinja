@@ -108,7 +108,7 @@ services:
         exec /opt/venv/bin/watchfiles --filter python /opt/venv/bin/{{ project_name }}-worker src
     init: true # as dev's: it stops at once, also while it still waits
     working_dir: ${DEV_WORKSPACE:?run python3 tools/dev.py env}/python
-    restart: unless-stopped
+    restart: on-failure # recovers a crash, but not after an engine restart, as web's (D221)
     environment:
       DATABASE_URL: postgresql://app:app@db:5432/app # db/services.yaml's; db/.env.example
     depends_on:

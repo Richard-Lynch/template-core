@@ -1111,6 +1111,12 @@ def test_compose_stack_services(project: Project) -> None:
         assert url == f"postgresql://{user}:{password}@db:5432/{name}"
         assert f"DATABASE_URL={url}" in (project.path / "db" / ".env.example").read_text()
         assert db["volumes"] == {"pgdata": None}  # this checkout's: `make clean` removes it
+        # Probed quickly only while it starts, then at most every 30 s (D221); Docker ignores
+        # `start_interval` when `start_period` is zero.
+        health = postgres["healthcheck"]
+        assert health["start_period"] == "60s"
+        assert health["start_interval"] == "1s"
+        assert health["interval"] == "60s"
     else:
         assert "depends_on" not in dev
         assert "DATABASE_URL" not in dev["environment"]
@@ -1132,7 +1138,21 @@ def test_compose_stack_services(project: Project) -> None:
             "\trm -f $(SYNCED)\n\t$(UV) sync --all-groups --compile-bytecode\n\ttouch $(SYNCED)\n"
             in stack
         )
-        assert worker["restart"] == "unless-stopped"
+        assert worker["restart"] == "on-failure"
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
+def test_no_service_restarts_after_an_engine_restart(project: Project) -> None:
+    """`always` and `unless-stopped` containers return with the engine, so `web` and `worker` would
+    come back without `dev`. `on-failure` recovers a crash and, per Docker's docs, not that."""
+    root = load(project.path / "compose.yaml")
+    assert isinstance(root, dict)
+    files = [project.path / "compose.yaml", *(project.path / n for n in root.get("include", []))]
+    for file in files:
+        compose = load(file)
+        assert isinstance(compose, dict)
+        for name, service in compose["services"].items():
+            assert service.get("restart", "no") in ("no", "on-failure"), f"{file.name}: {name}"
 
 
 @pytest.mark.parametrize("project", ALL, indirect=True)
