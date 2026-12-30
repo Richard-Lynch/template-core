@@ -34,19 +34,29 @@ IN_DEVCONTAINER = os.environ.get("IN_DEVCONTAINER") == "1"
 FIX = "run `make setup`" if IN_DEVCONTAINER else "run `make editor`"
 # Run by the interpreter that is asked: where its environment is, and what is installed there.
 PROBE = """
-import importlib.metadata as m, json, platform, sys
+import importlib.metadata as m, json, platform, sys, sysconfig
 have = {}
 for name in sys.argv[1:]:
     try:
         have[name] = m.version(name)
     except m.PackageNotFoundError:
         have[name] = None
-print(json.dumps({"prefix": sys.prefix, "python": platform.python_version(), "have": have}))
+said = {"prefix": sys.prefix, "site": sysconfig.get_path("purelib")}
+print(json.dumps(said | {"python": platform.python_version(), "have": have}))
 """
+# JSON with comments, as VS Code reads its settings: a string is matched first, so that what looks
+# like a comment or a trailing comma inside one stays.
+STRING = r'"(?:\\.|[^"\\])*"'
+COMMENT = re.compile(rf"{STRING}|//[^\n]*|/\*.*?\*/", re.DOTALL)
+TRAILING_COMMA = re.compile(rf"{STRING}|,(?=\s*[\]}}])", re.DOTALL)
 
 
 class EditorError(Exception):
     """An environment the editor would use is missing or wrong; the message says which and why."""
+
+
+class NoAnswerError(EditorError):
+    """An interpreter that does not run: `sync` makes it again."""
 
 
 @dataclass(frozen=True)
@@ -54,6 +64,7 @@ class Found:
     """What a project's interpreter says of itself."""
 
     prefix: Path
+    site: Path  # where its packages are
     python: str
     have: dict[str, str | None]
 
@@ -78,16 +89,31 @@ def inside(value: object, setting: str) -> Path:
     return path
 
 
+def plain(text: str) -> str:
+    """JSON with comments and trailing commas as JSON; each line keeps its number."""
+
+    def blank(match: re.Match[str]) -> str:
+        return match[0] if match[0].startswith('"') else " " + "\n" * match[0].count("\n")
+
+    return TRAILING_COMMA.sub(blank, COMMENT.sub(blank, text))
+
+
 def read_settings() -> Settings:
     try:
-        text = SETTINGS.read_text()
+        text = SETTINGS.read_text(encoding="utf-8-sig")
     except FileNotFoundError:
         msg = ".vscode/settings.json is gone: the editor would guess at an interpreter"
         raise EditorError(msg) from None
+    except UnicodeDecodeError:
+        msg = ".vscode/settings.json is not UTF-8"
+        raise EditorError(msg) from None
+    if re.search(r"^<{7} ", text, re.MULTILINE):
+        msg = ".vscode/settings.json has an update's conflict in it: keep your settings and these"
+        raise EditorError(msg)
     try:
-        found = json.loads(re.sub(r"^\s*//.*$", "", text, flags=re.MULTILINE))
+        found = json.loads(plain(text))
     except ValueError as error:
-        msg = f".vscode/settings.json is not JSON with whole-line comments: {error}"
+        msg = f".vscode/settings.json is not JSON with comments: {error}"
         raise EditorError(msg) from None
     listed = found.get(PROJECTS) if isinstance(found, dict) else None
     if not isinstance(listed, list):
@@ -127,30 +153,91 @@ def uv(project: Path, *options: str) -> subprocess.CompletedProcess[str]:
     )
 
 
+def refuse_links(project: Path) -> None:
+    """Fail if the project's environment, or a directory in it, is really another place's.
+
+    Before anything runs or writes there: uv follows such a link, and would install this checkout's
+    lock into the environment of another.
+    """
+    venv = project / ".venv"
+    parts = [venv / "bin", venv / "lib", *venv.glob("lib/python*")]
+    for path in (project, venv, *parts, *venv.glob("lib/python*/site-packages")):
+        if path.resolve() != path:  # ROOT is resolved, so only a link on the way can differ
+            msg = f"{name(project)}: {name(path)} is a link, not its own: remove the link and {FIX}"
+            raise EditorError(msg)
+
+
+def validated(answer: str) -> Found:
+    """PROBE's answer; ValueError names the field that is not as it should be."""
+    try:
+        said = json.loads(answer)
+    except ValueError:
+        msg = "not JSON"
+        raise ValueError(msg) from None
+    if not isinstance(said, dict):
+        msg = "not an object"
+        raise ValueError(msg)
+    prefix, site, python, have = (said.get(key) for key in ("prefix", "site", "python", "have"))
+    for key, value in (("prefix", prefix), ("site", site)):
+        if not isinstance(value, str) or not Path(value).is_absolute():
+            msg = f"{key} is no absolute path"
+            raise ValueError(msg)
+    if not isinstance(python, str) or not python:
+        msg = "python is no version"
+        raise ValueError(msg)
+    if not isinstance(have, dict) or set(have) != set(SHOWN):
+        msg = "have does not say which tools there are"
+        raise ValueError(msg)
+    if not all(version is None or isinstance(version, str) for version in have.values()):
+        msg = "have has a version that is no text"
+        raise ValueError(msg)
+    return Found(prefix=Path(str(prefix)), site=Path(str(site)), python=python, have=have)
+
+
+def ask(project: Path) -> Found:
+    """What the project's interpreter says, once it is known to be the project's own."""
+    python = project / PYTHON
+    try:
+        done = subprocess.run(
+            [str(python), "-c", PROBE, *SHOWN], capture_output=True, text=True, check=False
+        )
+    except OSError as error:  # no program, or one for another system
+        msg = f"{name(project)}: {name(python)} does not run ({error.strerror}): {FIX}"
+        raise NoAnswerError(msg) from None
+    if done.returncode:
+        msg = f"{name(project)}: {name(python)} does not run: {FIX}:\n{done.stderr.strip()}"
+        raise NoAnswerError(msg)
+    try:
+        found = validated(done.stdout)
+    except ValueError as error:
+        msg = f"{name(project)}: {name(python)} gave no valid answer: {error}"
+        raise EditorError(msg) from None
+    if found.prefix.resolve() != project / ".venv":
+        msg = f"{name(project)}: {name(python)} is an interpreter of {found.prefix}, not its own"
+        raise EditorError(msg)
+    return found
+
+
 def sync(project: Path) -> None:
+    refuse_links(project)
+    if (project / PYTHON).is_file():  # uv installs where this one says it is
+        try:
+            ask(project)
+        except NoAnswerError as error:
+            print(f"editor.py: {error}\nuv makes it again", file=sys.stderr)
     done = uv(project, "--locked")
     if done.returncode:
         msg = f"{name(project)}: uv could not install what uv.lock says:\n{done.stderr.strip()}"
         raise EditorError(msg)
 
 
-def ask(project: Path) -> Found:
-    """What the project's interpreter says, once it is the project's own and as locked."""
-    python = project / PYTHON
-    if not python.is_file():
-        msg = f"{name(project)}: no interpreter at {name(python)}: {FIX}"
+def as_locked(project: Path) -> Found:
+    """The project's own interpreter, once it has what uv.lock says."""
+    refuse_links(project)
+    if not (project / PYTHON).is_file():
+        msg = f"{name(project)}: no interpreter at {name(project / PYTHON)}: {FIX}"
         raise EditorError(msg)
-    done = subprocess.run(
-        [str(python), "-c", PROBE, *SHOWN], capture_output=True, text=True, check=False
-    )
-    if done.returncode:
-        msg = f"{name(project)}: {name(python)} does not run: {done.stderr.strip()}"
-        raise EditorError(msg)
-    said = json.loads(done.stdout)
-    found = Found(prefix=Path(said["prefix"]), python=said["python"], have=said["have"])
-    if found.prefix.resolve() != (project / ".venv").resolve():
-        msg = f"{name(project)}: {name(python)} is an interpreter of {found.prefix}, not its own"
-        raise EditorError(msg)
+    found = ask(project)
     locked = uv(project, "--frozen", "--check")
     if locked.returncode:
         msg = f"{name(project)}: .venv is not what uv.lock says; {FIX}:\n{locked.stderr.strip()}"
@@ -158,18 +245,30 @@ def ask(project: Path) -> Found:
     return found
 
 
-def ansible_config(project: Path) -> str:
-    """The configuration file Ansible uses in ``project``: its own ansible.cfg if it has one."""
-    done = subprocess.run(
-        [str(project / ".venv" / "bin" / "ansible"), "--version"],
-        cwd=project,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+def ansible_config(project: Path, site: Path) -> str:
+    """The configuration file Ansible uses in ``project``: its own ansible.cfg if it has one.
+
+    ``site``: where the environment's packages are, and so where the ansible-core that answers has to
+    be. The command names its Python by path: in a copy of a checkout, that is still the first one's.
+    """
+    command = project / ".venv" / "bin" / "ansible"
+    try:
+        done = subprocess.run(
+            [str(command), "--version"], cwd=project, capture_output=True, text=True, check=False
+        )
+    except OSError as error:
+        msg = f"{name(project)}: {name(command)} does not run ({error.strerror}): {FIX}"
+        raise EditorError(msg) from None
     said = re.search(r"^\s*config file = (.+)$", done.stdout, re.MULTILINE)
-    if done.returncode or not said:
-        msg = f"{name(project)}: `ansible --version` failed: {done.stderr.strip()}"
+    module = re.search(r"^\s*ansible python module location = (.+)$", done.stdout, re.MULTILINE)
+    if done.returncode or not said or not module:
+        msg = f"{name(project)}: `ansible --version` failed or lacks a line: {done.stderr.strip()}"
+        raise EditorError(msg)
+    # samefile: the devcontainer has one volume at two paths, and installed by the other one
+    there = Path(module[1]).parent
+    if not there.is_dir() or not there.samefile(site):
+        fix = f"remove {name(project / '.venv')} and {FIX}"
+        msg = f"{name(project)}: {name(command)} runs the ansible-core of {there}, not its own: {fix}"
         raise EditorError(msg)
     own = project / "ansible.cfg"
     if own.is_file() and Path(said[1]).resolve() != own.resolve():
@@ -180,11 +279,11 @@ def ansible_config(project: Path) -> str:
 
 def check(project: Path) -> str:
     """One line on the project's environment."""
-    found = ask(project)
+    found = as_locked(project)
     tools = [f"Python {found.python}"]
     tools += [f"{tool} {version}" for tool, version in found.have.items() if version]
     if found.have["ansible-core"]:
-        tools.append(f"ansible config {ansible_config(project)}")
+        tools.append(f"ansible config {ansible_config(project, found.site)}")
     return f"{name(project)}: {project / PYTHON}: {', '.join(tools)}"
 
 

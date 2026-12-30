@@ -280,6 +280,32 @@ devcontainer, in the first checkout and in every worktree; the environment there
   ARGS="-d ansible_project=ansible"` names its directory. It needs a `pyproject.toml` and a
   `uv.lock`; `make setup` then installs it, and in the devcontainer it is also `/opt/venv`.
 - The `deploy` stack has no such environment: `make play` refuses untracked Python in `deploy/`.
+- `.vscode/settings.json` is yours to add to, comments included: an update merges the template's
+  changes into it. If your repo had the file before the template did, that update leaves a conflict in
+  it: keep both sides' settings.
+- An environment is never shared: the check and `make editor` refuse a `.venv` that is a link, or
+  whose programs are another checkout's (a copied checkout's, say), and change nothing there.
+
+### Check it in VS Code by hand
+
+No test opens VS Code, so what it shows is for a person to confirm: after an update that changes any
+of this, or when an editor disagrees with `make check`. Take a fresh checkout and a second worktree of
+it (`git worktree add .claude/worktrees/second`), and do this in each of the two:
+
+1. On the host, run `make editor` and note the versions it prints. Open the checkout's folder in VS
+   Code, with the extensions of `.devcontainer/devcontainer.json` installed.
+2. Open a Python file of each project. The status bar shows that project's `.venv`, in this checkout,
+   and the Python version you noted.
+3. **Go to definition:** F12 on an import of the project's own code (`ansible_collections...` in a
+   collection) and on one of a dependency. Each opens the file itself, the second one in this
+   checkout's `.venv`.
+4. **Diagnostics:** the Problems panel has nothing for these files. Misspell an import: it is
+   underlined and listed. Undo it: the panel is empty again.
+5. Run "Dev Containers: Reopen in Container" and repeat steps 2 to 4, with the versions that
+   `make editor-check` prints in the container's terminal.
+6. **A missing dependency:** in that terminal, `uv pip uninstall --python <project>/.venv/bin/python
+   <package>`. `make editor-check` fails and names the package; `make setup` puts it back. On the host
+   it is `python3 tools/editor.py check` that fails and `make editor` that puts it back.
 
 ## A second devcontainer
 

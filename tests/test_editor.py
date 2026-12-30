@@ -13,6 +13,7 @@ import sys
 import venv
 from collections.abc import Callable
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -27,8 +28,11 @@ WORKSPACE = "${workspaceFolder}/"
 # `uv sync`: --check says no when the environment lacks a file, as uv does for a lost package.
 UV = """#!/bin/sh
 echo "$UV_PROJECT_ENVIRONMENT $*" >> "$CALLS"
-case "$*" in *--check*)
-  [ -f "$UV_PROJECT_ENVIRONMENT/as-locked" ] || { echo "Would install 1 package" >&2; exit 1; };;
+case "$*" in
+  *--check*)
+    [ -f "$UV_PROJECT_ENVIRONMENT/as-locked" ] || { echo "Would install 1 package" >&2; exit 1; };;
+  *)
+    [ ! -d "$UV_PROJECT_ENVIRONMENT/lib" ] || touch "$UV_PROJECT_ENVIRONMENT/lib/installed";;
 esac
 """
 
@@ -58,10 +62,14 @@ def environment(project: Path, *packages: str) -> Path:
     return site
 
 
-def ansible_command(project: Path, config: Path | None) -> None:
+def ansible_command(project: Path, config: Path | None, of: Path | None = None) -> None:
+    """The project's `ansible`, which runs the ansible-core of ``of`` (its own)."""
     command = project / ".venv" / "bin" / "ansible"
+    (site,) = ((of or project) / ".venv" / "lib").glob("python*/site-packages")
+    (site / "ansible").mkdir(exist_ok=True)
     command.write_text(
         f"#!/bin/sh\necho 'ansible [core 2.21.0]'\necho '  config file = {config}'\n"
+        f"echo '  ansible python module location = {site}/ansible'\n"
     )
     command.chmod(0o755)
 
@@ -201,6 +209,140 @@ def test_a_second_checkout_has_its_own(tmp_path: Path, editor: Editor) -> None:
     done = editor(second.parent, "check")
     assert done.returncode == 1
     assert f"is an interpreter of {first}/.venv, not its own" in done.stderr
+
+
+def tree(root: Path) -> dict[str, float]:
+    return {str(path): path.lstat().st_mtime for path in root.rglob("*")}
+
+
+@pytest.mark.parametrize("action", ["sync", "check"])
+@pytest.mark.parametrize("link", ["", ".venv", ".venv/bin", ".venv/lib", ".venv/bin/python"])
+def test_another_checkout_s_environment_is_neither_taken_nor_touched(
+    tmp_path: Path, editor: Editor, link: str, action: str
+) -> None:
+    """A link, or a script in the interpreter's place, that leads into the first checkout."""
+    first = own_project(tmp_path / "first")
+    second = own_project(tmp_path / "second")
+    there = second / link
+    if link.endswith("python"):
+        there.unlink()
+        there.write_text(f'#!/bin/sh\nexec "{first}/.venv/bin/python" "$@"\n')
+        there.chmod(0o755)
+    else:
+        shutil.rmtree(there)
+        there.symlink_to(first / link)
+    before = tree(first)
+
+    done = editor(second.parent, action)
+
+    assert done.returncode == 1, done.stdout
+    assert "Traceback" not in done.stderr
+    where = f"automation/{link}".rstrip("/")
+    said = "not its own" if link.endswith("python") else f"{where} is a link"
+    assert said in done.stderr
+    assert not (tmp_path / "calls").exists()  # uv never ran
+    assert tree(first) == before
+
+
+def test_a_copied_checkout_s_ansible_is_not_its_own(tmp_path: Path, editor: Editor) -> None:
+    """`cp -R` of a checkout: its Python is its own, and its `ansible` still starts the first's."""
+    first = own_project(tmp_path / "first")
+    second = own_project(tmp_path / "second")
+    ansible_command(second, second / "ansible.cfg", of=first)
+    done = editor(second.parent, "check")
+    assert done.returncode == 1
+    assert "automation: automation/.venv/bin/ansible runs the ansible-core of " in done.stderr
+
+
+def test_sync_replaces_an_interpreter_that_does_not_run(tmp_path: Path, editor: Editor) -> None:
+    """The ownership check asks it first: one that can't answer is for uv to make again, aloud."""
+    project = own_project(tmp_path / "out")
+    python = project / ".venv" / "bin" / "python"
+    python.unlink()
+    python.write_text("not a program")
+    python.chmod(0o755)
+    done = editor(tmp_path / "out", "check")
+    assert done.returncode == 1
+    assert "automation/.venv/bin/python does not run" in done.stderr
+    assert "Traceback" not in done.stderr
+    done = editor(tmp_path / "out", "sync")
+    assert done.returncode == 0, done.stderr
+    assert "automation/.venv/bin/python does not run" in done.stderr
+    assert "--locked" in (tmp_path / "calls").read_text()
+
+
+GOOD: dict[str, object] = {
+    "prefix": "/x/.venv",
+    "site": "/x/.venv/lib",
+    "python": "3.14.0",
+    "have": {"ansible-core": None, "ansible-lint": None, "ruff": None, "pyrefly": None},
+}
+
+
+@pytest.mark.parametrize(
+    ("answer", "why"),
+    [
+        ("Python 3", "not JSON"),
+        ("[]", "not an object"),
+        (json.dumps({k: v for k, v in GOOD.items() if k != "prefix"}), "prefix"),
+        (json.dumps({k: v for k, v in GOOD.items() if k != "have"}), "have"),
+        (json.dumps(GOOD | {"python": 3}), "python"),
+        (json.dumps(GOOD | {"prefix": "relative"}), "prefix"),
+        (json.dumps(GOOD | {"site": None}), "site"),
+        (json.dumps(GOOD | {"have": ["ruff"]}), "have"),
+        (json.dumps(GOOD | {"have": {"ruff": "1"}}), "have"),
+        (
+            json.dumps(GOOD | {"have": dict.fromkeys(cast("dict[str, None]", GOOD["have"]), 1)}),
+            "have",
+        ),
+    ],
+    ids=[
+        "no-json",
+        "no-object",
+        "no-prefix",
+        "no-have",
+        "python-type",
+        "prefix-relative",
+        "site-type",
+        "have-type",
+        "have-tools",
+        "have-values",
+    ],
+)
+def test_an_interpreter_s_answer_is_checked(
+    tmp_path: Path, editor: Editor, answer: str, why: str
+) -> None:
+    project = own_project(tmp_path / "out")
+    python = project / ".venv" / "bin" / "python"
+    python.unlink()
+    python.write_text(f"#!/bin/sh\ncat <<'END'\n{answer}\nEND\n")
+    python.chmod(0o755)
+    done = editor(tmp_path / "out", "check")
+    assert done.returncode == 1
+    assert f"automation: automation/.venv/bin/python gave no valid answer: {why}" in done.stderr
+    assert "Traceback" not in done.stderr
+
+
+def test_settings_as_vs_code_accepts_them_are_read(tmp_path: Path, editor: Editor) -> None:
+    """Comments anywhere, trailing commas and a byte order mark; not what only looks like one."""
+    own_project(tmp_path / "out")
+    path = tmp_path / "out" / ".vscode" / "settings.json"
+    mine = """{
+  /* a block,
+     of two lines */
+  "files.exclude": {"**/*.pyc": true, "https://x/,]": true,}, // inline, with a "quote
+  "terminal.title": "a \\\\" /* and */ ,
+"""
+    text = path.read_text()
+    text = mine + text[text.index("{") + 1 :].rstrip().removesuffix("}").rstrip() + ", // last\n}\n"
+    path.write_text(text, encoding="utf-8-sig")
+    done = editor(tmp_path / "out", "check")
+    assert done.returncode == 0, done.stderr
+    assert "automation/.venv/bin/python: Python " in done.stdout
+    path.write_text(text.replace("*/", "", 1).replace("/* and */", ""))  # one that never ends
+    done = editor(tmp_path / "out", "check")
+    assert done.returncode == 1
+    assert ".vscode/settings.json is not JSON with comments" in done.stderr
 
 
 @pytest.mark.parametrize(

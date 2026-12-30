@@ -39,7 +39,7 @@ from tests.kit.docker import (
     project_name,
     service_logs,
 )
-from tests.kit.files import ca_check_script
+from tests.kit.files import ca_check_script, load
 from tests.kit.gate import WARNING, assert_no_diff, assert_warning_free
 from tests.kit.host import FAKE_OP
 from tests.kit.render import TemplateRepo, add_module, commit, git, render, update
@@ -1271,9 +1271,15 @@ def check_editor(dc: Devcontainer, project: str, *versions: str) -> None:
 
 def check_imports(dc: Devcontainer, project: str, right: str, wrong: str) -> None:
     """Pyrefly with the editor's interpreter: no finding, and one for a misspelt import."""
-    python = f"{dc.workspace}/{project}/.venv/bin/python"
-    # `uvx`: the collection's environment has no Pyrefly, as the editor's comes with its extension
-    argv = ["uvx", "--quiet", "pyrefly", "check", "--python-interpreter-path", python]
+    settings = load(dc.workspace / ".vscode" / "settings.json")
+    assert isinstance(settings, dict)
+    path = settings["ansible.python.interpreterPath"]
+    python = path.replace("${workspaceFolder}", str(dc.workspace))
+    # A collection's environment has no Pyrefly, as the editor's comes with its extension. This one
+    # is a dev tool of this repo, as its uv.lock says: one program file, which both can run.
+    pyrefly = dc.workspace / "logs" / "pyrefly"
+    shutil.copy2(Path(sys.executable).parent / "pyrefly", pyrefly)
+    argv = [str(pyrefly), "check", "--python-interpreter-path", python]
     scratch = dc.workspace / project / "plugins" / "scratch.py"
 
     def on_host(argv: list[str], *, ok: bool) -> str:
@@ -1291,6 +1297,7 @@ def check_imports(dc: Devcontainer, project: str, right: str, wrong: str) -> Non
             assert f"`{wrong}` [missing-import]" in run([*argv, str(scratch)], ok=False)
     finally:
         scratch.unlink()
+        pyrefly.unlink()
 
 
 @pytest.mark.parametrize("workspace", ["editor"], indirect=True)

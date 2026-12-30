@@ -1,6 +1,6 @@
 // managed by template-core, 3-way merged on `make update`: the environment of each uv project, at the
 // same path on the host (`make editor`) and in the devcontainer (`make setup`). tools/editor.py
-// reads this file too: whole-line comments only, no trailing commas.
+// reads this file too. Add settings of your own below: an update keeps them.
 {
 {%- set projects = (['python'] if 'python' in stacks else []) + (['ansible'] if 'ansible' in stacks else []) + ([ansible_project] if ansible_project else []) %}
 {%- set ansible = 'ansible' if 'ansible' in stacks else ansible_project %}

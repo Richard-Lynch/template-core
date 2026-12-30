@@ -67,8 +67,14 @@ STACK = Path(__file__).resolve().parent
 DEFAULT_BRANCH = "refs/remotes/origin/main"
 DIST = STACK / "dist"
 OWN_FILES = {
-    ".python-version", "collection.py", "stack.mk", "pyproject.toml", "pyrefly.toml", "uv.lock", "PURPOSE.md",
-}  # fmt: skip
+    ".python-version",
+    "PURPOSE.md",
+    "collection.py",
+    "pyproject.toml",
+    "pyrefly.toml",
+    "stack.mk",
+    "uv.lock",
+}
 # What `link` puts under the import name: never the whole directory, which holds the environment itself.
 LINKED = ("galaxy.yml", "meta", "playbooks", "plugins", "roles", "tests")
 # Beside a collection at the repo's root: what the template put there (a test in template-core
