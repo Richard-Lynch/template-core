@@ -384,20 +384,20 @@ def probe_pid(bridge: Bridge) -> int:
     return int(file.read_text())
 
 
-def test_a_probe_that_takes_too_long_is_ended_and_no_second_one_is_started(bridge: Bridge) -> None:
+def test_a_probe_that_takes_too_long_is_ended_and_the_command_runs_without_it(
+    bridge: Bridge,
+) -> None:
+    """As the CLI does after its 10 s: one line, and no variables of the shell. Its process is
+    in the container, not the client that the host kills: `stop` ends it, or it runs on."""
     bridge.limit("PROBE_S", 1)
     (bridge.bin / "blocked").touch()
     process = bridge.begin("python3", "tools/dev.py", "run", "true")
     pid = probe_pid(bridge)
-    assert process.wait(60) != 0
+    assert process.wait(60) == 0
     assert "didn't start in 1s" in bridge.stderr.read_text()
+    assert "runs without its variables" in bridge.stderr.read_text()
     until(lambda: not alive({pid}), "the probe has ended")
     assert (bridge.bin / "probe.pid").read_text().count("\n") == 1  # no second try
-    assert not [
-        line
-        for line in (bridge.bin / "log").read_text().splitlines()
-        if "devcontainer exec" in line
-    ]
 
 
 def test_stopping_the_host_command_ends_a_probe_that_is_still_running(bridge: Bridge) -> None:

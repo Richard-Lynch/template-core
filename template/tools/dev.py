@@ -254,7 +254,7 @@ STOP_CLI_S = 2  # for the CLI to show the last output, once its command has ende
 # None): never a guess.
 METADATA_KEYS = ("remoteUser", "remoteEnv", "userEnvProbe")  # of the config, as the CLI reads them
 PROBE_FLAGS = {"loginInteractiveShell": "-lic", "loginShell": "-lc", "interactiveShell": "-ic"}
-PROBE_S = 20  # for the user's shell to say its environment; the CLI gives up on it at 10
+PROBE_S = 10  # for the user's shell to say its environment, as long as the CLI waits for it
 # In the container: the user's shell, as the CLI picks it ($SHELL, else the passwd entry's, else
 # sh), says its environment between two marks, so that what a profile prints is not part of it.
 PROBE = (
@@ -533,6 +533,11 @@ def refresh() -> None:
         compose_down("--remove-orphans", quiet=True)
 
 
+def config_file() -> Path:
+    """The devcontainer configuration of this checkout."""
+    return ROOT / ".devcontainer" / "devcontainer.json"
+
+
 def container_id(*only: str) -> str | None:
     """This checkout's running devcontainer, if any. Paused ones count, unless ``only`` says not.
 
@@ -540,7 +545,7 @@ def container_id(*only: str) -> str | None:
     (`.devcontainer/<name>/`) has the same folder and another config file.
     """
     folder = f"label=devcontainer.local_folder={ROOT}"
-    config = f"label=devcontainer.config_file={ROOT / '.devcontainer' / 'devcontainer.json'}"
+    config = f"label=devcontainer.config_file={config_file()}"
     ids = capture("docker", "ps", "--quiet", "--filter", folder, "--filter", config, *only)
     return ids.splitlines()[0] if ids else None
 
@@ -618,6 +623,15 @@ class Call:
     status: Path
     client: subprocess.Popen[bytes] | None = None
     via: str = "the devcontainer CLI"  # what runs the command, for an error to name
+    container: str | None = None  # the one that `direct` runs in, which a handover uses too
+
+
+def probe_mark(status: Path) -> Path:
+    """The mark of a call's shell probe: its own, so that ending a slow one doesn't end the call.
+
+    Nobody makes this path: `stop` takes the processes that have it, and its directory is none.
+    """
+    return status.parent / "probe" / "status"
 
 
 @contextlib.contextmanager
@@ -631,10 +645,10 @@ def call() -> Generator[Call]:
             except SilentDockerError:  # the command hasn't begun, and now it can't: no `stop`
                 raise
             except Exception:
-                stop(this.status, signal.SIGTERM)
+                stop(this.status, signal.SIGTERM, probe_mark(this.status))
                 raise
         except Interrupted as stopped:  # no second one comes: `interrupted` ignores the others
-            stop(this.status, stopped.signum)
+            stop(this.status, stopped.signum, probe_mark(this.status))
             raise
         finally:
             if this.client:
@@ -836,17 +850,15 @@ def substituted(value: object, env: dict[str, str], local: dict[str, str]) -> st
 def probed(user: str, container: str, probe: str, status: Path) -> dict[str, str] | None:
     """What the user's shell has in its environment (`userEnvProbe`); None if it doesn't say.
 
-    A startup file that never ends must not leave its shell: the probe carries the call's own
-    mark (D176), so `stop` ends it with the rest of the call, which an error does as well, and
-    one signal to the host command does. So a probe that takes too long is an error and not a
-    second try through the CLI, which would wait on the same file. A headless caller (D174) gives
-    it only the seconds it gives Docker.
+    The probe has a mark of its own (`probe_mark`), which `stop` ends with the rest of the call on
+    an error or a signal, so a startup file that never ends leaves no shell. After PROBE_S, as the
+    CLI does after 10 s, it is ended, one line says so, and the command runs without the shell's
+    variables. A headless caller (D174) gives it only the seconds it gives Docker, and refuses.
     """
     mark = hashlib.sha256(os.urandom(16)).hexdigest()
-    label = f"--env={STATUS_VAR}={status}"
+    label = f"--env={STATUS_VAR}={probe_mark(status)}"
     argv = ["docker", "exec", "-u", user, label, container, "sh", "-c", PROBE, "sh"]
     limit = HEADLESS_TIMEOUT_S if headless() else PROBE_S
-    done = None
     try:
         done = subprocess.run(
             [*argv, PROBE_FLAGS[probe], mark],
@@ -859,7 +871,9 @@ def probed(user: str, container: str, probe: str, status: Path) -> dict[str, str
         msg = f"the shell of the devcontainer's user didn't start in {limit}s (a startup file?)"
         if headless():
             raise not_ready(msg, "make down up") from error
-        raise DevError(msg) from error
+        stop(probe_mark(status), signal.SIGKILL)
+        note(f"{msg}: the command runs without its variables")
+        return {}
     except OSError:  # no docker: `direct` says that it failed
         return None
     found = re.search(
@@ -894,8 +908,11 @@ def known_container() -> dict[str, Any] | None:
     Docker questions have their three seconds (D174), so the CLI then, as before.
     """
     labels = (INSPECTED.get("Config") or {}).get("Labels") or {}
-    mine = labels.get("devcontainer.local_folder")
-    if INSPECTED and mine == str(ROOT):
+    mine = labels.get("devcontainer.local_folder") == str(ROOT)
+    # The one `container_id` finds, which cleanup and a handover use: this folder and this config
+    # (a second configuration of it has a container too).
+    mine = mine and labels.get("devcontainer.config_file") == str(config_file())
+    if INSPECTED and mine:
         running = (INSPECTED.get("State") or {}).get("Status") == "running"
         return INSPECTED if running else None
     if headless():
@@ -981,6 +998,7 @@ def run_direct(
     never in an argument, which every user of the host can see.
     """
     this.via = "docker"
+    this.container = plan.prefix[-1]
     handle, name = tempfile.mkstemp(prefix="dev-env-")
     try:
         with os.fdopen(handle, "wb") as written:
@@ -1006,7 +1024,7 @@ def hand_over(secrets: dict[str, str], this: Call) -> None:
     --env`, containerd writes the process's description, its environment included, to a file on the
     Docker host. The command's own stdin and terminal are left alone.
     """
-    container = container_id()
+    container = this.container or container_id()
     if container is None or this.client is None:
         return  # the CLI can't have started anything: it says why
     mark = f"--env={STATUS_VAR}={this.status}"  # `stop` finds it by this, `receive` too
@@ -1105,15 +1123,19 @@ def receive(command: list[str]) -> None:
         raise DevError(msg) from None
 
 
-def stop(status: Path, signum: int) -> None:
-    """End what the call ``status`` still runs in the devcontainer, or say that it may run on."""
-    stop_there = [*IN_CONTAINER, "stop", str(status), str(int(signum))]
+def stop(status: Path, signum: int, *also: Path) -> None:
+    """End what the call ``status`` still runs in the devcontainer, or say that it may run on.
+
+    ``also``: the marks of other processes of the same call (`probe_mark`), ended after it.
+    """
     try:
         with within(STOP_LIMIT_S):
             container = container_id()
             if container is None:
                 return
-            capture("docker", "exec", container, *stop_there)
+            for mark in (status, *also):
+                stop_there = [*IN_CONTAINER, "stop", str(mark), str(int(signum))]
+                capture("docker", "exec", container, *stop_there)
     except (DevError, OSError) as error:
         why = " ".join(str(error).split())
         with contextlib.suppress(OSError):  # the terminal is gone
@@ -1201,7 +1223,10 @@ def run(args: list[str]) -> int:
     require_op(asked, command)
     up()
     with call() as this:
-        returncode = execute(command, this, names=asked.names, secrets=resolve(asked))
+        secrets = resolve(asked)
+        if any(name not in os.environ for name in asked.references):
+            INSPECTED.clear()  # 1Password was asked: the container may be another one by now
+        returncode = execute(command, this, names=asked.names, secrets=secrets)
         if this.status.is_file() and (status := this.status.read_text()):
             return int(status)
         stop(this.status, signal.SIGTERM)  # the CLI was killed or cut off; its command may run on

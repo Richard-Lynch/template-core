@@ -36,7 +36,13 @@ case "$*" in # the bridged command, and the user's shell's environment
       case "$arg" in --env=*) labelled=${arg#--env=} ;; esac
     done
     # a startup file that never ends, in a process of its own that carries the call's mark
-    [ -e blocked ] && { echo $$ > probe.pid; exec env "$labelled" sleep 100; }
+    # The client (this) and the process in the container are two, as the daemon makes them: ending
+    # the client leaves that, until `stop` finds it by the mark.
+    if [ -e blocked ]; then
+      (setsid env "$labelled" sleep 100 </dev/null >/dev/null 2>&1 & echo $! > probe.pid)
+      while [ -n "$(cat "/proc/$(cat probe.pid)/cmdline" 2>/dev/null)" ]; do sleep 0.05; done
+      exit 0
+    fi
     printf 'a profile says hello\\n%sPROBED=yes\\0%s' "$mark" "$mark"
     exit 0 ;;
   "exec "*"--env-file "*)

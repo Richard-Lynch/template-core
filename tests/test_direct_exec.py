@@ -45,7 +45,8 @@ class Container:
     """A running container as `docker inspect` and the user's shell describe it."""
 
     def __init__(self, tmp_path: Path, dev: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
-        self.config_file = tmp_path / "devcontainer.json"
+        self.config_file = tmp_path / ".devcontainer" / "devcontainer.json"
+        self.config_file.parent.mkdir()
         self.config_file.write_text(CONFIG)
         self.metadata: Any = [{"remoteUser": "dev"}, {"remoteEnv": {"FROM_CONFIG": "c"}}]
         self.labels: dict[str, str] = {}
@@ -285,19 +286,118 @@ def test_the_current_configs_settings_count_as_the_cli_adds_them(
     assert plan.prefix[plan.prefix.index("--user") + 1] == "other"
 
 
-def test_the_probe_carries_the_calls_mark_and_its_timeout_is_an_error(
-    dev: ModuleType, container: Container, monkeypatch: pytest.MonkeyPatch
+def test_the_probe_has_a_mark_of_its_own_and_a_slow_one_is_ended_and_left_out(
+    dev: ModuleType,
+    container: Container,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """So `stop` finds it, and the host's timeout ends no more than its client."""
+    """Its own, so that ending it doesn't end the call; and as the CLI does: the command goes on."""
     dev.direct({}, STATUS)
-    assert f"--env={dev.STATUS_VAR}={STATUS}" in container.asked[-1]
+    assert f"--env={dev.STATUS_VAR}={dev.probe_mark(STATUS)}" in container.asked[-1]
+    stopped: list[Any] = []
+    monkeypatch.setattr(dev, "stop", lambda *a: stopped.append(a))
 
     def late(argv: list[str], **_: object) -> None:
         raise subprocess.TimeoutExpired(argv, 1)
 
     monkeypatch.setattr(dev.subprocess, "run", late)
-    with pytest.raises(dev.DevError, match="didn't start in"):
-        dev.direct({}, STATUS)  # never a second try by the CLI
+    plan = dev.direct({"X": "1"}, STATUS)
+    assert plan.env == {"X": "1", "FROM_CONFIG": "c"}  # none of the shell's
+    assert stopped == [(dev.probe_mark(STATUS), dev.signal.SIGKILL)]
+    assert "runs without its variables" in capsys.readouterr().err
+
+
+def test_a_headless_caller_is_refused_when_the_shell_is_slow(
+    dev: ModuleType, container: Container, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("IS_HEADLESS_HOOK", "1")
+    dev.INSPECTED.update(known(container, dev))
+
+    def late(argv: list[str], **_: object) -> None:
+        raise subprocess.TimeoutExpired(argv, 1)
+
+    monkeypatch.setattr(dev.subprocess, "run", late)
+    with pytest.raises(dev.DevError, match=r"didn't start in .*IS_HEADLESS_HOOK=1 doesn't wait"):
+        dev.direct({}, STATUS)
+
+
+def known(container: Container, dev: ModuleType, **labels: str) -> dict[str, Any]:
+    """What the readiness check keeps: the inspection of a running container of this checkout."""
+    found = json.loads(container.inspect().stdout)[0]
+    found["State"] = {"Status": "running"}
+    found["Config"]["Labels"] |= {"devcontainer.local_folder": str(dev.ROOT)} | labels
+    return found
+
+
+def test_the_kept_inspection_is_only_used_for_the_container_cleanup_would_find(
+    dev: ModuleType, container: Container
+) -> None:
+    """A second configuration of the checkout has a container too: not its."""
+    other = known(container, dev, **{"devcontainer.config_file": "/x/.devcontainer/b/d.json"})
+    other["Id"] = "other"
+    dev.INSPECTED.update(other)
+    mine = dev.known_container()
+    assert mine is not None
+    assert mine["Id"] == "c1"  # asked for: the same as `container_id`'s
+    dev.INSPECTED.clear()
+    dev.INSPECTED.update(
+        known(container, dev, **{"devcontainer.config_file": str(dev.config_file())})
+    )
+    assert dev.known_container() is dev.INSPECTED
+
+
+def test_a_headless_caller_does_not_trust_a_kept_inspection_of_another_config(
+    dev: ModuleType, container: Container, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("IS_HEADLESS_HOOK", "1")
+    dev.INSPECTED.update(known(container, dev, **{"devcontainer.config_file": "/other.json"}))
+    assert dev.known_container() is None  # the CLI, as with nothing known
+
+
+def test_the_kept_inspection_is_dropped_when_1password_was_asked(
+    dev: ModuleType, container: Container, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The container may have been recreated while a person approved the prompt."""
+    seen: list[bool] = []
+    monkeypatch.delenv("IN_DEVCONTAINER", raising=False)
+    monkeypatch.setattr(dev, "require_op", lambda *_: None)
+    monkeypatch.setattr(dev, "up", lambda: None)
+    monkeypatch.setattr(dev, "git_common_dir", lambda: tmp_path)
+    monkeypatch.setattr(dev, "stop", lambda *_: None)
+    monkeypatch.setattr(dev, "resolve", lambda _: {"API_KEY": "v"})
+    monkeypatch.delenv("API_KEY", raising=False)
+    dev.INSPECTED.update(known(container, dev))
+
+    def execute(*_: object, **__: object) -> int:
+        seen.append(bool(dev.INSPECTED))
+        return 0
+
+    monkeypatch.setattr(dev, "execute", execute)
+    with pytest.raises(dev.DevError, match="never reported"):
+        dev.run(["--secret=API_KEY=op://v/i/f", "true"])
+    dev.INSPECTED.update(known(container, dev))
+    with pytest.raises(dev.DevError, match="never reported"):
+        dev.run(["true"])  # nothing asked of 1Password: it is kept
+    assert seen == [False, True]
+
+
+def test_a_handover_goes_to_the_container_the_command_runs_in(
+    dev: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(dev, "container_id", lambda *_: "another")
+    asked: list[list[str]] = []
+
+    def popen(argv: list[str], **_: object) -> None:
+        asked.append(argv)
+        raise RuntimeError
+
+    monkeypatch.setattr(dev.subprocess, "Popen", popen)
+    this = dev.Call(STATUS, client=object(), container="c1")
+    with pytest.raises(RuntimeError):
+        dev.hand_over({"A": "b"}, this)
+    assert "c1" in asked[0]
+    assert "another" not in asked[0]
 
 
 def test_a_headless_caller_asks_docker_nothing_more(
@@ -307,8 +407,5 @@ def test_a_headless_caller_asks_docker_nothing_more(
     monkeypatch.setattr(dev, "container_id", lambda *_: pytest.fail("Docker is not asked again"))
     monkeypatch.setattr(dev, "ask", lambda *_: pytest.fail("Docker is not asked again"))
     assert dev.direct({}, STATUS) == ""  # nothing known: the CLI, as before
-    config = json.loads(container.inspect().stdout)[0]
-    config["State"] = {"Status": "running"}
-    config["Config"]["Labels"]["devcontainer.local_folder"] = str(dev.ROOT)
-    dev.INSPECTED.update(config)  # what the readiness check found
+    dev.INSPECTED.update(known(container, dev))  # what the readiness check found
     assert isinstance(dev.direct({}, STATUS), dev.Direct)
