@@ -1146,7 +1146,7 @@ def release_with_isolated_volume(repo: TemplateRepo, volume: str) -> None:
     git(repo.path, "tag", "v1.1.0")
 
 
-LAST_RELEASE = "v2.12.0"
+LAST_RELEASE = "v2.13.0"
 
 
 @pytest.mark.parametrize("workspace", ["library"])
