@@ -1,0 +1,8 @@
+---
+# Seeded by template-core: an example, yours to replace. The whole site: each group gets its roles.
+# A plain run looks and changes nothing; add `-e workspace_apply=true` to make the changes.
+- name: Workspaces
+  hosts: workspaces
+  gather_facts: false
+  roles:
+    - role: workspace

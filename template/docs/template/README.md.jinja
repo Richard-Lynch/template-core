@@ -13,6 +13,9 @@ its target and skill.
 {%- if 'ansible' in stacks %}
 | [ansible](ansible.md) | The ansible stack - an Ansible collection, its checks, its make targets and its release to Galaxy. |
 {%- endif %}
+{%- if 'ansible-project' in stacks %}
+| [ansible-project](ansible-project.md) | The ansible-project stack - the pinned tools, make targets and gate of this repo's Ansible project. |
+{%- endif %}
 {%- if 'db' in stacks %}
 | [db](db.md) | The db stack - Postgres for this checkout's devcontainer, and how the app reaches it. |
 {%- endif %}

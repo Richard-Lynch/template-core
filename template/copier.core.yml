@@ -109,6 +109,7 @@ stacks:
   multiselect: true
   choices:
     "ansible: an Ansible collection in ansible/, released to GitHub, Galaxy or both": ansible
+    "ansible-project: an Ansible project of your own (a site play, its inventory and roles), tested in CI and never deployed by it": ansible-project
     "deploy: Ansible in deploy/ that deploys to real hosts on every merge": deploy
     "python: a Python app or library in python/": python
     "db: Postgres in db/ (with a python app: SQLAlchemy, Alembic, a repository port)": db

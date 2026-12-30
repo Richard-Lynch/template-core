@@ -292,6 +292,11 @@ STACK_TARGETS = {
         "ansible-build", "ansible-upgrade", "ansible-add", "ansible-gates", "ansible-disclose",
         "ansible-release-status", "ansible-release-notes", "ansible-release-build",
     },
+    "ansible-project": {
+        "ansible-project-setup", "ansible-project-check", "ansible-project-static",
+        "ansible-project-lint", "ansible-project-build", "ansible-project-test",
+        "ansible-project-upgrade", "ansible-project-add",
+    },
     "deploy": {
         "play", "deploy", "deploy-setup", "deploy-check", "deploy-units", "deploy-lint",
         "deploy-test", "deploy-plan", "deploy-upgrade", "deploy-add", "deploy-verify",
@@ -385,6 +390,7 @@ def test_every_stack_feeds_the_same_composites(project: Project) -> None:
     composites = (TEMPLATE / "template" / "Makefile").read_text()
     assert (project.path / "Makefile").read_text() == composites
     present = {s for s in ("ansible", "deploy", "python", "web") if getattr(project, s)}
+    present |= {"ansible-project"} if project.ansible_project else set()
     have = {path.parent.name: path.read_text() for path in project.path.glob("*/stack.mk")}
     assert set(have) == present
     assert "STACK_CHECK += check-core\n" in (project.path / "make" / "core.mk").read_text()
@@ -606,7 +612,8 @@ def test_repo_md_lists_the_required_checks(project: Project) -> None:
     assert text.count("<!-- /dk:checks -->") == 1
     block = text.split("<!-- dk:checks -->")[1].split("<!-- /dk:checks -->")[0]
     listed = re.findall(r"^\| `([^`]+)` \|", block, re.MULTILINE)
-    rulesets = sorted(p.stem for p in (project.path / ".github" / "rulesets").glob("*.json"))
+    # by file name, as dk lists them: `ci-ansible-project.json` comes before `ci-ansible.json`
+    rulesets = [p.stem for p in sorted((project.path / ".github" / "rulesets").glob("*.json"))]
     want = [c for r in rulesets if r != "tags" for c in required_checks(project, r)]
     assert listed == want
     if not (project.path / ".git").exists():
@@ -863,7 +870,7 @@ def test_the_ansible_stack_runs_ansible_devkit_s_gates_itself(project: Project) 
     )
     assert not {"workflow-fork-guard", "lab-triggers"} & set(collection.GATES)  # the core's (D148)
     assert "<namespace>.<name>" in tomllib.loads(collection.DEVKIT_TOML)["silent_guards"].values()
-    other_layers = set(layers()) - {"ansible"}
+    other_layers = set(layers()) - {"ansible", "ansible-project"}
     for path in project.path.iterdir():
         if path.name in {".git", ".gitignore", "README.md", "docs", *other_layers}:
             continue  # the collection's own beside a root galaxy.yml, and stacks it does not have

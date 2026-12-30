@@ -133,7 +133,7 @@ RULES = (
 GATE = re.compile(
     r"""^\s*- "\{% if (?P<when>[^%]*) %\}/(?P<path>.+)\{% endif %\}"$""", re.MULTILINE
 )
-STACK_OFF = re.compile(r"'(\w+)' not in stacks")
+STACK_OFF = re.compile(r"'([\w-]+)' not in stacks")
 
 
 @dataclass
