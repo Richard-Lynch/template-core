@@ -4,6 +4,18 @@ The template's releases: `v*` tags on main (v2.2.0 to v2.7.0 on the branch `v2`,
 `make update VERSION=vX.Y.Z`. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by their tags' commits.
 
+## [2.11.1] - 2026-12-30
+
+### Changed
+
+- The generated workflows call the shared workflows, the `devcontainer-run` action and ansible-devkit's runner guards by full commit, with the release as the comment, instead of by tag, and `zizmor.yml` no longer lets anything of our own be called by tag. **If a workflow of your own calls one of our repos by tag, `make lint` fails: write the release's commit, then the tag as a comment (`@<commit> # vX.Y.Z`).** Renovate keeps such a pin current; the template's own move with a template update (https://github.com/Richard-Lynch/template-core/issues/510). (#571)
+- The devcontainer CLI version in `tools/dev.py` is now kept current by Renovate in template-core, and reaches a repo with its template update: the rendered `ignorePaths` names `tools/dev.py`, so Renovate opens no pull request for it in the repo (https://github.com/Richard-Lynch/template-core/issues/553). (#575)
+
+### Fixed
+
+- Renovate leaves manifests committed under `node_modules`, `bower_components` and `vendor` alone, at any depth: the rendered `ignorePaths` replaces Renovate's default list, so they were read as the project's own. Files under `tests` and `examples` are still updated. A `renovate.json` of your own with its own `ignorePaths` still replaces this list (https://github.com/Richard-Lynch/template-core/issues/552). (#564)
+- Bound Galaxy publication to three minutes. If Galaxy times out, re-run the failed job for the same version to verify any upload that finished. (#567)
+
 ## [2.11.0] - 2026-12-30
 
 Take it with `make update VERSION=v2.11.0`, or let Renovate open the pull request.
