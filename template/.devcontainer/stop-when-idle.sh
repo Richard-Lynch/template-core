@@ -18,7 +18,8 @@
 # stopped. `dev` ends last, because this script is its process 1: it exits when the rest are down.
 # Every function is defined before main runs, so the file can be deleted while this runs.
 #
-# IDLE_PROC, IDLE_MARKER and IDLE_CHECK_SECONDS are seams for the tests, not user settings.
+# IDLE_PROC, IDLE_MARKER, IDLE_CHECK_SECONDS and IDLE_RETRY_SECONDS are seams for the tests, not
+# user settings.
 
 main() {
     env_file=${1:-.env}
@@ -73,10 +74,7 @@ main() {
                 elif [ "$docker_ok" = yes ]; then
                     failures=0
                     echo "devcontainer idle: stopping the stack"
-                    if [ -n "$others" ]; then
-                        # shellcheck disable=SC2086 # Each container id is an argument.
-                        selected_docker stop $others >/dev/null 2>&1 || :
-                    fi
+                    if [ -n "$others" ]; then stop_others; fi
                     exit 0
                 else
                     rm -f "$marker"
@@ -134,6 +132,33 @@ selected_docker() {
     else
         timeout 60 docker -H "${DOCKER_HOST:-unix:///var/run/docker.sock}" "$@"
     fi
+}
+
+# Up to three tries: the marker stays, so commands are refused meanwhile. A container that went
+# since the list was made fails `docker stop` for the rest too, so each retry names only those
+# that still run. `dev` ends after this, whatever happened.
+stop_others() {
+    tries=0
+    while [ "$tries" -lt 3 ]; do
+        tries=$((tries + 1))
+        # shellcheck disable=SC2086 # Each container id is an argument.
+        selected_docker stop $others >/dev/null 2>&1 && return 0
+        still_running || return 0
+        sleep "${IDLE_RETRY_SECONDS:-2}"
+    done
+    echo "devcontainer idle: can't stop $others: they may still run" >&2
+}
+
+# Narrows $others to the containers that run. Fails, leaving it as it was, if Docker doesn't say.
+still_running() {
+    filters=''
+    for id in $others; do filters="$filters --filter id=$id"; done
+    # shellcheck disable=SC2086 # Each filter is two arguments.
+    running=$(selected_docker ps --quiet $filters 2>/dev/null) || return 0
+    # shellcheck disable=SC2086 # One line, one space between the ids.
+    set -- $running
+    others=$*
+    [ -n "$others" ]
 }
 
 other_containers() {

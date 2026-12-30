@@ -87,7 +87,13 @@ if refuse == "all" or (refuse == "plain" and not sudo):
     print("permission denied", file=sys.stderr)
     sys.exit(1)
 containers = state["containers"]
-if args[0] == "ps":
+stopped = root / "stopped"
+if args[0] == "ps" and any(a.startswith("id=") for a in args):  # which of these still run
+    done = stopped.read_text().split() if stopped.exists() else []
+    for ident in (a[3:] for a in args if a.startswith("id=")):
+        if ident not in state.get("gone", []) and ident not in done:
+            print(ident)
+elif args[0] == "ps":
     (wanted,) = (a for a in args if a.startswith("label=com.docker.compose.project="))
     project = wanted.partition("=com.docker.compose.project=")[2]
     for c in containers:
@@ -97,10 +103,15 @@ elif args[0] == "inspect":
     for ident in args[3:]:
         print(next(c for c in containers if c["id"] == ident).get("execs", 0))
 elif args[0] == "stop":
-    if state.get("stop") == "fail":
-        sys.exit(1)
+    tries = (root / "docker.log").read_text().count('"args": ["stop"')
     if state.get("stop") == "hang":
         time.sleep(30)
+    if state.get("stop") == "fail" or tries <= state.get("stop_failures", 0):
+        sys.exit(1)
+    gone = [i for i in args[1:] if i in state.get("gone", [])]
+    with stopped.open("a") as f:
+        f.writelines(f"{i}\\n" for i in args[1:] if i not in gone)
+    sys.exit(1 if gone else 0)
 """
 CONTAINERS = [
     {"project": "p1", "id": "dev-id", "service": "dev"},
@@ -475,6 +486,7 @@ def test_without_a_checkout_id_it_stops_nothing_and_says_so_once(
     watcher: Watcher, checkout: str | None
 ) -> None:
     watcher.start(checkout)
+    until(lambda: "CHECKOUT_ID is empty" in watcher.said("err"), "it says so")
     watcher.stays_up(10)
     assert watcher.log() == []
     assert watcher.said("err").count("CHECKOUT_ID is empty") == 1
@@ -509,12 +521,36 @@ def test_three_failures_to_ask_docker_in_a_row_stop_dev_and_use_between_them_sta
     assert len([e for e in watcher.asked("ps") if not e.sudo]) >= 5
 
 
+def test_a_stop_that_fails_once_is_tried_again_and_says_nothing(watcher: Watcher) -> None:
+    watcher.docker(stop_failures=1)
+    watcher.start()
+    assert watcher.exit_code() == 0
+    assert [e.args for e in watcher.asked("stop")] == [["stop", "db-id", "worker-id"]] * 2
+    assert watcher.said("err") == ""
+
+
+def test_a_container_that_went_does_not_make_it_try_for_ever(watcher: Watcher) -> None:
+    """`docker stop` stops the rest and fails for it: the retry names only those that still run."""
+    watcher.docker(gone=["db-id"], stop_failures=0)
+    watcher.start()
+    assert watcher.exit_code() == 0
+    assert [e.args for e in watcher.asked("stop")] == [
+        ["stop", "db-id", "worker-id"],
+    ]
+    assert watcher.said("err") == ""
+
+
 @pytest.mark.parametrize("how", ["fail", "hang"])
-def test_a_stop_that_fails_or_hangs_still_ends_the_watcher(watcher: Watcher, how: str) -> None:
+def test_a_stop_that_fails_or_hangs_is_tried_three_times_and_still_ends_the_watcher(
+    watcher: Watcher, how: str
+) -> None:
     watcher.docker(stop=how)
     watcher.start()
     assert watcher.exit_code() == 0
-    assert watcher.asked("stop")
+    assert len(watcher.asked("stop")) == 3
+    assert (
+        watcher.said("err") == "devcontainer idle: can't stop db-id worker-id: they may still run\n"
+    )
 
 
 def test_zero_never_stops(make: Callable[..., Watcher]) -> None:

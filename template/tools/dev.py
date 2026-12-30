@@ -1625,22 +1625,7 @@ def relay_say(message: dict[str, Any]) -> None:
         print(json.dumps(message), flush=True)
 
 
-IN_FLIGHT = [0]  # exchanges that wait for the app, which the relay's watch must not cut off
-FLIGHT = threading.Lock()
-
-
 def exchange(message: dict[str, Any], headers: dict[str, str], name: str) -> None:
-    """In the devcontainer: `exchange_one`, counted while it waits."""
-    with FLIGHT:
-        IN_FLIGHT[0] += 1
-    try:
-        exchange_one(message, headers, name)
-    finally:
-        with FLIGHT:
-            IN_FLIGHT[0] -= 1
-
-
-def exchange_one(message: dict[str, Any], headers: dict[str, str], name: str) -> None:
     """In the devcontainer: POST ``message`` to the app and print what it answers, or an error.
 
     http.client, as it uses no proxy and follows no redirect: a token goes to this port alone.
@@ -1688,26 +1673,6 @@ def said_by_app(
     yield from (json.loads(line) for line in lines if line.strip())
 
 
-RELAY_WATCH_S = 30  # between two looks at the app's port
-RELAY_MISSES = 2  # looks in a row that find nobody, which end the relay
-
-
-def watch_app(interval: float, end: Callable[[int], object]) -> None:
-    """In the devcontainer: call ``end`` once nobody has listened on the app's port twice in a row.
-
-    A relay waits on its client's stdin for ever, which keeps the stack from stopping when the app
-    has gone. One look that finds nobody can be the reloader restarting the app. An app that shuts
-    down gracefully closes its port and still answers: not while a request waits.
-    """
-    missed = 0
-    while True:
-        time.sleep(interval)
-        missed = missed + 1 if app_answers() is None else 0
-        if missed >= RELAY_MISSES and not IN_FLIGHT[0]:
-            end(0)
-            return
-
-
 def relay() -> None:
     """In the devcontainer: `attach`'s end of the connection. It ends with its stdin.
 
@@ -1732,7 +1697,6 @@ def relay() -> None:
     hello = {"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": told["hello"]}
     exchange(hello, headers, told["name"])
     exchange({"jsonrpc": "2.0", "method": "notifications/initialized"}, headers, told["name"])
-    threading.Thread(target=watch_app, args=(RELAY_WATCH_S, os._exit), daemon=True).start()
     for line in sys.stdin:
         message = json.loads(line)
         given = (message, headers, told["name"])

@@ -241,11 +241,12 @@ These count as use:
 - `make serve`, for as long as it runs
 - an editor's server, a shell opened with `docker exec`, or an exec in another service
 - a one-off container of the project
+- an open MCP bridge connection, for as long as its client keeps it open, even after the app has
+  ended (https://github.com/Richard-Lynch/template-core/issues/586 will end it by itself)
 
 These do not:
 
 - a browser on the web dev server alone
-- an MCP bridge connection alone: it ends about a minute after the app stops listening
 
 `docker compose top dev` lists the processes in the container; the ones that keep it up are in a
 session of their own.
