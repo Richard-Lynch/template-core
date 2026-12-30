@@ -24,7 +24,14 @@ VISIBLE = {
         "web/pnpm-lock.yaml",
     ],
     "PURPOSE files": ["logs/PURPOSE.md", "data/PURPOSE.md"],
-    "Copier rejections": ["Makefile.rej", "python/ruff.base.toml.rej", "web/package.json.rej"],
+    "Copier rejections": [
+        "Makefile.rej",
+        "data/PURPOSE.md.rej",
+        "db/.env.example.rej",
+        "logs/PURPOSE.md.rej",
+        "python/ruff.base.toml.rej",
+        "web/package.json.rej",
+    ],
 }
 
 

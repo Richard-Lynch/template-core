@@ -5,8 +5,7 @@
 !.env.example
 # installed by uv
 .venv/
-# what a merge tool leaves behind. Not *.rej: the lint fails on a leftover copier rejection, and it
-# sees only what git doesn't ignore
+# what a merge tool leaves behind
 *.orig
 # macOS's folder settings
 .DS_Store
@@ -19,5 +18,8 @@
 !/logs/PURPOSE.md
 /data/*
 !/data/PURPOSE.md
+# never hidden, so after every rule above: the lint fails on a leftover copier rejection, and it
+# sees only what git doesn't ignore
+!*.rej
 
 # --- project-specific ---

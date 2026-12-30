@@ -1213,9 +1213,16 @@ def test_lint_fails_on_a_rejection_an_update_left(
     template_repo: TemplateRepo, tmp_path: Path
 ) -> None:
     """`make update ARGS="--conflict rej"` writes them, beside the file: in a stack's directory the
-    core's hooks see them too. They are not added to git first."""
-    owned = ("make/bridge.mk", "python/ruff.base.toml")
-    out = released_project(template_repo, tmp_path / "p")
+    core's hooks see them too, and beside files that an ignore rule makes an exception for. They are
+    not added to git first."""
+    owned = (
+        "make/bridge.mk",
+        "python/ruff.base.toml",
+        "db/.env.example",
+        "logs/PURPOSE.md",
+        "data/PURPOSE.md",
+    )
+    out = released_project(template_repo, tmp_path / "p", stacks=["python", "db"])
     theirs = {path: template_repo.read(path) + "# theirs\n" for path in owned}
     for path in owned:
         (out / path).write_text((out / path).read_text() + "# ours\n")
@@ -1224,7 +1231,9 @@ def test_lint_fails_on_a_rejection_an_update_left(
 
     update(out, conflict="rej")
 
-    output = make(out, "lint-core", check=False)
+    with pytest.raises(AssertionError, match="make lint-core failed") as failed:  # its exit status
+        make(out, "lint-core")
+    output = str(failed.value)
     assert "found copier rejection files" in output, output
     for path in owned:
         assert_exists(out, f"{path}.rej")

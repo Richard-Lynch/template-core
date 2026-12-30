@@ -331,7 +331,7 @@ Start it with `devcontainer up --workspace-folder <name>`. Both then run side by
 The root `.gitignore` gives the reason for each rule; a stack ignores its own build output in
 `<stack>/.gitignore`. Your own rules go at the end of either: an update keeps them, and the last
 match wins, so `!.env.shared` there commits a file that `.env.*` hides. A file git already tracks
-stays tracked. `*.rej` is not ignored, so that `make lint` and the commit fail while an update's
+stays tracked. `*.rej` is never ignored, so that `make lint` and the commit fail while an update's
 rejections are unresolved.
 
 ## The secret scan
