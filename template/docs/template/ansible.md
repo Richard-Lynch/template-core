@@ -11,6 +11,10 @@ How the ansible stack (`ansible/`: one Ansible collection) is checked, built and
 - `make setup` installs the tools (ansible-core, ansible-lint, ansible-devkit) from `ansible/uv.lock` into their
   own venv (commit the lock, like `python/uv.lock`). `make ansible-add ARGS="--dev <tool>"` adds
   one; `make ansible-upgrade` moves them inside the cooldown.
+- In the editor, your collection's own imports (`ansible_collections.<namespace>.<name>...`) lead to
+  the files in the collection: `make setup`, and `make editor` on the host, link them into the
+  environment. Run it again after you rename the collection or add its first `plugins/`. A collection
+  that `galaxy.yml` depends on is not installed there, so an import of one is reported as missing.
 - `make ansible-check` (part of `make check`, and CI's one ansible job) is:
 
   | Target | What runs |

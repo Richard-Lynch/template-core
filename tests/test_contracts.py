@@ -46,6 +46,7 @@ HEADERLESS = {
     ".github/rulesets/release-tag-creation.json",
     ".github/rulesets/tags.json",
     ".github/rulesets/ci-web.json",
+    "ansible/.python-version",
     "python/.python-version",
     "python/sgconfig.yml",
     "web/.prettierrc.json",  # JSON: no comment syntax (the root check-json hook parses it strictly)

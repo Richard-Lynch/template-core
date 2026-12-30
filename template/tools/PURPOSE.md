@@ -1,14 +1,15 @@
 ---
 # managed by template-core
 name: tools
-purpose: The host bootstrap (dev.py), the one piece of behaviour copied into every repo.
+purpose: The host bootstrap (dev.py) and the editor's environments (editor.py), copied into every repo.
 owner: template
 committed: true
-contents: [dev.py]
+contents: [dev.py, editor.py]
 ---
 
 # tools
 
 Stdlib Python the template owns; `make` runs it (never call it directly). `dev.py` bridges the host
-to this checkout's devcontainer and runs `dk` on the host at the dev image's pin. Every other
+to this checkout's devcontainer and runs `dk` on the host at the dev image's pin. `editor.py` makes
+and checks the environments that VS Code uses, on the host and in the devcontainer. Every other
 behaviour is devkit-core's `dk`, installed in the dev image.

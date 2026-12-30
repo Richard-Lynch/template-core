@@ -11,6 +11,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -23,7 +24,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from tests.kit.render import TEMPLATE, git
+from tests.kit.render import TEMPLATE, git, render
 
 
 @pytest.fixture(scope="module")
@@ -38,6 +39,24 @@ def dev() -> ModuleType:
 
 
 # --- dev.py ---------------------------------------------------------------------------------------
+
+
+def test_a_venv_s_mount_point_is_made_before_docker_makes_it(
+    dev: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Docker makes a missing one as root on Linux, and `make editor` could then not write there."""
+    render(tmp_path, stacks=["python", "ansible"])
+    monkeypatch.setattr(dev, "ROOT", tmp_path)
+    monkeypatch.setattr(dev, "outdated", lambda: None)
+    dev.refresh()
+    for project in ("python", "ansible"):
+        assert (tmp_path / project / ".venv").is_dir()
+        (tmp_path / project / ".venv" / "kept").touch()
+    dev.refresh()
+    assert (tmp_path / "python" / ".venv" / "kept").exists()
+    shutil.rmtree(tmp_path / "ansible")  # nor a project that isn't there
+    dev.refresh()
+    assert not (tmp_path / "ansible").exists()
 
 
 def test_the_hosts_python_can_read_it() -> None:

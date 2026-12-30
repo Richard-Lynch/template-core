@@ -1,0 +1,343 @@
+"""The environments VS Code uses (.vscode/settings.json, tools/editor.py, `collection.py link`).
+
+https://github.com/Richard-Lynch/template-core/issues/507. No docker, no network: the environments
+are venvs of the interpreter the tests run on, and a stand-in for uv answers for the lock.
+tests/test_e2e.py has the real ones, in the devcontainer and on the host.
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import venv
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+
+from tests.conftest import Project, params
+from tests.kit.answers import answers
+from tests.kit.files import load
+from tests.kit.gate import clean_env, make
+from tests.kit.render import render
+
+ALL = params()
+WORKSPACE = "${workspaceFolder}/"
+# `uv sync`: --check says no when the environment lacks a file, as uv does for a lost package.
+UV = """#!/bin/sh
+echo "$UV_PROJECT_ENVIRONMENT $*" >> "$CALLS"
+case "$*" in *--check*)
+  [ -f "$UV_PROJECT_ENVIRONMENT/as-locked" ] || { echo "Would install 1 package" >&2; exit 1; };;
+esac
+"""
+
+
+def settings(out: Path) -> dict[str, object]:
+    loaded = load(out / ".vscode" / "settings.json")
+    assert isinstance(loaded, dict)
+    return loaded
+
+
+def listed(out: Path) -> list[str]:
+    projects = settings(out)["python-envs.pythonProjects"]
+    assert isinstance(projects, list)
+    return [project["path"] for project in projects]
+
+
+def environment(project: Path, *packages: str) -> Path:
+    """A venv at the project's .venv that has ``packages`` (metadata alone), as locked."""
+    venv.create(project / ".venv", symlinks=True)
+    (project / ".venv" / "as-locked").touch()
+    (site,) = (project / ".venv" / "lib").glob("python*/site-packages")
+    for package in packages:
+        name, version = package.split("==")
+        info = site / f"{name.replace('-', '_')}-{version}.dist-info"
+        info.mkdir()
+        (info / "METADATA").write_text(f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n")
+    return site
+
+
+def ansible_command(project: Path, config: Path | None) -> None:
+    command = project / ".venv" / "bin" / "ansible"
+    command.write_text(
+        f"#!/bin/sh\necho 'ansible [core 2.21.0]'\necho '  config file = {config}'\n"
+    )
+    command.chmod(0o755)
+
+
+type Editor = Callable[..., subprocess.CompletedProcess[str]]
+
+
+@pytest.fixture
+def editor(tmp_path: Path) -> Editor:
+    """Runs a checkout's own tools/editor.py, with the stand-in for uv."""
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    (fake / "uv").write_text(UV)
+    (fake / "uv").chmod(0o755)
+
+    def run(out: Path, action: str, **env: str) -> subprocess.CompletedProcess[str]:
+        base = {k: v for k, v in clean_env().items() if k != "IN_DEVCONTAINER"}
+        path = {"PATH": f"{fake}{os.pathsep}{os.environ['PATH']}", "CALLS": str(tmp_path / "calls")}
+        return subprocess.run(
+            [sys.executable, "tools/editor.py", action],
+            cwd=out,
+            env=base | path | env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    return run
+
+
+def own_project(out: Path) -> Path:
+    """The populated fixture: a repo without a stack, with an Ansible project of its own."""
+    render(out, stacks=[], ansible_project="automation")
+    project = out / "automation"
+    project.mkdir()
+    (project / "pyproject.toml").write_text('[project]\nname = "x"\nversion = "0"\n')
+    (project / "uv.lock").write_text("version = 1\n")
+    (project / "ansible.cfg").write_text("[defaults]\n")
+    environment(project, "ansible-core==2.21.0", "ansible-lint==26.1.0")
+    ansible_command(project, project / "ansible.cfg")
+    return project
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
+def test_each_uv_project_has_one_interpreter_path_everywhere(project: Project) -> None:
+    """The host and the devcontainer read the same setting, so it can only name a path both have."""
+    want = [name for name in ("python", "ansible") if getattr(project, name)]
+    assert listed(project.path) == want
+    found = settings(project.path)
+    paths = [f"{WORKSPACE}{name}/.venv/bin/python" for name in want]
+    assert found.get("python.defaultInterpreterPath") == (paths[0] if paths else None)
+    assert found.get("ansible.python.interpreterPath") == (
+        f"{WORKSPACE}ansible/.venv/bin/python" if project.ansible else None
+    )
+    devcontainer = (project.path / ".devcontainer" / "devcontainer.json").read_text()
+    assert "nterpreterPath" not in devcontainer  # the workspace's setting would win over it
+    # the devcontainer has this checkout's volume at each of those paths, the one `make` fills
+    compose = load(project.path / "compose.yaml")
+    assert isinstance(compose, dict)
+    mounts = [mount.rsplit(":", 1) for mount in compose["services"]["dev"]["volumes"]]
+    volume = {"python": "venv", "ansible": "ansible-venv"}
+    own = "${DEV_WORKSPACE:?run python3 tools/dev.py env}"
+    nested = {name: mount for name, mount in volume.items() if name in want}
+    volumes = compose["services"]["dev"]["volumes"]
+    assert [v for v in volumes if v.endswith("/.venv")] == [
+        f"{mount}:{own}/{name}/.venv" for name, mount in nested.items()
+    ]
+    for mount in nested.values():
+        assert [mount, f"/opt/{mount}"] in mounts
+        assert mount in compose["volumes"]
+    if project.ansible:
+        stack = (project.path / "ansible" / "stack.mk").read_text()
+        assert "UV_PROJECT_ENVIRONMENT=/opt/ansible-venv" in stack
+        # the host's uv takes the Python that the devcontainer has
+        python = (project.path / "ansible" / ".python-version").read_text().strip()
+        assert python == compose["services"]["dev"]["build"]["args"]["PYTHON_VERSION"]
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
+def test_setup_and_the_host_target_make_and_check_them(project: Project) -> None:
+    setup = make(project.path, "--dry-run", "setup")
+    assert setup.index("editor.py sync") < setup.index("editor.py check")
+    if project.ansible:
+        assert setup.index("sync --all-groups") < setup.index(" link")
+    host = clean_env() | {"IN_DEVCONTAINER": "0"}
+    steps = make(project.path, "--dry-run", "editor", env=host)
+    assert "tools/dev.py run" not in steps  # it stays on the host
+    order = ["editor.py sync", *(["collection.py"] if project.ansible else []), "editor.py check"]
+    assert [steps.index(step) for step in order] == sorted(steps.index(step) for step in order)
+
+
+def test_an_ansible_project_of_your_own(tmp_path: Path) -> None:
+    out = render(tmp_path / "out", stacks=[], ansible_project="tools/automation")
+    assert answers(out)["ansible_project"] == "tools/automation"
+    assert listed(out) == ["tools/automation"]
+    path = f"{WORKSPACE}tools/automation/.venv/bin/python"
+    assert settings(out)["python.defaultInterpreterPath"] == path
+    assert settings(out)["ansible.python.interpreterPath"] == path
+    compose = (out / "compose.yaml").read_text()
+    assert "- venv:${DEV_WORKSPACE:?run python3 tools/dev.py env}/tools/automation/.venv" in compose
+    assert "redhat.ansible" in (out / ".devcontainer" / "devcontainer.json").read_text()
+
+
+@pytest.mark.parametrize("bad", ["../other", "/etc", "a/../b", "a b", ".hidden", "a/"])
+def test_an_ansible_project_is_a_directory_of_the_repo(tmp_path: Path, bad: str) -> None:
+    with pytest.raises(ValueError, match="a directory below the repo's root"):
+        render(tmp_path / "out", stacks=[], ansible_project=bad)
+
+
+def test_check_says_what_the_editor_has(tmp_path: Path, editor: Editor) -> None:
+    project = own_project(tmp_path / "out")
+    done = editor(tmp_path / "out", "check")
+    assert done.returncode == 0, done.stderr
+    python = ".".join(map(str, sys.version_info[:3]))
+    for said in (
+        f"{project}/.venv/bin/python: Python {python}",
+        "ansible-core 2.21.0",
+        "ansible-lint 26.1.0",
+        f"ansible config {project}/ansible.cfg",
+    ):
+        assert said in done.stdout
+
+
+def test_a_second_checkout_has_its_own(tmp_path: Path, editor: Editor) -> None:
+    """The environment of one checkout is no answer for another."""
+    first = own_project(tmp_path / "first")
+    second = own_project(tmp_path / "second")
+    done = editor(second.parent, "check")
+    assert done.returncode == 0, done.stderr
+    assert str(second) in done.stdout
+    assert str(first) not in done.stdout
+    shutil.rmtree(second / ".venv")
+    (second / ".venv" / "bin").mkdir(parents=True)
+    script = f'#!/bin/sh\nexec "{first}/.venv/bin/python" "$@"\n'
+    (second / ".venv" / "bin" / "python").write_text(script)
+    (second / ".venv" / "bin" / "python").chmod(0o755)
+    done = editor(second.parent, "check")
+    assert done.returncode == 1
+    assert f"is an interpreter of {first}/.venv, not its own" in done.stderr
+
+
+@pytest.mark.parametrize(
+    ("where", "fix"), [({}, "make editor"), ({"IN_DEVCONTAINER": "1"}, "make setup")]
+)
+def test_an_absent_dependency_fails_and_says_what_to_run(
+    tmp_path: Path, editor: Editor, where: dict[str, str], fix: str
+) -> None:
+    project = own_project(tmp_path / "out")
+    (project / ".venv" / "as-locked").unlink()
+    done = editor(tmp_path / "out", "check", **where)
+    assert done.returncode == 1
+    assert f"automation: .venv is not what uv.lock says; run `{fix}`" in done.stderr
+    assert "Would install 1 package" in done.stderr
+    shutil.rmtree(project / ".venv")
+    done = editor(tmp_path / "out", "check", **where)
+    assert done.returncode == 1
+    assert f"automation: no interpreter at automation/.venv/bin/python: run `{fix}`" in done.stderr
+
+
+def test_another_ansible_config_fails(tmp_path: Path, editor: Editor) -> None:
+    project = own_project(tmp_path / "out")
+    ansible_command(project, tmp_path / "elsewhere.cfg")
+    done = editor(tmp_path / "out", "check")
+    assert done.returncode == 1
+    assert "not automation/ansible.cfg" in done.stderr
+
+
+def test_sync_installs_the_lock_into_the_project_s_own_venv(tmp_path: Path, editor: Editor) -> None:
+    """Whatever environment is active: the devcontainer's UV_PROJECT_ENVIRONMENT is /opt/venv."""
+    project = own_project(tmp_path / "out")
+    done = editor(tmp_path / "out", "sync", UV_PROJECT_ENVIRONMENT="/opt/venv")
+    assert done.returncode == 0, done.stderr
+    (call,) = (tmp_path / "calls").read_text().splitlines()
+    assert call == f"{project}/.venv --directory {project} sync --all-groups --locked"
+    (project / "uv.lock").unlink()
+    done = editor(tmp_path / "out", "sync")
+    assert done.returncode == 1
+    assert "automation/uv.lock is missing" in done.stderr
+
+
+@pytest.mark.parametrize(
+    ("change", "why"),
+    [
+        (lambda s: s | {"python.defaultInterpreterPath": "/usr/bin/python3"}, "not a path in this"),
+        (lambda s: s | {"python.defaultInterpreterPath": WORKSPACE + "x/python"}, "is no .venv of"),
+        (
+            lambda s: s | {"python-envs.pythonProjects": [{"path": "../other"}]},
+            "not a path in this",
+        ),
+        (lambda s: s | {"python-envs.pythonProjects": [{}]}, "is no path"),
+        (lambda s: {}, "has no list python-envs.pythonProjects"),
+    ],
+    ids=["system", "no-project", "outside", "no-path", "no-list"],
+)
+def test_settings_that_leave_the_checkout_fail(
+    tmp_path: Path, editor: Editor, change: Callable[[dict[str, object]], object], why: str
+) -> None:
+    own_project(tmp_path / "out")
+    path = tmp_path / "out" / ".vscode" / "settings.json"
+    path.write_text(json.dumps(change(settings(tmp_path / "out"))))
+    done = editor(tmp_path / "out", "check")
+    assert done.returncode == 1
+    assert why in done.stderr
+    path.unlink()
+    done = editor(tmp_path / "out", "check")
+    assert done.returncode == 1
+    assert "settings.json is gone" in done.stderr
+
+
+def linked(out: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [out / "ansible" / ".venv" / "bin" / "python", "ansible/collection.py", "ansible", "link"],
+        cwd=out,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+# Pyrefly as the editor runs it: on the project's own configuration, no option of ours.
+def types(out: Path) -> subprocess.CompletedProcess[str]:
+    pyrefly = shutil.which("pyrefly", path=str(Path(sys.executable).parent))
+    assert pyrefly, "pyrefly is one of this repo's dev tools"
+    return subprocess.run(
+        [pyrefly, "check"], cwd=out / "ansible", capture_output=True, text=True, check=False
+    )
+
+
+def test_a_collection_s_imports_lead_to_its_code(tmp_path: Path) -> None:
+    """Without the link the name exists only while Ansible runs, so a right import looked wrong."""
+    out = render(tmp_path / "out", stacks=["ansible"])
+    environment(out / "ansible")
+    plugins = out / "ansible" / "plugins"
+    (plugins / "module_utils").mkdir()
+    (plugins / "module_utils" / "shared.py").write_text('def shared() -> str:\n    return "real"\n')
+    name = "ansible_collections.richard_lynch.demo_proj.plugins.module_utils.shared"
+    module = plugins / "filter" / "uses.py"
+    module.write_text(f"from {name} import shared\n\nprint(shared())\n")
+    before = types(out)
+    assert before.returncode == 1
+    assert f"Cannot find module `{name}`" in before.stdout + before.stderr
+
+    done = linked(out)
+    assert done.returncode == 0, done.stderr
+    clean = types(out)
+    assert clean.returncode == 0, clean.stdout + clean.stderr
+    ran = subprocess.run(
+        [out / "ansible" / ".venv" / "bin" / "python", module],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert ran.stdout == "real\n"
+
+    module.write_text(f"from {name.replace('shared', 'shraed')} import shared\n\nprint(shared())\n")
+    wrong = types(out)
+    assert wrong.returncode == 1
+    assert "shraed` [missing-import]" in wrong.stdout + wrong.stderr
+
+
+def test_a_renamed_collection_leaves_no_old_name(tmp_path: Path) -> None:
+    out = render(tmp_path / "out", stacks=["ansible"])
+    site = environment(out / "ansible")
+    assert linked(out).returncode == 0
+    assert linked(out).returncode == 0  # again: nothing in its own way
+    home = site / "ansible_collections" / "richard_lynch"
+    assert (home / "demo_proj" / "plugins").resolve() == out / "ansible" / "plugins"
+    galaxy = out / "ansible" / "galaxy.yml"
+    galaxy.write_text(galaxy.read_text().replace("name: demo_proj", "name: renamed"))
+    assert linked(out).returncode == 0
+    assert (home / "renamed" / "plugins").is_dir()
+    assert not (home / "demo_proj" / "plugins").exists()
+    # an installed copy would hide the checkout's code: said, not replaced
+    galaxy.write_text(galaxy.read_text().replace("name: renamed", "name: copy"))
+    (home / "copy" / "plugins").mkdir(parents=True)
+    refused = linked(out)
+    assert refused.returncode == 1
+    assert "holds an installed richard_lynch.copy" in refused.stderr
+    assert (home / "copy" / "plugins").is_dir()

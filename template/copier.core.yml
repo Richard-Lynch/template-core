@@ -94,6 +94,14 @@ stacks:
     "db: Postgres in db/ (with a python app: SQLAlchemy, Alembic, a repository port)": db
     "web: a React + TypeScript + Vite app in web/": web
   default: [python]
+# The editor and /opt/venv take one uv project: the python stack's, if there is one. The ansible
+# stack's has its own venv beside it.
+ansible_project:
+  type: str
+  help: Directory of an Ansible project of your own (pyproject.toml, uv.lock, ansible.cfg), for the editor's environment and `make setup`; empty for none
+  default: ""
+  when: "{{ 'python' not in stacks and 'ansible' not in stacks }}"
+  validator: "{% if ansible_project and not (ansible_project | regex_search('^[A-Za-z0-9_][A-Za-z0-9_-]*(/[A-Za-z0-9_][A-Za-z0-9_-]*)*$')) %}a directory below the repo's root, such as ansible or automation/ansible{% endif %}"
 
 # Hidden and never stored: the stacks whose seeded files this run writes again (S9). Seeds are
 # written on copy only; `make add-stack STACK=x` passes `-d reseed=[x]` so the new stack's seeds

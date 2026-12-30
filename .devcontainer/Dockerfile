@@ -96,8 +96,8 @@ RUN uv tool install "git+https://github.com/Richard-Lynch/devkit-core@${DEVKIT_C
 RUN git config --system safe.directory '*' \
     && useradd --create-home --uid 1000 --shell /bin/bash dev \
     && echo 'dev ALL=(root) NOPASSWD:ALL' > /etc/sudoers.d/dev && chmod 0440 /etc/sudoers.d/dev \
-    && mkdir -p /opt/venv /cache/uv /cache/pnpm \
-    && chmod 1777 /opt/venv /cache/uv /cache/pnpm /opt/uv-python /opt/uv-python/.temp
+    && mkdir -p /opt/venv /opt/ansible-venv /cache/uv /cache/pnpm \
+    && chmod 1777 /opt/venv /opt/ansible-venv /cache/uv /cache/pnpm /opt/uv-python /opt/uv-python/.temp
 # The venv and every cache live outside the checkout, so any uid can run the gate in it.
 ENV IN_DEVCONTAINER=1 \
     UV_PROJECT_ENVIRONMENT=/opt/venv \

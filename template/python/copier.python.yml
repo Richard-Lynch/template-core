@@ -80,3 +80,9 @@ image_platforms:
   default: [linux/amd64]
   validator: "{% if not image_platforms %}choose at least one platform{% endif %}"
   when: "{{ 'python' in stacks and kind == 'app' and publish_image }}"
+
+# The interpreter in the dev image, which the ansible stack's environment uses too.
+dev_python:
+  type: str
+  default: "{{ (python_version if kind == 'app' else library_dev_python) if 'python' in stacks else '3.14' }}"
+  when: false

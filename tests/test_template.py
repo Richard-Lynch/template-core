@@ -102,6 +102,8 @@ def test_expected_files(project: Project) -> None:
         ".devcontainer/Dockerfile": True,
         ".devcontainer/devcontainer.json": True,
         "tools/dev.py": True,
+        "tools/editor.py": True,
+        ".vscode/settings.json": True,
         "tools/stack.py": False,  # `dk stack` (#25)
         "tools/repo.py": False,  # behaviour is devkit-core's `dk` (AC6)
         "tools/make_help.py": False,
@@ -302,6 +304,7 @@ def expected_targets(project: Project) -> set[str]:
     want |= {"check", "run", "bootstrap-local", "bootstrap-public", "friction-dry-run"}
     want |= {"lint", "fix", "test", "audit", "upgrade", "drift", "update", "docs-index"}
     want |= {"add-stack", "remove-stack", "check-core", "template-why", "friction", "regenerate"}
+    want |= {"editor", "editor-check"}
     stacks = answers(project.path)["stacks"]
     assert isinstance(stacks, list)
     want = want.union(*(STACK_TARGETS.get(str(stack), set()) for stack in stacks))

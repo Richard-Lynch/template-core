@@ -21,6 +21,7 @@ shared = [
   ".github/workflows/python.yml",
   ".github/workflows/release.yml",
   ".mcp.json",
+  ".vscode/settings.json", # which environment the editor uses for the stack
   "REPO.md",
   "compose.yaml",
   "docs/template/README.md", # the layer docs index lists it (D150)
