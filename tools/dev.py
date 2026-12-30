@@ -4,7 +4,7 @@ managed by template-core.
 
     python3 tools/dev.py env               check the dk pin; write .env; recreate a stale container
     python3 tools/dev.py run <command...>  run a command in the devcontainer (started if needed)
-    python3 tools/dev.py up                build/start or use this checkout's devcontainer
+    python3 tools/dev.py up                build/start this checkout's devcontainer
     python3 tools/dev.py down              stop and remove its containers (volumes are kept)
     python3 tools/dev.py clean             remove all it made in Docker: containers, volumes, images
     python3 tools/dev.py urls              host URLs of the dev servers' published ports

@@ -39,7 +39,7 @@ esac
 LOGGING_CLI = """#!/bin/sh
 bin=$(dirname "$0")
 echo "devcontainer $*" >> "$bin/log"
-[ "$1" = up ] && exit 0
+if [ "$1" = up ]; then echo c1 > "$bin/listed"; echo c1 > "$bin/running"; exit 0; fi
 exec "$bin/devcontainer-run" "$@"
 """
 
@@ -144,12 +144,26 @@ def test_make_up_on_a_running_stack_is_use_and_cannot_report_a_stack_that_is_sto
     assert any(a.startswith(("docker exec", "devcontainer exec")) for a in asked)
 
 
-def test_make_up_on_a_stopped_stack_starts_it_and_then_runs_the_command(idle: Idle) -> None:
+def test_make_up_on_a_stopped_stack_starts_it_once_and_then_runs_the_command(idle: Idle) -> None:
     # A leftover marker is not what a real start finds: it clears /dev/shm, where it lives.
     idle.container("stopped")
     code, stderr, asked = idle.run("make", "up", headless=False)
     assert code == 0, stderr
-    assert any(a.startswith("devcontainer up") for a in asked)
+    (start,) = (i for i, a in enumerate(asked) if a.startswith("devcontainer up"))
+    ran = [i for i, a in enumerate(asked) if a.startswith(("docker exec", "devcontainer exec"))]
+    assert ran
+    assert ran[0] > start
+    assert any(a.endswith(" true") for a in asked[start:])
+
+
+def test_a_headless_make_up_on_a_running_stack_asks_for_readiness_once(idle: Idle) -> None:
+    """`make up` is one `dev.py run true`: asking twice would double a headless caller's 3 s."""
+
+    def asks(*argv: str) -> int:
+        _, _, asked = idle.run(*argv, headless=True)
+        return len([a for a in asked if a.startswith("docker ps")])
+
+    assert asks("make", "up") == asks("python3", "tools/dev.py", "run", "true")
 
 
 def test_dev_py_up_alone_on_a_running_stack_runs_nothing_in_the_container(idle: Idle) -> None:
