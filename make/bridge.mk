@@ -83,7 +83,9 @@ quoted = $(Q)$(subst $(Q),$(Q)\$(Q)$(Q),$(1))$(Q)
 shell-quote = $(call quoted,$(value $(1)))
 $(if $(filter $(FORWARD_VARS) $(FORWARD_ENV),$(SECRET_NAMES)),$(error $(firstword $(filter $(FORWARD_VARS) $(FORWARD_ENV),$(SECRET_NAMES))) is a secret: it can't also be in FORWARD_ENV or be a variable of the template's targets, which others can see))
 secret-options = $(foreach n,$(SECRETS_FOR_$(1)),$(call quoted,--secret=$(n)=$(SECRET_$(n))))
-FROM_HOST = $(foreach n,$(FORWARD_ENV),$(call quoted,--env=$(n))) $(call secret-options,$@)
+# A stack may pass an optional short-lived credential to a named target through the same pipe.
+private-options = $(foreach n,$(sort $(PRIVATE_ENV_FOR_$(1))),$(call quoted,--private-env=$(n)))
+FROM_HOST = $(foreach n,$(FORWARD_ENV),$(call quoted,--env=$(n))) $(call secret-options,$@) $(call private-options,$@)
 # Not for you: what `tools/dev.py mcp` (.mcp.json) asks, as SECRETS_FOR_mcp names the app's token.
 mcp-options:
 	@printf '%s\n' $(call secret-options,mcp)

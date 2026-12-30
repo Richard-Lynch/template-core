@@ -16,6 +16,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import uuid
 from pathlib import Path
 
 import pytest
@@ -508,7 +509,7 @@ def test_a_run_again_finishes_only_what_is_missing(release: Release) -> None:
 class Registry:
     route = "/repos/group/api/v3/"
     artifact = route + "artifacts/collections/"
-    imported = "/repos/hosted/api/v3/imports/collections/job/"
+    imported = f"/repos/hosted/api/v3/imports/collections/{uuid.uuid4()}/"
     origin = "https://registry.example"
 
     def __init__(self) -> None:
@@ -517,6 +518,14 @@ class Registry:
         self.location = self.origin + self.imported
         self.returned = BYTES
         self.existing = DIGEST
+        self.details: dict[str, object] = {
+            "state": "completed",
+            "error": None,
+            "finished_at": "2026-01-01T00:00:00Z",
+            "namespace": "richard_lynch",
+            "name": "demo",
+            "version": "1.2.3",
+        }
         self.issued = secrets.token_hex(8)
 
     def __call__(self, host: str, *, timeout: int) -> Registry:
@@ -553,7 +562,7 @@ class Registry:
             self.content = json.dumps({"task": self.location}).encode()
             self.status, self.current = 202, 200
         elif path == self.imported:
-            self.content = b'{"state": "completed"}'
+            self.content = json.dumps(self.details).encode()
         elif path == self.artifact + TARBALL:
             self.content = self.returned
         else:
@@ -624,6 +633,12 @@ def test_openartifact_publisher(
     with pytest.raises(SystemExit, match="HTTP 302"):
         run()
     assert server.uploaded == 1
+    server.current, server.details["error"] = 404, {"description": "failure"}
+    with pytest.raises(SystemExit, match="import task reported an error"):
+        run()
+    server.current, server.details["error"], server.details["name"] = 404, None, "other"
+    with pytest.raises(SystemExit, match="unexpected import result"):
+        run()
     server.current, server.location = 404, "https://other.example" + server.imported
     with pytest.raises(SystemExit, match="unexpected import"):
         run()

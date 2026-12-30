@@ -174,7 +174,7 @@ def reserved() -> list[str]:
 def test_the_devcontainers_own_variables_cannot_be_replaced(host: Host) -> None:
     dev = [sys.executable, "tools/dev.py", "run"]
     for name in reserved():
-        for option in (f"--env={name}", f"--secret={name}=op://a/b/c"):
+        for option in (f"--env={name}", f"--private-env={name}", f"--secret={name}=op://a/b/c"):
             done = subprocess.run(
                 [*dev, option, "probe"],
                 cwd=host.out,
@@ -216,6 +216,21 @@ def test_a_target_gets_its_secret_and_nothing_else_does(host: Host) -> None:
     assert asked(host) == [f"op read --no-newline {REFERENCE}"]
     left = [p for p in host.out.parent.rglob("*") if p.is_file() and p.name != "op-value"]
     assert [p for p in left if any(part in p.read_bytes() for part in parts)] == []
+
+
+def test_an_optional_private_setting_uses_the_pipe_only_for_its_target(host: Host) -> None:
+    settings = "PRIVATE_ENV_FOR_plain := API_KEY\n"
+    (host.out / "project.mk").write_text(PROJECT_MK + settings)
+    assert "API_KEY" not in environment(run(host, "plain"))
+    done = run(host, "plain", API_KEY=SECRET)
+    found = seen(done)
+    assert environment(done)["API_KEY"] == SECRET
+    assert found["arguments"] == []
+    assert found["files"] == []
+    assert asked(host) == []
+    assert SECRET not in done.stderr
+    (host.out / "project.mk").write_text(PROJECT_MK + settings + "FORWARD_ENV += API_KEY\n")
+    refused(host, run(host, "plain", API_KEY=SECRET), "also be in FORWARD_ENV")
 
 
 def test_a_target_that_names_no_secret_asks_for_none(host: Host) -> None:

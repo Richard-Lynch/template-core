@@ -437,13 +437,19 @@ jobs:
                   if status == 202:
                       task = json.loads(raw)["task"]
                       prefix = f"{origin}/repos/{hosted}/api/v3/imports/collections/"
-                      require(re.fullmatch(re.escape(prefix) + r"[a-zA-Z0-9_-]+/", task),
+                      job = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/"
+                      require(re.fullmatch(re.escape(prefix) + job, task),
                               "unexpected import task location")
                       deadline = time.monotonic() + 300
                       while True:
                           _, raw = request("import task", task, auth)
-                          state = json.loads(raw)["state"]
+                          details = json.loads(raw)
+                          state = details["state"]
+                          require(details["error"] is None, "import task reported an error")
                           if state == "completed":
+                              identity = (details["namespace"], details["name"], details["version"])
+                              require(details["finished_at"] and identity == (ns, name, version),
+                                      "unexpected import result")
                               break
                           require(state in ("waiting", "running", "pending") and time.monotonic() < deadline,
                                   "import failed or timed out")
