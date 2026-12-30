@@ -3,6 +3,7 @@
 Friction #17's regression test: quoted ARGS (and any variable) reach the devcontainer verbatim.
 """
 
+import contextlib
 import json
 import os
 import shutil
@@ -306,8 +307,30 @@ def test_a_paused_container_is_not_ready(fake_host: Host) -> None:
 def test_a_headless_caller_uses_a_ready_container(fake_host: Host) -> None:
     code, stderr, asked = fake_host.run("make", "fix")
     assert code == 0, stderr
-    assert asked[-1].startswith("devcontainer exec ")
+    assert asked[-2].startswith("docker exec ")  # dev.py's own: no CLI of its own in front of it
+    assert asked[-1].startswith("devcontainer exec ")  # the stand-in, which the fake hands on to
     assert asked[-1].endswith(" make fix")
+
+
+def test_a_headless_caller_asks_docker_nothing_more_for_the_command(fake_host: Host) -> None:
+    """Its three seconds are those of the readiness check: the container and its settings are
+    what that found, and only the shell's environment and the command itself are `docker exec`."""
+    code, stderr, asked = fake_host.run("make", "fix")
+    assert code == 0, stderr
+    docker = [a.split()[1] for a in asked if a.startswith("docker ")]
+    assert docker == ["ps", "inspect", "ps", "exec", "exec"]
+
+
+def test_a_headless_caller_does_not_wait_for_a_shell_that_does_not_start(fake_host: Host) -> None:
+    fake_host.limit("HEADLESS_TIMEOUT_S", 1)
+    (fake_host.bin / "blocked").touch()
+    code, stderr, _ = fake_host.run("make", "fix")
+    pid = (fake_host.bin / "probe.pid").read_text().strip()
+    with contextlib.suppress(OSError):  # the stand-in's has no `stop` to do it
+        os.kill(int(pid), signal.SIGKILL)
+    assert code != 0
+    assert "didn't start in 1s" in stderr
+    assert "IS_HEADLESS_HOOK=1 doesn't wait for that" in stderr
 
 
 def test_without_the_variable_the_container_is_started(fake_host: Host) -> None:
@@ -392,15 +415,20 @@ def test_a_silent_docker_ends_every_command_with_one_line(fake_host: Host, comma
     until(lambda: not fake_host.waiting(), "nothing waits")
 
 
-def test_a_quick_docker_is_asked_three_times_and_not_mentioned(fake_host: Host) -> None:
+def test_a_quick_docker_is_asked_a_few_times_and_not_mentioned(fake_host: Host) -> None:
+    """Three questions to be ready (D191), and for the command's `docker exec` none more: the
+    container and its settings are those of the readiness check. Then the shell's environment and
+    the command itself: no devcontainer CLI of dev.py's own (the stand-in's `devcontainer exec`
+    is what the fake `docker exec` hands on to)."""
     code, stderr, asked = fake_host.run("make", "fix", headless=False)
     assert (code, stderr) == (0, "")
-    assert [a.split()[:2] for a in asked] == [
-        ["docker", "ps"],
-        ["docker", "inspect"],
-        ["docker", "ps"],
-        ["devcontainer", "exec"],
-    ]
+    docker = [a.split() for a in asked if a.startswith("docker ")]
+    assert [a[1] for a in docker] == ["ps", "inspect", "ps", "exec", "exec"]
+    assert "cat /proc/self/environ" in " ".join(docker[3])  # the user's shell's environment
+    bridged = docker[4]
+    assert "--env-file" in bridged
+    assert not any(a.startswith(("--env", "--remote-env")) and "=" in a for a in bridged)
+    assert bridged[bridged.index("--user") + 1] == "dev"
 
 
 def test_an_answer_that_takes_long_is_waited_for_with_a_word(fake_host: Host) -> None:
