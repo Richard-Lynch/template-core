@@ -1,0 +1,5 @@
+---
+# Seeded by template-core: an example, yours to replace. This host's path, and its own mode over the
+# group's.
+workspace_path: /srv/studio
+workspace_mode: "0700"

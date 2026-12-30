@@ -63,6 +63,11 @@ class Project:
         return isinstance(stacks, list) and "ansible" in stacks
 
     @property
+    def ansible_project(self) -> bool:
+        stacks = self.answer("stacks")
+        return isinstance(stacks, list) and "ansible-project" in stacks
+
+    @property
     def publishes(self) -> list[str]:
         """Where a collection's releases go: a job each in `ansible-publish.yml`."""
         places = ("github", "galaxy", "openartifact")

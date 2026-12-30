@@ -30,6 +30,9 @@
     "[.]github/workflows/ansible.yml",
     "[a]nsible/.python-version",
 {%- endif %}
+{%- if 'ansible-project' in stacks %}
+    "[.]github/workflows/ansible-project.yml",
+{%- endif %}
 {%- if 'deploy' in stacks %}
     "[.]github/workflows/cd.yml",
     "[.]github/workflows/deploy.yml",

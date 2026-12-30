@@ -124,6 +124,18 @@ ANSIBLE_SHARED = [
     "docs/template/ansible.md",
     "renovate.json5",
 ]
+ANSIBLE_PROJECT_SHARED = [
+    "ansible-project/*",
+    "automation/*",
+    ".copier-answers.yml",
+    "REPO.md",
+    ".github/CODEOWNERS",
+    ".github/rulesets/ci-ansible-project.json",
+    ".github/workflows/ansible-project.yml",
+    "docs/template/README.md",
+    "docs/template/ansible-project.md",
+    "renovate.json5",
+]
 DEPLOY_SHARED = [
     "deploy/*",
     ".claude/settings.json",
@@ -143,6 +155,10 @@ DEPLOY_SHARED = [
 # Per stack: a seed and an owned file that must arrive with it, and what it may change.
 STACKS = {
     "ansible": (("ansible/galaxy.yml", "ansible/stack.mk"), ANSIBLE_SHARED),
+    "ansible-project": (
+        ("automation/site.yml", "automation/PURPOSE.md", "ansible-project/stack.mk"),
+        ANSIBLE_PROJECT_SHARED,
+    ),
     "deploy": (("deploy/deploy.toml", "deploy/stack.mk"), DEPLOY_SHARED),
     "python": (
         (

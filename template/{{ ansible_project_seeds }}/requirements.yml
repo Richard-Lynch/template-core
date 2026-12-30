@@ -1,0 +1,6 @@
+---
+# Seeded by template-core: yours. The collections the plays use, each at one exact version (Renovate
+# bumps them). The gate refuses a range.
+#   - name: community.general
+#     version: 12.1.0
+collections: []

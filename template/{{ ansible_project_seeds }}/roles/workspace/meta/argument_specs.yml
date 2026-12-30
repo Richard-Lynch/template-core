@@ -1,0 +1,18 @@
+---
+# Seeded by template-core: an example role. Ansible checks these before the role's first task.
+argument_specs:
+  main:
+    short_description: A directory for a workspace, with a mode.
+    options:
+      workspace_path:
+        type: path
+        required: true
+        description: The directory on the managed host.
+      workspace_mode:
+        type: str
+        required: true
+        description: Its mode, as four octal digits in quotes.
+      workspace_apply:
+        type: bool
+        default: false
+        description: Make the changes. Without it the role only says what it found.

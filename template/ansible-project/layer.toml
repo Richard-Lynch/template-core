@@ -1,0 +1,26 @@
+# The ansible-project layer's declaration: only what copier and a render can't tell (plan.md §4, §7b).
+# A runnable Ansible project (a site play, its inventory and roles of its own) and its gate. What the
+# template owns is in ansible-project/; the project itself is where `ansible_project_root` says, so an
+# existing tree keeps its place. No compose service, no release and no deploy. Its questions are no
+# axes: a root and an adoption are rendered by tests/test_ansible_project.py.
+name = "ansible-project"
+requires = []
+# Paths outside ansible-project/ this layer may write (contract-tested).
+shared = [
+  ".github/CODEOWNERS",
+  ".github/rulesets/ci-ansible-project.json",
+  ".github/workflows/ansible-project.yml",
+  "REPO.md",
+  "automation/*", # the project's seeds, at the default `ansible_project_root`
+  "docs/template/README.md", # the layer docs index lists it (D150)
+  "docs/template/ansible-project.md",
+  "docs/template/lifecycles.md",
+  "renovate.json5",
+]
+# Root files that belong to this layer (owned by it, not by the core).
+root_owned = [
+  ".github/rulesets/ci-ansible-project.json", # the ansible-project job's required check
+  ".github/workflows/ansible-project.yml", # the ansible-project job (its CI caller)
+]
+
+[axes]

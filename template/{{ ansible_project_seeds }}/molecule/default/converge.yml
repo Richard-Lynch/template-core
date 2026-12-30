@@ -1,0 +1,6 @@
+---
+# Seeded by template-core: an example, yours to replace. The site play itself, asked to make its changes.
+- name: Converge
+  import_playbook: ../../site.yml
+  vars:
+    workspace_apply: true

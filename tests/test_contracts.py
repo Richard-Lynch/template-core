@@ -21,6 +21,7 @@ from pathlib import Path
 import pathspec
 import pytest
 import yaml
+from jinja2 import Environment
 
 from tests.conftest import Project, params
 from tests.kit.answers import answers
@@ -40,6 +41,7 @@ HEADERLESS = {
     ".mcp.json",
     ".github/repo-settings.json",
     ".github/rulesets/ci-ansible.json",
+    ".github/rulesets/ci-ansible-project.json",
     ".github/rulesets/ci-deploy.json",
     ".github/rulesets/ci-python.json",
     ".github/rulesets/main.json",
@@ -77,7 +79,14 @@ def copier_settings() -> dict[str, object]:
 def rendered_patterns(key: str, project: Project) -> list[str]:
     patterns = copier_settings()[key]
     assert isinstance(patterns, list)
-    return [str(p).replace("{{ package_name }}", project.package) for p in patterns]
+    seeds = "automation" if project.ansible_project else ".no-ansible-project"  # the default root
+    names = {"package_name": project.package}
+    names |= {"ansible_project_seeds": seeds, "ansible_project_top": seeds}
+    text = [str(p) for p in patterns]
+    for name, value in names.items():
+        written = re.compile(rf"\{{\{{ {name}(?: \| default\([^)]*\))? \}}\}}")
+        text = [written.sub(value, p) for p in text]
+    return text
 
 
 def files(out: Path) -> list[str]:
@@ -99,7 +108,7 @@ def test_seeds_are_written_once() -> None:
     assert isinstance(seeds, list)
     assert isinstance(excludes, list)
     reseed = re.compile(
-        r"\{% if _copier_operation == 'update' and '(\w+)' not in reseed %\}(.+)\{% endif %\}"
+        r"\{% if _copier_operation == 'update' and '([\w-]+)' not in reseed %\}(.+)\{% endif %\}"
     )
     guarded = {m[2]: m[1] for e in excludes if (m := reseed.fullmatch(str(e)))}
     assert set(seeds) == set(guarded), "keep _skip_if_exists and the reseed excludes in step"
@@ -109,6 +118,11 @@ def test_seeds_are_written_once() -> None:
         assert isinstance(paths, list)
         root_owned |= {f"/{path}": name for path in paths}
     for seed, layer in guarded.items():
+        if seed.startswith(
+            "/{{ ansible_project_"
+        ):  # where its answer says, not in its own directory
+            assert layer == "ansible-project", seed
+            continue
         owner = seed.split("/")[1] if seed.count("/") > 1 else root_owned.get(seed, "core")
         assert layer == owner, seed
     # A layer's seed inside another layer's seeded directory (db's in python's `common`) is
@@ -121,6 +135,20 @@ def test_seeds_are_written_once() -> None:
         shared = layers()[layer]["shared"]
         assert isinstance(shared, list)
         assert any(fnmatch.fnmatch(path.lstrip("/"), str(g)) for g in shared), path
+
+
+@pytest.mark.parametrize("operation", ["copy", "update"])
+def test_no_pattern_excludes_everything_for_want_of_an_answer(operation: str) -> None:
+    """An update renders `_exclude` with a repo's old answers and `_skip_if_exists` with none: a
+    name that is not there leaves `/`, which is every file, and copier says nothing."""
+    settings = copier_settings()
+    old = {"stacks": [], "reseed": [], "features": [], "_copier_operation": operation}
+    for key in ("_exclude", "_skip_if_exists"):
+        patterns = settings[key]
+        assert isinstance(patterns, list)
+        for pattern in patterns:
+            rendered = Environment(autoescape=True).from_string(str(pattern)).render(old)
+            assert not re.fullmatch(r"!?/+(PURPOSE\.md)?", rendered), pattern
 
 
 def test_every_pattern_is_anchored() -> None:
@@ -321,6 +349,7 @@ RENOVATE_FILES = re.compile(
 # its own config (whose presets project.json5 turns off).
 RENOVATE_OWNS = {
     "ansible/pyproject.toml",
+    "ansible-project/pyproject.toml",
     "deploy/pyproject.toml",
     ".copier-answers.yml",
     "python/pyproject.toml",

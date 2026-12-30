@@ -1,0 +1,49 @@
+# managed by template-core: the ansible-project stack's targets. The root Makefile includes every
+# */stack.mk; this one feeds the composites (`make setup`, `check`, `test`, `upgrade`). Stack-internal
+# targets are `ansible-project-*`; `ansible-project-check` is CI's ansible-project job.
+# None of them runs a play against the project's own inventory: how this project is deployed, from where
+# and by whom is the project's (docs/template/ansible-project.md, "Running the site play").
+ANSIBLE_PROJECT_ROOT ?= {{ ansible_project_root }}
+# Targets of your own (project.mk) that build what the roles install, such as a small web page: run
+# before the scenarios that use it, each time. Empty: nothing is built.
+ANSIBLE_PROJECT_BUILD ?=
+ifeq ($(IN_DEVCONTAINER),1)
+# Its own venv: /opt/venv is the python stack's.
+ANSIBLE_PROJECT_UV := UV_PROJECT_ENVIRONMENT=/tmp/ansible-project-venv uv --directory ansible-project
+ANSIBLE_PROJECT_RUN = $(ANSIBLE_PROJECT_UV) run python project.py $(abspath $(ANSIBLE_PROJECT_ROOT))
+STACK_SETUP += ansible-project-setup
+STACK_CHECK += ansible-project-check
+STACK_TEST += ansible-project-test
+STACK_UPGRADE += ansible-project-upgrade
+
+.PHONY: ansible-project-setup ansible-project-check ansible-project-static ansible-project-lint
+.PHONY: ansible-project-build ansible-project-test ansible-project-upgrade ansible-project-add
+
+ansible-project-setup: ## ansible-project: install its tools (creates/refreshes ansible-project/uv.lock; CI's UV_LOCKED=1 fails a stale one)
+	$(ANSIBLE_PROJECT_UV) sync --all-groups
+
+ansible-project-check: ansible-project-static ansible-project-lint ansible-project-test ## ansible-project: the stack's gate (CI's ansible-project job)
+
+ansible-project-static: ## ansible-project: its layout, pinned collections, inventory, no hard-coded host, and the plays' syntax
+	$(ANSIBLE_PROJECT_RUN) static
+
+ansible-project-lint: ## ansible-project: ansible-lint over the site play, playbooks, roles and scenarios (.ansible-lint is yours)
+	$(ANSIBLE_PROJECT_RUN) lint
+
+# make takes a file or directory with a target's name for the target, and does nothing: a dry run
+# first shows that each has a recipe.
+ansible-project-build: ## ansible-project: your own targets in ANSIBLE_PROJECT_BUILD, which build what the roles install
+	$(if $(strip $(ANSIBLE_PROJECT_BUILD)),@for target in $(ANSIBLE_PROJECT_BUILD); do \
+		[ -n "$$($(MAKE) -sn $$target)" ] || { echo "ANSIBLE_PROJECT_BUILD names $$target: there is no such target with a recipe" >&2; exit 2; }; \
+		$(MAKE) $$target ARGS=; done,@:)
+
+ansible-project-test: ansible-project-build ## ansible-project: every Molecule scenario: converge, a second converge that changes nothing, verify
+	$(ANSIBLE_PROJECT_RUN) test
+
+ansible-project-upgrade: ## ansible-project: upgrade its tools inside the cooldown
+	$(ANSIBLE_PROJECT_UV) lock --upgrade
+
+ansible-project-add: ## ansible-project: add a Python package inside the cooldown: ARGS="jmespath" (a play's) or ARGS="--dev <tool>" (a check's)
+	$(if $(ARGS),,$(error ARGS is required, e.g. make ansible-project-add ARGS="jmespath"))
+	$(ANSIBLE_PROJECT_UV) add $(ARGS)
+endif

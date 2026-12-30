@@ -1,0 +1,111 @@
+# The ansible-project stack (template-core)
+
+<!-- managed by template-core: updated with the template; put your own notes elsewhere in docs/. -->
+
+How this repo's Ansible project, in `{{ ansible_project_root }}`, is laid out, checked and run. It is a site play
+with an inventory and roles of its own. The template tests it; it never deploys it.
+
+## Which Ansible stack
+
+| You have | Stack | What it gives |
+| --- | --- | --- |
+| Roles, modules or filters that other repos install | `ansible` | one collection: ansible-test, a tarball, releases to GitHub or Galaxy |
+| Hosts that every merge should change, from a runner that reaches them | `deploy` | units, a preview on the pull request, a deploy and its proof after the merge |
+| Hosts that you change by hand from a machine that reaches them, with roles of the repo's own | `ansible-project` | the roles tested on synthetic targets in CI, with no credential, no runner and no release |
+
+They can stand side by side, each in its own directory. A role that a second repo needs belongs in a
+collection: this project then takes it as a pinned one, in `requirements.yml`.
+
+## Layout
+
+| Path in `{{ ansible_project_root }}` | What it is |
+| --- | --- |
+| `site.yml` | the whole site: each group of the inventory gets its roles |
+| `playbooks/` | plays for one job at a time |
+| `inventory/` | `hosts.yml`, `group_vars/` and `host_vars/`: everything that differs between hosts |
+| `roles/<name>/` | `tasks/`, `defaults/`, and `meta/argument_specs.yml`, which says what the role takes |
+| `molecule/<scenario>/` | `molecule.yml` (synthetic targets), `converge.yml` and `verify.yml` |
+| `requirements.yml` | the collections, each at one exact version |
+
+All of it is yours, and no update touches it. The template owns `ansible-project/`: the make targets,
+the gate and the pinned tools (ansible-core, ansible-lint, Molecule) in `ansible-project/uv.lock`.
+
+## The gate
+
+`make ansible-project-check` is part of `make check`, and CI's one ansible-project job:
+
+| Target | What it proves |
+| --- | --- |
+| `make ansible-project-static` | the layout is complete; each collection is pinned to one version; the inventory resolves; no play or role names a host; every play parses |
+| `make ansible-project-lint` | ansible-lint, with your `.ansible-lint` |
+| `make ansible-project-test` | each scenario converges, changes nothing the second time, and is verified |
+
+- **It reaches no host of yours.** The inventory is read, never run against. Only files count
+  (YAML, INI, `constructed`): a source that asks a service, or is a program, fails. A `group_vars` file
+  that is encrypted whole can't be read without its password, so keep secrets in a secret store and
+  look them up in the play, or encrypt single values.
+- **No host is named outside the inventory.** `hosts:` and `delegate_to:` take a group or a variable;
+  `inventory_hostname == 'x'` in a role is a variable that is missing. The names and addresses of the
+  inventory's hosts and of the scenarios' targets are looked for in the plays and in every file of the
+  roles. `localhost`, the controller, may be named.
+- **A scenario has to prove something.** One without a `converge.yml` or a `verify.yml` fails, and so
+  does a project without a scenario. The three steps run whatever `test_sequence` says.
+- Give a scenario two targets that differ in every input: a role with a path written into it passes on
+  one and fails on the other. The example's targets are the devcontainer itself, each with a directory
+  that is removed after the run; nothing needs a privileged container.
+
+## Something to build first
+
+A role may install a script bundle or a small web page that is built here. Make the build a target of
+yours in `project.mk`, and name it:
+
+```make
+ANSIBLE_PROJECT_BUILD := page
+
+ifeq ($(IN_DEVCONTAINER),1)
+.PHONY: page
+page: ## build the status page that the role `page` installs
+	python3 {{ ansible_project_root }}/page/build.py
+endif
+```
+
+`make ansible-project-test` runs it before the scenarios, each time. No web stack is needed. Several
+targets run in the order given; a name without a recipe fails. Empty, the default: nothing is built.
+Building is all it does: nothing in this stack copies a build to a host or publishes it.
+
+## Running the site play
+
+Yours to decide, from a machine that reaches the hosts: the template has no target for it, no workflow
+and no credential. A plain run of the example's `site.yml` looks and reports; `-e workspace_apply=true`
+makes the changes. Keep that shape in your own roles. Run it from `{{ ansible_project_root }}`, where `ansible.cfg` is.
+
+## Adopting a project that is already in the repo
+
+`make add-stack STACK=ansible-project` writes an example into `automation/`. To take a tree that exists,
+say where it is and that it is to be kept, on a clean branch (list every stack the repo has):
+
+```sh
+make update VERSION=:current: ARGS="-d stacks=[ansible-project] -d ansible_project_root=ansible -d ansible_project_adopt=true"
+```
+
+1. Nothing is written in that directory. `ansible_project_root=.` takes a project at the repo's root.
+2. If a file is where the stack's own files go, the answer is refused before anything is written, and the
+   message names it. The same happens without `ansible_project_adopt=true` when the directory has files.
+3. The command then stops at `REPO.md: stacks is ...`, as `REPO.md` is yours to edit. Add
+   `ansible-project` to its `stacks:`, and a `PURPOSE.md` to the project's top-level directory if it has
+   none (for a project at the repo's root, to each of its directories). `make docs-index` then lists them.
+4. Run `make check` and give the project what it says is missing: most often a scenario.
+5. Commit it as one commit, with `ansible-project/uv.lock`. After the merge, `make repo-apply` makes the
+   check required.
+
+**To go back**, revert that one commit (`git revert <commit>`) and run `make repo-apply` from the
+branch: the project is as it was, since the adoption never touched it. Later, `make remove-stack
+STACK=ansible-project` does the same; it leaves the project, and of an example it deletes only the files
+nobody has edited.
+
+## Rules for agents
+
+- Never run a play against the inventory unless you were asked to, for those hosts.
+- What differs between hosts goes in the inventory; a role takes it as an argument in `argument_specs.yml`.
+- A new role comes with a scenario, or a place in one, that fails without it.
+- Pin a collection to one version. Never weaken a scenario to make a change pass.
