@@ -238,13 +238,63 @@ def own_ignores(copy: Path, root: Path) -> None:
             ignores.write_text("".join(own))
 
 
-def install_lock(directory: Path, wanted: list[str], folder: Path) -> None:
+def registry_active() -> bool:
+    """Only a missing marker disables the reader. A prepared marker keeps the old installer."""
+    marker = STACK / "registry.url"
+    try:
+        marker.lstat()
+    except FileNotFoundError:
+        return False
+    except OSError as error:
+        raise CollectionError("cannot inspect ansible/registry.url") from error
+    try:
+        if marker.is_symlink() or not marker.is_file():
+            raise CollectionError("unsafe ansible/registry.url")
+        header, state, endpoint = marker.read_text(encoding="utf-8").splitlines()
+    except (OSError, ValueError) as error:
+        raise CollectionError("invalid ansible/registry.url") from error
+    import registry_fetch
+
+    group = registry_fetch.GROUP.fullmatch(endpoint)
+    if (not header.startswith("#") or state not in {"prepare", "active"}
+            or not group or (group[2] and not 1 <= int(group[2]) <= 65535)):
+        raise CollectionError("invalid ansible/registry.url")
+    return state == "active"
+
+
+def download_galaxy(folder: Path, versions: dict[str, str], env: dict[str, str]) -> None:
+    """Fetch just the locked versions into a new directory, without private credentials."""
+    import collection_source
+
+    command = [
+        "ansible-galaxy", "collection", "download", "--no-deps", "--no-cache",
+        "--download-path", str(folder), *(f"{name}:{version}" for name, version in versions.items()),
+    ]
+    public = env | {
+        "ANSIBLE_GALAXY_SERVER_LIST": "selected",
+        "ANSIBLE_GALAXY_SERVER_SELECTED_URL": collection_source.PUBLIC,
+    }
+    try:
+        result = subprocess.run(
+            command, cwd=folder.parent, env=public, timeout=180, check=False,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+    except subprocess.TimeoutExpired as error:
+        raise CollectionError("locked Galaxy download timed out") from error
+    if result.returncode:
+        raise CollectionError("locked Galaxy download failed")
+    # Galaxy writes an install plan alongside its tarballs. Only our lock may select files.
+    plan = folder / "requirements.yml"
+    if not folder.is_symlink() and not plan.is_symlink() and plan.is_file():
+        plan.unlink()
+
+
+def install_lock(directory: Path, wanted: list[str], folder: Path | None) -> None:
     """Bridge only verified original archives across the trust boundary."""
     import registry_fetch
 
     try:
         pins = registry_fetch.read_lock(STACK / "collections.lock.json")
-        registry_fetch.verify(folder, pins)
         expected = {pin.name: pin.version for pin in pins}
         if not pins or not {item.partition(":")[0] for item in wanted} <= expected.keys():
             raise CollectionError("collections.lock.json must include each galaxy.yml dependency")
@@ -252,14 +302,18 @@ def install_lock(directory: Path, wanted: list[str], folder: Path) -> None:
             base = Path(scratch)
             private = base / "originals"
             private.mkdir()
-            for pin in pins:
-                shutil.copyfile(folder / pin.filename, private / pin.filename)
-            registry_fetch.verify(private, pins)
             cfg = base / "ansible.cfg"
             cfg.write_text("[defaults]\n")
             env = {name: os.environ[name] for name in ("PATH", "LANG", "LC_ALL") if name in os.environ}
             env.update(HOME=scratch, ANSIBLE_CONFIG=str(cfg), ANSIBLE_COLLECTIONS_PATH=str(directory),
                        ANSIBLE_COLLECTIONS_SCAN_SYS_PATH="false")
+            if folder is None:
+                download_galaxy(private, expected, env)
+            else:
+                registry_fetch.verify(folder, pins)
+                for pin in pins:
+                    shutil.copyfile(folder / pin.filename, private / pin.filename)
+            registry_fetch.verify(private, pins)
             command = ["ansible-galaxy", "collection", "install", "--offline", "-p", str(directory)]
             for args in ([str(private / pin.filename) for pin in pins], wanted):
                 result = subprocess.run([*command, *args], cwd=base, env=env, check=False)  # noqa: S603
@@ -279,17 +333,16 @@ def workspace(root: Path, *, install: bool = True, new_files: bool = True) -> tu
     import collection_source  # not used by the standalone release-status and disclosure scripts
 
     namespace, name, _version = identity(root)
-    locked = install and (STACK / "registry.url").is_file()
+    locked = install and registry_active()
     selection = os.environ.get("ANSIBLE_COLLECTION_SOURCE", "") or "openartifact"
     if locked and (selection not in ("openartifact", "github", "galaxy") or collection_source.AUTH):
         raise CollectionError("select only one supported collection source, without credentials")
-    stage = locked and selection != "galaxy"
     try:
-        source = collection_source.selected() if install and not stage else None
+        source = collection_source.selected() if install and not locked else None
     except collection_source.SourceError as error:
         raise CollectionError(str(error)) from error
     directory = WORKSPACE / source.key if source else WORKSPACE
-    if stage:
+    if locked:
         directory = WORKSPACE / "verified" / selection
         if directory.exists():
             shutil.rmtree(directory)
@@ -315,9 +368,9 @@ def workspace(root: Path, *, install: bool = True, new_files: bool = True) -> tu
     own_ignores(copy, root)
     env = {"ANSIBLE_COLLECTIONS_PATH": str(directory)}
     if install and (wanted := dependencies(root)):
-        if stage:
+        if locked:
             folder = "registry-ci" if os.environ.get("CI") == "true" else f"registry-{selection}"
-            install_lock(directory, wanted, STACK.parent / "logs" / folder)
+            install_lock(directory, wanted, None if selection == "galaxy" else STACK.parent / "logs" / folder)
         elif source:
             try:
                 source.install(copy, directory, wanted)

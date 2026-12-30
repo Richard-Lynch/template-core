@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from tests.kit.files import load
+from tests.kit.gate import clean_env
 from tests.kit.render import render
 
 GROUP = "https://packages.example/repos/ansible/api/"
@@ -58,10 +59,11 @@ def test_reader_isolation(tmp_path: Path, state: str) -> None:
     assert isinstance(gate, dict)
     assert ("registry-read" in settings["environments"]) == (state != "disabled")
     assert read.exists() == (state != "disabled")
-    assert (root / "ansible/registry.url").exists() == (state == "active")
+    assert (root / "ansible/registry.url").exists() == (state != "disabled")
     if state != "disabled":
         assert settings["environments"]["registry-read"] == {"branches": ["main"]}
         assert_reader(read, state)
+        assert_prefetch(root, state)
         for file in [workflows / "ansible.yml", read]:
             subprocess.run(["actionlint", str(file)], cwd=root, check=True)
         env = {k: v for k, v in os.environ.items() if k not in {"GH_TOKEN", "GITHUB_TOKEN"}}
@@ -173,3 +175,28 @@ print(json.dumps(json.loads(os.environ["ANSWERS"])[endpoint]))
     assert lookup("pull_request", manual) == "run=11\nartifact=111\n"
     assert lookup("pull_request", monthly) == "run=12\nartifact=112\n"
     assert lookup("push", old, manual, monthly, artifact(13)) == "run=13\nartifact=113\n"
+
+
+def assert_prefetch(root: Path, state: str) -> None:
+    config = root / "ansible/registry.url"
+    assert config.read_text().splitlines()[1:] == [state, GROUP]
+    env = clean_env()
+    env.pop("IN_DEVCONTAINER", None)
+    env.pop("ANSIBLE_COLLECTION_SOURCE", None)
+
+    def dry_run(target: str, *args: str) -> str:
+        return subprocess.check_output(
+            ["make", "--dry-run", target, *args], cwd=root, env=env, text=True
+        )
+
+    activation = dry_run("update", "ARGS=-d registry_ansible=active")
+    assert activation.index("registry_fetch.py --op") < activation.index("tools/dev.py run")
+    if state == "prepare":
+        assert "registry_fetch.py" not in dry_run("check")
+        return
+    for target in ["update", "regenerate", "upgrade", "check", "ansible-check"]:
+        recovery = dry_run(target, "ANSIBLE_COLLECTION_SOURCE=github")
+        assert "--offline" in recovery
+        assert "logs/registry-github" in recovery
+        assert "--private-env=ANSIBLE_COLLECTION_SOURCE" in recovery
+        assert "registry_fetch.py --op" not in recovery

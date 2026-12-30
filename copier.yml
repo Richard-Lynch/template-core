@@ -38,7 +38,7 @@ _exclude:
   - "{% if 'ansible' not in stacks %}/docs/template/ansible.md{% endif %}"
   - "{% if 'ansible' not in stacks %}/.github/workflows/ansible.yml{% endif %}"
   - "{% if 'ansible' not in stacks or registry_ansible == 'disabled' %}/.github/workflows/ansible-read.yml{% endif %}"
-  - "{% if 'ansible' not in stacks or registry_ansible != 'active' %}/ansible/registry.url{% endif %}"
+  - "{% if 'ansible' not in stacks or registry_ansible == 'disabled' %}/ansible/registry.url{% endif %}"
   - "{% if 'ansible' not in stacks %}/.github/workflows/ansible-disclose.yml{% endif %}"
   - "{% if 'ansible' not in stacks or not (publish_github_ansible or publish_galaxy_ansible or publish_openartifact_ansible) %}/.github/workflows/ansible-publish.yml{% endif %}"
   - "{% if 'ansible' not in stacks %}/.github/rulesets/ci-ansible.json{% endif %}"

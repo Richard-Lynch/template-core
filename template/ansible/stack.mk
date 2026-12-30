@@ -30,14 +30,20 @@ ansible-refresh: ## host: refresh trusted main archives or a proposed lock with 
 	@test -f .github/workflows/ansible-read.yml || { echo 'Prepare the private registry reader first' >&2; exit 1; }
 	@gh workflow run ansible-read.yml --ref main -f pr="$${PR:-}"
 
+ANSIBLE_GATE_GOALS := ansible-check ansible-lint ansible-test ansible-sanity test check update regenerate upgrade
 ifneq ($(wildcard ansible/registry.url),)
 ifneq ($(IN_DEVCONTAINER),1)
-ansible-check ansible-lint ansible-test ansible-sanity test check update regenerate: ansible-prefetch
+# Activation runs the new gate inside the update. Stage before entering the container.
+ifeq ($(shell sed -n '2p' ansible/registry.url),prepare)
+update: ansible-prefetch
+else
+$(ANSIBLE_GATE_GOALS): ansible-prefetch
+endif
 endif
 endif
 ansible-prefetch: ## host: verify locked Ansible originals before the gate
 ifeq ($(wildcard ansible/registry.url),)
-	@echo "Enable registry_ansible=active before prefetch" >&2; exit 1
+	@echo "Set registry_ansible=prepare before prefetch" >&2; exit 1
 else ifeq ($(IN_DEVCONTAINER),1)
 	@echo "Run ansible-prefetch on the host" >&2; exit 1
 else ifeq ($(ANSIBLE_COLLECTION_SOURCE),galaxy)
@@ -52,7 +58,7 @@ endif
 
 # Use the pipe even for the address. An isolated runner can have a private path.
 ifneq ($(filter-out undefined,$(origin ANSIBLE_COLLECTION_SOURCE) $(origin OPENARTIFACT_ANSIBLE_URL) $(origin OPENARTIFACT_ANSIBLE_TOKEN)),)
-$(foreach goal,ansible-check ansible-lint ansible-test ansible-sanity test check,$(eval PRIVATE_ENV_FOR_$(goal) += ANSIBLE_COLLECTION_SOURCE OPENARTIFACT_ANSIBLE_URL OPENARTIFACT_ANSIBLE_TOKEN))
+$(foreach goal,$(ANSIBLE_GATE_GOALS),$(eval PRIVATE_ENV_FOR_$(goal) += ANSIBLE_COLLECTION_SOURCE OPENARTIFACT_ANSIBLE_URL OPENARTIFACT_ANSIBLE_TOKEN))
 endif
 ifeq ($(IN_DEVCONTAINER),1)
 # Its own venv: /opt/venv is the python stack's. The editor sees it as ansible/.venv (compose.yaml).

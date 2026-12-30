@@ -103,7 +103,9 @@ Bind it to the repository identity, owner, exact reader on main, GitHub-hosted r
 environment and main push, monthly schedule or manual dispatch. Only allow ten-minute reads on the private group
 and its required members. Keep the publisher separate.
 
-**R2 · Activate.** Update the answer to `registry_ansible=active` once R1 is proven.
+**R2 · Activate.** Once R1 is proven, run `make ansible-prefetch` on a trusted host
+in preparation mode. `make update ARGS="-d registry_ansible=active"` also prefetches
+before entering the container so the first gate can run with an empty cache.
 Remove temporary project-specific installers. On a trusted host, set
 `OPENARTIFACT_READ_VAULT` and `OPENARTIFACT_READ_ITEM` to the vault and title of the
 approved read-only API Credential item. Never export the registry token. Run
@@ -129,7 +131,7 @@ preparation with a working independent installer, approve the new lock and repea
 An expired artifact needs a refresh. A failed read never falls back automatically.
 
 **R4 · Recovery.** Use `ANSIBLE_COLLECTION_SOURCE=galaxy` for an explicit direct
-public installation where every required version exists. For GitHub recovery, first
+public installation where every required version exists with the locked digest. For GitHub recovery, first
 place the complete reviewed set of original release tarballs into an empty
 `logs/registry-github/`, then run `make check ANSIBLE_COLLECTION_SOURCE=github`.
 A GitHub source tree or repackaged collection can have a different digest.
