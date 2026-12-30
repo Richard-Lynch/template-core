@@ -22,6 +22,10 @@ shared_workflows_web_ref:
   type: str
   default: "{{ org_workflows_web_ref if shared_owner == org_owner else workflows_web_ref }}"
   when: false
+shared_workflows_web_sha:
+  type: str
+  default: "{{ org_workflows_web_sha if shared_owner == org_owner else workflows_web_sha }}"
+  when: false
 
 # --- per-repo choices ---
 web_example:

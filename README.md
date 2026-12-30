@@ -24,7 +24,7 @@ uvx at the same pin). Before either runs it, `tools/dev.py` asks devkit-core onc
 commit is the release tag's, so a fork's commit can't pass for it (D167). A generated repo copies only `make/bridge.mk`,
 `make/core.mk` (the core's targets), `make/prek_lint.py` (the hooks over new files too, D171) and
 `tools/dev.py`. Related repos: [`workflows-python`](https://github.com/Richard-Lynch/workflows-python) (reusable
-workflows and the `devcontainer-run` action, called by exact tag) and
+workflows and the `devcontainer-run` action, called by commit, D223) and
 [`config-renovate`](https://github.com/Richard-Lynch/config-renovate) (Renovate presets).
 
 ## Create a repo
@@ -73,7 +73,7 @@ organisation answers `repo_owner`, and `codeowners` when its owner is not that t
 exist, with write access). Where the shared workflows and the Renovate presets come from follows
 from `repo_owner` too, with no second answer (D193): a repo in the organisation `org_owner`
 (`code-is-magic`) calls the organisation's copies at their own tags (`org_workflows_ref`,
-`org_workflows_web_ref`), extends its Renovate preset and trusts its tags in `zizmor.yml`; every
+`org_workflows_web_ref`) and extends its Renovate preset; every
 other repo calls `github_owner`'s. A repo that moves there runs
 `make update ARGS="-d repo_owner=code-is-magic -d codeowners=@code-is-magic/maintainers"` once.
 
@@ -82,7 +82,8 @@ update, D22): `cooldown_days` (7), `library_pythons` (3.13–3.15), `library_dev
 `coverage_floor` (95), `github_owner`, `workflows_repo` + `workflows_ref` (an exact tag,
 Renovate-bumped), `renovate_repo`, and the organisation's `org_owner`, `org_workflows_ref` and
 `org_workflows_web_ref`. Each release `<name>_ref` has its commit in `<name>_sha`, which its own
-repo has confirmed (`make workflow-pins`, L17, D219). The hidden `reseed` (never stored) is how `make add-stack` brings a
+repo has confirmed (`make workflow-pins`, L17, D219); the generated workflows call that commit, with
+the tag as its comment (D223). The hidden `reseed` (never stored) is how `make add-stack` brings a
 new stack's seeds.
 
 A repo's own Renovate rules go in a `renovate.json` of its own, which extends the template's
@@ -129,7 +130,7 @@ directly, and CI runs the same targets.
 | A2  | Start the environment | person, editor             | host → devcontainer      | `make up`, or "Reopen in Container"                    | One compose project per checkout, worktrees included                  |
 | A3  | Run any target        | person, Claude Code        | devcontainer             | `make <target>`, the same on the host and inside       | The tools and versions CI uses (RULE-0077)                            |
 | A4  | Commit, push          | person, Claude Code        | host                     | `git commit`, `git push`                               | The hooks run prek in the devcontainer                                |
-| A5  | Gate, smoke, audit    | GitHub Actions             | runner → devcontainer    | `core.yml`, `<stack>.yml` → `workflows-python@vX.Y.Z` | Read-only tokens for PR code (STD-021)                                |
+| A5  | Gate, smoke, audit    | GitHub Actions             | runner → devcontainer    | `core.yml`, `<stack>.yml` → `workflows-python@<commit>` | Read-only tokens for PR code (STD-021)                                |
 | A6  | Dependency updates    | Renovate                   | GitHub                   | `renovate.json5` → `config-renovate`; a repo's own rules: `renovate.json` | Automatic; minor/patch dev deps automerge on green CI                 |
 | A7  | Template updates      | Renovate, person           | GitHub, devcontainer     | copier manager PR, `make update`, `make drift`         | A PR per template tag; CI decides                                     |
 | A8  | Add / remove a stack  | person, Claude Code        | devcontainer, then host  | `make add-stack STACK=`, `make remove-stack STACK=`    | A clean tree, one diff; the next host `make` rebuilds                 |
@@ -176,7 +177,7 @@ plugin in [cc-marketplace](https://github.com/Richard-Lynch/cc-marketplace).
 | L14 | Report template friction | a generated repo | `make template-why` `make friction` `make friction-dry-run` | `make template-why FILE=<path>`; draft in logs/, `make friction-dry-run FILE=<draft>`, then without it once the user agrees | the problem is the template's (owned or seeded path, dk, bridge, CI, preset); one deduped friction issue on template-core carries the repo's facts | `template-friction` |
 | L15 | Triage template friction | template-core | `make friction-triage` `make friction-triage-json` | `make friction-triage` groups open `friction` issues by layer and path; fix in a PR that says `Fixes #n`; `make release` comments the version on them | every open friction issue is grouped with the others of its cause into a fix; the release that fixes it is commented on it | `template-triage` |
 | L16 | Release a library | a generated repo | `make fragment` `make release-pr` `make release-pr-dry-run` | each PR adds `make fragment TYPE=<type> TEXT=...` (CI's check-core checks it); `make release-pr` on the host opens or updates release/next; merge it, and release.yml publishes and tags | each PR that changes what users get carries a fragment (or the no-changelog label); one release PR bumps the version and writes the CHANGELOG section from them; merging it publishes and tags | `template-release` |
-| L17 | Move the release of a shared repo | template-core | `make workflow-pins` `make workflow-pins-check` `make workflow-pins-check-all` | Renovate's PR moves the tag and the commit together; by hand, edit the tag in `<name>_ref` and run `make workflow-pins`; then `make dogfood`. `make check` asks GitHub about each pair main doesn't have, a full run about all of them | each release the template calls has beside its tag the full commit that tag is at in its own trusted repo; without that answer nothing is written, and `make check` fails | `template-pins` |
+| L17 | Move the release of a shared repo | template-core | `make workflow-pins` `make workflow-pins-check` `make workflow-pins-check-all` | Renovate's PR moves the tag and the commit together; by hand, edit the tag in `<name>_ref` and run `make workflow-pins`; then `make dogfood`. `make check` asks GitHub about each pair main doesn't have, a full run about all of them | each release the template calls has beside its tag the full commit that tag is at in its own trusted repo; without that answer nothing is written, and `make check` fails. The generated workflows call that commit | `template-pins` |
 | F1 | Release a tool repo | template-core | `make release` `make release-dry-run` | in template-core, preview with `make release-dry-run VERSION=vX.Y.Z`, then `make release VERSION=vX.Y.Z`; in another tool repo, preview with `make release VERSION=vX.Y.Z ARGS=--dry-run`; then F2 | an annotated vX.Y.Z tag on a green main of the tool repo; only a change to what it ships releases it (OD-10: no update cycles) | `fleet-release-tool` |
 | F2 | Propagate a release through the fleet | template-core | `make fleet-status` `make fleet-status-strict` | Renovate opens the pin PR in template-core, then `make release` there, then copier PRs everywhere; `make fleet-status` shows who is behind | template-core pins the new tool version, then every generated repo is on the newest template-core tag with no open copier PR | `fleet-propagate` |
 | F3 | Adopt an existing repo onto template-core | template-core | `make fleet-status` | a fresh `uvx copier copy` beside it, move the project code into the generated layout, `make bootstrap-local`, swap the history in; `make repo-apply` from the PR's branch (its required checks change); fleet status discovers its answers | the repo has one .copier-answers.yml from template-core, its code moved into the stack layout, and its gate green | `fleet-adopt` |
