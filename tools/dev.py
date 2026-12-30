@@ -234,7 +234,12 @@ IDLE_MARKER = "/dev/shm/template-core-stopping"  # ruff: ignore[hardcoded-temp-f
 IDLE_MESSAGE = (
     "dev.py: the devcontainer is just stopping, as nobody used it: run this again in a few seconds"
 )
+GONE_MESSAGE = (
+    "dev.py: the devcontainer stopped before the command could begin (is it stopping, or was it "
+    "brought down?): run it again"
+)
 IDLE_DEFAULT_MINUTES = 60
+IDLE_DIGITS = 6  # more would overflow the watcher's shell arithmetic and stop the stack at once
 WRAPPER = (
     f'if [ -e "{IDLE_MARKER}" ]; then echo "{IDLE_MESSAGE}" >&2; '
     'echo 75 > "$DEV_RUN_STATUS"; exit 75; fi; '
@@ -454,17 +459,17 @@ def idle_stop_minutes() -> int:
         raise DevError(msg)
     if config.returncode == 0:
         origin, _, value = config.stdout.rstrip("\n").partition("\t")
-        where = origin
+        setting, where = "template-core.idleStopMinutes", f"git config, {origin}"
     else:
         answers = ROOT / ".copier-answers.yml"
         text = answers.read_text() if answers.is_file() else ""
         match = re.search(r"^idle_stop_minutes:[ \t]*(.*)$", text, re.MULTILINE)
         value = match.group(1).strip() if match else str(IDLE_DEFAULT_MINUTES)
-        where = str(answers) if match else "default"
-    if not re.fullmatch(r"[0-9]+", value):
+        setting, where = "idle_stop_minutes", str(answers) if match else "the default"
+    if not re.fullmatch("[0-9]+", value) or len(value) > IDLE_DIGITS:
         msg = (
-            f"idle_stop_minutes / template-core.idleStopMinutes: {value!r} in {where}: "
-            "expected whole minutes at least 0"
+            f"{setting} is {value!r} (set in {where}): expected a whole number of minutes, "
+            f"0 to {'9' * IDLE_DIGITS} (0 never stops the stack)"
         )
         raise DevError(msg)
     return int(value)
@@ -1250,6 +1255,14 @@ def stop_here(status: str, signum: int) -> int:
     return 0
 
 
+def running_container() -> bool:
+    """Whether the dev container runs. If Docker failed, which it has said, assume it does."""
+    try:
+        return bool(container_id("--filter", "status=running"))
+    except DevError:
+        return True
+
+
 def run(args: list[str]) -> int:
     """Run a command, after its options (`from_host`), in the devcontainer: its exit code."""
     asked, command = from_host(args)
@@ -1267,20 +1280,16 @@ def run(args: list[str]) -> int:
         returncode = execute(command, this, names=asked.names, secrets=secrets)
         if this.status.is_file() and (status := this.status.read_text()):
             return int(status)
+        began = this.status.is_file()  # else the call was stopped, or the container went, first
         stop(this.status, signal.SIGTERM)  # the CLI was killed or cut off; its command may run on
     cli_failed = returncode != 0 and this.via != "docker"
     if cli_failed and headless():  # most likely npx has no copy; `make up` wouldn't fetch one
         msg = f"{this.via} failed ({returncode})"
         raise not_ready(msg, "make help")
     if returncode != 0:
-        if not headless():
-            try:
-                running = container_id("--filter", "status=running")
-            except DevError:
-                return returncode  # Docker already reported its failure.
-            if not running:
-                print(IDLE_MESSAGE, file=sys.stderr)
-        return returncode
+        if not began and not headless() and not running_container():
+            print(GONE_MESSAGE, file=sys.stderr)
+        return returncode  # the CLI's own failure: no container, no such command
     msg = f"{command[0]} never reported its exit status: the output of {this.via} was cut short"
     raise DevError(msg)
 
@@ -2391,6 +2400,29 @@ def with_words(argv: list[str]) -> list[str]:
         raise DevError(msg) from None
 
 
+def up_as_use() -> None:
+    """`make up`, as a person's: on a running stack it runs a command, which counts as use.
+
+    Starting a stack that is just stopping is not told by `up` alone: it finds the container
+    running. The command sees the marker and refuses, so `make up` can't report success there.
+    """
+    devkit_ref()  # before any docker call, as `up` does
+    refresh()  # may drop a stale container, which was not running by then
+    was_running = bool(container_id("--filter", "status=running"))
+    up()
+    if not was_running:
+        return
+    with call() as this:
+        code = execute(["true"], this)
+        if this.status.is_file() and (status := this.status.read_text()):
+            if int(status):
+                msg = f"up check failed ({status.strip()})"
+                raise DevError(msg)
+        else:
+            msg = f"up check did not start (exit {code})"
+            raise DevError(msg)
+
+
 def main(argv: list[str]) -> int:
     argv = with_words(argv)
     name, args = "".join(argv[:1]), argv[1:]
@@ -2410,18 +2442,7 @@ def main(argv: list[str]) -> int:
     if name == "env":
         devkit_ref()  # the devcontainer CLI, the editor and CI build the image next
     if name == "up" and not headless():
-        was_running = bool(container_id("--filter", "status=running"))
-        up()
-        if was_running:
-            with call() as this:
-                code = execute(["true"], this)
-                if this.status.is_file() and (status := this.status.read_text()):
-                    if int(status):
-                        msg = f"up check failed ({status.strip()})"
-                        raise DevError(msg)
-                else:
-                    msg = f"up check did not start (exit {code})"
-                    raise DevError(msg)
+        up_as_use()
         return 0
     alone[name]()
     return 0

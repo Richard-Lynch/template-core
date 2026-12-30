@@ -232,22 +232,34 @@ lifecycle to its target and skill.
 
 ## When nobody uses it: the stack stops itself
 
-After 60 minutes without use, this checkout's stack stops itself. Containers and volumes stay, so
-`make` starts it again with its data intact. A bridged command, `make serve`, an editor server, a
-one-off container, an exec in another service, and an open shell count as use. A browser visiting
-the web dev server alone does not. Run `docker compose top dev` to see processes keeping it up.
+A stack that nobody has used for 60 minutes, unless set otherwise, stops itself. Its containers and
+volumes stay, so the next `make` starts it again with the data in place.
 
-Set the project's whole-minute limit with `make update ARGS="-d idle_stop_minutes=120"`. On one
-machine, `git config --global template-core.idleStopMinutes 0` overrides the project for every repo;
-omit `--global` for this clone and its worktrees. Zero disables the stop. A change takes effect at
-the next `make`, without recreating the container.
+These count as use:
 
-A `make serve` left running keeps the stack up, including one started by the MCP bridge. Run
-`make down` to end it. An editor user sees the devcontainer stop and can reconnect or run `make up`.
+- a command run through `make`, or by the MCP bridge
+- `make serve`, for as long as it runs
+- an editor's server, a shell opened with `docker exec`, or an exec in another service
+- a one-off container of the project
 
-A command that arrives as the stack stops is refused with a message: run it again. A headless hook
-after an idle hour says the devcontainer is not running; run `make up`. Hooks refuse rather than
-letting a commit or push pass without its checks running.
+These do not:
+
+- a browser on the web dev server alone
+
+`docker compose top dev` lists the processes in the container; the ones that keep it up are in a
+session of their own.
+
+Set the time in whole minutes, in one of two places. `make update ARGS="-d idle_stop_minutes=120"`
+sets it for the project. `git config --global template-core.idleStopMinutes 120` sets it on this
+machine for every repo, and wins over the project; leave out `--global` for this clone and its
+worktrees. A value of `0` never stops the stack. A change takes effect at the next `make`, in the
+running container. A value that is not a whole number from 0 to 999999 is refused, and the error
+names the setting and where it is set.
+
+A command that arrives just as the stack stops is refused with a message. It did not run: run it
+again. A git hook that is refused stops the commit or push; nothing passes unchecked. A headless
+caller, such as a hook run by an agent, is told that the devcontainer is not running. Run
+`make up`, which counts as use.
 
 ## Make targets Claude Code must ask about
 

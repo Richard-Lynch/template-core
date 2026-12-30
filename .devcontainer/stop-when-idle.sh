@@ -1,9 +1,24 @@
 #!/bin/sh
 # managed by template-core: stop an unused checkout's stack, leaving its data in place.
-# Usage: sh stop-when-idle.sh [env-file]. Other sessions and intervening pids count as use.
-# Mark, look, ask Docker, then look again so a bridged command is refused or prevents a stop.
-# Functions are parsed before main runs: the checkout can disappear while this script runs.
-# IDLE_* paths and interval are test seams, not user settings.
+# https://github.com/Richard-Lynch/template-core/issues/574
+#
+# Usage: sh stop-when-idle.sh [env-file]. It is the command of the dev service.
+#
+# What counts as use: a process in a session other than this script's. The entrypoint, this script
+# and the devcontainer features share session 1. A bridged command, a shell, an editor's server
+# and anything started with `docker exec` each have a session of their own. So have a one-off
+# container and an exec in another service, which Docker is asked about.
+# A process that came and went between two looks leaves no session behind, but it takes a pid.
+# The last pid in /proc/loadavg tells: if it moved by more than this script's own `sleep`, something
+# ran. Use of any kind resets the idle time and the count of failures to ask Docker.
+#
+# The order of a stop. First the marker is written: a command that starts now is refused. Then the
+# sessions are looked at again, so a command that began before the marker is seen. Then Docker is
+# asked for the other services, and the sessions are looked at once more. Only then are they
+# stopped. `dev` ends last, because this script is its process 1: it exits when the rest are down.
+# Every function is defined before main runs, so the file can be deleted while this runs.
+#
+# IDLE_PROC, IDLE_MARKER and IDLE_CHECK_SECONDS are seams for the tests, not user settings.
 
 main() {
     env_file=${1:-.env}
@@ -25,7 +40,7 @@ main() {
         last_pid
         # Even a process that has already exited consumes a pid.
         if [ "$busy" = yes ] || [ "$sleeper" -ne $((previous + 1)) ] || [ "$last" != "$sleeper" ]; then
-            idle=0
+            idle=0 failures=0
         else
             idle=$((idle + interval))
         fi
@@ -45,7 +60,7 @@ main() {
             last_pid
             if [ "$busy" = yes ] || [ "$last" != "$sleeper" ]; then
                 rm -f "$marker"
-                idle=0
+                idle=0 failures=0
             else
                 docker_ok=yes
                 other_containers || docker_ok=no
@@ -54,8 +69,7 @@ main() {
                 if in_use; then busy=yes; fi
                 if [ "$busy" = yes ] || { [ "$docker_ok" = yes ] && [ "$other_busy" = yes ]; }; then
                     rm -f "$marker"
-                    idle=0
-                    failures=0
+                    idle=0 failures=0
                 elif [ "$docker_ok" = yes ]; then
                     failures=0
                     echo "devcontainer idle: stopping the stack"
@@ -123,14 +137,18 @@ selected_docker() {
 }
 
 other_containers() {
+    # Docker's templates have two braces in a row, which copier would take for its own syntax.
+    open='{' close='}'
+    ps_format="$open$open.ID$close$close $open$open.Label \"com.docker.compose.service\"$close$close"
+    ps_format="$ps_format $open$open.Label \"com.docker.compose.oneoff\"$close$close"
     docker_mode=plain
     listing=$(selected_docker ps --filter "label=com.docker.compose.project=$CHECKOUT_ID" \
-        --format '{{.ID}} {{.Label "com.docker.compose.service"}} {{.Label "com.docker.compose.oneoff"}}' 2>/dev/null) || {
+        --format "$ps_format" 2>/dev/null) || {
         docker_mode=sudo
         listing=$(selected_docker ps --filter "label=com.docker.compose.project=$CHECKOUT_ID" \
-            --format '{{.ID}} {{.Label "com.docker.compose.service"}} {{.Label "com.docker.compose.oneoff"}}' 2>/dev/null) || return 1
+            --format "$ps_format" 2>/dev/null) || return 1
     }
-    others= other_busy=no
+    others='' other_busy=no
     while IFS=' ' read -r id service oneoff; do
         [ -n "$id" ] || continue
         if [ "$oneoff" = True ] || [ "$oneoff" = true ]; then other_busy=yes; fi
@@ -142,7 +160,7 @@ $listing
 END
     if [ -n "$others" ]; then
         # shellcheck disable=SC2086 # Each container id is an argument.
-        counts=$(selected_docker inspect -f '{{len .ExecIDs}}' $others 2>/dev/null) || return 1
+        counts=$(selected_docker inspect -f "$open${open}len .ExecIDs$close$close" $others 2>/dev/null) || return 1
         for count in $counts; do
             [ "$count" = 0 ] || other_busy=yes
         done

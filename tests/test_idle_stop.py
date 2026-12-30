@@ -5,7 +5,7 @@ https://github.com/Richard-Lynch/template-core/issues/574
 
 import os
 import subprocess
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -44,7 +44,7 @@ def test_idle_defaults_and_overrides(checkout: Path) -> None:
     assert dev.idle_stop_minutes() == 0
 
 
-@pytest.mark.parametrize("value", ["-1", "1.5", "no", "", "+1"])
+@pytest.mark.parametrize("value", ["-1", "1.5", "no", "", "+1", "1000000", "99999999999999999999"])
 @pytest.mark.parametrize("where", ["project", "global", "local"])
 def test_invalid_idle_setting_names_value_and_source(
     checkout: Path, value: str, where: str
@@ -55,10 +55,22 @@ def test_invalid_idle_setting_names_value_and_source(
         config(checkout, f"--{where}", value)
     with pytest.raises(dev.DevError) as error:
         dev.idle_stop_minutes()
-    assert "idle_stop_minutes" in str(error.value)
-    assert repr(value) in str(error.value)
-    source = ".copier-answers.yml" if where == "project" else "file:"
-    assert source in str(error.value)
+    message = str(error.value)
+    wrong, other = (
+        ("idle_stop_minutes", "idleStopMinutes")
+        if where == "project"
+        else ("template-core.idleStopMinutes", "idle_stop_minutes")
+    )
+    assert message.startswith(f"{wrong} is {value!r}")
+    assert other not in message
+    assert (".copier-answers.yml" if where == "project" else "file:") in message
+    assert "whole number of minutes" in message
+    assert "0 to 999999" in message
+
+
+def test_the_largest_idle_setting_is_accepted(checkout: Path) -> None:
+    config(checkout, "--local", "999999")
+    assert dev.idle_stop_minutes() == 999999
 
 
 def test_the_stop_marker_refuses_before_starting_the_command(tmp_path: Path) -> None:
@@ -175,17 +187,25 @@ def test_invalid_idle_value_does_not_prevent_down_or_clean(
     assert calls == [False, False]
 
 
+@pytest.mark.parametrize("began", [True, False], ids=["began", "never began"])
 @pytest.mark.parametrize("running", [True, False], ids=["running", "gone"])
-def test_docker_failure_without_status_only_mentions_idle_when_container_is_gone(
+def test_docker_failure_without_status_says_the_container_went_only_when_it_did(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     running: bool,
+    began: bool,
 ) -> None:
+    """The command's own failure is never put down to the container: it began."""
 
     @contextmanager
-    def call() -> Iterator[dev.Call]:
+    def call() -> Generator[dev.Call]:
         yield dev.Call(tmp_path / "status", via="docker")
+
+    def execute(*args: object, **kwargs: object) -> int:
+        if began:
+            (tmp_path / "status").write_text("")
+        return 1
 
     monkeypatch.setattr(dev, "in_devcontainer", lambda: False)
     monkeypatch.setattr(dev, "headless", lambda: False)
@@ -193,11 +213,11 @@ def test_docker_failure_without_status_only_mentions_idle_when_container_is_gone
     monkeypatch.setattr(dev, "up", lambda: None)
     monkeypatch.setattr(dev, "call", call)
     monkeypatch.setattr(dev, "resolve", lambda *args: {})
-    monkeypatch.setattr(dev, "execute", lambda *args, **kwargs: 1)
+    monkeypatch.setattr(dev, "execute", execute)
     monkeypatch.setattr(dev, "stop", lambda *args: 0)
     monkeypatch.setattr(dev, "container_id", lambda *args: "c1" if running else None)
     assert dev.run(["true"]) == 1
-    assert (dev.IDLE_MESSAGE in capsys.readouterr().err) is not running
+    assert (dev.GONE_MESSAGE in capsys.readouterr().err) is (not running and not began)
 
 
 def test_headless_docker_failure_does_not_ask_again(
@@ -205,7 +225,7 @@ def test_headless_docker_failure_does_not_ask_again(
 ) -> None:
 
     @contextmanager
-    def call() -> Iterator[dev.Call]:
+    def call() -> Generator[dev.Call]:
         yield dev.Call(tmp_path / "status", via="docker")
 
     monkeypatch.setattr(dev, "in_devcontainer", lambda: False)
