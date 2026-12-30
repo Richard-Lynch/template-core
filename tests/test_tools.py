@@ -565,6 +565,29 @@ def test_a_hook_fails_when_its_bridged_status_is_lost(tmp_path: Path, mode: str)
         assert result.returncode == 5, result.stderr
 
 
+def test_a_commit_inside_the_devcontainer_never_starts_the_stack(tmp_path: Path) -> None:
+    """`up` could stop the container the commit runs in: inside it, the hook goes to run."""
+    worktree = tmp_path / "worktree"
+    (worktree / "tools").mkdir(parents=True)
+    (worktree / "tools" / "dev.py").write_text(FAKE_DEV)
+    script = TEMPLATE / "template" / ".githooks" / "pre-commit"
+
+    def calls(in_container: str) -> list[str]:
+        env = {**os.environ, "IN_DEVCONTAINER": in_container}
+        done = subprocess.run(
+            [sys.executable, str(script)],
+            cwd=worktree,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return [line.split()[1] for line in done.stdout.splitlines()]
+
+    assert calls("1") == ["run"]
+    assert calls("") == ["up", "run"]
+
+
 def test_a_slow_commit_says_its_time_and_where_to_see_each_hooks(tmp_path: Path) -> None:
     """D228: hooks over the limit say how long they took and which command shows each hook's time;
     the commit's status is prek's, not the slowness's. Under the limit they say nothing."""

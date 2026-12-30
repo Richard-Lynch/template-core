@@ -28,9 +28,12 @@ hooks = checkout / ".githooks"
 prek = ["prek", "hook-impl", f"--hook-dir={hooks}", "--script-version=4"]
 prek += ["--hook-type=pre-commit", "--", *sys.argv[1:]]  # workspace mode: no --config
 
-# The stack is started first, so that the time is the hooks' alone.
+# On the host the stack is started first, so that the time is the hooks' alone. Inside it, `up`
+# could stop the container this runs in (a changed compose.yaml): there `run` goes to the hooks.
 # ruff: ignore[subprocess-without-shell-equals-true] this checkout's own dev.py
-if started := subprocess.run([sys.executable, dev, "up"], check=False).returncode:
+if os.environ.get("IN_DEVCONTAINER") != "1" and (
+    started := subprocess.run([sys.executable, dev, "up"], check=False).returncode
+):
     sys.exit(started)
 begun = time.monotonic()
 # ruff: ignore[subprocess-without-shell-equals-true] this checkout's own dev.py

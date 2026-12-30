@@ -125,7 +125,8 @@ def main(args: list[str]) -> int:
     given = b"\0".join(name for name, seen in before.items() if takes(name, seen))
     edits = edited()
     code = subprocess.run([*PREK, *args], input=given, check=False).returncode
-    code = code or push_stage(args, names)
+    if not any(arg == "--stage" or arg.startswith("--stage=") for arg in args):  # one is asked for
+        code = code or push_stage(args, names)
     report(
         "Not given to the hooks, new symlinks that lead nowhere:",
         [n for n, seen in before.items() if seen and seen[0] == "symlink" and not takes(n, seen)],

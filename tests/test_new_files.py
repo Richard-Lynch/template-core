@@ -376,6 +376,25 @@ def test_the_gate_forgives_only_the_kits_own_unmatched_selectors() -> None:
     for output in (
         "warning: selector `SKIP=misspelled-hook` did not match any hooks\n",
         several.replace("pyrefly", "misspelled-hook"),
+        several + "  - `SKIP=misspelled.hook`\n",  # beside the kit's own: the whole block counts
+        several + "  - `misspelled`\n",
     ):
         with pytest.raises(AssertionError):
             assert_warning_free(output)
+
+
+def test_an_explicit_stage_is_kept_and_no_push_run_is_added(project: Path) -> None:
+    """D228: a recipe that asks for the push stage itself (`--stage pre-push`) is not given the
+    script's own second run, which prek refuses (one `--stage`)."""
+    own_hook(project, "exit 0", stages=["pre-push"], pass_filenames=False)
+    (project / "own" / "probe").write_text("text\n")
+    done = subprocess.run(
+        ["python3", "make/prek_lint.py", "own/", "--stage", "pre-push"],
+        cwd=project,
+        env=devcontainer_env(project),
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr

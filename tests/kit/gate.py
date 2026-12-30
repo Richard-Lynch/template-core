@@ -82,17 +82,18 @@ def assert_targets(out: Path, want: Iterable[str]) -> None:
 # one line for one selector, a heading and one line each for several. Any other selector that
 # matches nothing, a misspelled hook, is still a warning.
 OWN_SKIPS = ("uv-lock", "pyrefly")
+OWN_SELECTORS = {f"SKIP={name}" for name in OWN_SKIPS}
 UNMATCHED = re.compile(
-    r"^warning: (?:selector `SKIP=([\w-]+)` did not match any hooks"
-    r"|the following selectors did not match any hooks or projects:((?:\n  - `SKIP=[\w-]+`)+))$",
+    r"^warning: (?:selector `SKIP=([^`\n]*)` did not match any hooks"
+    r"|the following selectors did not match any hooks or projects:((?:\n  - `[^`\n]*`)+))$",
     re.MULTILINE,
 )
 
 
 def without_own_skips(output: str) -> str:
     def own(found: re.Match[str]) -> str:
-        selectors = [found[1]] if found[1] else re.findall(r"SKIP=([\w-]+)", found[2])
-        return "" if all(name in OWN_SKIPS for name in selectors) else found[0]
+        selectors = [f"SKIP={found[1]}"] if found[1] else re.findall(r"`([^`\n]*)`", found[2])
+        return "" if all(name in OWN_SELECTORS for name in selectors) else found[0]
 
     return UNMATCHED.sub(own, output)
 
