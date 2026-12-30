@@ -892,6 +892,7 @@ def check_supervised(
     assert killed, f"no {victim} process in {service}"
     pids = " ".join(map(str, killed))
     host(workspace, "docker", "compose", "exec", "-T", service, "sh", "-c", f"kill -9 {pids}")
+    after: dict[int, str] = {}
     deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
         time.sleep(1)
