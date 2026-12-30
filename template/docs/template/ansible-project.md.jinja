@@ -127,6 +127,12 @@ when it is checked and built. Only one of the two can be the root itself.
 - It publishes nothing. A release through an approved private path, with its digest, is the `ansible`
   stack's; proving one is https://github.com/Richard-Lynch/template-core/issues/513.
 
+**What the checks do not cover.** They catch mistakes; they are no sandbox. An inventory given to Molecule
+in an unusual spelling, or through a variable in `molecule.yml`, is not seen. Molecule may install from
+requirements files in places the check does not look, such as `tests/`, and before a run of its own
+accord. Molecule also merges a base config (`.config/molecule/config.yml`, in the repo or your home
+directory) into each scenario, and the check reads only the scenario's own file.
+
 ## Rules for agents
 
 - Never run a play against the inventory unless you were asked to, for those hosts.
