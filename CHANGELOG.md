@@ -6,6 +6,12 @@ versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by 
 
 ## [2.11.1] - 2026-12-30
 
+Take it with `make update VERSION=v2.11.1`, or let Renovate open the pull request.
+Check any project-owned calls to shared workflows for commit pins as explained below.
+The shorter public Galaxy timeouts apply to future runs. Existing release runs keep
+their original workflow. After an upload timeout, let any pending import settle and
+check the published digest before retrying the failed job. Keep the original tag.
+
 ### Changed
 
 - The generated workflows call the shared workflows, the `devcontainer-run` action and ansible-devkit's runner guards by full commit, with the release as the comment, instead of by tag, and `zizmor.yml` no longer lets anything of our own be called by tag. **If a workflow of your own calls one of our repos by tag, `make lint` fails: write the release's commit, then the tag as a comment (`@<commit> # vX.Y.Z`).** Renovate keeps such a pin current; the template's own move with a template update (https://github.com/Richard-Lynch/template-core/issues/510). (#571)
