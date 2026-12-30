@@ -28,6 +28,10 @@ deploy: ## host: preview a unit of deploy/deploy.toml; with APPLY=1 deploy it as
 deploy-verify: ## host: what cd.yml asks before it reads a secret: is this the newest run, its commit the merge of a pull request, and an approval required on main?
 	@$(DEPLOY_HOST_PYTHON) deploy/cd.py verify
 
+# Use the pipe even for the address. An isolated runner can have a private path.
+ifneq ($(filter-out undefined,$(origin ANSIBLE_COLLECTION_SOURCE) $(origin OPENARTIFACT_ANSIBLE_URL) $(origin OPENARTIFACT_ANSIBLE_TOKEN)),)
+$(foreach goal,deploy-check deploy-lint check,$(eval PRIVATE_ENV_FOR_$(goal) += ANSIBLE_COLLECTION_SOURCE OPENARTIFACT_ANSIBLE_URL OPENARTIFACT_ANSIBLE_TOKEN))
+endif
 ifeq ($(IN_DEVCONTAINER),1)
 # Its own venv: /opt/venv is the python stack's.
 DEPLOY_UV := DEPLOY_STATE=/tmp/deploy UV_PROJECT_ENVIRONMENT=/tmp/deploy-venv uv --directory deploy

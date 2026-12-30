@@ -1041,6 +1041,19 @@ CHANGED_SINCE: dict[str, str] = (
         ),
         "https://github.com/Richard-Lynch/template-core/issues/507 (the editor's environments)",
     )
+    | dict.fromkeys(
+        (
+            "ansible/.gitignore",
+            "ansible/collection_source.py",
+            "deploy/PURPOSE.md",
+            "deploy/collection_source.py",
+            "deploy/play.py",
+            "deploy/cd.py",
+            "deploy/stack.mk",
+            "docs/template/deploy.md",
+        ),
+        "https://github.com/Richard-Lynch/template-core/issues/523 (collection source)",
+    )
 )
 EVERY_STACK = {
     "stacks": ["ansible", "deploy", "python", "db", "web"],

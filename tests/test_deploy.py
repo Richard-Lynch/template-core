@@ -998,6 +998,7 @@ def test_a_refused_job_loses_its_worker(
 @pytest.fixture
 def play(repo: Repo, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> ModuleType:
     """deploy/play.py, with a credentials file and a key that it accepts."""
+    monkeypatch.syspath_prepend(str(repo.path / "deploy"))
     spec = importlib.util.spec_from_file_location("play", repo.path / "deploy" / "play.py")
     assert spec is not None
     assert spec.loader is not None
