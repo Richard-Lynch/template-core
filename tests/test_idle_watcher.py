@@ -9,9 +9,10 @@ may see a process that was never there. That only delays a stop by a round: a te
 stop at a given round, only after one, and has a control that does stop.
 """
 
-import contextlib
+import ctypes
 import json
 import os
+import select
 import shutil
 import signal
 import subprocess
@@ -346,46 +347,49 @@ def test_a_pid_taken_since_the_last_look_resets_the_time(watcher: Watcher, offse
 Answer = Callable[[bool, int], str]
 
 
+IN_OPEN = 0x20  # inotify: the file was opened
+EVENT = 16  # the size of an inotify event for a file, which has no name
+
+
 class Fifo:
     """A process whose stat file is a pipe: each look at it waits for the test, which answers and
-    notes whether the marker was there."""
+    notes whether the marker was there.
+
+    The test keeps the pipe open for reading and writing, so that a look never meets a writer that
+    is about to close (it would read nothing, and the answer would go to the next look), and learns
+    of each look from inotify, which queues one event for every open: none is missed or taken for
+    another. The watcher's read waits for the answer, so the marker can't appear first."""
 
     def __init__(self, watcher: Watcher, answer: Answer) -> None:
         self.watcher, self.answer, self.noted = watcher, answer, []
         (watcher.proc / "80").mkdir()
         self.path = watcher.proc / "80" / "stat"
         os.mkfifo(self.path)
+        self.pipe = os.open(self.path, os.O_RDWR)  # does not wait for a reader
+        libc = ctypes.CDLL(None, use_errno=True)
+        self.looks = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
+        assert self.looks >= 0, os.strerror(ctypes.get_errno())
+        added = libc.inotify_add_watch(self.looks, os.fsencode(self.path), IN_OPEN)
+        assert added >= 0, os.strerror(ctypes.get_errno())  # after our own open: that isn't a look
         self.done = False
         self.thread = threading.Thread(target=self.serve, daemon=True)
         self.thread.start()
 
     def serve(self) -> None:
         while not self.done:
-            fd = os.open(self.path, os.O_WRONLY)  # waits for the watcher to look
-            marker = self.watcher.marker.exists()
-            self.noted.append(marker)
-            with contextlib.suppress(BrokenPipeError):  # the test is over
-                os.write(fd, self.answer(marker, len(self.watcher.asked("ps"))).encode())
-            os.close(fd)
-            # Not again before it has closed the pipe: it would answer the look that ended.
-            while self.reading() and not self.done:
-                time.sleep(0.001)
-
-    def reading(self) -> bool:
-        process = self.watcher.process
-        assert process is not None
-        with contextlib.suppress(OSError):  # the watcher has ended
-            for fd in Path("/proc", str(process.pid), "fd").iterdir():
-                with contextlib.suppress(OSError):  # that descriptor has closed
-                    if fd.readlink() == self.path:
-                        return True
-        return False
+            if not select.select([self.looks], [], [], 0.05)[0]:
+                continue
+            for _ in range(len(os.read(self.looks, 4096)) // EVENT):
+                marker = self.watcher.marker.exists()
+                self.noted.append(marker)
+                answer = self.answer(marker, len(self.watcher.asked("ps")))
+                os.write(self.pipe, answer.encode())
 
     def end(self) -> None:
         self.done = True
-        with contextlib.suppress(OSError):  # lets a writer that waits for a reader go
-            os.close(os.open(self.path, os.O_RDONLY | os.O_NONBLOCK))
         self.thread.join(5)
+        os.close(self.looks)
+        os.close(self.pipe)
 
 
 @pytest.fixture

@@ -38,8 +38,13 @@ case "$*" in # the bridged command, and the user's shell's environment
     # a startup file that never ends, in a process of its own that carries the call's mark
     # The client (this) and the process in the container are two, as the daemon makes them: ending
     # the client leaves that, until `stop` finds it by the mark.
+    # The process notes its own pid, once it has its program (`setsid` may fork, so the pid of the
+    # one started is not it, and /proc/<pid>/cmdline is empty while a program is being loaded):
+    # the client waits for that, then for the process to end.
     if [ -e blocked ]; then
-      (setsid env "$labelled" sleep 100 </dev/null >/dev/null 2>&1 & echo $! > probe.pid)
+      noting='echo $$ > probe.pid; exec sleep 100'
+      (setsid env "$labelled" sh -c "$noting" </dev/null >/dev/null 2>&1 &)
+      until grep -qs '^sleep' "/proc/$(cat probe.pid 2>/dev/null)/cmdline"; do sleep 0.01; done
       while [ -n "$(cat "/proc/$(cat probe.pid)/cmdline" 2>/dev/null)" ]; do sleep 0.05; done
       exit 0
     fi
