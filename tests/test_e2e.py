@@ -1104,7 +1104,10 @@ def check_deleted_folder_stops(workspace: Path) -> None:
     backup = workspace.parent / "e2e-idle-backup"
     shutil.copytree(workspace, backup, symlinks=True)
     try:
-        shutil.rmtree(workspace)
+        # Not all of it on every host (a mount point may refuse): what the watcher reads must go.
+        shutil.rmtree(workspace, ignore_errors=True)
+        gone = (".env", ".devcontainer/stop-when-idle.sh", "tools/dev.py")
+        assert not [name for name in gone if (workspace / name).exists()]
         with STEPS.step(f"{workspace.name}: the folder is gone, and the stack stops itself"):
             until(lambda: not running(workspace), "every service stops", 180)
         docker("rm", "--force", *docker("ps", "--all", "--quiet", "--filter", label))
