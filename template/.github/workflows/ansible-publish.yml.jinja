@@ -245,7 +245,7 @@ jobs:
   publish-galaxy:
     needs: [build, tag]
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 3
     environment: release
     permissions: {}
     env:
@@ -275,13 +275,14 @@ jobs:
           }
           read -r digest file < SHA256SUMS
           version="${GALAXY}/api/v3/plugin/ansible/content/published/collections/index/${NAMESPACE}/${NAME}/versions/${VERSION}/"
-          ask() { # the status of address $1, its answer in answer.json; 000 when there was none
-            curl -sS --max-time 30 -o answer.json -w '%{http_code}' "${@:2}" "$1" || true
+          ask() { # A partial response can carry a 200 or 404. Only trust a complete transfer.
+            curl -s --connect-timeout 3 --max-time 5 -o answer.json -w '%{http_code}' "${@:2}" "$1" ||
+              stop "Galaxy request failed or timed out"
           }
           served() { # Galaxy has the version: it has to be this tarball
-            got="$(jq -r '.artifact.sha256' answer.json)"
+            got="$(jq -r '.artifact.sha256' answer.json 2>/dev/null)" || stop "Invalid Galaxy version response"
             [ "$got" = "$digest" ] ||
-              stop "Galaxy serves ${got}, this commit builds ${digest}. A Galaxy version can't be replaced: release the next version"
+              stop "Galaxy serves a different digest. A Galaxy version can't be replaced: release the next version"
             echo "Galaxy serves ${NAMESPACE}.${NAME} ${VERSION} (sha256 ${digest})"
           }
           code="$(ask "$version")"
@@ -294,24 +295,27 @@ jobs:
           key=(-H "Authorization: Token ${GALAXY_API_KEY}")
           code="$(ask "${GALAXY}/api/" -H 'Accept: application/json' "${key[@]}")" # 401 to a key it does not know
           [ "$code" = 200 ] || stop "Galaxy answered ${code} to GALAXY_API_KEY"
-          curl -sS --fail-with-body --max-time 600 -o upload.json "${key[@]}" \
-            -F "file=@${file}" -F "sha256=${digest}" "${GALAXY}/api/v3/artifacts/collections/" || {
-            cat upload.json >&2
-            stop "Galaxy refused the upload"
-          }
-          task="$(jq -r '.task' upload.json)"
+          code="$(curl -s --connect-timeout 3 --max-time 45 -o upload.json -w '%{http_code}' "${key[@]}" \
+            -F "file=@${file}" -F "sha256=${digest}" "${GALAXY}/api/v3/artifacts/collections/")" ||
+            stop "Galaxy upload failed or timed out. 'Re-run failed jobs' checks the version first"
+          [[ "$code" == 2?? ]] || stop "Galaxy answered ${code} to the upload"
+          task="$(jq -r '.task' upload.json 2>/dev/null)" || stop "Invalid Galaxy upload response"
           task="${task%/}"
+          [[ "$task" =~ /[a-zA-Z0-9_-]+$ ]] || stop "Invalid Galaxy import task"
           state=""
-          until=$((SECONDS + 900))
-          while [ "$state" != completed ]; do
-            [ "$SECONDS" -lt "$until" ] ||
-              stop "Galaxy's import did not finish in 15 minutes. 'Re-run failed jobs' asks Galaxy again first"
+          until=$((SECONDS + 60))
+          # Leave room for the sleep and a full request within the polling budget.
+          while (( SECONDS + 10 <= until )); do
             sleep 5
+            (( SECONDS + 5 <= until )) || break
             code="$(ask "${GALAXY}/api/v3/imports/collections/${task##*/}/" "${key[@]}")"
-            [ "$code" = 200 ] || continue # ask again
-            state="$(jq -r '.state' answer.json)"
-            [ "$state" != failed ] || stop "Galaxy's import failed: $(jq -r '.error.description' answer.json)"
+            [ "$code" = 200 ] || stop "Galaxy answered ${code} for the import"
+            state="$(jq -r '.state' answer.json 2>/dev/null)" || stop "Invalid Galaxy import response"
+            [ "$state" != failed ] || stop "Galaxy's import failed"
+            if [ "$state" = completed ]; then break; fi
           done
+          [ "$state" = completed ] ||
+            stop "Galaxy's import did not finish in 60 seconds. 'Re-run failed jobs' asks Galaxy again first"
           code="$(ask "$version")"
           [ "$code" = 200 ] || stop "Galaxy imported the tarball and answers ${code} for the version"
           served
