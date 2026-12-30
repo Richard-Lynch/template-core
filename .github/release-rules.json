@@ -1,5 +1,5 @@
 {
-  "template_owned": ["template/zizmor.yml.jinja"],
+  "template_owned": ["template/.githooks/pre-push"],
   "shipped": ["template/**", "copier.yml"],
   "pin_files": [],
   "pin_line": "^$"

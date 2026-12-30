@@ -1,1 +1,0 @@
-Python environments now share package files across checkouts to save disk space; package files are read-only after setup. **Docker Engine 26 or newer is required.** The first checkout downloads packages once more. Remove the old `uv-cache` volume only after all older checkouts have updated.
