@@ -1,6 +1,9 @@
 # The core layer's questions and fleet constants, included by copier.yml (template-core).
 # Fleet-wide values are `when: false` constants: never asked, never stored, so a change reaches every
 # repo on its next update (D22). Per-repo variation is a question.
+# A release of a repo of ours is two of them: `<name>_ref`, its tag, and right below it
+# `<name>_sha`, the commit that tag is at in that repo. Renovate moves both together;
+# `make workflow-pins` writes the commit, and `make check` refuses one GitHub doesn't confirm (D216).
 
 # --- fleet-wide constants ---
 github_owner:
@@ -15,9 +18,17 @@ workflows_ref:
   type: str
   default: v4.0.1 # renovate: datasource=github-tags depName=Richard-Lynch/workflows-python
   when: false
+workflows_sha:
+  type: str
+  default: 3ea3556c8f92ed77e350fe11a211d5cd8afed36c # v4.0.1
+  when: false
 ansible_devkit_ref:
   type: str
   default: v0.8.0 # renovate: datasource=github-tags depName=Richard-Lynch/ansible-devkit
+  when: false
+ansible_devkit_sha:
+  type: str
+  default: 419c69aba5c932d3ff96ea1f979964bcb120cfae # v0.8.0
   when: false
 renovate_repo:
   type: str
@@ -74,6 +85,10 @@ org_owner:
 org_workflows_ref:
   type: str
   default: v4.0.2 # renovate: datasource=github-tags depName=code-is-magic/workflows-python
+  when: false
+org_workflows_sha:
+  type: str
+  default: f82054a6db7b35abf845e0b99a8f5e5c5cf03910 # v4.0.2
   when: false
 shared_owner:
   type: str

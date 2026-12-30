@@ -205,6 +205,22 @@ tests = [
 ]
 
 [[lifecycle]]
+id = "L17"
+name = "Move the release of a shared repo"
+runs = "template"
+targets = ["workflow-pins", "workflow-pins-check", "workflow-pins-check-all"]
+verifies = "each release the template calls has beside its tag the full commit that tag is at in its own trusted repo; without that answer nothing is written, and `make check` fails"
+skill = "template-pins"
+how = "Renovate's PR moves the tag and the commit together; by hand, edit the tag in `<name>_ref` and run `make workflow-pins`; then `make dogfood`. `make check` asks GitHub about each pair main doesn't have, a full run about all of them"
+tests = [
+  "tests/test_workflow_pins.py::test_a_trusted_release_resolves_to_its_full_commit_with_the_release_beside_it",
+  "tests/test_workflow_pins.py::test_a_release_of_another_repo_is_refused",
+  "tests/test_workflow_pins.py::test_a_commit_that_is_not_the_releases_is_refused",
+  "tests/test_workflow_pins.py::test_without_provenance_no_pin_changes",
+  "tests/test_workflow_pins.py::test_an_omitted_pin_is_refused",
+]
+
+[[lifecycle]]
 id = "F1"
 name = "Release a tool repo"
 runs = "template"
