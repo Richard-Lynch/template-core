@@ -1090,6 +1090,10 @@ CHANGED_SINCE: dict[str, str] = (
         "db/services.yaml": "https://github.com/Richard-Lynch/template-core/issues/568",
         ".devcontainer/supervise.sh": "https://github.com/Richard-Lynch/template-core/issues/568",
         "web/services.yaml": "https://github.com/Richard-Lynch/template-core/issues/568",
+        ".githooks/pre-commit": "https://github.com/Richard-Lynch/template-core/issues/590",
+        ".githooks/pre-push": "https://github.com/Richard-Lynch/template-core/issues/590",
+        "python/.pre-commit-config.yaml": "https://github.com/Richard-Lynch/template-core/issues/590",
+        "web/.pre-commit-config.yaml": "https://github.com/Richard-Lynch/template-core/issues/590",
     }
     | dict.fromkeys(
         (
