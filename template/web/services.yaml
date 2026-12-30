@@ -13,9 +13,19 @@ services:
       - sh
       - -c
       # The runner config loader writes nothing next to vite.config.ts: the checkout is read-only here.
-      - until [ -x node_modules/.bin/vite ]; do sleep 2; done; exec node_modules/.bin/vite --configLoader runner
+      # No restart policy: Docker would bring it back after an engine restart, without `dev` (D221).
+      # The loop recovers a crash instead, after a pause so a process that fails at once cannot spin;
+      # a stop signal ends it at once (the trap), and a clean exit ends the container.
+      - |
+        until [ -x node_modules/.bin/vite ]; do sleep 2; done
+        trap 'kill "$pid" 2>/dev/null; exit 0' TERM INT
+        while :; do
+          node_modules/.bin/vite --configLoader runner &
+          pid=$!
+          wait "$pid" && exit 0
+          sleep 2
+        done
     init: true # as dev's: it stops at once, also while it still waits
-    restart: on-failure # recovers a crash; unlike unless-stopped it stays down after an engine restart (D221)
     environment:
       WEB_API_URL: http://dev:8000 # the dev service's port 8000: the python app's `make serve`
     volumes:

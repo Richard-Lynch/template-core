@@ -104,11 +104,20 @@ services:
     command:
       - sh
       - -c
-      - until [ -f /opt/venv/.synced ]; do sleep 2; done;
-        exec /opt/venv/bin/watchfiles --filter python /opt/venv/bin/{{ project_name }}-worker src
+      # No restart policy: Docker would bring it back after an engine restart, without `dev` (D221).
+      # The loop recovers a crash instead, after a pause so a process that fails at once cannot spin;
+      # a stop signal ends it at once (the trap), and a clean exit ends the container.
+      - |
+        until [ -f /opt/venv/.synced ]; do sleep 2; done
+        trap 'kill "$pid" 2>/dev/null; exit 0' TERM INT
+        while :; do
+          /opt/venv/bin/watchfiles --filter python /opt/venv/bin/{{ project_name }}-worker src &
+          pid=$!
+          wait "$pid" && exit 0
+          sleep 2
+        done
     init: true # as dev's: it stops at once, also while it still waits
     working_dir: ${DEV_WORKSPACE:?run python3 tools/dev.py env}/python
-    restart: on-failure # recovers a crash, but not after an engine restart, as web's (D221)
     environment:
       DATABASE_URL: postgresql://app:app@db:5432/app # db/services.yaml's; db/.env.example
     depends_on:

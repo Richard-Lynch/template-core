@@ -1127,8 +1127,9 @@ def test_compose_stack_services(project: Project) -> None:
         assert worker["build"] == dev["build"]
         assert "venv:/opt/venv" in worker["volumes"]
         assert worker["environment"]["DATABASE_URL"] == url
-        assert worker["command"][-1].endswith(
-            "watchfiles --filter python /opt/venv/bin/demo-proj-worker src"
+        assert (
+            "watchfiles --filter python /opt/venv/bin/demo-proj-worker src &"
+            in worker["command"][-1]
         )
         # It starts once `make setup` has synced the venv, not once its script exists (#76).
         assert worker["command"][-1].startswith("until [ -f /opt/venv/.synced ]")
@@ -1138,13 +1139,14 @@ def test_compose_stack_services(project: Project) -> None:
             "\trm -f $(SYNCED)\n\t$(UV) sync --all-groups --compile-bytecode\n\ttouch $(SYNCED)\n"
             in stack
         )
-        assert worker["restart"] == "on-failure"
+        assert "restart" not in worker  # the command's loop recovers a crash (D221)
 
 
 @pytest.mark.parametrize("project", ALL, indirect=True)
 def test_no_service_restarts_after_an_engine_restart(project: Project) -> None:
-    """`always` and `unless-stopped` containers return with the engine, so `web` and `worker` would
-    come back without `dev`. `on-failure` recovers a crash and, per Docker's docs, not that."""
+    """Any restart policy brings a container back after an engine restart, `on-failure` too (a
+    process that ended on the stop signal counts as failed), so `web` and `worker` would come back
+    without `dev`. Their command's loop recovers a crash instead (D221)."""
     root = load(project.path / "compose.yaml")
     assert isinstance(root, dict)
     files = [project.path / "compose.yaml", *(project.path / n for n in root.get("include", []))]
@@ -1152,7 +1154,7 @@ def test_no_service_restarts_after_an_engine_restart(project: Project) -> None:
         compose = load(file)
         assert isinstance(compose, dict)
         for name, service in compose["services"].items():
-            assert service.get("restart", "no") in ("no", "on-failure"), f"{file.name}: {name}"
+            assert service.get("restart", "no") == "no", f"{file.name}: {name}"
 
 
 @pytest.mark.parametrize("project", ALL, indirect=True)
