@@ -1,4 +1,4 @@
-"""The commit of each release the template calls (tools/workflow_pins.py, D218).
+"""The commit of each release the template calls (tools/workflow_pins.py, D219).
 
 Real git against repos on disk that stand in for GitHub's: each has the release the template names,
 so nothing here needs the network or follows a pin's next bump. In the gate

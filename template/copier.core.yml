@@ -3,7 +3,7 @@
 # repo on its next update (D22). Per-repo variation is a question.
 # A release of a repo of ours is two of them: `<name>_ref`, its tag, and right below it
 # `<name>_sha`, the commit that tag is at in that repo. Renovate moves both together;
-# `make workflow-pins` writes the commit, and `make check` refuses one GitHub doesn't confirm (D218).
+# `make workflow-pins` writes the commit, and `make check` refuses one GitHub doesn't confirm (D219).
 
 # --- fleet-wide constants ---
 github_owner:

@@ -34,3 +34,8 @@ publish_galaxy_ansible:
   help: Publish the collection to Ansible Galaxy when galaxy.yml's version changes (docs/template/ansible.md)
   default: false
   when: "{{ 'ansible' in stacks }}"
+publish_openartifact_ansible:
+  type: bool
+  help: Publish the collection to an OpenArtifact group with a hosted deploy target (docs/template/ansible.md)
+  default: false
+  when: "{{ 'ansible' in stacks }}"

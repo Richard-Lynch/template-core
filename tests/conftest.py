@@ -65,7 +65,7 @@ class Project:
     @property
     def publishes(self) -> list[str]:
         """Where a collection's releases go: a job each in `ansible-publish.yml`."""
-        places = ("github", "galaxy")
+        places = ("github", "galaxy", "openartifact")
         return [to for to in places if self.ansible and self.answer(f"publish_{to}_ansible")]
 
     @property

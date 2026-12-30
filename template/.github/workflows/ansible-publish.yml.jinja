@@ -1,5 +1,5 @@
 {%- set tag_prefix = 'ansible-v' if 'python' in stacks and kind == 'library' else 'v' -%}
-{%- set destinations = (['github'] if publish_github_ansible else []) + (['galaxy'] if publish_galaxy_ansible else []) -%}
+{%- set destinations = (['github'] if publish_github_ansible else []) + (['galaxy'] if publish_galaxy_ansible else []) + (['openartifact'] if publish_openartifact_ansible else []) -%}
 {%- set names %}
       - name: Check the names this job is given
         run: |
@@ -42,6 +42,9 @@
 {%- endif %}
 {%- if publish_galaxy_ansible %}
 # - publish_galaxy_ansible: `publish-galaxy`, with the `release` environment's GALAXY_API_KEY;
+{%- endif %}
+{%- if publish_openartifact_ansible %}
+# - publish_openartifact_ansible: `publish-openartifact`, with a short-lived OIDC identity.
 {%- endif %}
 # A destination's job knows nothing of another's: one that fails is re-run alone. Every job can run
 # again: it compares what is published with this commit's tarball, and never replaces anything.
@@ -312,4 +315,152 @@ jobs:
           code="$(ask "$version")"
           [ "$code" = 200 ] || stop "Galaxy imported the tarball and answers ${code} for the version"
           served
+{%- endif %}
+{%- if publish_openartifact_ansible %}
+
+  publish-openartifact:
+    needs: [build, tag]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      id-token: write
+    env:
+      NAMESPACE: {% raw %}${{ needs.build.outputs.namespace }}{% endraw %}
+      NAME: {% raw %}${{ needs.build.outputs.name }}{% endraw %}
+      VERSION: {% raw %}${{ needs.build.outputs.version }}{% endraw %}
+      TAG: {% raw %}${{ needs.build.outputs.tag }}{% endraw %}
+    steps:{{ names }}{{ tarball }}
+      - name: Publish and verify the OpenArtifact release
+        working-directory: dist
+        env:
+          OPENARTIFACT_ANSIBLE_URL: {% raw %}${{ vars.OPENARTIFACT_ANSIBLE_URL }}{% endraw %}
+          OPENARTIFACT_ANSIBLE_RELEASE_REPO: {% raw %}${{ vars.OPENARTIFACT_ANSIBLE_RELEASE_REPO }}{% endraw %}
+          OPENARTIFACT_PUBLISH_POLICY: {% raw %}${{ vars.OPENARTIFACT_PUBLISH_POLICY }}{% endraw %}
+          OPENARTIFACT_PUBLISH_AUDIENCE: {% raw %}${{ vars.OPENARTIFACT_PUBLISH_AUDIENCE }}{% endraw %}
+          OA_ACCESS_ID: {% raw %}${{ secrets.OA_ACCESS_ID }}{% endraw %}
+          OA_ACCESS_SECRET: {% raw %}${{ secrets.OA_ACCESS_SECRET }}{% endraw %}
+        run: |
+          python3 -I - <<'PY'
+          import hashlib
+          import http.client
+          import json
+          import os
+          import re
+          import secrets
+          import sys
+          import time
+          from pathlib import Path
+          from urllib.parse import urlencode, urlsplit
+
+
+          def require(ok, message):
+              if not ok:
+                  sys.exit(message)
+
+
+          def field(name):
+              value = os.environ.get(name)
+              require(value and value.isascii() and value.isprintable(), "missing or invalid " + name)
+              return value
+
+
+          def request(label, url, headers, body=None, accepted=(200,)):
+              # Only HTTPS. http.client neither follows redirects nor reads credentials from disk.
+              parts = urlsplit(url)
+              require(parts.scheme == "https" and not parts.fragment and not parts.username, "unsafe URL")
+              client = http.client.HTTPSConnection(parts.netloc, timeout=120)
+              try:
+                  path = parts.path + ("?" + parts.query if parts.query else "")
+                  client.request("POST" if body else "GET", path, body, headers)
+                  result = client.getresponse()
+                  require(result.status in accepted, f"{label} failed (HTTP {result.status})")
+                  return result.status, result.read()
+              finally:
+                  client.close()
+
+
+          def publish():
+              endpoint = field("OPENARTIFACT_ANSIBLE_URL")
+              hosted = field("OPENARTIFACT_ANSIBLE_RELEASE_REPO")
+              group = re.fullmatch(r"(https://[a-zA-Z0-9.-]+(?::[0-9]+)?)/repos/([\w.-]+)/api/", endpoint)
+              require(group and group[2][0].isalnum() and re.fullmatch(r"[a-zA-Z0-9][\w.-]*", hosted),
+                      "invalid release destination")
+              require(group[2] != hosted, "the group and its deployment target must be distinct")
+              origin = group[1]
+              audience, policy = field("OPENARTIFACT_PUBLISH_AUDIENCE"), field("OPENARTIFACT_PUBLISH_POLICY")
+              access = {}
+              if os.environ.get("OA_ACCESS_ID") or os.environ.get("OA_ACCESS_SECRET"):
+                  access = {"CF-Access-Client-Id": field("OA_ACCESS_ID"),
+                            "CF-Access-Client-Secret": field("OA_ACCESS_SECRET")}
+
+              issuer = field("ACTIONS_ID_TOKEN_REQUEST_URL")
+              require(re.fullmatch(r"https://[\w.-]+\.actions\.githubusercontent\.com/[^#]+", issuer),
+                      "invalid Actions OIDC provider")
+              oidc = issuer + ("&" if "?" in issuer else "?") + urlencode({"audience": audience})
+              _, identity = request("OIDC", oidc, {"Authorization": "Bearer " + field("ACTIONS_ID_TOKEN_REQUEST_TOKEN")})
+              _, response = request("token exchange", origin + "/api/v1/auth/oidc/exchange",
+                                    access | {"Content-Type": "application/json"},
+                                    json.dumps({"policy": policy, "token": json.loads(identity)["value"]}).encode())
+              credential = json.loads(response)
+              require(credential["token_kind"] == "deploy" and credential["token_type"] == "Bearer"
+                      and credential["expires_in"] > 0 and credential["access_token"], "expected temporary deploy access")
+              auth = access | {"Authorization": "Bearer " + credential["access_token"]}
+
+              ns, name, version = field("NAMESPACE"), field("NAME"), field("VERSION")
+              file = f"{ns}-{name}-{version}.tar.gz"
+              archive = Path(file).read_bytes()
+              digest = hashlib.sha256(archive).hexdigest()
+              require(Path("SHA256SUMS").read_text().split() == [digest, file], "tarball digest changed")
+              api = endpoint + "v3/"
+              version_url = api + f"collections/{ns}/{name}/versions/{version}/"
+              artifacts = api + "artifacts/collections/"
+
+              def present():
+                  status, raw = request("version", version_url, auth, accepted=(200, 404))
+                  if status == 404:
+                      return False
+                  info = json.loads(raw)
+                  require(info["artifact"]["sha256"] == digest, "different bytes for the same version")
+                  require(info["download_url"] == artifacts + file, "unexpected download location")
+                  _, data = request("download", artifacts + file, auth)
+                  require(hashlib.sha256(data).hexdigest() == digest, "download digest mismatch")
+                  return True
+
+              if not present():
+                  boundary = secrets.token_hex(20)
+                  part = f"--{boundary}\r\nContent-Disposition: form-data; name="
+                  body = (f'{part}"sha256"\r\n\r\n{digest}\r\n{part}"file"; filename="{file}"\r\n'
+                          'Content-Type: application/octet-stream\r\n\r\n').encode() + archive + f"\r\n--{boundary}--\r\n".encode()
+                  headers = auth | {"Content-Type": "multipart/form-data; boundary=" + boundary}
+                  status, raw = request("publish", artifacts, headers, body, (202, 409))
+                  if status == 202:
+                      task = json.loads(raw)["task"]
+                      prefix = f"{origin}/repos/{hosted}/api/v3/imports/collections/"
+                      job = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/"
+                      require(re.fullmatch(re.escape(prefix) + job, task),
+                              "unexpected import task location")
+                      deadline = time.monotonic() + 300
+                      while True:
+                          _, raw = request("import task", task, auth)
+                          details = json.loads(raw)
+                          state = details["state"]
+                          require(details["error"] is None, "import task reported an error")
+                          if state == "completed":
+                              identity = (details["namespace"], details["name"], details["version"])
+                              require(details["finished_at"] and identity == (ns, name, version),
+                                      "unexpected import result")
+                              break
+                          require(state in ("waiting", "running", "pending") and time.monotonic() < deadline,
+                                  "import failed or timed out")
+                          time.sleep(5)
+                  require(present(), "release missing from group after upload")
+              print(f"Verified {file} (sha256 {digest})")
+
+
+          try:
+              publish()
+          except (OSError, ValueError, TypeError, KeyError, http.client.HTTPException):
+              sys.exit("OpenArtifact publication failed. Check the release configuration and responses.")
+          PY
 {%- endif %}

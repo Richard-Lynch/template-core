@@ -10,7 +10,7 @@
 //   its tag in the comment, bumped together by the git-tags regex manager below (S5);
 // - releases of our own repos in template/**/copier.*.yml, a tag (`<name>_ref`) and its commit
 //   (`<name>_sha`), bumped together by the regex manager below; `make check` has GitHub confirm the
-//   pair (tools/workflow_pins.py, D218);
+//   pair (tools/workflow_pins.py, D219);
 // - devcontainer feature locks (.devcontainer/devcontainer-lock.json, here and in template/): the
 //   version, digest and integrity of each feature, bumped together by the regex manager below within
 //   the major devcontainer.json names (Renovate's devcontainer manager does not update the lock).

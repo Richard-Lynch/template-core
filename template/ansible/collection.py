@@ -648,7 +648,7 @@ def main() -> int:
     parser.add_argument("--pythons", nargs="*", default=[], help="sanity, units: the managed hosts' Pythons")
     parser.add_argument("--tag-prefix", default="v", help="status: the release tag before the version")
     parser.add_argument(
-        "--publish", nargs="*", default=[], choices=["github", "galaxy"], help="status: where releases go"
+        "--publish", nargs="*", default=[], choices=["github", "galaxy", "openartifact"], help="status: where releases go"
     )
     parser.add_argument("--committed", action="store_true", help="build: refuse files that differ from HEAD")
     parser.add_argument("--commit", default="HEAD", help="disclose: the last commit to read")

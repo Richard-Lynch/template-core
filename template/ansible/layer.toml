@@ -1,6 +1,6 @@
 # The ansible layer's declaration: only what copier and a render can't tell (plan.md §4, §7b).
 # An Ansible collection in ansible/ (galaxy.yml, roles/, plugins/), its checks and its release to
-# GitHub, Galaxy or both. No compose service. The Galaxy identity is no axis: any valid name renders
+# GitHub, Galaxy or OpenArtifact. No compose service. The Galaxy identity is no axis: any valid name renders
 # the same files.
 name = "ansible"
 requires = []
@@ -34,7 +34,8 @@ root_owned = [
 
 [axes]
 # On in every combination that turns the stacks on, and it adds none (`single` has the defaults,
-# off): the release workflow with both jobs is linted everywhere. The four modes touch no other
+# off): the release workflow with all jobs is linted everywhere. The eight modes touch no other
 # answer; tests/test_ansible_publish.py renders them.
 publish_github_ansible = [true]
 publish_galaxy_ansible = [true]
+publish_openartifact_ansible = [true]
