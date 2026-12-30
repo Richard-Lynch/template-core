@@ -872,10 +872,9 @@ def test_the_ansible_stack_runs_ansible_devkit_s_gates_itself(project: Project) 
     )
     assert not {"workflow-fork-guard", "lab-triggers"} & set(collection.GATES)  # the core's (D148)
     assert "<namespace>.<name>" in tomllib.loads(collection.DEVKIT_TOML)["silent_guards"].values()
-    other_layers = set(layers()) - {"ansible"}
+    other_layers = set(layers()) - {"ansible", "ansible-project"}
     for path in project.path.iterdir():
-        # `automation` is the ansible-project stack's example, a project of the repo's own
-        if path.name in {".git", ".gitignore", "README.md", "docs", "automation", *other_layers}:
+        if path.name in {".git", ".gitignore", "README.md", "docs", *other_layers}:
             continue  # the collection's own beside a root galaxy.yml, and stacks it does not have
         assert collection.template_owned(path.name, project.path), path.name
     for path in (project.path / "docs").iterdir():

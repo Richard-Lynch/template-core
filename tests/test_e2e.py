@@ -1232,6 +1232,14 @@ def test_ansible(workspace: Path) -> None:
         "pyproject.toml",
         "uv.lock",
     }  # the stack's own
+    # built on the ansible-core it is tested on, not only on the locked one: the same bytes
+    build = "UV_PROJECT_ENVIRONMENT=/opt/ansible-venv uv --directory ansible run"
+    build += f" --with 'ansible-core=={ANSIBLE_CORE}.*'"
+    built_on = dc.exec(
+        "sh", "-c", f"{build} ansible --version && {build} python collection.py $PWD/ansible build"
+    )
+    assert f"[core {ANSIBLE_CORE}." in built_on
+    assert hashlib.sha256(tarball.read_bytes()).hexdigest() == digest
     check_operator(dc, workspace, name)
     check_editor(dc, "ansible", "Python 3.14.", "ansible-core ", "ansible-lint ")
     own = "ansible_collections.richard_lynch.e2e_ansible.plugins.filter"
@@ -1419,7 +1427,21 @@ BROKEN = (
         "    workspaces:\n",
         "    workspaces: [\n",
         "static",
+        "is no valid YAML",
+    ),
+    (  # well-formed, and no inventory: only ansible-inventory can tell
+        "inventory/hosts.yml",
+        "    workspaces:\n",
+        "    workspaces: &again\n      children: {again: planted-marker}\n",
+        "static",
         "the inventory does not resolve",
+    ),
+    (
+        "roles/workspace/tasks/main.yml",
+        MAKE_IT,
+        f"{MAKE_IT}  delegate_to: another.example.invalid\n",
+        "static",
+        "`delegate_to` is no variable and not localhost",
     ),
 )
 
@@ -1480,8 +1502,9 @@ def test_ansible_project(workspace: Path) -> None:
 
     for name, old, new, target, says in BROKEN:
         replace(workspace / "automation" / name, old, new)
-        with pytest.raises(pytest.fail.Exception, match=re.escape(says)):
+        with pytest.raises(pytest.fail.Exception, match=re.escape(says)) as failed:
             dc.exec("make", f"ansible-project-{target}")
+        assert "planted-marker" not in str(failed.value)
         git(workspace, "checkout", "--quiet", "--", "automation")
 
     check_populated_project(dc, workspace)

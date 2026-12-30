@@ -13,7 +13,9 @@ import fnmatch
 import importlib.util
 import json
 import re
+import shutil
 import subprocess
+import tarfile
 import tomllib
 from collections import Counter
 from pathlib import Path
@@ -149,6 +151,56 @@ def test_no_pattern_excludes_everything_for_want_of_an_answer(operation: str) ->
         for pattern in patterns:
             rendered = Environment(autoescape=True).from_string(str(pattern)).render(old)
             assert not re.fullmatch(r"!?/+(PURPOSE\.md)?", rendered), pattern
+
+
+def stack_choices(core: str) -> set[str]:
+    """The stacks that a copier.core.yml offers."""
+    (choices,) = [document["stacks"]["choices"] for document in yaml.safe_load_all(core)]
+    return set(choices.values())
+
+
+def rendered(template: Path, out: Path, answers: dict[str, object]) -> dict[str, tuple[str, int]]:
+    """Each file's text and mode, but for the line that says which template it came from."""
+    render(out, answers, template=template)
+    found = {}
+    for name in files(out):
+        text = (out / name).read_bytes().decode(errors="replace")
+        kept = [line for line in text.splitlines(keepends=True) if "_src_path: " not in line]
+        found[name] = ("".join(kept), (out / name).stat().st_mode & 0o777)
+    return found
+
+
+def test_a_new_stack_changes_nothing_for_a_repo_without_it(tmp_path: Path) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/497 A3, for every stack still to come:
+    a change that adds one renders what its base does for the answers that a repo has already."""
+    base = git(TEMPLATE, "merge-base", "refs/remotes/origin/main", "HEAD").strip()
+    core = "template/copier.core.yml"
+    before = stack_choices(git(TEMPLATE, "show", f"{base}:{core}"))
+    added = stack_choices((TEMPLATE / core).read_text()) - before
+    if not added:
+        pytest.skip(f"no stack is added since {base[:12]}")
+    old, new = tmp_path / "old", tmp_path / "new"
+    archive = tmp_path / "base.tar"
+    git(TEMPLATE, "archive", f"--output={archive}", base, "copier.yml", "template")
+    with tarfile.open(archive) as packed:
+        packed.extractall(old, filter="data")
+    shutil.copytree(TEMPLATE / "template", new / "template", ignore=shutil.ignore_patterns("*.pyc"))
+    shutil.copy2(TEMPLATE / "copier.yml", new / "copier.yml")
+    collection = {"publish_github_ansible": True, "publish_galaxy_ansible": True}
+    for number, given in enumerate(
+        [
+            {"stacks": []},
+            {"stacks": ["ansible"]},
+            {"stacks": ["ansible"], **collection},
+            {"stacks": ["deploy"]},
+            {"stacks": ["python"], "kind": "library"},
+            {"stacks": sorted(before), **collection},
+        ]
+    ):
+        was = rendered(old, tmp_path / f"old-{number}", dict(given))
+        now = rendered(new, tmp_path / f"new-{number}", dict(given))
+        assert sorted(was) == sorted(now), given
+        assert [name for name in was if was[name] != now[name]] == [], (added, given)
 
 
 def test_every_pattern_is_anchored() -> None:
