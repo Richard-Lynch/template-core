@@ -516,7 +516,7 @@ def test_three_failures_to_ask_docker_in_a_row_stop_dev_and_use_between_them_sta
         watcher.on_round(2, 'if [ -e "$d/did" ]; then :; else offset=5; : > "$d/did"; fi')
     watcher.start()
     assert watcher.exit_code() == 0
-    assert "can't ask Docker; stopping dev" in watcher.said("err")
+    assert "can't ask Docker; stopping dev; run `make down`" in watcher.said("err")
     assert watcher.asked("stop") == []
     assert len([e for e in watcher.asked("ps") if not e.sudo]) >= 5
 
@@ -532,7 +532,7 @@ def test_the_marker_stays_when_dev_is_stopped_for_want_of_docker(watcher: Watche
     )
     watcher.start()
     assert watcher.exit_code() == 0
-    assert "can't ask Docker; stopping dev" in watcher.said("err")
+    assert "can't ask Docker; stopping dev; run `make down`" in watcher.said("err")
     assert "gone" in notes.read_text().split()
     assert watcher.marker.exists()
 
@@ -565,7 +565,8 @@ def test_a_stop_that_fails_or_hangs_is_tried_three_times_and_still_ends_the_watc
     assert watcher.exit_code() == 0
     assert len(watcher.asked("stop")) == 3
     assert (
-        watcher.said("err") == "devcontainer idle: can't stop db-id worker-id: they may still run\n"
+        watcher.said("err")
+        == "devcontainer idle: can't stop db-id worker-id: they may still run; run `make down`\n"
     )
 
 

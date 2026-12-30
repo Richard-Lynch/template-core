@@ -258,6 +258,9 @@ worktrees. A value of `0` never stops the stack. A change takes effect at the ne
 running container. A value that is not a whole number from 0 to 999999 is refused, and the error
 names the setting and where it is set.
 
+If Docker refuses to stop a service, or can't be asked, three times in a row, `dev` ends alone and
+its log says so; the other services may still run until the next `make` or `make down`.
+
 A command that arrives just as the stack stops is refused with a message. It did not run: run it
 again. A git hook that is refused stops the commit or push; nothing passes unchecked. A headless
 caller, such as a hook run by an agent, is told that the devcontainer is not running. Run

@@ -82,7 +82,7 @@ main() {
                     failures=$((failures + 1))
                     if [ "$failures" -ge 3 ]; then
                         # The marker stays: commands are refused until dev has ended.
-                        echo "devcontainer idle: can't ask Docker; stopping dev" >&2
+                        echo "devcontainer idle: can't ask Docker; stopping dev; run \`make down\`" >&2
                         exit 0
                     fi
                     rm -f "$marker"
@@ -149,7 +149,7 @@ stop_others() {
         still_running || return 0
         sleep "${IDLE_RETRY_SECONDS:-2}"
     done
-    echo "devcontainer idle: can't stop $others: they may still run" >&2
+    echo "devcontainer idle: can't stop $others: they may still run; run \`make down\`" >&2
 }
 
 # Narrows $others to the containers that run. Fails, leaving it as it was, if Docker doesn't say.
