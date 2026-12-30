@@ -34,6 +34,7 @@ from tests.kit.gate import (
     web_setup,
 )
 from tests.kit.render import TEMPLATE, TemplateRepo, commit, git, render, update
+from tools.workflow_pins import constants, question_files
 
 # Not in the local `make check`: slow, and few changes reach them (D156). CI runs them on every PR.
 pytestmark = pytest.mark.update
@@ -1182,11 +1183,15 @@ def test_an_existing_collection_opts_in_to_the_third_destination(tmp_path: Path)
         old, tmp_path / "project", stacks=["ansible"], publish_github_ansible=True
     )
     workflow = repo / ".github" / "workflows" / "ansible-publish.yml"
-    before = workflow.read_bytes()
+    before = workflow.read_text()
+    (python,) = [c for c in constants(question_files()) if c.name == "workflows"]
+    pinned = f"/devcontainer-run@{python.sha} # {python.tag}"
+    want, moved = re.subn(r"/devcontainer-run@v\S+", pinned, before)  # by tag until v2.11.0
+    assert moved == 2
     old.release_working_tree("v1.1.0")
     update(repo)
     assert_no_conflicts(repo)
-    assert workflow.read_bytes() == before
+    assert workflow.read_text() == want, "only the shared action's reference changed"
     assert_answers(repo, publish_openartifact_ansible=False)
     commit(repo, "take the update")
     update(repo, {"publish_openartifact_ansible": True})
