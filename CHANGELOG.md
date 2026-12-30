@@ -4,6 +4,13 @@ The template's releases: `v*` tags on main (v2.2.0 to v2.7.0 on the branch `v2`,
 `make update VERSION=vX.Y.Z`. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by their tags' commits.
 
+## [2.10.1] - 2026-12-30
+
+### Fixed
+
+- An app's production image has the system's CA certificates (`ca-certificates`), so its outbound HTTPS calls no longer fail with `CERTIFICATE_VERIFY_FAILED`, and it is not built without them: `make smoke` and the publishing workflow then fail. **Take the update, then rebuild and redeploy the image.** An app with a workaround of its own (`SSL_CERT_FILE`, or a derived image that installs `ca-certificates`) can drop it once the new image runs (https://github.com/Richard-Lynch/template-core/issues/401). (#548)
+- A web project's `make audit` passes again: `minimatch` 11 below 11.0.25 has GHSA-p9q2-3w37-w9wr, and the fixed version was younger than the cooldown, so `web/pnpm-workspace.yaml` lets that one version (and the one new dependency it needs) through and takes it wherever an older 11 would resolve. **Take the update, then `make setup`**, which refreshes `web/pnpm-lock.yaml`. (#551)
+
 ## [2.10.0] - 2026-12-29
 
 Take it with `make update VERSION=v2.10.0`, or let Renovate open the pull request. No repo has to do anything
