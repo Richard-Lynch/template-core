@@ -180,8 +180,9 @@ def uv(project: Path, *options: str) -> subprocess.CompletedProcess[str]:
             check=False,
         )
 
+    existed = shared and (target / "pyvenv.cfg").is_file()
     done = attempt()
-    if done.returncode and shared and not (target / "pyvenv.cfg").is_file():
+    if done.returncode and existed and not (target / "pyvenv.cfg").is_file():
         # uv may empty the root-owned mount but cannot replace it when its interpreter is gone.
         return attempt()
     return done

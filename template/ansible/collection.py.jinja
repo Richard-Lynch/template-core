@@ -103,7 +103,7 @@ TEMPLATE_PATHS += (
 )
 {%- endif %}
 # The template's own in tools/, where a collection at the repo's root may keep helpers that it ships.
-TEMPLATE_TOOLS = ("tools/dev.py", "tools/editor.py", "tools/PURPOSE.md")
+TEMPLATE_TOOLS = ("tools/dev.py", "tools/editor.py", "tools/protect_venv.py", "tools/PURPOSE.md")
 # ansible-devkit's checks of Ansible content. Its others are not run: the core's runner-guards.yml
 # runs workflow-fork-guard and lab-triggers, and the rest check an estate repo's rulebook, Home
 # Assistant plays and hard-coded facts, which a collection has none of.

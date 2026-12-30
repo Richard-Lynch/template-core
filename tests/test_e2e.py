@@ -965,15 +965,18 @@ def check_shared_worktree(main_dc: Devcontainer, worktree_dc: Devcontainer) -> s
     assert own / total < 0.15, (own, total)
     main_hash = environment_hash(main_dc, main_env)
     worktree_dc.exec("sh", "-c", "cd python && uv sync --all-groups --reinstall --compile-bytecode")
+    assert environment_hash(main_dc, main_env) == main_hash
     python = f"{worktree_env}/bin/python"
     version = worktree_dc.stdout(python, "-c", "import pytest; print(pytest.__version__)").strip()
     other = "8.3.5" if version != "8.3.5" else "8.4.2"
     worktree_dc.exec("uv", "pip", "install", "--python", python, f"pytest=={other}")
+    assert environment_hash(main_dc, main_env) == main_hash
     assert (
         worktree_dc.stdout(python, "-c", "import pytest; print(pytest.__version__)").strip()
         == other
     )
     worktree_dc.exec("python3", "-m", "compileall", "-q", "-f", worktree_env)
+    assert environment_hash(main_dc, main_env) == main_hash
     worktree_dc.exec("make", "setup")
     assert environment_hash(main_dc, main_env) == main_hash
     # Opening a shared package file for an in-place edit must be refused for the normal user.

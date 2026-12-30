@@ -16,6 +16,7 @@ ones this repo has).
 | `.github/` | CI (`core.yml` and one caller per layer), rulesets, repository settings |
 | `tools/dev.py` | the host bootstrap (`make` on the host calls it) |
 | `.vscode/settings.json`, `tools/editor.py` | the environment VS Code uses for each uv project ([below](#vs-code-on-the-host-and-in-the-devcontainer)) |
+| `tools/protect_venv.py` | protects shared package files after setup |
 | `REPO.md`, `*/PURPOSE.md` | the self-describing docs and their generated index |
 | `docs/`, `data/`, `logs/` | your docs (bar `docs/template/`), local data, session output |
 

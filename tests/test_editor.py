@@ -434,12 +434,20 @@ def test_shared_mount_installs_through_uv_and_creates_relocatable_environment(
     "case",
     [
         (True, "sync", True, False, ["sync", "venv", "sync"]),
-        (True, "venv", True, False, ["venv", "venv", "sync"]),
+        (True, "venv", True, False, ["venv"]),
+        (True, "venv", False, False, ["venv"]),
         (True, "sync", False, False, ["sync"]),
         (True, "sync", True, True, ["sync", "venv"]),
         (False, "sync", True, False, ["sync"]),
     ],
-    ids=["sync-emptied", "venv-emptied", "not-emptied", "second-failure", "host"],
+    ids=[
+        "sync-emptied",
+        "venv-emptied",
+        "venv-not-emptied",
+        "not-emptied",
+        "second-failure",
+        "host",
+    ],
 )
 def test_retry_only_an_emptied_shared_environment(
     tmp_path: Path,
@@ -460,7 +468,8 @@ def test_retry_only_an_emptied_shared_environment(
     target.mkdir(parents=True)
     (project / "pyproject.toml").touch()
     (project / "uv.lock").touch()
-    (target / "old-interpreter").touch()
+    (target / "bin").mkdir()
+    (target / "bin" / "python").symlink_to(target / "missing-interpreter")
     if failure == "sync":
         (target / "pyvenv.cfg").touch()
     shared = tmp_path / "shared"
@@ -491,7 +500,8 @@ def test_retry_only_an_emptied_shared_environment(
     done = module.uv(project, "--locked")
 
     assert (tmp_path / "calls").read_text().splitlines() == expected
-    assert done.returncode == (1 if always or not empties or not shared_mount else 0)
+    recovered = shared_mount and failure == "sync" and empties and not always
+    assert done.returncode == (0 if recovered else 1)
     if done.returncode:
         assert done.stderr.strip() == f"failure on {expected[-1]}"
 
