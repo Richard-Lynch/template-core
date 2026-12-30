@@ -5,6 +5,7 @@ so nothing here needs the network or follows a pin's next bump. In the gate
 `make workflow-pins-check` asks GitHub about the real ones.
 """
 
+import errno
 import os
 import re
 import shutil
@@ -208,17 +209,64 @@ def test_a_commit_that_is_not_the_releases_is_refused(
     refused(world, capsys, f"is not the commit of .* which is {released}", "check", "check-all")
 
 
-# --- no provenance --------------------------------------------------------------------------
-
-
-def fake_git(world: World, monkeypatch: pytest.MonkeyPatch, ls_remote: str) -> None:
-    """git, but `ls-remote` is this shell."""
+def fake_git(world: World, monkeypatch: pytest.MonkeyPatch, asked: str) -> None:
+    """git, but this shell runs first when it asks another repo; `$real` is git itself."""
     fake = world.root.parent / "bin" / "git"
     fake.parent.mkdir()
     real = shutil.which("git")
-    fake.write_text(f'#!/bin/sh\n[ "$1" = ls-remote ] || exec {real} "$@"\n{ls_remote}\n')
+    fake.write_text(
+        f'#!/bin/sh\nreal={real}\ncase "$1" in fetch|ls-remote)\n{asked}\n;; esac\n'
+        'exec "$real" "$@"\n'
+    )
     fake.chmod(0o755)
     monkeypatch.setenv("PATH", f"{fake.parent}:{os.environ['PATH']}")
+
+
+@pytest.mark.parametrize("annotated", [False, True], ids=["lightweight", "annotated"])
+@pytest.mark.parametrize("kind", ["tree", "blob"])
+def test_a_release_at_something_else_than_a_commit_is_refused(
+    world: World, capsys: pytest.CaptureFixture[str], kind: str, *, annotated: bool
+) -> None:
+    """A tag can be at a tree or a file, whose id looks like a commit's."""
+    c = world.constant("workflows")
+    origin, released = world.github / c.repo, world.released(c)
+    (origin / "file").write_text("no commit\n")
+    commit(origin, "a file")
+    target = {"tree": "main^{tree}", "blob": "main:file"}[kind]
+    git(origin, "tag", "--force", *(["-a", "-m", "x"] if annotated else []), c.tag, target)
+    named = git(origin, "rev-parse", f"{c.tag}^{{}}").strip()
+    assert git(origin, "cat-file", "-t", named).strip() == kind
+    why = rf"cannot verify {c.repo} {c.tag}: .*expected commit type.* {kind}"
+    refused(world, capsys, why, "update", "check", "check-all")
+    world.edit(CORE, released, named)
+    refused(world, capsys, why, "update", "check", "check-all")
+
+
+def test_a_tag_whose_commit_the_origin_leaves_out_is_refused(
+    world: World, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Half an answer, a list of refs without the annotated tag's commit or the tag's object alone,
+    doesn't make the tag's own id a commit."""
+    c = world.constant("workflows")
+    origin, released = world.github / c.repo, world.released(c)
+    own = git(origin, "rev-parse", c.tag).strip()
+    assert own != released
+    fake_git(
+        world,
+        monkeypatch,
+        f'case "$*" in *"{origin} "*)\n'
+        """if [ "$1" = ls-remote ]; then "$real" "$@" | grep -v '{}$'; exit; fi\n"""
+        f'"$real" -C "{origin}" cat-file tag {c.tag} | "$real" hash-object -w -t tag --stdin\n'
+        f'exec "$real" update-ref refs/tags/{c.tag} {own}\n'
+        ";; esac",
+    )
+    why = rf"cannot verify {c.repo} {c.tag}: "
+    refused(world, capsys, why, "update", "check", "check-all")
+    world.edit(CORE, released, own)
+    refused(world, capsys, why, "update", "check", "check-all")
+
+
+# --- no provenance --------------------------------------------------------------------------
 
 
 def no_release(world: World, _: pytest.MonkeyPatch) -> None:
@@ -231,7 +279,7 @@ def no_repo(world: World, _: pytest.MonkeyPatch) -> None:
 
 
 def web_page(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
-    fake_git(world, monkeypatch, "echo '<html>sign in to this network</html>'")
+    fake_git(world, monkeypatch, "echo '<html>sign in to this network</html>'; exit 0")
 
 
 def silence(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -242,9 +290,9 @@ def silence(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.parametrize(
     ("missing", "why"),
     [
-        (no_release, r"code-is-magic/workflows-web has no release v"),
-        (no_repo, r"cannot verify code-is-magic/workflows-web v\S+: git exited"),
-        (web_page, r"cannot verify .* not a list of refs"),
+        (no_release, r"cannot verify code-is-magic/workflows-web v\S+: .*couldn't find remote ref"),
+        (no_repo, r"cannot verify code-is-magic/workflows-web v\S+: git fetch exited"),
+        (web_page, r"cannot verify .*: git rev-parse exited"),
         (silence, r"cannot verify .* no answer in 1s"),
     ],
 )
@@ -261,6 +309,52 @@ def test_without_provenance_no_pin_changes(
     refused(world, capsys, why, "update")
     world.edit(CORE, "f" * 40, world.released(world.constant("workflows")))
     refused(world, capsys, why, "check", "check-all")
+
+
+# --- a file that can't be written -----------------------------------------------------------
+
+
+def full_disk(monkeypatch: pytest.MonkeyPatch, file: str, *, for_good: bool) -> None:
+    """Writing ``file`` stops half way: the first time, or each time."""
+    write, failed = Path.write_text, []
+
+    def write_text(path: Path, text: str) -> int:
+        if path.as_posix().endswith(file) and (for_good or not failed):
+            failed.append(path)
+            write(path, text[: len(text) // 2])
+            raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC), str(path))
+        return write(path, text)
+
+    monkeypatch.setattr(Path, "write_text", write_text)
+
+
+@pytest.mark.parametrize("file", [CORE, WEB])
+def test_a_failed_write_puts_every_file_back(
+    world: World, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], file: str
+) -> None:
+    """Both files change, so whichever fails, the other is written before it or never."""
+    want = world.files()
+    world.edit(CORE, world.released(world.constant("workflows")), "e" * 40)
+    world.edit(WEB, world.released(world.constant("workflows_web")), "f" * 40)
+    with monkeypatch.context() as patch:
+        full_disk(patch, file, for_good=False)
+        refused(world, capsys, f"cannot write {file}: No space left.* no pin changed", "update")
+    assert workflow_pins.main(["update"]) == 0
+    assert world.files() == want
+
+
+def test_a_file_that_cannot_be_put_back_is_named(
+    world: World, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The one case that leaves a file changed says so, and still puts the others back."""
+    world.edit(CORE, world.released(world.constant("workflows")), "e" * 40)
+    world.edit(WEB, world.released(world.constant("workflows_web")), "f" * 40)
+    before = world.files()
+    full_disk(monkeypatch, WEB, for_good=True)
+    capsys.readouterr()
+    assert workflow_pins.main(["update"]) == 1
+    assert f"restore from git: {WEB}\n" in capsys.readouterr().err
+    assert {f for f, text in world.files().items() if text != before[f]} == {WEB}
 
 
 # --- invalid and omitted pins ---------------------------------------------------------------

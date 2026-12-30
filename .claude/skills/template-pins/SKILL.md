@@ -18,8 +18,9 @@ A release is two constants in `template/copier.core.yml` or `template/web/copier
 Renovate moves both. By hand:
 
 1. Edit the tag in `<name>_ref` only. Never type a commit.
-2. `make workflow-pins` asks each trusted repo what commit its tag is at and writes them all; if one
-   doesn't answer, or has no such release, it writes nothing. Read the `git diff`.
+2. `make workflow-pins` fetches each tag from its trusted repo and writes the commits it is at; if one
+   doesn't answer, has no such release or has it at no commit, or a file can't be written, no pin
+   changes. Read the `git diff`.
 3. `make dogfood`, which fetches the workflows at the new tag (D177).
 
 `make workflow-pins-check` is in `make check`: it asks GitHub about each pair main doesn't have.
@@ -31,4 +32,6 @@ Renovate moves both. By hand:
   `make workflow-pins`.
 - **a release never moves:** its repo's tag is at another commit than main holds. Find out why there;
   take a new release, never the moved one.
-- **cannot verify:** GitHub didn't answer. Keep the pins as they are and try again later.
+- **cannot verify:** the message ends with git's reason. If GitHub didn't answer, keep the pins as
+  they are and try again later. `couldn't find remote ref`: there is no such release.
+  `expected commit type`: its tag is at no commit; take another release.

@@ -4,9 +4,11 @@ A tag can be moved, and GitHub serves a fork's commits under the upstream's name
 nor a commit alone says what code runs. Each release constant in the copier question files is
 therefore a pair, `<name>_ref` (the tag, with its Renovate comment) and `<name>_sha` (the full
 commit, with the tag as its comment), and a pair counts only once the trusted repo itself has said
-that the tag is at that commit.
+that the tag is at that commit, and handed over that commit: an id alone
+may be a tree's or a tag's.
 
-- `update` (`make workflow-pins`) asks each repo for its tag's commit and writes them all, or none.
+- `update` (`make workflow-pins`) asks each repo for its tag's commit and writes them all, or none:
+  when a file can't be written, the others are put back.
 - `check` (`make workflow-pins-check`, in `make check`) refuses a pair that is missing, malformed or
   from another repo, and asks GitHub about each one that origin/main doesn't have already.
 - `check-all` (`make workflow-pins-check-all`, in a full run) asks GitHub about every pair.
@@ -20,6 +22,7 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -33,7 +36,7 @@ from tools.fleet import without_url_credentials
 ROOT = Path(__file__).resolve().parents[1]
 GITHUB = "https://github.com"
 MAIN = "origin/main"
-TIMEOUT = 30  # seconds, each repo
+TIMEOUT = 30  # seconds, each git command
 GIT_CA = {"GIT_SSL_CAINFO", "GIT_SSL_CAPATH"}  # all that git keeps of this environment's GIT_*
 # The one repo each release may come from, by the constants' name without `_ref` or `_sha`.
 TRUSTED = {
@@ -246,28 +249,22 @@ def on_main(files: Iterable[str]) -> dict[tuple[str, str], str]:
     return {(c.repo, c.tag): c.sha for c in constants(texts) if c.sha}
 
 
-def lookup(repo: str, tag: str) -> str:
-    """The commit ``tag`` is at in ``repo`` itself, as the repo answers now.
-
-    Only the repo's own refs are read, which a fork can't add to. No git config is: it could send
-    the URL elsewhere.
+def isolated(store: str, *args: str) -> str:
+    """The output of a git command run in ``store``, with no git config but the store's own.
 
     Raises:
-        PinError: the repo has no such tag, or gave no answer that says so.
+        PinError: it failed, or took too long.
     """
-    ref = f"refs/tags/{tag}"
-    peeled = ref + "^{}"  # an annotated tag's commit; a lightweight tag is one itself
-    unproven = f"cannot verify {repo} {tag}"
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") or k in GIT_CA}
     env |= {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0"}
     with subprocess.Popen(
-        ["git", "ls-remote", f"{GITHUB}/{repo}", ref, peeled],
+        ["git", *args],
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
         errors="replace",
-        cwd="/",  # not in the checkout, which has a config too
+        cwd=store,  # not in the checkout, which has a config too
         env=env,
         start_new_session=True,
     ) as process:
@@ -275,21 +272,37 @@ def lookup(repo: str, tag: str) -> str:
             stdout, stderr = process.communicate(timeout=TIMEOUT)
         except subprocess.TimeoutExpired:
             os.killpg(process.pid, signal.SIGKILL)  # git's http helper would outlive git
-            msg = f"{unproven}: no answer in {TIMEOUT}s"
+            msg = f"no answer in {TIMEOUT}s"
             raise PinError(msg) from None
     if process.returncode != 0:
         why = without_url_credentials(" ".join(stderr.split()))
-        msg = f"{unproven}: git exited {process.returncode}: {why}"
+        msg = f"git {args[0]} exited {process.returncode}: {why}"
         raise PinError(msg)
-    answer = [re.fullmatch(r"([0-9a-f]{40})\t(\S+)", line) for line in stdout.splitlines()]
-    commits = {line[2]: line[1] for line in answer if line}
-    if len(commits) != len(answer):  # a line that is no ref, or one ref named twice
-        msg = f"{unproven}: its answer is not a list of refs"
-        raise PinError(msg)
-    if (commit := commits.get(peeled) or commits.get(ref)) is None:
-        msg = f"{repo} has no release {tag}"
-        raise PinError(msg)
-    return commit
+    return stdout
+
+
+def lookup(repo: str, tag: str) -> str:
+    """The commit ``tag`` is at in ``repo`` itself, as the repo answers now.
+
+    The tag is fetched into an empty store, so git has the objects and not only their ids: a list of
+    the repo's refs doesn't say whether an id is a commit's. Only the repo's own ref is asked for,
+    which a fork can't add to. No git config is read: it could send the URL elsewhere.
+
+    Raises:
+        PinError: the repo has no such tag, the tag is at no commit, or there was no full answer.
+    """
+    ref = f"refs/tags/{tag}"
+    # A git that was just killed may still be writing there: what is left is only a temporary file.
+    with tempfile.TemporaryDirectory(prefix="workflow-pins-", ignore_cleanup_errors=True) as store:
+        try:
+            isolated(store, "init", "--quiet", "--bare", "--template=", "--object-format=sha1")
+            url = f"{GITHUB}/{repo}"
+            options = ("--quiet", "--depth=1", "--no-tags", "--no-auto-gc")
+            isolated(store, "fetch", *options, url, f"{ref}:{ref}")
+            return isolated(store, "rev-parse", "--verify", f"{ref}^{{commit}}").strip()
+        except PinError as error:
+            msg = f"cannot verify {repo} {tag}: {error}"
+            raise PinError(msg) from None
 
 
 def unmoved(pin: Pin, main: dict[tuple[str, str], str]) -> None:
@@ -356,6 +369,37 @@ def check(*, every: bool) -> None:
     print(f"workflow-pins: ok, {len(asked)} checked on GitHub, {len(pins) - len(asked)} as on main")
 
 
+def write(new: dict[str, str], old: dict[str, str]) -> None:
+    """Write the files that differ from ``old``, or leave each as it was.
+
+    Raises:
+        PinError: one can't be written; the message names any that couldn't be put back either.
+    """
+    changed = [file for file, text in new.items() if text != old[file]]
+    for file in changed:
+        try:
+            (ROOT / file).write_text(new[file])
+        except OSError as error:
+            msg = f"cannot write {file}: {error.strerror}"
+            if lost := [f for f in changed if not put_back(f, old[f])]:
+                msg = f"{msg}; restore from git: {', '.join(lost)}"
+            else:
+                msg = f"{msg}; no pin changed"
+            raise PinError(msg) from error
+
+
+def put_back(file: str, text: str) -> bool:
+    """Whether ``file`` has this text again. If it still has it, nothing is written."""
+    path = ROOT / file
+    try:
+        if path.read_text() != text:
+            path.write_text(text)
+    except OSError as error:
+        print(f"workflow-pins: cannot put {file} back: {error.strerror}", file=sys.stderr)
+        return False
+    return True
+
+
 def update() -> None:
     """Write each release's commit, once every one of them is known and the result is valid."""
     files = question_files()
@@ -370,9 +414,7 @@ def update() -> None:
     if [Pin.of(constant) for constant in trusted(new)] != list(pins.values()):
         msg = "the files would not hold the commits found: nothing was written"
         raise PinError(msg)
-    for file, text in new.items():
-        if text != files[file]:
-            (ROOT / file).write_text(text)
+    write(new, files)
     for pin in pins.values():
         print(f"workflow-pins: {pin}")
 
