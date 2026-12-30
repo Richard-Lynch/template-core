@@ -250,6 +250,29 @@ def own_ignores(copy: Path, root: Path) -> None:
             ignores.write_text("".join(own))
 
 
+def locked_dependencies(root: Path) -> list[str]:
+    """Read the complete mapping, including flow-style YAML, for offline range validation."""
+    import registry_fetch
+    import yaml  # Included with ansible-core. Release-only commands never load this module.
+
+    try:
+        document = yaml.safe_load((root / "galaxy.yml").read_text(encoding="utf-8"))
+    except yaml.YAMLError as error:
+        raise CollectionError("invalid galaxy.yml") from error
+    if not isinstance(document, dict):
+        raise CollectionError("expected galaxy.yml to be a mapping")
+    required = document.get("dependencies")
+    if not isinstance(required, dict) or not required:
+        raise CollectionError("the active reader requires a non-empty dependencies mapping")
+    wanted = []
+    for name, constraint in required.items():
+        if (not isinstance(name, str) or not registry_fetch.FQCN.fullmatch(name)
+                or not isinstance(constraint, str) or not constraint.strip()):
+            raise CollectionError("invalid dependency name or range in galaxy.yml")
+        wanted.append(f"{name}:{constraint.strip()}")
+    return wanted
+
+
 def registry_active() -> bool:
     """Only a missing marker disables the reader. A prepared marker keeps the old installer."""
     marker = STACK / "registry.url"
@@ -387,7 +410,7 @@ def workspace(root: Path, *, install: bool = True, new_files: bool = True) -> tu
         raise CollectionError(msg)
     own_ignores(copy, root)
     env = {"ANSIBLE_COLLECTIONS_PATH": str(directory)}
-    if install and (wanted := dependencies(root)):
+    if install and (wanted := locked_dependencies(root) if locked else dependencies(root)):
         if locked:
             folder = "registry-ci" if os.environ.get("CI") == "true" else f"registry-{selection}"
             install_lock(directory, wanted, None if selection == "galaxy" else STACK.parent / "logs" / folder)

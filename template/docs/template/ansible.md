@@ -130,7 +130,7 @@ It accepts only public names already reviewed on main. For a new dependency name
 preparation with a working independent installer, approve the new lock and repeat activation.
 An expired artifact needs a refresh. A failed read never falls back automatically.
 
-**R4 · Recovery.** Use `ANSIBLE_COLLECTION_SOURCE=galaxy` for an explicit direct
+**R4 · Recovery.** Use `make check ANSIBLE_LOCK_SOURCE=galaxy` for an explicit direct
 public installation where every required version exists with the locked digest. For GitHub recovery, first
 place the complete reviewed set of original release tarballs into an empty
 `logs/registry-github/`, then run `make check ANSIBLE_LOCK_SOURCE=github`.

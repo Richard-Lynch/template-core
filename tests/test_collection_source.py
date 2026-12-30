@@ -315,3 +315,29 @@ def test_github_recovery_is_local_to_the_collection_stack(locked: Path) -> None:
     assert deploy[:3] == [None, None, False]
     assert isinstance(deploy[3], list)
     assert deploy[3][:5] == ["collection", "install", "-r", "requirements.yml", "-p"]
+
+
+def test_inline_dependency_cannot_bypass_the_lock(locked: Path) -> None:
+    galaxy = locked / "ansible" / "galaxy.yml"
+    block = 'dependencies:\n  demo.other: ">=1.2.3,<2.0.0"'
+    text = galaxy.read_text()
+    assert block in text
+    galaxy.write_text(text.replace(block, 'dependencies: {demo.missing: ">=2.0.0"}'))
+    assert not invoke(
+        locked,
+        "ansible-lint",
+        error="must include each galaxy.yml dependency",
+        ANSIBLE_LOCK_SOURCE="galaxy",
+    )
+    galaxy.write_text(text.replace(block, 'dependencies: {demo.other: ">=2.0.0"}'))
+    installer = locked.parent / "ansible-galaxy"
+    refusal = 'if args[-1] == "demo.other:>=2.0.0": sys.exit(1)\n'
+    installer.write_text(installer.read_text().replace("sys.exit(3", refusal + "sys.exit(3"))
+    _, _, ranges = invoke(
+        locked,
+        "ansible-lint",
+        ANSIBLE_LOCK_SOURCE="galaxy",
+        error="offline collection installation or dependency validation failed",
+    )
+    assert isinstance(ranges[3], list)
+    assert ranges[3][-1] == "demo.other:>=2.0.0"
