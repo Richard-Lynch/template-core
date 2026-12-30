@@ -4,10 +4,14 @@ The template's releases: `v*` tags on main (v2.2.0 to v2.7.0 on the branch `v2`,
 `make update VERSION=vX.Y.Z`. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by their tags' commits.
 
-## [2.11.1] - 2026-12-30
+## [2.12.0] - 2026-12-30
 
-Take it with `make update VERSION=v2.11.1`, or let Renovate open the pull request.
-Check any project-owned calls to shared workflows for commit pins as explained below.
+Take it with `make update VERSION=v2.12.0`, or let Renovate open the pull request.
+
+**Before you update.** Check your project-owned workflows for calls to this organisation’s
+actions or shared workflows by tag. Replace each tag with its verified commit and retain
+the tag in a comment. The workflow lint check now requires these pins.
+
 The shorter public Galaxy timeouts apply to future runs. Existing release runs keep
 their original workflow. After an upload timeout, let any pending import settle and
 check the published digest before retrying the failed job. Keep the original tag.
