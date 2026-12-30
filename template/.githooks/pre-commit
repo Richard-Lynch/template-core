@@ -3,11 +3,11 @@
 
 Installed by `make setup` (core.hooksPath=.githooks), so a commit from the host or from the
 devcontainer runs the same hooks in the same environment (tools/dev.py). The only hook: a push
-runs none (D228). A commit that takes over SLOW_S seconds says which hook was slowest.
+runs none (D228). A commit whose hooks take over SLOW_S seconds says so, and how to see each
+one's time.
 """
 
 import os
-import re
 import signal
 import subprocess
 import sys
@@ -15,11 +15,6 @@ import time
 from pathlib import Path
 
 SLOW_S = float(os.environ.get("PRE_COMMIT_SLOW_S", "5"))
-# prek --verbose: a hook's `- hook id:`, `- duration: 1.00s` and output follow its status line.
-STATUS = re.compile(
-    r"^(?P<name>.+?)\.{3,}(?:\(no files to check\))?(?P<status>Passed|Failed|Skipped)"
-)
-DURATION = re.compile(r"^- duration: (?P<seconds>[\d.]+)s")
 
 # git runs a hook at the top of the committing checkout's work tree: bridge into *that* checkout's
 # devcontainer, not this file's. A shared, absolute core.hooksPath (Claude Code rewrites a relative
@@ -30,38 +25,26 @@ dev = checkout / "tools" / "dev.py"
 if not dev.is_file():
     sys.exit(f"{Path(__file__).name}: {checkout} has no tools/dev.py to run the hooks with")
 hooks = checkout / ".githooks"
-prek = ["prek", "--verbose", "hook-impl", f"--hook-dir={hooks}", "--script-version=4"]
+prek = ["prek", "hook-impl", f"--hook-dir={hooks}", "--script-version=4"]
 prek += ["--hook-type=pre-commit", "--", *sys.argv[1:]]  # workspace mode: no --config
 
-started = time.monotonic()
-took = {}
-name, status = "", ""
+# The stack is started first, so that the time is the hooks' alone.
 # ruff: ignore[subprocess-without-shell-equals-true] this checkout's own dev.py
-with subprocess.Popen(
-    [sys.executable, dev, "run", *prek], stdout=subprocess.PIPE, text=True, errors="replace"
-) as bridge:
+if started := subprocess.run([sys.executable, dev, "up"], check=False).returncode:
+    sys.exit(started)
+begun = time.monotonic()
+# ruff: ignore[subprocess-without-shell-equals-true] this checkout's own dev.py
+with subprocess.Popen([sys.executable, dev, "run", *prek]) as bridge:
     # A signal that ends the commit is dev.py's to handle: it stops the checks first. Wait for that.
     for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT):
         if signal.getsignal(number) != signal.SIG_IGN:
             signal.signal(number, lambda signum, _: bridge.send_signal(signum))
-    for line in bridge.stdout or ():
-        if found := STATUS.match(line):
-            name, status = found["name"], found["status"]
-        elif found := DURATION.match(line):
-            took[name] = float(found["seconds"])
-        # A hook that passed has its report left out, as without --verbose; one that failed has it.
-        if status == "Passed" and (line.strip() == "" or line.startswith(("- ", "  "))):
-            continue
-        sys.stdout.write(line)
-        sys.stdout.flush()
     code = bridge.wait()
 
-total = time.monotonic() - started
-if total > SLOW_S and took:
-    slowest = max(took, key=lambda hook: took[hook])
+if (took := time.monotonic() - begun) > SLOW_S:
     sys.stderr.write(
-        f"pre-commit: took {total:.1f} s; the slowest hook was {slowest} ({took[slowest]:.1f} s).\n"
-        "Hooks are a convenience that should add about 2 s: move a slow check to `make check`\n"
-        "and CI (DECISIONS.md D228).\n"
+        f"pre-commit: the hooks took {took:.1f} s; they should add about 2 s. Each hook's time:\n"
+        '  make run ARGS="prek run --verbose"\n'
+        "Move a slow check to `make check` and CI: hooks are a convenience (DECISIONS.md D228).\n"
     )
 sys.exit(128 - code if code < 0 else code)

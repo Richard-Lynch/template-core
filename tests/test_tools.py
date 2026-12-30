@@ -491,7 +491,7 @@ def test_a_hook_bridges_into_the_checkout_git_runs_it_in_not_its_own(tmp_path: P
         text=True,
         check=True,
     )
-    ran, *argv = result.stdout.split()
+    ran, *argv = result.stdout.splitlines()[-1].split()  # the last call: after `up`
     assert Path(ran) == (worktree / "tools" / "dev.py").resolve()
     assert argv[:2] == ["run", "prek"]
     assert f"--hook-dir={worktree.resolve() / '.githooks'}" in argv
@@ -526,13 +526,8 @@ try:
 except dev.DevError as error:
     sys.exit(f"dev.py: {{error}}")
 """
-# prek in the "devcontainer", verbose: a report with each hook's time, and a failure.
-FAKE_PREK = r"""#!/bin/sh
-printf 'quick one.....Passed\n- hook id: quick\n- duration: 0.10s\n\n  quiet noise\n'
-printf 'slow one......Passed\n- hook id: slow\n- duration: 3.20s\n\n  more noise\n'
-printf 'bad one.......Failed\n- hook id: bad\n- duration: 0.01s\n- exit code: 1\n\n  oops\n'
-exit 5
-"""
+# prek in the "devcontainer": fails.
+FAKE_PREK = "#!/bin/sh\nexit 5\n"
 
 
 def run_hook(tmp_path: Path, mode: str, slow_s: str) -> subprocess.CompletedProcess[str]:
@@ -570,19 +565,36 @@ def test_a_hook_fails_when_its_bridged_status_is_lost(tmp_path: Path, mode: str)
         assert result.returncode == 5, result.stderr
 
 
-def test_a_slow_hook_is_named_with_its_time_and_a_passing_hook_stays_quiet(tmp_path: Path) -> None:
-    """D228: a commit over the limit says which hook was the slowest and doesn't fail for that; the
-    report is what it was without prek's --verbose: a hook that failed shows its output."""
+def test_a_slow_commit_says_its_time_and_where_to_see_each_hooks(tmp_path: Path) -> None:
+    """D228: hooks over the limit say how long they took and which command shows each hook's time;
+    the commit's status is prek's, not the slowness's. Under the limit they say nothing."""
     result = run_hook(tmp_path, "", "0")
-    assert "the slowest hook was slow one (3.2 s)" in result.stderr
+    assert re.search(r"pre-commit: the hooks took \d+\.\d s", result.stderr), result.stderr
+    assert 'make run ARGS="prek run --verbose"' in result.stderr
     assert "D228" in result.stderr
-    assert result.returncode == 5  # prek's own status, not the slowness
-    assert "oops" in result.stdout
-    assert "Failed" in result.stdout
-    assert "noise" not in result.stdout
-    assert "duration: 0.10s" not in result.stdout
-    quick = run_hook(tmp_path / "again", "", "5")
-    assert "slowest" not in quick.stderr
+    assert result.returncode == 5
+    quiet = run_hook(tmp_path / "again", "", "5")
+    assert "took" not in quiet.stderr
+
+
+def test_the_command_a_slow_commit_points_to_shows_each_hooks_time(tmp_path: Path) -> None:
+    """With the real prek: `prek run --verbose` reports a duration for each hook that ran. (In
+    hook mode, prek 0.5 doesn't: that is why the hook points here and doesn't parse.)"""
+    config = (
+        "repos:\n  - repo: local\n    hooks:\n"
+        "      - id: slow\n        name: slow one\n        entry: sleep 1\n"
+        "        language: system\n        pass_filenames: false\n"
+    )
+    git(tmp_path, "init", "--quiet")
+    (tmp_path / ".pre-commit-config.yaml").write_text(config)
+    (tmp_path / "a").write_text("a\n")
+    git(tmp_path, "add", "-A")
+    result = subprocess.run(
+        ["prek", "run", "--verbose"], cwd=tmp_path, capture_output=True, text=True, check=False
+    )
+    assert re.search(r"slow one\.+Passed\n- hook id: slow\n- duration: 1\.\d\ds", result.stdout), (
+        result.stdout + result.stderr
+    )
 
 
 # --- the devkit-core pin (https://github.com/Richard-Lynch/template-core/issues/203) --------------

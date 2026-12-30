@@ -79,17 +79,26 @@ def assert_targets(out: Path, want: Iterable[str]) -> None:
 
 
 # The kit's own SKIPs (devcontainer_env): prek says so in every run without python's hooks (web/'s):
-# one line for one selector, a heading and one line each for several.
-OWN_SKIPS = re.compile(
-    r"warning: selector `SKIP=[\w-]+` did not match any hooks"
-    r"|warning: the following selectors did not match any hooks or projects:"
+# one line for one selector, a heading and one line each for several. Any other selector that
+# matches nothing, a misspelled hook, is still a warning.
+OWN_SKIPS = ("uv-lock", "pyrefly")
+UNMATCHED = re.compile(
+    r"^warning: (?:selector `SKIP=([\w-]+)` did not match any hooks"
+    r"|the following selectors did not match any hooks or projects:((?:\n  - `SKIP=[\w-]+`)+))$",
+    re.MULTILINE,
 )
 
 
+def without_own_skips(output: str) -> str:
+    def own(found: re.Match[str]) -> str:
+        selectors = [found[1]] if found[1] else re.findall(r"SKIP=([\w-]+)", found[2])
+        return "" if all(name in OWN_SKIPS for name in selectors) else found[0]
+
+    return UNMATCHED.sub(own, output)
+
+
 def assert_warning_free(output: str) -> None:
-    found = [
-        m.group(0) for m in WARNING.finditer(output) if not OWN_SKIPS.fullmatch(m.group(0).strip())
-    ]
+    found = [m.group(0) for m in WARNING.finditer(without_own_skips(output))]
     assert not found, "warnings:\n" + "\n".join(found)
 
 

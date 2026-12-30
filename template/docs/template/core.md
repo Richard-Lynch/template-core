@@ -57,9 +57,10 @@ checkers) sees new files as well.
 
 **Git hooks are a convenience, not the gate** (D228). A commit runs the quick checks, about 2 s
 (Pyrefly is in, `tsc` is left out: `make check` and CI run it). A push runs no hook
-and starts no container; to push is not to have run the gate, CI decides. A commit that takes over
-5 s says so and names the slowest hook: move a slow check to `make check`. A project's own hook with
-`stages: [pre-push]` does not run on a push either; `prek run --stage pre-push` in its CI does.
+and starts no container; to push is not to have run the gate, CI decides. A commit whose hooks take over
+5 s says so and shows how to see each hook's time (`make run ARGS="prek run --verbose"`): move a slow
+check to `make check`. A project's own hook with `stages: [pre-push]` does not run on a push; `make
+lint`, so `make check` and CI, runs it.
 
 The first `make` with a new dev image pin needs the network: `tools/dev.py` checks that the pinned
 devkit-core commit is its release tag's, and stops if it isn't. It remembers a proven pin in
