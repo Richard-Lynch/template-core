@@ -35,7 +35,8 @@ def clean_env() -> dict[str, str]:
 def devcontainer_env(out: Path) -> dict[str, str]:
     """Run as inside the devcontainer, with this repo's tool venv (D43): nothing is installed.
 
-    `uv lock --check` is skipped: there is no lock offline (the e2e checks it). The package is
+    `uv lock --check` is skipped: there is no lock offline (the e2e checks it); so is Pyrefly, which
+    needs the project's synced venv (the e2e runs it, and a commit hook of it, D228). The package is
     importable from its source, as the project's own venv installs it (import-linter needs it).
     """
     env = clean_env() | {
@@ -45,7 +46,7 @@ def devcontainer_env(out: Path) -> dict[str, str]:
         "PREK_HOME": str(out.parent / f".prek-{out.name}"),
     }
     if (out / "python").is_dir():
-        env["SKIP"] = "uv-lock"
+        env["SKIP"] = "uv-lock,pyrefly"
         env["PYTHONPATH"] = str(out / "python" / "src")
     return env
 
@@ -77,12 +78,18 @@ def assert_targets(out: Path, want: Iterable[str]) -> None:
     assert have == wanted, f"missing {sorted(wanted - have)}, unexpected {sorted(have - wanted)}"
 
 
-# The kit's own SKIP (devcontainer_env): prek says so in every run without python's hooks (web/'s).
-OWN_SKIP = "warning: selector `SKIP=uv-lock` did not match any hooks"
+# The kit's own SKIPs (devcontainer_env): prek says so in every run without python's hooks (web/'s):
+# one line for one selector, a heading and one line each for several.
+OWN_SKIPS = re.compile(
+    r"warning: selector `SKIP=[\w-]+` did not match any hooks"
+    r"|warning: the following selectors did not match any hooks or projects:"
+)
 
 
 def assert_warning_free(output: str) -> None:
-    found = [m.group(0) for m in WARNING.finditer(output) if m.group(0).strip() != OWN_SKIP]
+    found = [
+        m.group(0) for m in WARNING.finditer(output) if not OWN_SKIPS.fullmatch(m.group(0).strip())
+    ]
     assert not found, "warnings:\n" + "\n".join(found)
 
 
