@@ -1117,6 +1117,12 @@ def test_compose_stack_services(project: Project) -> None:
         assert url == f"postgresql://{user}:{password}@db:5432/{name}"
         assert f"DATABASE_URL={url}" in (project.path / "db" / ".env.example").read_text()
         assert db["volumes"] == {"pgdata": None}  # this checkout's: `make clean` removes it
+        # Probed quickly only while it starts, then at most every 30 s (D226); Docker ignores
+        # `start_interval` when `start_period` is zero.
+        health = postgres["healthcheck"]
+        assert health["start_period"] == "60s"
+        assert health["start_interval"] == "1s"
+        assert health["interval"] == "60s"
     else:
         assert "depends_on" not in dev
         assert "DATABASE_URL" not in dev["environment"]
@@ -1128,7 +1134,8 @@ def test_compose_stack_services(project: Project) -> None:
         assert "venv:/opt/venv" in worker["volumes"]
         assert worker["environment"]["DATABASE_URL"] == url
         assert worker["command"][-1].endswith(
-            "watchfiles --filter python /opt/venv/bin/demo-proj-worker src"
+            "exec sh ../.devcontainer/supervise.sh /opt/venv/bin/watchfiles"
+            " --filter python /opt/venv/bin/demo-proj-worker src"
         )
         # It starts once `make setup` has synced the venv, not once its script exists (#76).
         assert worker["command"][-1].startswith("until [ -f /opt/venv/.synced ]")
@@ -1138,7 +1145,22 @@ def test_compose_stack_services(project: Project) -> None:
             "\trm -f $(SYNCED)\n\t$(UV) sync --all-groups --compile-bytecode\n\ttouch $(SYNCED)\n"
             in stack
         )
-        assert worker["restart"] == "unless-stopped"
+        assert "restart" not in worker  # the command's loop recovers a crash (D226)
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
+def test_no_service_restarts_after_an_engine_restart(project: Project) -> None:
+    """Any restart policy brings a container back after an engine restart, `on-failure` too (a
+    process that ended on the stop signal counts as failed), so `web` and `worker` would come back
+    without `dev`. Their command's loop recovers a crash instead (D226)."""
+    root = load(project.path / "compose.yaml")
+    assert isinstance(root, dict)
+    files = [project.path / "compose.yaml", *(project.path / n for n in root.get("include", []))]
+    for file in files:
+        compose = load(file)
+        assert isinstance(compose, dict)
+        for name, service in compose["services"].items():
+            assert service.get("restart", "no") == "no", f"{file.name}: {name}"
 
 
 @pytest.mark.parametrize("project", ALL, indirect=True)

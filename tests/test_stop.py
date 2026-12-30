@@ -371,3 +371,40 @@ def test_an_e2e_probe_past_its_deadline_fails(monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setattr(docker, "DEVCONTAINER_CLI", ["sh", "-c", "sleep 100 & exit 0"])
     with pytest.raises(pytest.fail.Exception, match=r"took over 0\.5s"):
         docker.Devcontainer.cli("exec", limit_s=0.5)
+
+
+# --- the user's shell's environment is asked for by a process of the call ---------------------
+# (https://github.com/Richard-Lynch/template-core/issues/570: a startup file that never ends)
+
+
+def probe_pid(bridge: Bridge) -> int:
+    """The process that the fake `docker exec` of the probe became (a shell that doesn't answer)."""
+    file = bridge.bin / "probe.pid"
+    until(lambda: file.is_file() and file.read_text().endswith("\n"), "the probe starts")
+    return int(file.read_text())
+
+
+def test_a_probe_that_takes_too_long_is_ended_and_the_command_runs_without_it(
+    bridge: Bridge,
+) -> None:
+    """As the CLI does after its 10 s: one line, and no variables of the shell. Its process is
+    in the container, not the client that the host kills: `stop` ends it, or it runs on."""
+    bridge.limit("PROBE_S", 1)
+    (bridge.bin / "blocked").touch()
+    process = bridge.begin("python3", "tools/dev.py", "run", "true")
+    pid = probe_pid(bridge)
+    assert process.wait(60) == 0
+    assert "didn't start in 1s" in bridge.stderr.read_text()
+    assert "runs without its variables" in bridge.stderr.read_text()
+    until(lambda: not alive({pid}), "the probe has ended")
+    assert (bridge.bin / "probe.pid").read_text().count("\n") == 1  # no second try
+
+
+def test_stopping_the_host_command_ends_a_probe_that_is_still_running(bridge: Bridge) -> None:
+    (bridge.bin / "blocked").touch()
+    process = bridge.begin("python3", "tools/dev.py", "run", "true")
+    pid = probe_pid(bridge)
+    assert alive({pid})
+    process.send_signal(signal.SIGTERM)
+    process.wait(60)
+    until(lambda: not alive({pid}), "the probe has ended with the call")

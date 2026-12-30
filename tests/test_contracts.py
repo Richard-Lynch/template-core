@@ -31,6 +31,7 @@ from tests.conftest import Project, params
 from tests.kit.answers import answers
 from tests.kit.docs import assert_docs_check, assert_frontmatter
 from tests.kit.files import load
+from tests.kit.ignores import assert_ignore_rules, ignored
 from tests.kit.render import TEMPLATE, TemplateRepo, commit, git, render
 from tests.kit.tiers import layers, questions
 
@@ -376,10 +377,9 @@ def assert_text_markers(path: Path) -> None:
     assert start < end
 
 
-def ignored(out: Path, path: str) -> bool:
-    """Whether git ignores ``path`` in ``out`` (it needn't exist)."""
-    check = ["git", "check-ignore", "--no-index", "-q", path]
-    return subprocess.run(check, cwd=out, check=False).returncode == 0
+@pytest.mark.parametrize("project", ALL, indirect=True)
+def test_ignore_files_hide_what_is_local_and_nothing_else(project: Project) -> None:
+    assert_ignore_rules(project.path)
 
 
 @pytest.mark.parametrize("project", ALL, indirect=True)

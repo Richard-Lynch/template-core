@@ -362,7 +362,9 @@ def check_forwarding(dc: Devcontainer, tmp: Path) -> None:
                 assert time.monotonic() < deadline, "the probe never ran"
                 time.sleep(0.1)
             ours = [arguments(p) for p in Path("/proc").glob("[0-9]*")]
-            assert any(b"--remote-env=EXAMPLE=" in line for line in ours)  # it is looking
+            assert any(
+                b"\0EXAMPLE=" in line for line in ours
+            )  # it is looking: the setting is an argument
             part = value.splitlines()[-1]
             assert [line for line in ours if part.encode() in line] == []
             containers = docker("ps", "--quiet", "--filter", f"name={project_name(dc.workspace)}")
@@ -621,6 +623,15 @@ def test_app(workspace: Path, tmp_path: Path) -> None:
     except pytest.fail.Exception as failed:  # say why: the worker's own log (#74)
         pytest.fail(f"{failed}\nworker log:\n{service_logs(workspace, 'worker')}")
     assert "ping: succeeded" in pinged
+    # The worker's watcher killed (not the Python worker): one new watcher, and one new worker, the
+    # old one ended first (D226). It still takes jobs.
+    check_supervised(
+        workspace,
+        "worker",
+        victim=("bin/watchfiles",),
+        tree=("-worker",),
+    )
+    assert "ping: succeeded" in dc.exec("make", "worker-ping")
 
     check_smoke(dc)
     check_image(workspace)
@@ -764,6 +775,11 @@ def test_web(workspace: Path) -> None:
     assert_no_diff(workspace)
 
     assert '<div id="root"></div>' in get(dc, "http://web:5173/")
+    # Vite itself killed: supervise.sh starts one new one, which serves again (D226).
+    check_supervised(
+        workspace, "web", victim=("vite", "--configLoader"), tree=("vite", "--configLoader")
+    )
+    assert '<div id="root"></div>' in get(dc, "http://web:5173/")
     dc.exec("sh", "-c", "nohup make serve >/tmp/serve.log 2>&1 &")
     echo = json.loads(get(dc, "http://web:5173/api/hello/echo?text=Ada"))
     assert echo["text"] == "Ada"  # the python app's answer, through Vite's proxy
@@ -787,6 +803,15 @@ def test_web(workspace: Path) -> None:
     assert not (workspace / "python" / "src" / "e2e_web" / "modules" / "hello").exists()
     commit(workspace, "example off")
     gate(dc)
+    # A stopped service (a clean exit ends it, and it has no restart policy) is not started by
+    # `make up` while dev runs; `make down up` brings it back.
+    host(workspace, "docker", "compose", "stop", "web")
+    host(workspace, "make", "up")
+    assert "web" not in host(
+        workspace, "docker", "compose", "ps", "--services", "--status", "running"
+    )
+    host(workspace, "make", "down", "up")
+    assert "web" in host(workspace, "docker", "compose", "ps", "--services", "--status", "running")
     check_stop(workspace, "dev", "web")
 
 
@@ -841,6 +866,49 @@ def check_stop(workspace: Path, *services: str) -> None:
         assert codes["db"] == "0"
         last = service_logs(workspace, "db", tail=1)
         assert "database system is shut down" in last, last
+
+
+# Lists a service's processes as `<pid> <command line>`, from /proc: its images have no `ps`.
+PROCESSES = (
+    "for p in /proc/[0-9]*; do printf '%s ' \"${p#/proc/}\"; tr '\\0' ' ' < $p/cmdline; echo; done"
+    " 2>/dev/null"
+)
+
+
+def processes(workspace: Path, service: str, *needles: str) -> dict[int, str]:
+    """The service's processes whose command line has every needle, except supervise.sh's own."""
+    output = host(workspace, "docker", "compose", "exec", "-T", service, "sh", "-c", PROCESSES)
+    found = {}
+    for line in output.splitlines():
+        pid, _, command = line.strip().partition(" ")
+        if pid.isdigit() and "supervise.sh" not in command and all(n in command for n in needles):
+            found[int(pid)] = command
+    return found
+
+
+def check_supervised(
+    workspace: Path, service: str, victim: tuple[str, ...], tree: tuple[str, ...]
+) -> None:
+    """D226: kill the real process ``victim`` of a running service; supervise.sh starts it again,
+    and ``tree``'s processes (the same, or the worker beside its watcher) are the old count and all
+    new: none of the first is left running beside the second."""
+    before = processes(workspace, service, *tree)
+    assert before, f"no {tree} process in {service}"
+    killed = processes(workspace, service, *victim)
+    assert killed, f"no {victim} process in {service}"
+    pids = " ".join(map(str, killed))
+    host(workspace, "docker", "compose", "exec", "-T", service, "sh", "-c", f"kill -9 {pids}")
+    after: dict[int, str] = {}
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        time.sleep(1)
+        after = processes(workspace, service, *tree)
+        if after and not before.keys() & after.keys() and not killed.keys() & after.keys():
+            break
+    else:
+        pytest.fail(f"{service} did not start again: {before} then {after}")
+    time.sleep(3)  # long enough for a second copy to show
+    assert len(processes(workspace, service, *tree)) == len(before), processes(workspace, service)
 
 
 @pytest.mark.parametrize("workspace", ["app"], indirect=True)
