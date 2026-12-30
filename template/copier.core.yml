@@ -45,6 +45,11 @@ project_name:
   type: str
   help: Project name (kebab-case)
   validator: "{% if not (project_name | regex_search('^[a-z][a-z0-9-]+$')) %}lowercase kebab-case only{% endif %}"
+idle_stop_minutes:
+  type: int
+  help: Minutes without use before the devcontainer stops (0 disables it)
+  default: 60
+  validator: "{% if idle_stop_minutes < 0 %}whole minutes at least 0{% endif %}"
 description:
   type: str
   help: One-line description

@@ -31,7 +31,7 @@ them, so the same command works in every repo.
 | `make lint`, `make test`, `make fix` | each part of the gate, or the autofixes, over every layer |
 | `make audit`, `make upgrade` | known vulnerabilities; dependency upgrades inside the cooldown |
 | `make run` | any other command, in the devcontainer ([below](#running-a-command-of-your-own)) |
-| `make up`, `make down`, `make clean`, `make urls` | this checkout's containers, and the dev servers' addresses (`make up` first: `urls` starts nothing) |
+| `make up`, `make down`, `make clean`, `make urls` | this checkout's containers, and the dev servers' addresses (`make up` first: `urls` starts nothing); [idle stacks stop](#when-nobody-uses-it-the-stack-stops-itself) |
 | `make editor`, `make editor-check` | VS Code's environments on the host; the versions it has in the devcontainer ([below](#vs-code-on-the-host-and-in-the-devcontainer)) |
 | `make update`, `make drift`, `make regenerate` | take a template release; are we behind; re-apply the answers |
 | `make add-stack`, `make remove-stack` | add or remove a layer (`STACK=python`) |
@@ -229,6 +229,25 @@ changes files on disk, not what is already staged.
 
 `make` alone lists every target, each layer's included. [lifecycles.md](lifecycles.md) maps each
 lifecycle to its target and skill.
+
+## When nobody uses it: the stack stops itself
+
+After 60 minutes without use, this checkout's stack stops itself. Containers and volumes stay, so
+`make` starts it again with its data intact. A bridged command, `make serve`, an editor server, a
+one-off container, an exec in another service, and an open shell count as use. A browser visiting
+the web dev server alone does not. Run `docker compose top dev` to see processes keeping it up.
+
+Set the project's whole-minute limit with `make update ARGS="-d idle_stop_minutes=120"`. On one
+machine, `git config --global template-core.idleStopMinutes 0` overrides the project for every repo;
+omit `--global` for this clone and its worktrees. Zero disables the stop. A change takes effect at
+the next `make`, without recreating the container.
+
+A `make serve` left running keeps the stack up, including one started by the MCP bridge. Run
+`make down` to end it. An editor user sees the devcontainer stop and can reconnect or run `make up`.
+
+A command that arrives as the stack stops is refused with a message: run it again. A headless hook
+after an idle hour says the devcontainer is not running; run `make up`. Hooks refuse rather than
+letting a commit or push pass without its checks running.
 
 ## Make targets Claude Code must ask about
 

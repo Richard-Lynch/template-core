@@ -4,7 +4,7 @@ managed by template-core.
 
     python3 tools/dev.py env               check the dk pin; write .env; recreate a stale container
     python3 tools/dev.py run <command...>  run a command in the devcontainer (started if needed)
-    python3 tools/dev.py up                build/start this checkout's devcontainer
+    python3 tools/dev.py up                build/start or use this checkout's devcontainer
     python3 tools/dev.py down              stop and remove its containers (volumes are kept)
     python3 tools/dev.py clean             remove all it made in Docker: containers, volumes, images
     python3 tools/dev.py urls              host URLs of the dev servers' published ports
@@ -230,7 +230,15 @@ HANDOVER_S = 60  # for a command's secrets to reach it, once it is being started
 # has ended. The file is there, empty, once the command begins. Without its directory the call was
 # stopped before that: the wrapper starts nothing.
 STATUS_VAR = "DEV_RUN_STATUS"
+IDLE_MARKER = "/dev/shm/template-core-stopping"  # ruff: ignore[hardcoded-temp-file] per-container marker
+IDLE_MESSAGE = (
+    "dev.py: the devcontainer is just stopping, as nobody used it: "
+    "run this again in a few seconds"
+)
+IDLE_DEFAULT_MINUTES = 60
 WRAPPER = (
+    f'if [ -e "{IDLE_MARKER}" ]; then echo "{IDLE_MESSAGE}" >&2; '
+    'echo 75 > "$DEV_RUN_STATUS"; exit 75; fi; '
     'trap : INT TERM HUP QUIT; { true > "$DEV_RUN_STATUS"; } 2>/dev/null || exit 1; '
     '"$@"; { echo "$?" > "$DEV_RUN_STATUS"; } 2>/dev/null'
 )
@@ -433,13 +441,44 @@ def git_common_dir() -> Path:
     return Path(result.stdout.strip()) if result.returncode == 0 else ROOT
 
 
-def env_file() -> str:
+def idle_stop_minutes() -> int:
+    """Machine git config wins over the project's answer; old projects use the default."""
+    config = subprocess.run(
+        ["git", "config", "--show-origin", "--get", "template-core.idleStopMinutes"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if config.returncode not in (0, 1):
+        msg = "can't read template-core.idleStopMinutes from git config"
+        raise DevError(msg)
+    if config.returncode == 0:
+        origin, _, value = config.stdout.rstrip("\n").partition("\t")
+        where = origin
+    else:
+        answers = ROOT / ".copier-answers.yml"
+        text = answers.read_text() if answers.is_file() else ""
+        match = re.search(r"^idle_stop_minutes:[ \t]*(.*)$", text, re.MULTILINE)
+        value = match.group(1).strip() if match else str(IDLE_DEFAULT_MINUTES)
+        where = str(answers) if match else "default"
+    if not re.fullmatch(r"[0-9]+", value):
+        msg = (
+            f"idle_stop_minutes / template-core.idleStopMinutes: {value!r} in {where}: "
+            "expected whole minutes at least 0"
+        )
+        raise DevError(msg)
+    return int(value)
+
+
+def env_file(*, validate_idle: bool = True) -> str:
     # DEV_WORKSPACE is the path exactly as the devcontainer CLI names it (no symlinks resolved).
     return (
         f"COMPOSE_PROJECT_NAME={project_name()}\n"
         f"CONFIG_HASH={config_hash()}\n"
         f"DEV_WORKSPACE={ROOT}\n"
         f"DEV_GIT_COMMON={git_common_dir()}\n"
+        f"IDLE_STOP_MINUTES={idle_stop_minutes() if validate_idle else IDLE_DEFAULT_MINUTES}\n"
     )
 
 
@@ -521,11 +560,11 @@ def make_mount_points() -> None:
             (ROOT / mount).mkdir(exist_ok=True)
 
 
-def refresh() -> None:
+def refresh(*, validate_idle: bool = True) -> None:
     """Write .env and the venvs' mount points, and drop a stale dev container so it is rebuilt."""
     make_mount_points()
     path = ROOT / ".env"
-    body = env_file()
+    body = env_file(validate_idle=validate_idle)
     if not path.is_file() or path.read_text() != body:
         path.write_text(body)
     if why := outdated():
@@ -1235,13 +1274,20 @@ def run(args: list[str]) -> int:
         msg = f"{this.via} failed ({returncode})"
         raise not_ready(msg, "make help")
     if returncode != 0:
-        return returncode  # the CLI's own failure: no container, no such command
+        if not headless():
+            try:
+                running = container_id("--filter", "status=running")
+            except DevError:
+                return returncode  # Docker already reported its failure.
+            if not running:
+                print(IDLE_MESSAGE, file=sys.stderr)
+        return returncode
     msg = f"{command[0]} never reported its exit status: the output of {this.via} was cut short"
     raise DevError(msg)
 
 
 def down() -> None:
-    refresh()
+    refresh(validate_idle=False)
     compose_down("--remove-orphans")
 
 
@@ -1252,7 +1298,7 @@ def clean() -> None:
     the devcontainer CLI layered on them, plus images labelled for this checkout. Shared caches (the
     uv-cache and pnpm-store volumes, the build cache) stay.
     """
-    refresh()
+    refresh(validate_idle=False)
     images: set[str] = set()
     project = f"label=com.docker.compose.project={project_name()}"
     for cid in capture("docker", "ps", "--all", "--quiet", "--filter", project).split():
@@ -1619,6 +1665,9 @@ def relay() -> None:
     the client's messages.
     """
     told = json.loads(sys.stdin.readline())
+    if Path(IDLE_MARKER).exists():
+        relay_say({"error": {"message": IDLE_MESSAGE}})
+        return
     try:
         if not await_app(start=told["start"]):
             relay_say({"result": None})
@@ -2361,6 +2410,20 @@ def main(argv: list[str]) -> int:
         return 2
     if name == "env":
         devkit_ref()  # the devcontainer CLI, the editor and CI build the image next
+    if name == "up" and not headless():
+        was_running = bool(container_id("--filter", "status=running"))
+        up()
+        if was_running:
+            with call() as this:
+                code = execute(["true"], this)
+                if this.status.is_file() and (status := this.status.read_text()):
+                    if int(status):
+                        msg = f"up check failed ({status.strip()})"
+                        raise DevError(msg)
+                else:
+                    msg = f"up check did not start (exit {code})"
+                    raise DevError(msg)
+        return 0
     alone[name]()
     return 0
 

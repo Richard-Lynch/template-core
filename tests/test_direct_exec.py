@@ -298,7 +298,8 @@ def test_the_probe_has_a_mark_of_its_own_and_a_slow_one_is_ended_and_left_out(
     stopped: list[Any] = []
     monkeypatch.setattr(dev, "stop", lambda *a: stopped.append(a))
 
-    def late(argv: list[str], **_: object) -> None:
+    def late(argv: list[str], **options: object) -> None:
+        assert options["timeout"] == 10 == dev.PROBE_S
         raise subprocess.TimeoutExpired(argv, 1)
 
     monkeypatch.setattr(dev.subprocess, "run", late)
@@ -314,7 +315,8 @@ def test_a_headless_caller_is_refused_when_the_shell_is_slow(
     monkeypatch.setenv("IS_HEADLESS_HOOK", "1")
     dev.INSPECTED.update(known(container, dev))
 
-    def late(argv: list[str], **_: object) -> None:
+    def late(argv: list[str], **options: object) -> None:
+        assert options["timeout"] == 3 == dev.HEADLESS_TIMEOUT_S
         raise subprocess.TimeoutExpired(argv, 1)
 
     monkeypatch.setattr(dev.subprocess, "run", late)
@@ -383,21 +385,25 @@ def test_the_kept_inspection_is_dropped_when_1password_was_asked(
 
 
 def test_a_handover_goes_to_the_container_the_command_runs_in(
-    dev: ModuleType, monkeypatch: pytest.MonkeyPatch
+    dev: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(dev, "container_id", lambda *_: "another")
     asked: list[list[str]] = []
 
-    def popen(argv: list[str], **_: object) -> None:
+    def popen(argv: list[str], **_: object) -> Any:
         asked.append(argv)
-        raise RuntimeError
+        if len(asked) == 2:
+            raise RuntimeError
+        return SimpleNamespace()
 
     monkeypatch.setattr(dev.subprocess, "Popen", popen)
-    this = dev.Call(STATUS, client=object(), container="c1")
+    this = dev.Call(tmp_path / "status")
+    plan = dev.Direct(["docker", "exec", "c1"], {})
     with pytest.raises(RuntimeError):
-        dev.hand_over({"A": "b"}, this)
+        dev.run_direct(plan, ["true"], this, {"A": "b"})
     assert "c1" in asked[0]
-    assert "another" not in asked[0]
+    assert "c1" in asked[1]
+    assert "another" not in asked[1]
 
 
 def test_a_headless_caller_asks_docker_nothing_more(

@@ -1076,6 +1076,9 @@ CHANGED_SINCE: dict[str, str] = (
         "https://github.com/Richard-Lynch/template-core/issues/503 (a collection's destinations)",
     )
     | {
+        ".devcontainer/stop-when-idle.sh": "https://github.com/Richard-Lynch/template-core/issues/574"
+    }
+    | {
         ".claude/settings.json": "https://github.com/Richard-Lynch/template-core/pull/534",
         ".claude/skills/template-friction/SKILL.md": "https://github.com/Richard-Lynch/template-core/pull/534",
         ".claude/skills/template-module/SKILL.md": "https://github.com/Richard-Lynch/template-core/pull/534",

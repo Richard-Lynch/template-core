@@ -141,7 +141,8 @@ class FakeDocker:
 
     def run(self, argv: list[str], **_: object) -> subprocess.CompletedProcess[str]:
         self.ran.append(argv)
-        return subprocess.CompletedProcess(argv, 0, "", "")
+        code = 1 if argv[:2] == ["git", "config"] else 0
+        return subprocess.CompletedProcess(argv, code, "", "")
 
     def watched(self, argv: list[str], _what: str, stdout: object = None) -> int:
         return self.run(argv).returncode
@@ -178,6 +179,7 @@ def test_env_writes_the_project_and_recreates_a_stale_dev_container(
         "CONFIG_HASH": "fresh",
         "DEV_WORKSPACE": str(tmp_path),
         "DEV_GIT_COMMON": str(tmp_path / ".git"),
+        "IDLE_STOP_MINUTES": str(dev.IDLE_DEFAULT_MINUTES),
     }
     down = [*dev.compose("down", "--remove-orphans")]
     assert (down in docker.ran) is recreated
