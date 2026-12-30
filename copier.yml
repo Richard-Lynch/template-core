@@ -6,6 +6,9 @@
 # Renovate app can then run `copier update` without --trust.
 _min_copier_version: "9.19" # = the devcontainer image's copier; python/scaffold/feature needs the same
 _subdirectory: template
+# What a repo has already, for a validator that must not take a file of the repo's own for the template's.
+_external_data:
+  recorded: .copier-answers.yml
 
 # Every pattern is anchored with `/` (gitignore matching: an unanchored `README.md` would hit every
 # README). With `_exclude` set, copier's own defaults no longer apply, so they come first.

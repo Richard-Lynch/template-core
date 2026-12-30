@@ -31,11 +31,12 @@ ansible-project-lint: ## ansible-project: ansible-lint over the site play, playb
 	$(ANSIBLE_PROJECT_RUN) lint
 
 # make takes a file or directory with a target's name for the target, and does nothing: a dry run
-# first shows that each has a recipe.
+# first shows that each has a recipe. The first build that fails ends it: a scenario never runs on what
+# an earlier build left.
 ansible-project-build: ## ansible-project: your own targets in ANSIBLE_PROJECT_BUILD, which build what the roles install
 	$(if $(strip $(ANSIBLE_PROJECT_BUILD)),@for target in $(ANSIBLE_PROJECT_BUILD); do \
-		[ -n "$$($(MAKE) -sn $$target)" ] || { echo "ANSIBLE_PROJECT_BUILD names $$target: there is no such target with a recipe" >&2; exit 2; }; \
-		$(MAKE) $$target ARGS=; done,@:)
+		{ plan=$$($(MAKE) -sn $$target) && [ -n "$$plan" ]; } || { echo "ANSIBLE_PROJECT_BUILD names $$target: there is no such target with a recipe" >&2; exit 2; }; \
+		$(MAKE) $$target ARGS= || exit $$?; done,@:)
 
 ansible-project-test: ansible-project-build ## ansible-project: every Molecule scenario: converge, a second converge that changes nothing, verify
 	$(ANSIBLE_PROJECT_RUN) test

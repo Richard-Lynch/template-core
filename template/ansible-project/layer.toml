@@ -11,6 +11,7 @@ shared = [
   ".github/rulesets/ci-ansible-project.json",
   ".github/workflows/ansible-project.yml",
   "REPO.md",
+  "ansible/collection.py", # beside the ansible stack: what a collection at the root leaves out
   "automation/*", # the project's seeds, at the default `ansible_project_root`
   "docs/template/README.md", # the layer docs index lists it (D150)
   "docs/template/ansible-project.md",
