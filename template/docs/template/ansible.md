@@ -40,6 +40,44 @@ How the ansible stack (`ansible/`: one Ansible collection) is checked, built and
   fails `make ansible-sanity`. The devcontainer has `shellcheck`, for your `*.sh` files; it has no
   PowerShell, which a `*.ps1` file needs.
 
+## Choosing the collection server
+
+Run `make ansible-check` with the selected environment. The checks use the dependency ranges
+in this collection’s `galaxy.yml`. Publishing and Renovate use their existing settings.
+
+**S1 · Default.** Leave the three variables below unset to keep the current installer and cache.
+To use OpenArtifact, export `OPENARTIFACT_ANSIBLE_URL` with the approved HTTPS address
+`https://HOST/repos/NAME/api/`. Give the trusted process a short-lived, read-only
+`OPENARTIFACT_ANSIBLE_TOKEN` through its environment. Keep credentials out of command lines,
+project files and logs. The host bridge passes both values to the requested check over a pipe.
+Only run it on code you trust, including the devcontainer and all targets a composite check runs.
+
+**S2 · Routing.** Setting the address selects OpenArtifact. Set
+`ANSIBLE_COLLECTION_SOURCE=openartifact` to require it even if the address goes missing.
+The installer uses one server, a clean home and a separate installation directory for each
+server. Missing credentials, a missing collection or a digest mismatch fail the install. Ansible
+follows links in server metadata, so qualify the HTTPS route first. Require same-origin links,
+no redirects and the complete dependency tree, including transitive dependencies.
+
+**S3 · CI.** The shared PR checks take no reader credentials. Never give a fork or PR job
+the token, an authenticated proxy, or permission to issue a reader identity. In a trusted job
+map repository or organisation variables of the same names into the step environment and
+obtain a short-lived token separately. The supplied reusable checks do not yet perform that
+exchange. Native Galaxy cannot add arbitrary access headers. Where a separate trusted job
+provides a disposable local relay, explicitly select `openartifact` with
+`http://127.0.0.1:PORT/<32 lowercase hex digits>/repos/NAME/api/` and no token in the client.
+Use an isolated runner, random path per run, upstream TLS and a read-only relay restricted to
+one repository. Keep every returned link on that relay, refuse redirects, suppress request
+logs and discard the workspace with the run. Installed Galaxy metadata can contain the path.
+
+**S4 · Rollback.** For an explicit public install set `ANSIBLE_COLLECTION_SOURCE=galaxy`.
+The installer uses public Galaxy alone without the OpenArtifact token. For GitHub recovery,
+unset all three variables and follow the project's verified snapshot procedure. Match the
+reviewed lock and SHA-256 manifest to the exact release archives, verify the complete set,
+install offline with dependency checks and verify installed names and versions before use.
+A project must supply that staging step and its reviewed hashes. No download failure selects
+another server or a GitHub snapshot automatically.
+
 ## The Pythons of the managed hosts
 
 A module runs on the managed host's Python, which is older than the devcontainer's. `ANSIBLE_PYTHONS`
@@ -102,15 +140,15 @@ holds one version: the one the collection's callers run. To move to the next, ex
 
 ## Releasing
 
-A release is a merged change to `version` in `galaxy.yml`. Where it goes is two answers, each off until
-you turn it on, and neither needs the other:
+A release is a merged change to `version` in `galaxy.yml`. Choose destinations independently. Each starts disabled.
 
 | Answer | What a release does |
 | --- | --- |
 | `publish_github_ansible` | a GitHub release of the tag, with the tarball, `SHA256SUMS` and the changelog section |
 | `publish_galaxy_ansible` | the same tarball on Ansible Galaxy |
+| `publish_openartifact_ansible` | the same tarball through an OpenArtifact group to its hosted deploy target |
 
-With both off there is no workflow that publishes: a pull request still builds the collection and installs
+With all three off there is no workflow that publishes: a pull request still builds the collection and installs
 the result, and nothing is published. For a collection used by its own operators, GitHub alone is
 enough and needs no Galaxy account. Add Galaxy when others are to find it there or depend on it by name.
 
@@ -122,8 +160,8 @@ release's notes; the gate fails without it). On the push to main, `ansible-publi
    the devcontainer, with no secret.
 2. `tag` creates the tag: `v<version>`, or `ansible-v<version>` in a repo that also releases a python
    library. If GitHub refuses it, nothing is published.
-3. `publish-github` and `publish-galaxy`, side by side. Neither knows of the other: when one fails, the
-   other still completes. Each first compares what is already published with this tarball.
+3. `publish-github`, `publish-galaxy` and `publish-openartifact` run side by side when selected.
+   One destination can finish and be used while another fails or waits for an import.
 4. `immutable-release` checks that GitHub locked the release's files. It is a check of its own: when it
    fails, the release is complete and only that is wrong.
 
@@ -132,7 +170,7 @@ secret or may write.
 
 ### Turning a destination on
 
-1. `make update ARGS="-d publish_github_ansible=true"` (or `publish_galaxy_ansible`, or both), in a PR.
+1. `make update ARGS="-d publish_github_ansible=true"` (or any combination of the answers above), in a PR.
 2. On that branch, before the merge: `make repo-apply`. It creates the `release` environment,
    deployable from main only, and for GitHub turns on the repo's immutable releases. That setting
    is for every release of the repo from then on; `make repo-check` reports it when it is off. Where an
@@ -145,7 +183,31 @@ secret or may write.
    workflow's own token creates the tag.
 
 If the current version has no tag yet, that merge releases it. If it has one, the first release to reach
-the new destination is the next version; until then the run warns that the version is not there.
+the new destination is the next version. The build checks only public destinations for missing versions.
+
+### Publishing to OpenArtifact
+
+**P1 · Prepare.** Use a private Galaxy v3 group with a hosted deploy target, immutable releases
+and first-party names reserved. Check the group routes uploads to the intended repository and
+returns same-origin absolute links. Rehearse uploads of the original archives first. If a server
+rejects members such as symbolic links, stop. Never repack a signed-off release.
+
+**P2 · Authorise.** In the main-only `release` environment configure `OPENARTIFACT_ANSIBLE_URL`
+as `https://HOST/repos/GROUP/api/` and `OPENARTIFACT_ANSIBLE_RELEASE_REPO` as the hosted
+repository name for import polling. Configure `OPENARTIFACT_PUBLISH_POLICY` and
+`OPENARTIFACT_PUBLISH_AUDIENCE` to match the approved GitHub OIDC trust policy. Bind it to
+this repository, workflow, push to main and environment. Issue short-lived deploy tokens
+covering only group reads and the required hosted reads and writes. If ingress requires
+service authentication, supply the dedicated pair of secrets `OA_ACCESS_ID` and
+`OA_ACCESS_SECRET` in that environment. Use a separate identity for installing collections.
+
+**P3 · Enable and verify.** Review `make update ARGS="-d publish_openartifact_ansible=true"`
+and its rendered workflow before merging. The new job reuses the build's checked tarball,
+authenticates without a checkout, uploads through the group and polls the hosted import.
+It checks the group version and a fresh download against the build digest. Redirects, a
+different digest and an unexpected task path fail. Re-run failed jobs on the same commit.
+To stop future uploads take the same update with `false`, then retire the publisher's trust
+policy and ingress access separately. Published files stay in place.
 
 ### From GALAXY_PUBLISH
 

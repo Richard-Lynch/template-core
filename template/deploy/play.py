@@ -39,6 +39,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
+import collection_source
+
 DEPLOY = Path(__file__).resolve().parent
 ROOT = DEPLOY.parent
 LOGS = ROOT / "logs" / "ansible-runs"
@@ -118,12 +120,21 @@ def git(*args: str) -> str:
     return done.stdout.strip() if done.returncode == 0 else ""
 
 
+def selected_source() -> collection_source.Source | None:
+    try:
+        return collection_source.selected()
+    except collection_source.SourceError as error:
+        raise Refused(str(error)) from error
+
+
 def ansible_env(inherited: Mapping[str, str] = os.environ) -> dict[str, str]:
     """An environment in which ansible.cfg is the only configuration of ansible, and collections
     come from DEPLOY_STATE alone, a directory for each content of requirements.yml."""
     state = Path(os.environ.get("DEPLOY_STATE", DEPLOY))
     env = {k: v for k, v in inherited.items() if not k.startswith("ANSIBLE_")}
     wanted = hashlib.sha256((DEPLOY / "requirements.yml").read_bytes()).hexdigest()[:16]
+    if source := selected_source():
+        wanted = f"{wanted}-{source.key}"
     return env | {
         "ANSIBLE_CONFIG": str(DEPLOY / "ansible.cfg"),
         COLLECTIONS: str(state / "collections" / wanted),
@@ -273,7 +284,13 @@ def install_collections(env: Mapping[str, str]) -> None:
         new = Path(scratch) / "new"
         new.mkdir()
         argv = ["ansible-galaxy", "collection", "install", "-r", "requirements.yml", "-p", str(new)]
-        if subprocess.run(argv, env=dict(env), cwd=DEPLOY, check=False).returncode != 0:
+        if source := selected_source():
+            try:
+                collection_source.validate_requirements(DEPLOY / "requirements.yml")
+                source.install(DEPLOY, new, ["-r", "requirements.yml"])
+            except collection_source.SourceError as error:
+                raise Refused(str(error)) from error
+        elif subprocess.run(argv, env=dict(env), cwd=DEPLOY, check=False).returncode != 0:
             msg = "installing requirements.yml's collections failed"
             raise Refused(msg)
         try:

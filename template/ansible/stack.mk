@@ -23,6 +23,10 @@ ansible-editor: editor-sync
 	@ansible/.venv/bin/python ansible/collection.py $(abspath $(ANSIBLE_COLLECTION)) link
 editor: ansible-editor
 
+# Use the pipe even for the address. An isolated runner can have a private path.
+ifneq ($(filter-out undefined,$(origin ANSIBLE_COLLECTION_SOURCE) $(origin OPENARTIFACT_ANSIBLE_URL) $(origin OPENARTIFACT_ANSIBLE_TOKEN)),)
+$(foreach goal,ansible-check ansible-lint ansible-test ansible-sanity test check,$(eval PRIVATE_ENV_FOR_$(goal) += ANSIBLE_COLLECTION_SOURCE OPENARTIFACT_ANSIBLE_URL OPENARTIFACT_ANSIBLE_TOKEN))
+endif
 ifeq ($(IN_DEVCONTAINER),1)
 # Its own venv: /opt/venv is the python stack's. The editor sees it as ansible/.venv (compose.yaml).
 ANSIBLE_UV := UV_PROJECT_ENVIRONMENT=/opt/ansible-venv uv --directory ansible

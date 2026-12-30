@@ -42,8 +42,10 @@ def constants(env: jinja2.Environment, repo_owner: str | None) -> dict[str, obje
     return values
 
 
-def calls() -> set[str]:
+def calls(call: re.Pattern[str] = CALL) -> set[str]:
     """Every reusable workflow the template calls: `owner/repo/.github/workflows/x.yml@tag`.
+
+    Or every other text of its workflows that ``call`` finds.
 
     For a repo of the default owner and for one in the organisation, which calls its own copies at
     their own tags (D193).
@@ -51,10 +53,10 @@ def calls() -> set[str]:
     env = jinja2.Environment(undefined=jinja2.StrictUndefined, autoescape=False)  # ruff: ignore[jinja2-autoescape-false] renders workflow names, not HTML
     org = str(constants(env, None)["org_owner"])
     return {
-        env.from_string(call).render(constants(env, owner))
-        for owner in (None, org)
+        env.from_string(found).render(values)
+        for values in (constants(env, None), constants(env, org))
         for source in (ROOT / "template" / ".github" / "workflows").iterdir()
-        for call in CALL.findall(source.read_text())
+        for found in call.findall(source.read_text())
     }
 
 

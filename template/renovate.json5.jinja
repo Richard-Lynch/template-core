@@ -14,7 +14,7 @@
   // preset's list (ignorePaths is not mergeable). Renovate also matches by substring: "[.]github/..."
   // is never a substring of another path, which leaves only the exact match.
   // The list replaces Renovate's own default too, so the dependency folders come first, at any depth.
-  // The default's test and example folders are left out: those files are the project's (D219).
+  // The default's test and example folders are left out: those files are the project's (D220).
   ignorePaths: [
     "**/node_modules/**",
     "**/bower_components/**",
@@ -29,7 +29,7 @@
     "[c]ompose.yaml",
 {%- if 'ansible' in stacks %}
     "[.]github/workflows/ansible-disclose.yml",
-{%- if publish_github_ansible or publish_galaxy_ansible %}
+{%- if publish_github_ansible or publish_galaxy_ansible or publish_openartifact_ansible %}
     "[.]github/workflows/ansible-publish.yml",
 {%- endif %}
     "[.]github/workflows/ansible.yml",

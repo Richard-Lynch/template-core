@@ -328,7 +328,7 @@ RENOVATE_OWNS = {
     "renovate.json5",
     "web/package.json",
 }
-# What a package manager installs, ignored at any depth (D219). Renovate's own default list has
+# What a package manager installs, ignored at any depth (D220). Renovate's own default list has
 # them, but a config's `ignorePaths` replaces that list.
 DEPENDENCY_FOLDERS = ("bower_components", "node_modules", "vendor")
 
@@ -389,7 +389,7 @@ def renovate_ignores(path: str, entries: list[str]) -> bool:
 def test_renovate_ignores_dependency_folders_and_no_file_of_the_projects(
     tmp_path: Path, stacks: list[str]
 ) -> None:
-    """D219: files committed under a dependency folder are ignored at any depth, with no stack and
+    """D220: files committed under a dependency folder are ignored at any depth, with no stack and
     with each; the project's own are not, those under `tests` and `examples` included."""
     entries = ignore_paths(render(tmp_path / "demo-proj", stacks=stacks))
     installed = [

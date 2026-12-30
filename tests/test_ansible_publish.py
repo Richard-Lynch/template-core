@@ -6,13 +6,17 @@ What `build` decides is in tests/test_ansible_status.py. No docker, no network.
 """
 
 import hashlib
+import http.client
 import json
 import os
 import re
+import runpy
+import secrets
 import shutil
 import stat
 import subprocess
 import sys
+import uuid
 from pathlib import Path
 
 import pytest
@@ -26,7 +30,16 @@ BYTES = b"tarball"
 DIGEST = hashlib.sha256(BYTES).hexdigest()
 SUMS = f"{DIGEST}  {TARBALL}\n"
 FILES = {TARBALL: BYTES.decode(), "SHA256SUMS": SUMS, "sha256": SUMS}
-MODES = {"neither": (), "github": ("github",), "galaxy": ("galaxy",), "both": ("github", "galaxy")}
+MODES: dict[str, tuple[str, ...]] = {
+    "neither": (),
+    "github": ("github",),
+    "galaxy": ("galaxy",),
+    "both": ("github", "galaxy"),
+    "openartifact": ("openartifact",),
+    "private-github": ("github", "openartifact"),
+    "private-galaxy": ("galaxy", "openartifact"),
+    "all": ("github", "galaxy", "openartifact"),
+}
 # curl, gh, jq and sleep: what they changed is in `did`, what they answer in the world's other keys.
 PRETEND = """\
 import json, os, pathlib, shutil, sys
@@ -211,6 +224,7 @@ def rendered(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
             stacks=["ansible"],
             publish_github_ansible="github" in to,
             publish_galaxy_ansible="galaxy" in to,
+            publish_openartifact_ansible="openartifact" in to,
         )
         for mode, to in MODES.items()
     }
@@ -240,6 +254,7 @@ def test_each_answer_renders_its_own_jobs_and_nothing_of_the_other(
     wanted = {"build", "tag"}
     wanted |= {"publish-github", "immutable-release"} if "github" in to else set()
     wanted |= {"publish-galaxy"} if "galaxy" in to else set()
+    wanted |= {"publish-openartifact"} if "openartifact" in to else set()
     assert jobs.keys() == wanted
     assert workflow["permissions"] == {"contents": "read"}
     text = {name: json.dumps(job) for name, job in jobs.items()}
@@ -251,6 +266,13 @@ def test_each_answer_renders_its_own_jobs_and_nothing_of_the_other(
     assert jobs["tag"]["permissions"] == {"contents": "write"}
     for name in wanted - {"build", "immutable-release"}:
         assert jobs[name]["environment"] == "release"
+    if "openartifact" in to:
+        job = jobs["publish-openartifact"]
+        assert job["needs"] == ["build", "tag"]
+        assert job["permissions"] == {"id-token": "write"}
+        assert "secrets." not in json.dumps(job["steps"][:-1])
+        assert "publish-github" not in text["publish-openartifact"]
+        assert "publish-galaxy" not in text["publish-openartifact"]
     if "github" in to:
         job = jobs["publish-github"]
         assert (job["needs"], job["permissions"]) == (["build", "tag"], {"contents": "write"})
@@ -483,3 +505,159 @@ def test_a_run_again_finishes_only_what_is_missing(release: Release) -> None:
     assert release.run("tag") == ([], "")
     assert release.run("publish-github") == ([], "")
     assert release.run("publish-galaxy") == (["upload"], "")
+
+
+class Registry:
+    route = "/repos/group/api/v3/"
+    artifact = route + "artifacts/collections/"
+    imported = f"/repos/hosted/api/v3/imports/collections/{uuid.uuid4()}/"
+    origin = "https://registry.example"
+
+    def __init__(self) -> None:
+        self.current = 404
+        self.uploaded = 0
+        self.location = self.origin + self.imported
+        self.returned = BYTES
+        self.existing = DIGEST
+        self.details: dict[str, object] = {
+            "state": "completed",
+            "error": None,
+            "finished_at": "2026-01-01T00:00:00Z",
+            "namespace": "richard_lynch",
+            "name": "demo",
+            "version": "1.2.3",
+        }
+        self.issued = secrets.token_hex(8)
+
+    def __call__(self, host: str, *, timeout: int) -> Registry:
+        self.host = host
+        return self
+
+    def request(self, method: str, path: str, body: bytes, headers: dict[str, str]) -> None:
+        self.status = 200
+        if self.host == "host.actions.githubusercontent.com":
+            assert "CF-Access-Client-Secret" not in headers
+            assert "audience=test-publish" in path
+            self.content = json.dumps({"value": secrets.token_hex(8)}).encode()
+            return
+        assert self.host == "registry.example"
+        assert headers["CF-Access-Client-Secret"] == os.environ["OA_ACCESS_SECRET"]
+        if path == "/api/v1/auth/oidc/exchange":
+            assert "Authorization" not in headers
+            assert json.loads(body)["policy"] == "test"
+            self.content = json.dumps(
+                {
+                    "access_token": self.issued,
+                    "expires_in": 300,
+                    "token_kind": "deploy",
+                    "token_type": "Bearer",
+                }
+            ).encode()
+            return
+        assert headers["Authorization"] == "Bearer " + self.issued
+        if path == self.artifact:
+            assert method == "POST"
+            assert BYTES in body
+            assert DIGEST.encode() in body
+            self.uploaded += 1
+            self.content = json.dumps({"task": self.location}).encode()
+            self.status, self.current = 202, 200
+        elif path == self.imported:
+            self.content = json.dumps(self.details).encode()
+        elif path == self.artifact + TARBALL:
+            self.content = self.returned
+        else:
+            assert path == self.route + "collections/richard_lynch/demo/versions/1.2.3/"
+            self.status = self.current
+            self.content = json.dumps(
+                {
+                    "artifact": {"sha256": self.existing},
+                    "download_url": self.origin + self.artifact + TARBALL,
+                }
+            ).encode()
+
+    def getresponse(self) -> Registry:
+        return self
+
+    def read(self) -> bytes:
+        return self.content
+
+    def close(self) -> None:
+        return
+
+
+def test_openartifact_publisher(
+    rendered: dict[str, Path], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Run the rendered publisher script. Intercept HTTPS at the transport boundary."""
+    release = Release(rendered["all"], tmp_path)
+    assert release.run("tag") == (["tag"], "")
+    step = release.jobs["publish-openartifact"]["steps"][-1]
+    source = tmp_path / "publisher.py"
+    source.write_text(step["run"].split("\n", 1)[1].rstrip().removesuffix("PY"))
+    ns, name, version = release.identity["namespace"], release.identity["name"], "1.2.3"
+    group = "https://registry.example/repos/group/api/"
+    identity = "host.actions.githubusercontent.com"
+    audience = "test-publish"
+    settings = {
+        "OPENARTIFACT_ANSIBLE_URL": group,
+        "OPENARTIFACT_ANSIBLE_RELEASE_REPO": "hosted",
+        "OPENARTIFACT_PUBLISH_AUDIENCE": audience,
+        "OPENARTIFACT_PUBLISH_POLICY": "test",
+        "ACTIONS_ID_TOKEN_REQUEST_URL": f"https://{identity}/id?job=1",
+        "ACTIONS_ID_TOKEN_REQUEST_TOKEN": secrets.token_hex(8),
+        "OA_ACCESS_ID": secrets.token_hex(8),
+        "OA_ACCESS_SECRET": secrets.token_hex(8),
+        "NAMESPACE": ns,
+        "NAME": name,
+        "VERSION": version,
+    }
+    for key, value in settings.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.chdir(tmp_path / "dist")
+    server = Registry()
+    monkeypatch.setattr(http.client, "HTTPSConnection", server)
+
+    def run() -> None:
+        runpy.run_path(str(source))
+
+    run()
+    run()
+    assert server.uploaded == 1
+    server.existing = "a" * 64
+    with pytest.raises(SystemExit, match="different bytes"):
+        run()
+    server.existing, server.returned = DIGEST, b"changed"
+    with pytest.raises(SystemExit, match="download digest mismatch"):
+        run()
+    server.current = 302
+    with pytest.raises(SystemExit, match="HTTP 302"):
+        run()
+    assert server.uploaded == 1
+    server.current, server.details["error"] = 404, {"description": "failure"}
+    with pytest.raises(SystemExit, match="import task reported an error"):
+        run()
+    server.current, server.details["error"], server.details["name"] = 404, None, "other"
+    with pytest.raises(SystemExit, match="unexpected import result"):
+        run()
+    server.current, server.location = 404, "https://other.example" + server.imported
+    with pytest.raises(SystemExit, match="unexpected import"):
+        run()
+    monkeypatch.delenv("OA_ACCESS_SECRET")
+    with pytest.raises(SystemExit, match="OA_ACCESS_SECRET"):
+        run()
+    assert release.run("publish-github") == (["draft", "release"], "")
+    assert release.run("publish-galaxy") == (["upload"], "")
+
+
+def test_openartifact_checks_the_release_before_asking_for_access(
+    rendered: dict[str, Path], tmp_path: Path
+) -> None:
+    release = Release(rendered["openartifact"], tmp_path)
+    job = "publish-openartifact"
+    assert "OPENARTIFACT_ANSIBLE_URL" in release.run(job)[1]
+    release.identity["name"] = "../elsewhere"
+    assert "not a collection's release" in release.run(job)[1]
+    release.identity["name"] = "demo"
+    (tmp_path / "dist" / TARBALL).write_bytes(b"other bytes")
+    assert "FAILED" in release.run(job)[1]

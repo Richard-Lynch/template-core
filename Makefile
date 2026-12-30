@@ -46,7 +46,7 @@ test-plan test-plan-json:
 	@python3 tools/select_tests.py --base "$(BASE)" $(if $(filter test-plan-json,$@),--json) $(ARGS)
 
 ifeq ($(IN_DEVCONTAINER),1)
-.PHONY: setup check check-full fix lint types test test-selected test-full e2e audit dogfood render upgrade fragment fragments
+.PHONY: setup check check-full fix lint types workflow-pins workflow-pins-check workflow-pins-check-all test test-selected test-full e2e audit dogfood render upgrade fragment fragments
 
 setup: ## install dependencies and the git hooks (the devcontainer's postCreateCommand)
 	uv sync --all-groups
@@ -56,10 +56,10 @@ setup: ## install dependencies and the git hooks (the devcontainer's postCreateC
 # picks `make test-selected` there. `CI` doesn't: it can be set in anyone's devcontainer.
 IN_GITHUB_JOB := $(shell python3 tests/kit/github_job.py)
 STARTED := $(shell date +%s)
-check: lint fragments types $(if $(IN_GITHUB_JOB),test-selected,test) ## the gate: lint, the changelog fragments, types, `make test` (in CI `make test-selected`); no docker
+check: lint fragments workflow-pins-check types $(if $(IN_GITHUB_JOB),test-selected,test) ## the gate: lint, the changelog fragments, the release pins, types, `make test` (in CI `make test-selected`); no docker
 	@python3 -m tools.ci_ran done check $(STARTED)
 
-check-full: lint fragments types test-full ## the gate with `make test-full`: CI's nightly and pre-release run (heavy)
+check-full: lint fragments workflow-pins-check-all types test-full ## the gate with `make test-full`: CI's nightly and pre-release run (heavy)
 	uv run python -m tools.kept_workflows
 	@python3 -m tools.ci_ran done check $(STARTED)
 
@@ -75,6 +75,14 @@ lint: ## prek hooks over every file git doesn't ignore, gitleaks over every comm
 
 types: ## pyrefly
 	uv run pyrefly check
+
+workflow-pins: ## write the commit of each release the template calls beside its tag, as its own repo has it (L17)
+	uv run python -m tools.workflow_pins update
+
+workflow-pins-check: ## each release the template calls has its commit; GitHub confirms every one main doesn't have (L17)
+workflow-pins-check-all: ## `make workflow-pins-check`, but GitHub confirms them all (L17)
+workflow-pins-check workflow-pins-check-all:
+	@uv run python -m tools.workflow_pins $(if $(filter workflow-pins-check-all,$@),check-all,check)
 
 test: ## fast tests on one option combination, everything on: render, lint, contracts; ARGS="-k ..."
 	uv run pytest -m 'not e2e and not matrix and not update' $(ARGS)

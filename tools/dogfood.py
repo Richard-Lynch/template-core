@@ -189,6 +189,10 @@ def main() -> None:
             (ROOT / path).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(out / path, ROOT / path)
             print(f"dogfood: {path}")
+    # Each stack can be rendered alone. Keep imports local to the stack the host checked.
+    installer = ROOT / "template" / "ansible" / "collection_source.py"
+    shutil.copy2(installer, installer.parents[1] / "deploy" / installer.name)
+    print("dogfood: template/deploy/collection_source.py")
     for target in HELLO_DIRS.values():
         shutil.rmtree(ROOT / target, ignore_errors=True)
     for path, text in hello_sources().items():

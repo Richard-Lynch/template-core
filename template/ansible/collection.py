@@ -70,6 +70,7 @@ OWN_FILES = {
     ".python-version",
     "PURPOSE.md",
     "collection.py",
+    "collection_source.py",
     "pyproject.toml",
     "pyrefly.toml",
     "stack.mk",
@@ -235,8 +236,15 @@ def own_ignores(copy: Path, root: Path) -> None:
 
 def workspace(root: Path, *, install: bool = True, new_files: bool = True) -> tuple[Path, dict[str, str]]:
     """A fresh copy of the collection where ansible-test accepts it, and its dependencies."""
+    import collection_source  # not used by the standalone release-status and disclosure scripts
+
     namespace, name, _version = identity(root)
-    copy = WORKSPACE / "ansible_collections" / namespace / name
+    try:
+        source = collection_source.selected() if install else None
+    except collection_source.SourceError as error:
+        raise CollectionError(str(error)) from error
+    directory = WORKSPACE / source.key if source else WORKSPACE
+    copy = directory / "ansible_collections" / namespace / name
     shutil.rmtree(copy, ignore_errors=True)
     listed = subprocess.run(  # noqa: S603
         ["git", "ls-files", "-z", "--cached", *(["--others", "--exclude-standard"] if new_files else [])],  # noqa: S607
@@ -244,21 +252,27 @@ def workspace(root: Path, *, install: bool = True, new_files: bool = True) -> tu
     ).stdout  # fmt: skip
     check_included(root)
     for file in filter(None, listed.split("\0")):
-        source = root / file
+        original = root / file
         if template_owned(file, root):
             continue
         # a deleted file is still listed until it is staged; a link is copied as a link
-        if source.is_symlink() or source.is_file():
+        if original.is_symlink() or original.is_file():
             target = copy / file
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source, target, follow_symlinks=False)
+            shutil.copy2(original, target, follow_symlinks=False)
     if not (copy / "galaxy.yml").is_file():
         msg = "git does not track galaxy.yml: `git add` the collection first (only tracked files are built)"
         raise CollectionError(msg)
     own_ignores(copy, root)
-    env = {"ANSIBLE_COLLECTIONS_PATH": str(WORKSPACE)}
+    env = {"ANSIBLE_COLLECTIONS_PATH": str(directory)}
     if install and (wanted := dependencies(root)):
-        run("ansible-galaxy", "collection", "install", "-p", str(WORKSPACE), *wanted, cwd=copy)
+        if source:
+            try:
+                source.install(copy, directory, wanted)
+            except collection_source.SourceError as error:
+                raise CollectionError(str(error)) from error
+        else:
+            run("ansible-galaxy", "collection", "install", "-p", str(directory), *wanted, cwd=copy)
     return copy, env
 
 
@@ -634,7 +648,7 @@ def main() -> int:
     parser.add_argument("--pythons", nargs="*", default=[], help="sanity, units: the managed hosts' Pythons")
     parser.add_argument("--tag-prefix", default="v", help="status: the release tag before the version")
     parser.add_argument(
-        "--publish", nargs="*", default=[], choices=["github", "galaxy"], help="status: where releases go"
+        "--publish", nargs="*", default=[], choices=["github", "galaxy", "openartifact"], help="status: where releases go"
     )
     parser.add_argument("--committed", action="store_true", help="build: refuse files that differ from HEAD")
     parser.add_argument("--commit", default="HEAD", help="disclose: the last commit to read")
