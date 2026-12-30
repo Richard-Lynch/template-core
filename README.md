@@ -17,7 +17,7 @@ the [`v3`](https://github.com/Richard-Lynch/template-core/tree/v3) branch (D204)
 | R3  | [AGENTS.md](AGENTS.md)                                   | Rules for agents working in this repo                    |
 | R4  | [docs/design/template-core/](docs/design/template-core/) | The v2 design: spec, plan (§0 binding), spikes |
 
-Behaviour is [`devkit-core`](https://github.com/Richard-Lynch/devkit-core)'s `dk` (pinned by
+Behaviour is [`devkit-core`](https://github.com/code-is-magic/devkit-core)'s `dk` (pinned by
 commit in the dev image): `make help`, `docs-index` and the docs check in `lint`, `deps`, `module`,
 `smoke`, `api-check`, `add-stack`/`remove-stack`, `repo-check`/`repo-apply` (on the host, through
 uvx at the same pin). Before either runs it, `tools/dev.py` asks devkit-core once per pin that the

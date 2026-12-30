@@ -107,7 +107,7 @@ APP_PORT = 8000  # of the app's dev server, in the devcontainer
 # `dk` on the host (`make repo-check|apply`: an admin gh token never enters the container, OD-9),
 # at the commit the dev image installs: the pin has one home, .devcontainer/Dockerfile, with its
 # release tag in the renovate comment on the line above.
-DEVKIT_CORE = "https://github.com/Richard-Lynch/devkit-core"
+DEVKIT_CORE = "https://github.com/code-is-magic/devkit-core"
 DEVKIT_PIN = re.compile(
     r"^# +renovate: .*\bversion=(\S+)\nARG DEVKIT_CORE_REF=([0-9a-f]{40})$", re.MULTILINE
 )

@@ -245,8 +245,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: Richard-Lynch/devkit-core@main  # floats
-      - uses: Richard-Lynch/devkit-core@0123456789abcdef0123456789abcdef01234567
+      - uses: code-is-magic/devkit-core@main  # floats
+      - uses: code-is-magic/devkit-core@0123456789abcdef0123456789abcdef01234567
 """
 
 
@@ -255,7 +255,7 @@ def test_pins_flags_floating_refs_to_own_repos(
 ) -> None:
     assert fleet.floating(WORKFLOW) == [
         (5, "Richard-Lynch/workflows-python/.github/workflows/ci.yml@v3"),
-        (12, "Richard-Lynch/devkit-core@main"),
+        (12, "code-is-magic/devkit-core@main"),
     ]
     # A floating call of the organisation's copy is one too, and a row can name its owner.
     moved = (
@@ -287,7 +287,7 @@ def test_pins_flags_floating_refs_to_own_repos(
             "Richard-Lynch/app-behind:.github/workflows/ci.yml:5: uses "
             "Richard-Lynch/workflows-python/.github/workflows/ci.yml@v3"
         ),
-        "Richard-Lynch/app-behind:.github/workflows/ci.yml:12: uses Richard-Lynch/devkit-core@main",
+        "Richard-Lynch/app-behind:.github/workflows/ci.yml:12: uses code-is-magic/devkit-core@main",
     ]
     answers["gh api repos/Richard-Lynch/app-behind/contents/.github/workflows"] = "[]"
     assert fleet.main(["pins"]) == 0
