@@ -245,6 +245,7 @@ These count as use:
 These do not:
 
 - a browser on the web dev server alone
+- an MCP bridge connection alone: it ends about a minute after the app stops listening
 
 `docker compose top dev` lists the processes in the container; the ones that keep it up are in a
 session of their own.
