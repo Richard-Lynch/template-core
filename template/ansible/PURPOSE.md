@@ -12,7 +12,9 @@ contents: [galaxy.yml, roles/, plugins/, tests/, collection.py, stack.mk, pyproj
 The ansible layer of template-core: one Ansible collection. Who owns what here:
 
 - **template (owned, updated by `make update`):** `stack.mk`, `collection.py` (what the make targets
-  run), `pyproject.toml` (3-way merged: add your own tools to its `dev` group), `.gitignore`.
+  run), `pyproject.toml` (3-way merged: add your own tools to its `dev` group), `.gitignore`,
+  `.python-version` (the Python of the editor's environment) and `pyrefly.toml` (what the editor's
+  type checker reads).
 - **seeded (yours from the first commit):** `galaxy.yml` (the collection's identity, **version** and
   dependencies), `meta/runtime.yml`, `.ansible-lint`, `README.md`, `CHANGELOG.md`, and the example
   role, filter and unit test under `roles/`, `plugins/` and `tests/`.

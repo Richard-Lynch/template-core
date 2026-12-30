@@ -1,0 +1,8 @@
+# managed by template-core: what the editor's Pyrefly reads for the files in ansible/, whichever
+# interpreter it has for the rest of the repo. The path is the same on the host and in the
+# devcontainer; `make editor` and `make setup` put the environment there.
+python-interpreter-path = ".venv/bin/python"
+project-includes = ["plugins", "tests"]
+
+[errors]
+deprecated = "error"

@@ -10,7 +10,7 @@ repos:
       - id: check-yaml
       - id: check-toml
       - id: check-json
-        exclude: ^\.devcontainer/devcontainer\.json$ # JSONC
+        exclude: ^(\.devcontainer/devcontainer|\.vscode/settings)\.json$ # JSONC
       - id: check-added-large-files
       - id: check-merge-conflict
       - id: detect-private-key

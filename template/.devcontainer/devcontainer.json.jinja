@@ -19,10 +19,16 @@
   "customizations": {
     "vscode": {
       "extensions": [
-{%- if 'python' in stacks %}
+{%- if 'python' in stacks or ansible_project %}
         "charliermarsh.ruff",
+{%- endif %}
+{%- if 'python' in stacks or 'ansible' in stacks or ansible_project %}
         "meta.pyrefly",
         "ms-python.python",
+        "ms-python.vscode-python-envs",
+{%- endif %}
+{%- if 'ansible' in stacks or ansible_project %}
+        "redhat.ansible",
 {%- endif %}
 {%- if 'web' in stacks %}
         "dbaeumer.vscode-eslint",
@@ -31,9 +37,9 @@
 {%- endif %}
         "tamasfe.even-better-toml"
       ],
+      // Which interpreter is in .vscode/settings.json: the same file on the host and in here.
       "settings": {
 {%- if 'python' in stacks %}
-        "python.defaultInterpreterPath": "/opt/venv/bin/python",
         "python.testing.pytestEnabled": true,
         "python.testing.cwd": "${workspaceFolder}/python",
         "ruff.importStrategy": "fromEnvironment",

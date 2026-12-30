@@ -96,6 +96,8 @@ DEV_PORTS = {
 # Images built for a checkout outside compose (the smoke test's) carry this label, valued with the
 # checkout's path, so `clean` finds them.
 CHECKOUT_LABEL = "template-core.checkout"
+# Where compose.yaml mounts a venv inside the checkout, for the editor (.vscode/settings.json).
+VENV_MOUNT = re.compile(r"^ *- [\w-]+:\$\{DEV_WORKSPACE:[^}]*\}/(\S+/\.venv)$", re.MULTILINE)
 SHARED_VOLUMES = ("uv-cache", "pnpm-store")
 APP_PORT = 8000  # of the app's dev server, in the devcontainer
 # `dk` on the host (`make repo-check|apply`: an admin gh token never enters the container, OD-9),
@@ -477,8 +479,21 @@ def env() -> None:
     refresh()
 
 
+def make_mount_points() -> None:
+    """The directories in the checkout that compose.yaml mounts a venv on.
+
+    Docker makes a missing one itself, on Linux as root: `make editor` could then not write its own
+    environment there. Only below a project that is there: `make setup` says when one is missing.
+    """
+    config = ROOT / "compose.yaml"
+    for mount in VENV_MOUNT.findall(config.read_text()) if config.is_file() else ():
+        if (ROOT / mount).parent.is_dir():
+            (ROOT / mount).mkdir(exist_ok=True)
+
+
 def refresh() -> None:
-    """Write .env, and drop a stale dev container so it is rebuilt."""
+    """Write .env and the venvs' mount points, and drop a stale dev container so it is rebuilt."""
+    make_mount_points()
     path = ROOT / ".env"
     body = env_file()
     if not path.is_file() or path.read_text() != body:

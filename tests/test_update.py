@@ -7,7 +7,10 @@ restores it, and a stack arrives with its seeds only through `make add-stack`.
 """
 
 import ast
+import os
+import re
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -51,6 +54,7 @@ PYTHON_SHARED = [
     ".github/workflows/image.yml",  # an app's, while `publish_image` is on (D206)
     ".github/workflows/python.yml",
     ".mcp.json",
+    ".vscode/settings.json",  # the editor's projects
     "REPO.md",  # a seed: `dk stack` sets its stacks and index
     "compose.yaml",
     "docs/template/README.md",  # the layer docs index (D150)
@@ -107,12 +111,15 @@ ANSIBLE_SHARED = [
     "ansible/*",
     ".copier-answers.yml",
     "REPO.md",
+    ".devcontainer/devcontainer.json",  # the editor's extensions
     ".github/CODEOWNERS",
     ".github/repo-settings.json",
     ".github/rulesets/ci-ansible.json",
     ".github/rulesets/tags.json",
     ".github/workflows/ansible-disclose.yml",
     ".github/workflows/ansible.yml",
+    ".vscode/settings.json",  # the editor's projects
+    "compose.yaml",  # the volume of the collection's environment
     "docs/template/README.md",
     "docs/template/ansible.md",
     "renovate.json5",
@@ -360,6 +367,78 @@ def test_a_stack_added_by_a_plain_update_lacks_its_seeds(
     update(out, {"stacks": ["python"]}, vcs_ref="v1.0.0")
     assert_exists(out, "python/ruff.base.toml", "python/stack.mk")
     assert_absent(out, "python/ruff.toml", "python/src/demo_proj/main.py")
+
+
+BEFORE_EDITOR = "v2.10.1"  # no .vscode/settings.json yet
+OWN_SETTINGS = """{
+  /* ours,
+     from before the template had this file */
+  "editor.rulers": [100,], // inline
+  "files.exclude": {"**/*.pyc": true, "https://x/,]": true,},
+}
+"""
+
+
+def editor_projects(out: Path) -> list[str]:
+    """The projects tools/editor.py, which `make setup` ends with, reads in the settings."""
+    script = "import editor; print(*[editor.name(p) for p in editor.read_settings().projects])"
+    done = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=out,
+        env=os.environ | {"PYTHONPATH": str(out / "tools"), "PYTHONDONTWRITEBYTECODE": "1"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    return done.stdout.split()
+
+
+def test_edited_editor_settings_survive_an_update(
+    template_repo: TemplateRepo, tmp_path: Path
+) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/507: what VS Code accepts in the file,
+    written into the template's own, is there after an update that changes the file, and is read."""
+    out = released_project(template_repo, tmp_path / "p", stacks=["python", "ansible"])
+    settings = out / ".vscode" / "settings.json"
+    text = settings.read_text().rstrip().removesuffix("}").rstrip()
+    mine = OWN_SETTINGS.removeprefix("{\n").removesuffix("}\n")
+    settings.write_text(f"{text},\n{mine}}}\n")
+    commit(out, "settings of ours")
+    source = ".vscode/settings.json.jinja"
+    head = template_repo.read(source)
+    template_repo.release("v1.1.0", {source: "// v1.1 marker\n" + head})
+
+    update(out)
+
+    assert_text(settings, "// v1.1 marker", mine)
+    assert_no_conflicts(out)
+    assert editor_projects(out) == ["python", "ansible"]
+
+
+def test_editor_settings_from_before_the_template_s_survive(tmp_path: Path) -> None:
+    """A repo that had the file first gets both in a conflict, which the check names; joined by
+    hand, both are read."""
+    repo = TemplateRepo.at(tmp_path / "template-core", BEFORE_EDITOR)
+    out = released_project(repo, tmp_path / "p", stacks=["python"])
+    settings = out / ".vscode" / "settings.json"
+    settings.parent.mkdir()
+    settings.write_text(OWN_SETTINGS)
+    commit(out, "settings of ours")
+    repo.release_working_tree("v1.1.0")
+
+    update(out)
+
+    mine = OWN_SETTINGS.removeprefix("{\n").removesuffix("}\n")
+    assert_text(settings, mine, "python-envs.pythonProjects")
+    with pytest.raises(AssertionError, match="has an update's conflict in it"):
+        editor_projects(out)
+    joined = re.sub(
+        r"=======\n(//.*\n)*\{\n|^[<>]{7} .*\n", "", settings.read_text(), flags=re.MULTILINE
+    )
+    settings.write_text(joined)
+    assert_text(settings, mine)
+    assert editor_projects(out) == ["python"]
 
 
 DESTINATIONS = ("publish_github_ansible", "publish_galaxy_ansible")
@@ -915,30 +994,54 @@ def rendered_files(out: Path) -> dict[str, str]:
 
 # A path that later work changed, on purpose, for a repo that publishes no image: it is left out of
 # the comparison below, with the pull request that changed it. Empty when the answer arrived.
-CHANGED_SINCE: dict[str, str] = dict.fromkeys(
-    (
-        "ansible/collection.py",
-        "ansible/galaxy.yml",
-        "ansible/stack.mk",
-        "docs/template/ansible.md",
-        ".github/workflows/ansible.yml",
-        ".github/workflows/ansible-release.yml",
-        "renovate.json5",
-    ),
-    "https://github.com/Richard-Lynch/template-core/issues/503 (a collection's destinations)",
-) | {
-    ".claude/settings.json": "https://github.com/Richard-Lynch/template-core/pull/534",
-    ".claude/skills/template-friction/SKILL.md": "https://github.com/Richard-Lynch/template-core/pull/534",
-    ".claude/skills/template-module/SKILL.md": "https://github.com/Richard-Lynch/template-core/pull/534",
-    ".claude/skills/template-release/SKILL.md": "https://github.com/Richard-Lynch/template-core/pull/534",
-    "docs/template/lifecycles.md": "https://github.com/Richard-Lynch/template-core/pull/534",
-    "make/bridge.mk": "https://github.com/Richard-Lynch/template-core/pull/534",
-    "python/stack.mk": "https://github.com/Richard-Lynch/template-core/pull/534",
-    "tools/dev.py": "https://github.com/Richard-Lynch/template-core/issues/503 and https://github.com/Richard-Lynch/template-core/pull/534",
-    "python/Dockerfile": "https://github.com/Richard-Lynch/template-core/issues/401",
-    "docs/template/python.md": "https://github.com/Richard-Lynch/template-core/issues/401",
-    "web/pnpm-workspace.yaml": "https://github.com/Richard-Lynch/template-core/pull/551",
-}
+CHANGED_SINCE: dict[str, str] = (
+    dict.fromkeys(
+        (
+            "ansible/collection.py",
+            "ansible/galaxy.yml",
+            "ansible/stack.mk",
+            "docs/template/ansible.md",
+            ".github/workflows/ansible.yml",
+            ".github/workflows/ansible-release.yml",
+            "renovate.json5",
+        ),
+        "https://github.com/Richard-Lynch/template-core/issues/503 (a collection's destinations)",
+    )
+    | {
+        ".claude/settings.json": "https://github.com/Richard-Lynch/template-core/pull/534",
+        ".claude/skills/template-friction/SKILL.md": "https://github.com/Richard-Lynch/template-core/pull/534",
+        ".claude/skills/template-module/SKILL.md": "https://github.com/Richard-Lynch/template-core/pull/534",
+        ".claude/skills/template-release/SKILL.md": "https://github.com/Richard-Lynch/template-core/pull/534",
+        "docs/template/lifecycles.md": "https://github.com/Richard-Lynch/template-core/pull/534",
+        "make/bridge.mk": "https://github.com/Richard-Lynch/template-core/pull/534",
+        "python/stack.mk": "https://github.com/Richard-Lynch/template-core/pull/534",
+        "tools/dev.py": "https://github.com/Richard-Lynch/template-core/issues/503 and https://github.com/Richard-Lynch/template-core/pull/534",
+        "python/Dockerfile": "https://github.com/Richard-Lynch/template-core/issues/401",
+        "docs/template/python.md": "https://github.com/Richard-Lynch/template-core/issues/401",
+        "web/pnpm-workspace.yaml": "https://github.com/Richard-Lynch/template-core/pull/551",
+    }
+    | dict.fromkeys(
+        (
+            ".copier-answers.yml",  # `ansible_project`, where it is asked
+            ".devcontainer/Dockerfile",
+            ".devcontainer/devcontainer.json",
+            ".gitignore",
+            ".pre-commit-config.yaml",
+            ".vscode/settings.json",
+            "Makefile",
+            "REPO.md",
+            "ansible/.python-version",
+            "ansible/PURPOSE.md",
+            "ansible/pyrefly.toml",
+            "compose.yaml",
+            "docs/template/core.md",
+            "make/core.mk",
+            "tools/PURPOSE.md",
+            "tools/editor.py",
+        ),
+        "https://github.com/Richard-Lynch/template-core/issues/507 (the editor's environments)",
+    )
+)
 EVERY_STACK = {
     "stacks": ["ansible", "deploy", "python", "db", "web"],
     "interfaces": ["rest", "mcp", "cli", "worker"],
