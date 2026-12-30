@@ -537,6 +537,20 @@ def test_the_marker_stays_when_dev_is_stopped_for_want_of_docker(watcher: Watche
     assert watcher.marker.exists()
 
 
+def test_a_marker_that_cannot_be_written_stops_nothing_and_it_goes_on_looking(
+    watcher: Watcher,
+) -> None:
+    """A failed redirection on a special builtin ends dash: dev must not end with a command."""
+    folder = watcher.root / "later"
+    watcher.marker = folder / "marker"
+    watcher.start()
+    until(lambda: "can't write the marker; stopping nothing" in watcher.said("err"), "it says so")
+    assert watcher.log() == []
+    watcher.stays_up(3)
+    folder.mkdir()
+    watcher.stops_the_others()
+
+
 def test_a_stop_that_fails_once_is_tried_again_and_says_nothing(watcher: Watcher) -> None:
     watcher.docker(stop_failures=1)
     watcher.start()
@@ -595,8 +609,26 @@ def test_the_setting_is_read_before_the_first_sleep(make: Callable[..., Watcher]
 
 @pytest.mark.parametrize(
     "now",
-    [None, "", "IDLE_STOP_MINUTES=\n", "IDLE_STOP_MINUTES=1x\n", "IDLE_STOP_MINUTES=9", "x\n"],
-    ids=["removed", "empty", "no value", "not a number", "cut short", "other"],
+    [
+        None,
+        "",
+        "IDLE_STOP_MINUTES=\n",
+        "IDLE_STOP_MINUTES=1x\n",
+        "IDLE_STOP_MINUTES=9",
+        "x\n",
+        "IDLE_STOP_MINUTES=08\n",
+        "IDLE_STOP_MINUTES=1000000\n",
+    ],
+    ids=[
+        "removed",
+        "empty",
+        "no value",
+        "not a number",
+        "cut short",
+        "other",
+        "leading zero",
+        "seven digits",
+    ],
 )
 def test_an_env_file_gone_or_half_written_keeps_the_last_value(
     make: Callable[..., Watcher], now: str | None

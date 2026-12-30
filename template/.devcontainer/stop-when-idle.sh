@@ -57,7 +57,13 @@ main() {
                 idle=0
                 continue
             fi
-            : > "$marker" || exit 1
+            # Not `:`: a failed redirection on a special builtin ends dash. No subshell either, which
+            # would take a pid and look like use.
+            if ! true > "$marker"; then
+                echo "devcontainer idle: can't write the marker; stopping nothing" >&2
+                idle=0
+                continue
+            fi
             busy=no
             if in_use; then busy=yes; fi
             last_pid
@@ -100,13 +106,19 @@ read_setting() {
         case $line in
             IDLE_STOP_MINUTES=*)
                 value=${line#IDLE_STOP_MINUTES=}
-                case $value in ''|*[!0-9]*) ;; *) minutes=$value ;; esac ;;
+                # Whole minutes, at most six digits, no leading zero ("08" is not a number to dash).
+                case $value in
+                    ''|*[!0-9]*|0?*|???????*) ;;
+                    *) minutes=$value ;;
+                esac ;;
         esac
     done < "$env_file"
 }
 
 last_pid() {
     read -r _ _ _ _ last < "$proc/loadavg"
+    # Arithmetic on anything else ends dash.
+    case $last in ''|*[!0-9]*) last=0 ;; esac
 }
 
 read_stat() {
