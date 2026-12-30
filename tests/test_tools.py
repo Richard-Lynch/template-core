@@ -273,24 +273,47 @@ def test_inside_the_devcontainer_commands_run_directly(
     assert dev.run(["false"]) == 1
 
 
-@pytest.fixture
-def bridged(dev: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[list[str]]:
-    """The argv ``dev.run`` hands to the devcontainer CLI, as on the host (no container started),
-    its exit-status file as ``<status>``. The command "succeeds": the fake writes a 0 there."""
+@pytest.fixture(params=["docker", "the devcontainer CLI"])
+def bridged(
+    request: pytest.FixtureRequest, dev: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> list[dict[str, Any]]:
+    """What ``dev.run`` hands to Docker, or to the devcontainer CLI where `direct` can't (the two
+    ways to run a command in a running container), as the variables the command gets and the
+    command itself, as on the host (no container started). Its exit-status file is ``<status>``.
+    The command "succeeds": the fake writes a 0 there."""
     monkeypatch.delenv("IN_DEVCONTAINER", raising=False)
     for name in dev.GIT_ENV:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(dev, "up", lambda: None)
     monkeypatch.setattr(dev, "cli", lambda: ["devcontainer"])
     monkeypatch.setattr(dev, "git_common_dir", lambda: tmp_path)
-    calls: list[list[str]] = []
+    if request.param == "docker":
+        monkeypatch.setattr(
+            dev,
+            "direct",
+            lambda remote, _status: dev.Direct(["docker", "exec", "c1"], dict(remote)),
+        )
+    else:
+        monkeypatch.setattr(dev, "direct", lambda *_: "")
+    calls: list[dict[str, Any]] = []
 
     def popen(argv: list[str], **_: object) -> MagicMock:
-        prefix = "--remote-env=DEV_RUN_STATUS="
-        (status,) = (arg.removeprefix(prefix) for arg in argv if arg.startswith(prefix))
+        if request.param == "docker":
+            assert argv[:2] == ["docker", "exec"]
+            assert not [a for a in argv if "=" in a and a.split("=")[0].isupper()]  # none in argv
+            file = argv[argv.index("--env-file") + 1]
+            assert (Path(file).stat().st_mode & 0o077) == 0  # only this user's
+            lines = Path(file).read_text().splitlines()
+            command = argv[argv.index("c1") + 1 :]
+        else:
+            lines = [a.removeprefix("--remote-env=") for a in argv if a.startswith("--remote-env=")]
+            command = argv[argv.index(dev.EXIT_STATUS[0]) :]
+        env = {k: v for k, _, v in (line.partition("=") for line in lines)}
+        status = env["DEV_RUN_STATUS"]
         assert Path(status).parent.parent == tmp_path  # in the git dir: mounted, never tracked
         Path(status).write_text("0\n")
-        calls.append([f"{prefix}<status>" if arg.startswith(prefix) else arg for arg in argv])
+        env["DEV_RUN_STATUS"] = "<status>"
+        calls.append({"env": env, "command": command})
         return MagicMock(wait=lambda *_: 0)
 
     monkeypatch.setattr(dev.subprocess, "Popen", popen)
@@ -298,25 +321,16 @@ def bridged(dev: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
 
 
 def test_on_the_host_commands_run_in_the_devcontainer(
-    dev: ModuleType, bridged: list[list[str]]
+    dev: ModuleType, bridged: list[dict[str, Any]]
 ) -> None:
     assert dev.run(["make", "check"]) == 0
     assert bridged == [
-        [
-            "devcontainer",
-            "exec",
-            "--workspace-folder",
-            str(dev.ROOT),
-            "--remote-env=DEV_RUN_STATUS=<status>",
-            *dev.EXIT_STATUS,
-            "make",
-            "check",
-        ]
+        {"env": {"DEV_RUN_STATUS": "<status>"}, "command": [*dev.EXIT_STATUS, "make", "check"]}
     ]
 
 
 def test_gits_per_invocation_environment_reaches_the_devcontainer(
-    dev: ModuleType, monkeypatch: pytest.MonkeyPatch, bridged: list[list[str]]
+    dev: ModuleType, monkeypatch: pytest.MonkeyPatch, bridged: list[dict[str, Any]]
 ) -> None:
     """A hook's GIT_INDEX_FILE (index.lock for `commit -a`) and a worktree's GIT_DIR go along;
     nothing else from the host does."""
@@ -328,18 +342,15 @@ def test_gits_per_invocation_environment_reaches_the_devcontainer(
     monkeypatch.setenv("CI", "true")
     assert dev.run(["prek"]) == 0
     assert bridged == [
-        [
-            "devcontainer",
-            "exec",
-            "--workspace-folder",
-            str(dev.ROOT),
-            "--remote-env=GIT_INDEX_FILE=/repo/.git/index.lock",
-            "--remote-env=GIT_DIR=/repo/.git/worktrees/wt",
-            "--remote-env=GIT_PREFIX=",
-            "--remote-env=DEV_RUN_STATUS=<status>",
-            *dev.EXIT_STATUS,
-            "prek",
-        ]
+        {
+            "env": {
+                "GIT_INDEX_FILE": "/repo/.git/index.lock",
+                "GIT_DIR": "/repo/.git/worktrees/wt",
+                "GIT_PREFIX": "",
+                "DEV_RUN_STATUS": "<status>",
+            },
+            "command": [*dev.EXIT_STATUS, "prek"],
+        }
     ]
 
 
@@ -365,7 +376,7 @@ def fake_cli(dev: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -
     script.write_text(FAKE_CLI)
     monkeypatch.setattr(dev, "up", lambda: None)
     monkeypatch.setattr(dev, "cli", lambda: [sys.executable, str(script)])
-    monkeypatch.setattr(dev, "container_id", lambda: None)  # nothing to stop after a lost status
+    monkeypatch.setattr(dev, "container_id", lambda *_: None)  # nothing to stop after a lost status
     monkeypatch.setattr(dev, "git_common_dir", lambda: tmp_path)
 
 
@@ -531,7 +542,7 @@ spec.loader.exec_module(dev)
 dev.ROOT = Path(__file__).resolve().parents[1]
 dev.up = lambda: None
 dev.cli = lambda: [sys.executable, {cli!r}]
-dev.container_id = lambda: None
+dev.container_id = lambda *_: None
 dev.git_common_dir = lambda: dev.ROOT
 try:
     sys.exit(dev.main(sys.argv[1:]))

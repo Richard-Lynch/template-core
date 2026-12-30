@@ -1,0 +1,21 @@
+# managed by template-core, 3-way merged on `make update`: the tools the Ansible project is checked and
+# run with, locked in uv.lock. No package. `dependencies` is what a play needs on the controller;
+# the `dev` group is the checks' only.
+[project]
+name = "{{ project_name }}-ansible-project-tools"
+version = "0"
+requires-python = ">=3.13" # ansible-core 2.22's own floor for a controller
+dependencies = [
+  "ansible-core>=2.22.1",
+]
+
+[dependency-groups]
+dev = [
+  "ansible-lint>=26.6",
+  "molecule>=26.6",
+]
+
+[tool.uv]
+package = false
+required-version = ">=0.13"
+exclude-newer = "{{ cooldown_days }} days" # cooldown; equals renovate minimumReleaseAge (D2)

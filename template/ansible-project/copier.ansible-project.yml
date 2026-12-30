@@ -1,0 +1,52 @@
+# The ansible-project layer's questions, included by copier.yml (template-core).
+# Asked only when `ansible-project` is in `stacks`.
+
+ansible_project_root:
+  type: str
+  help: Directory of the Ansible project (site.yml, inventory/, roles/), below the repo's root; `.` only to adopt a project that is the repo itself
+  default: automation
+  when: "{{ 'ansible-project' in stacks }}"
+  validator: >-
+    {% if ansible_project_root != '.' and not (ansible_project_root | regex_search('^[a-z0-9_][a-z0-9_-]*(/[a-z0-9_][a-z0-9_-]*)*$')) %}a directory below the repo's root, such as automation or infra/ansible (lowercase letters, digits, dashes, underscores){% elif ansible_project_root.split('/')[0] in ['ansible-project', 'data', 'docs', 'logs', 'make', 'tools'] + stacks %}{{ ansible_project_root.split('/')[0] }}/ is the template's own directory: choose another{% endif %}
+# Collisions are refused here, before copier writes anything (the template has no _tasks, D23): until
+# the stack is there, nothing may be where its files go, and until its example is, nothing may be where
+# that goes. The repo's recorded answers say whether they are (`_external_data` in copier.yml), never a
+# file that happens to have the name. The two renders in a temporary directory that an update compares
+# find no files at all.
+ansible_project_adopt:
+  type: bool
+  help: Is there an Ansible project in that directory already? Then nothing is written there and every file stays yours; if not, an example project is
+  default: false
+  when: "{{ 'ansible-project' in stacks }}"
+  validator: >-
+    {% set here = (_copier_conf.dst_path | string) | regex_replace('([*?[])', '[\\1]') %}
+    {% set root = here ~ '/' ~ ansible_project_root %}
+    {% set ns = namespace(owned=[], seeded=[]) %}
+    {% set recorded = (_external_data.recorded or {}) if (here ~ '/.copier-answers.yml') | fileglob else {} %}
+    {% set installed = 'ansible-project' in (recorded.stacks or []) %}
+    {% set example = installed and not recorded.ansible_project_adopt and recorded.ansible_project_root == ansible_project_root %}
+    {% if not installed %}
+    {% for path in ['ansible-project', 'ansible-project/*', 'ansible-project/.[!.]*', 'ansible-project/*/*', '.github/workflows/ansible-project.yml', '.github/rulesets/ci-ansible-project.json', 'docs/template/ansible-project.md'] %}
+    {% set ns.owned = ns.owned + ((here ~ '/' ~ path) | fileglob) %}
+    {% endfor %}
+    {% endif %}
+    {% if not ansible_project_adopt and not example %}
+    {% for path in ['', '/*', '/.[!.]*', '/*/*', '/*/*/*', '/*/*/*/*', '/*/*/*/*/*'] %}
+    {% set ns.seeded = ns.seeded + ((root ~ path) | fileglob) %}
+    {% endfor %}
+    {% endif %}
+    {% if ansible_project_root == '.' and not ansible_project_adopt %}the repo's root can only be adopted: answer ansible_project_adopt=true, or give the example a directory of its own with ansible_project_root
+    {% elif ns.owned %}these are where the stack's own files go, so nothing was written (move them first): {{ ns.owned | map('relpath', _copier_conf.dst_path | string) | sort | join(', ') }}
+    {% elif ns.seeded %}{{ ansible_project_root }}/ has files already, so nothing was written: answer ansible_project_adopt=true to keep them all as they are, or choose another ansible_project_root. Found: {{ (ns.seeded | map('relpath', _copier_conf.dst_path | string) | sort)[:5] | join(', ') }}
+    {% endif %}
+# Where the example goes, and its top-level directory, which needs a PURPOSE.md. Never empty: a pattern
+# of copier.yml that renders to `/` excludes every file of the template, and copier says nothing. With
+# nothing to seed it is a name that copier.yml excludes.
+ansible_project_seeds:
+  type: str
+  default: "{{ ansible_project_root if 'ansible-project' in stacks and not ansible_project_adopt else '.no-ansible-project' }}"
+  when: false
+ansible_project_top:
+  type: str
+  default: "{{ ansible_project_seeds.split('/')[0] }}"
+  when: false

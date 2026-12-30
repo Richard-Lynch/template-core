@@ -33,6 +33,7 @@ from tests.kit.gate import (
     targets,
     web_setup,
 )
+from tests.kit.ignores import assert_ignore_rules, ignored
 from tests.kit.render import TEMPLATE, TemplateRepo, commit, git, render, update
 from tools.workflow_pins import constants, question_files
 
@@ -125,6 +126,18 @@ ANSIBLE_SHARED = [
     "docs/template/ansible.md",
     "renovate.json5",
 ]
+ANSIBLE_PROJECT_SHARED = [
+    "ansible-project/*",
+    "automation/*",
+    ".copier-answers.yml",
+    "REPO.md",
+    ".github/CODEOWNERS",
+    ".github/rulesets/ci-ansible-project.json",
+    ".github/workflows/ansible-project.yml",
+    "docs/template/README.md",
+    "docs/template/ansible-project.md",
+    "renovate.json5",
+]
 DEPLOY_SHARED = [
     "deploy/*",
     ".claude/settings.json",
@@ -144,6 +157,10 @@ DEPLOY_SHARED = [
 # Per stack: a seed and an owned file that must arrive with it, and what it may change.
 STACKS = {
     "ansible": (("ansible/galaxy.yml", "ansible/stack.mk"), ANSIBLE_SHARED),
+    "ansible-project": (
+        ("automation/site.yml", "automation/PURPOSE.md", "ansible-project/stack.mk"),
+        ANSIBLE_PROJECT_SHARED,
+    ),
     "deploy": (("deploy/deploy.toml", "deploy/stack.mk"), DEPLOY_SHARED),
     "python": (
         (
@@ -1002,6 +1019,7 @@ def rendered_files(out: Path) -> dict[str, str]:
 # The files that got an ownership header, or a table of those without one, after this release
 # (https://github.com/Richard-Lynch/template-core/issues/515).
 BEFORE_HEADERS = "v2.11.0"
+BEFORE_IGNORE_RULES = "v2.11.0"
 COMMON = "python/src/demo_proj/modules/common"
 SEEDED_LABELLED = (
     "ansible/plugins/filter/greeting.yml",
@@ -1184,6 +1202,61 @@ def test_an_update_labels_owned_files_and_leaves_seeded_ones_alone(tmp_path: Pat
         header, _, rest = (out / path).read_text().partition("\n")
         assert "managed by template-core" in header, path
         assert rest == before[path], path
+
+
+@pytest.mark.parametrize("answers", [{"stacks": []}, EVERY_STACK], ids=["blank", "every-stack"])
+def test_an_update_brings_the_ignore_rules_and_keeps_the_projects_own(
+    tmp_path: Path, answers: dict[str, object]
+) -> None:
+    """In every ignore file the template owns; one of the additions takes back a rule it brings."""
+    repo = TemplateRepo.at(tmp_path / "template-core", BEFORE_IGNORE_RULES)
+    out = released_project(repo, tmp_path / "p", **answers)
+    ignore_files = [out / path for path in git(out, "ls-files", "*.gitignore").splitlines()]
+    for path in ignore_files:
+        path.write_text(path.read_text() + "local-only/\n!.env.shared\n")
+    commit(out, "ignore rules of our own")
+    repo.release_working_tree("v1.1.0")
+
+    update(out)
+
+    assert_no_conflicts(out)
+    assert_ignore_rules(out)
+    for path in ignore_files:
+        assert path.read_text().endswith("local-only/\n!.env.shared\n"), path
+        folder = path.parent.relative_to(out)
+        assert ignored(out, str(folder / "local-only" / "file")), path
+        assert not ignored(out, str(folder / ".env.shared")), path
+
+
+def test_lint_fails_on_a_rejection_an_update_left(
+    template_repo: TemplateRepo, tmp_path: Path
+) -> None:
+    """`make update ARGS="--conflict rej"` writes them, beside the file: in a stack's directory the
+    core's hooks see them too, and beside files that an ignore rule makes an exception for. They are
+    not added to git first."""
+    owned = (
+        "make/bridge.mk",
+        "python/ruff.base.toml",
+        "db/.env.example",
+        "logs/PURPOSE.md",
+        "data/PURPOSE.md",
+    )
+    out = released_project(template_repo, tmp_path / "p", stacks=["python", "db"])
+    theirs = {path: template_repo.read(path) + "# theirs\n" for path in owned}
+    for path in owned:
+        (out / path).write_text((out / path).read_text() + "# ours\n")
+    commit(out, "edits to owned files")
+    template_repo.release("v1.1.0", theirs)
+
+    update(out, conflict="rej")
+
+    with pytest.raises(AssertionError, match="make lint-core failed") as failed:  # its exit status
+        make(out, "lint-core")
+    output = str(failed.value)
+    assert "found copier rejection files" in output, output
+    for path in owned:
+        assert_exists(out, f"{path}.rej")
+        assert f"{path}.rej" in output, output
 
 
 BEFORE_COMMIT_PINS = "v2.11.0"

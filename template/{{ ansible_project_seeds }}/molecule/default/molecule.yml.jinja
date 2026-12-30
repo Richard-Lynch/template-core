@@ -1,0 +1,33 @@
+---
+# Seeded by template-core: an example, yours to replace. Two targets of its own, never the inventory's:
+# both are this machine, each with a directory that is removed after the run. They differ in every
+# input, so a role that ignores one fails on the other.
+driver:
+  name: default
+  options:
+    managed: false
+    ansible_connection_options:
+      ansible_connection: local
+platforms:
+  - name: bench-one
+    groups: [workspaces]
+  - name: bench-two
+    groups: [workspaces]
+prerun: false # the gate has installed the collections
+scenario:
+  converge_sequence: [converge] # nothing to create or prepare: the targets are this machine
+provisioner:
+  name: ansible
+  inventory:
+    group_vars:
+      all:
+        ansible_python_interpreter: {% raw %}"{{ ansible_playbook_python }}"{% endraw %}
+    host_vars:
+      bench-one:
+        workspace_path: ${MOLECULE_EPHEMERAL_DIRECTORY}/one
+        workspace_mode: "0750"
+      bench-two:
+        workspace_path: ${MOLECULE_EPHEMERAL_DIRECTORY}/two
+        workspace_mode: "0700"
+verifier:
+  name: ansible

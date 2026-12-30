@@ -1,9 +1,10 @@
 #!/bin/sh
 # managed by template-core: runs a compose service's command and starts it again two seconds after it
 # exits non-zero. Compose's `restart` policies come back with the Docker engine, without `dev`, so
-# the services have none (D221). Usage: sh supervise.sh COMMAND [ARGS...]
+# the services have none (D226). Usage: sh supervise.sh COMMAND [ARGS...]
 # A stop signal goes to the command's whole process group, and this waits until the group has ended,
-# as it does before a restart: the stopped (or crashed) command's children never run beside the next.
+# as it does before a restart: no child in that group runs beside the next command. A child that
+# starts its own session or group (setsid) is not in it, and is neither signalled nor waited for.
 stopping=
 trap 'stopping=1; kill -TERM "-$job" 2>/dev/null' TERM INT
 while :; do

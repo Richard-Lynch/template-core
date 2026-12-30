@@ -1,0 +1,6 @@
+---
+# Seeded by template-core: yours. `make ansible-project-lint` runs it.
+profile: production
+offline: true # the collections are installed before it runs, from requirements.yml
+exclude_paths:
+  - .ansible/

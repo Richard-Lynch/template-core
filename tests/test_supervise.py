@@ -1,4 +1,4 @@
-"""`supervise.sh` (D221): the services' crash recovery, in place of a restart policy, which Docker
+"""`supervise.sh` (D226): the services' crash recovery, in place of a restart policy, which Docker
 brings back with the engine, without `dev`. These run the real script with a command that records
 what happens to it; the rendered services' own real processes are in tests/test_e2e.py."""
 
