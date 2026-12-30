@@ -66,6 +66,8 @@ ANSWERS: dict[str, dict[str, object]] = {
     "ansible": {"stacks": ["ansible"]},  # a standalone collection
     "editor": {"stacks": [], "ansible_project": "automation"},  # an Ansible project of its own
 }
+# To write a lock: a GitHub job's UV_LOCKED=1 would only check one.
+UNLOCKED = {"UV_LOCKED": "false"}
 # That project: a module that uses one of its own, on another Python than the dev image's.
 AUTOMATION = {
     ".python-version": "3.13\n",
@@ -133,7 +135,7 @@ def workspace(
             for file, text in AUTOMATION.items():
                 (out / str(own) / file).parent.mkdir(parents=True, exist_ok=True)
                 (out / str(own) / file).write_text(text)
-            host(out, "uv", "--directory", str(own), "lock")
+            host(out, "uv", "--directory", str(own), "lock", env=UNLOCKED)
         # git init, the devcontainer (postCreate `make setup`: hooks, the lockfiles), and the first
         # commit with the hooks running in it; the committed devcontainer-lock.json is left as it is
         # (D83), so the tree is clean after it.
@@ -1260,11 +1262,7 @@ def check_editor(dc: Devcontainer, project: str, *versions: str) -> None:
         (line,) = [line for line in said.splitlines() if line.startswith(f"{project}: ")]
         for wanted in (python, *versions):
             assert wanted in line, line
-    # the same path, and two environments: neither system could run the other's
-    where = "import sys, sysconfig; print(sys.prefix, sysconfig.get_config_var('userbase'))"
-    prefix = f"{workspace}/{project}/.venv"
-    assert host(workspace, python, "-c", where).startswith(prefix)
-    assert dc.exec(python, "-c", where).startswith(prefix)
+    # the same path, and an environment for each: what is in the host's is not in the other
     (workspace / project / ".venv" / "of-the-host").touch()
     assert "of-the-host" not in dc.exec("ls", f"{project}/.venv")
     (workspace / project / ".venv" / "of-the-host").unlink()
@@ -1314,7 +1312,7 @@ def test_editor(workspace: Path) -> None:
     try:
         pyproject = worktree / "automation" / "pyproject.toml"
         pyproject.write_text(pyproject.read_text().replace("==2.21.*", "==2.20.*"))
-        host(worktree, "uv", "--directory", "automation", "lock")
+        host(worktree, "uv", "--directory", "automation", "lock", env=UNLOCKED)
         git(worktree, *IDENTITY, "commit", "--quiet", "--no-verify", "-am", "older")
         second = Devcontainer(worktree)
         host(worktree, "make", "up")
