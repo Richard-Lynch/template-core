@@ -1153,7 +1153,6 @@ for path in (
     ".claude/skills/template-clean/SKILL.md",
     ".devcontainer/Dockerfile",
     "Makefile",
-    "REPO.md",
     "ansible/collection.py",
     "ansible/stack.mk",
     "compose.yaml",

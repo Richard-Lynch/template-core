@@ -1,7 +1,7 @@
 ---
 # managed by template-core
 name: tools
-purpose: The host bridge, editor environments and shared package protection, copied into every repo.
+purpose: The host bootstrap (dev.py) and the editor's environments (editor.py), copied into every repo.
 owner: template
 committed: true
 contents: [dev.py, editor.py, protect_venv.py]
