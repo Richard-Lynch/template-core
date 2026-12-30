@@ -306,7 +306,7 @@ def bridged(
         else:
             lines = [a.removeprefix("--remote-env=") for a in argv if a.startswith("--remote-env=")]
             command = argv[argv.index(dev.EXIT_STATUS[0]) :]
-        env = dict(line.partition("=")[::2] for line in lines)
+        env = {k: v for k, _, v in (line.partition("=") for line in lines)}
         status = env["DEV_RUN_STATUS"]
         assert Path(status).parent.parent == tmp_path  # in the git dir: mounted, never tracked
         Path(status).write_text("0\n")

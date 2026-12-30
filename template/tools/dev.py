@@ -886,7 +886,7 @@ def plan_direct(remote: dict[str, str]) -> Direct:
     if not isinstance(settings, dict) or not all(isinstance(entry, dict) for entry in entries):
         msg = "its configuration isn't what is expected"
         raise NotDirectError(msg)
-    base = dict(item.partition("=")[::2] for item in config.get("Env") or [])
+    base = {k: v for k, _, v in (item.partition("=") for item in config.get("Env") or [])}
     local = {"localWorkspaceFolder": str(ROOT), "localWorkspaceFolderBasename": ROOT.name}
     remote_user = next((e["remoteUser"] for e in reversed(entries) if e.get("remoteUser")), None)
     probe = next((e["userEnvProbe"] for e in reversed(entries) if e.get("userEnvProbe")), None)

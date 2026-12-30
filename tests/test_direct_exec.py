@@ -207,10 +207,10 @@ def popen(dev: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> l
 
     def start(argv: list[str], **_: object) -> Any:
         file = Path(argv[argv.index("--env-file") + 1])
-        env = dict(line.partition("=")[::2] for line in file.read_text().splitlines())
+        env = {k: v for k, _, v in (ln.partition("=") for ln in file.read_text().splitlines())}
         seen.append({"argv": argv, "file": file, "mode": file.stat().st_mode & 0o777})
         if outcome["status"] is not None:
-            Path(env["DEV_RUN_STATUS"]).write_text(str(outcome["status"]))
+            Path(env["DEV_RUN_STATUS"]).write_text(outcome["status"])
         return SimpleNamespace(wait=lambda *_: outcome["code"], poll=lambda: outcome["code"])
 
     monkeypatch.setattr(
