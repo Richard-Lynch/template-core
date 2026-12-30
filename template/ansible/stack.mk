@@ -23,6 +23,33 @@ ansible-editor: editor-sync
 	@ansible/.venv/bin/python ansible/collection.py $(abspath $(ANSIBLE_COLLECTION)) link
 editor: ansible-editor
 
+# Opt-in collection consumer. A private download is always a host operation.
+HOST_TARGETS += ansible-prefetch ansible-refresh
+.PHONY: ansible-prefetch ansible-refresh
+ansible-refresh: ## host: refresh trusted main archives or a proposed lock with PR=<number>
+	@test -f .github/workflows/ansible-read.yml || { echo 'Prepare the private registry reader first' >&2; exit 1; }
+	@gh workflow run ansible-read.yml --ref main -f pr="$${PR:-}"
+
+ifneq ($(wildcard ansible/registry.url),)
+ifneq ($(IN_DEVCONTAINER),1)
+ansible-check ansible-lint ansible-test ansible-sanity test check update regenerate: ansible-prefetch
+endif
+endif
+ansible-prefetch: ## host: verify locked Ansible originals before the gate
+ifeq ($(wildcard ansible/registry.url),)
+	@echo "Enable registry_ansible=active before prefetch" >&2; exit 1
+else ifeq ($(IN_DEVCONTAINER),1)
+	@echo "Run ansible-prefetch on the host" >&2; exit 1
+else ifeq ($(ANSIBLE_COLLECTION_SOURCE),galaxy)
+	@echo 'Explicit public Galaxy selection'
+else ifeq ($(ANSIBLE_COLLECTION_SOURCE),github)
+	@python3 -I -B ansible/registry_fetch.py --offline --lock ansible/collections.lock.json --dest logs/registry-github
+else ifeq ($(filter-out openartifact,$(ANSIBLE_COLLECTION_SOURCE)),)
+	@python3 -I -B ansible/registry_fetch.py --op --lock ansible/collections.lock.json --dest logs/registry-openartifact --url "$$(tail -n 1 ansible/registry.url)"
+else
+	@echo "Unknown ANSIBLE_COLLECTION_SOURCE" >&2; exit 1
+endif
+
 # Use the pipe even for the address. An isolated runner can have a private path.
 ifneq ($(filter-out undefined,$(origin ANSIBLE_COLLECTION_SOURCE) $(origin OPENARTIFACT_ANSIBLE_URL) $(origin OPENARTIFACT_ANSIBLE_TOKEN)),)
 $(foreach goal,ansible-check ansible-lint ansible-test ansible-sanity test check,$(eval PRIVATE_ENV_FOR_$(goal) += ANSIBLE_COLLECTION_SOURCE OPENARTIFACT_ANSIBLE_URL OPENARTIFACT_ANSIBLE_TOKEN))

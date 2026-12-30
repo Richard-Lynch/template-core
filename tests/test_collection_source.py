@@ -1,5 +1,6 @@
 """Both stacks use one installer on fresh copies and updates."""
 
+import hashlib
 import json
 import os
 import secrets
@@ -180,3 +181,42 @@ def test_a_disposable_relay_requires_explicit_selection_and_no_token(project: Pa
     assert attempt[:3] == ["selected", "relay", False]
     settings[CREDENTIAL_NAME] = secrets.token_hex(20)
     assert invoke(project, "ansible-lint", error=CREDENTIAL_NAME, **settings) == []
+
+
+@pytest.mark.parametrize(
+    ("source", "cache", "ci"),
+    [("", "openartifact", ""), ("github", "github", ""), ("", "ci", "true")],
+)
+def test_locked_consumer(project: Path, source: str, cache: str, ci: str) -> None:
+    original = b"reviewed collection"
+    entry = {
+        "name": "demo.other",
+        "version": "1.2.4",
+        "sha256": hashlib.sha256(original).hexdigest(),
+    }
+    stack = project / "ansible"
+    (stack / "registry.url").write_text(URL)
+    (stack / "collections.lock.json").write_text(json.dumps({"collections": [entry]}))
+    archive = project / "logs" / f"registry-{cache}" / "demo-other-1.2.4.tar.gz"
+    archive.parent.mkdir(parents=True, exist_ok=True)
+    archive.write_bytes(original)
+    installer = project.parent / "ansible-galaxy"
+    manifest = """
+if "--offline" in args and args[-1].endswith(".tar.gz"):
+    directory = pathlib.Path(args[args.index("-p") + 1]) / 'ansible_collections/demo/other'
+    directory.mkdir(parents=True)
+    info = dict(namespace="demo", name="other", version="1.2.4")
+    (directory / 'MANIFEST.json').write_text(json.dumps({"collection_info": info}))
+"""
+    installer.write_text(INSTALL.replace("sys.exit(3", manifest + "sys.exit(3"))
+    settings = {SOURCE: source, "CI": ci}
+    archive_call, check_call = invoke(project, "ansible-lint", **settings)
+    for args in [archive_call[3], check_call[3]]:
+        assert isinstance(args, list)
+        assert args[:3] == ["collection", "install", "--offline"]
+    assert isinstance(check_call[3], list)
+    assert check_call[3][-1] == RANGE
+    archive.write_bytes(b"corrupt")
+    assert not invoke(project, "ansible-lint", error="could not verify", **settings)
+    direct = invoke(project, "ansible-lint", **{SOURCE: "galaxy"})
+    assert direct[0][:3] == ["selected", "https://galaxy.ansible.com/", False]

@@ -72,6 +72,9 @@ OWN_FILES = {
     "PURPOSE.md",
     "collection.py",
     "collection_source.py",
+    "registry_fetch.py",
+    "registry.url",
+    "collections.lock.json",
     "pyproject.toml",
     "pyrefly.toml",
     "stack.mk",
@@ -235,16 +238,61 @@ def own_ignores(copy: Path, root: Path) -> None:
             ignores.write_text("".join(own))
 
 
+def install_lock(directory: Path, wanted: list[str], folder: Path) -> None:
+    """Bridge only verified original archives across the trust boundary."""
+    import registry_fetch
+
+    try:
+        pins = registry_fetch.read_lock(STACK / "collections.lock.json")
+        registry_fetch.verify(folder, pins)
+        expected = {pin.name: pin.version for pin in pins}
+        if not pins or not {item.partition(":")[0] for item in wanted} <= expected.keys():
+            raise CollectionError("collections.lock.json must include each galaxy.yml dependency")
+        with tempfile.TemporaryDirectory() as scratch:
+            base = Path(scratch)
+            private = base / "originals"
+            private.mkdir()
+            for pin in pins:
+                shutil.copyfile(folder / pin.filename, private / pin.filename)
+            registry_fetch.verify(private, pins)
+            cfg = base / "ansible.cfg"
+            cfg.write_text("[defaults]\n")
+            env = {name: os.environ[name] for name in ("PATH", "LANG", "LC_ALL") if name in os.environ}
+            env.update(HOME=scratch, ANSIBLE_CONFIG=str(cfg), ANSIBLE_COLLECTIONS_PATH=str(directory),
+                       ANSIBLE_COLLECTIONS_SCAN_SYS_PATH="false")
+            command = ["ansible-galaxy", "collection", "install", "--offline", "-p", str(directory)]
+            for args in ([str(private / pin.filename) for pin in pins], wanted):
+                result = subprocess.run([*command, *args], cwd=base, env=env, check=False)  # noqa: S603
+                if result.returncode:
+                    raise CollectionError("offline collection installation or dependency validation failed")
+            for pin in pins:
+                metadata = directory / "ansible_collections" / Path(*pin.name.split(".")) / "MANIFEST.json"
+                info = json.loads(metadata.read_bytes())["collection_info"]
+                if info["version"] != pin.version or f"{info['namespace']}.{info['name']}" != pin.name:
+                    raise CollectionError("installed collection differs from the lock")
+    except (OSError, KeyError, TypeError, ValueError) as error:
+        raise CollectionError("could not verify the locked collection originals") from error
+
+
 def workspace(root: Path, *, install: bool = True, new_files: bool = True) -> tuple[Path, dict[str, str]]:
     """A fresh copy of the collection where ansible-test accepts it, and its dependencies."""
     import collection_source  # not used by the standalone release-status and disclosure scripts
 
     namespace, name, _version = identity(root)
+    locked = install and (STACK / "registry.url").is_file()
+    selection = os.environ.get("ANSIBLE_COLLECTION_SOURCE", "") or "openartifact"
+    if locked and (selection not in ("openartifact", "github", "galaxy") or collection_source.AUTH):
+        raise CollectionError("select only one supported collection source, without credentials")
+    stage = locked and selection != "galaxy"
     try:
-        source = collection_source.selected() if install else None
+        source = collection_source.selected() if install and not stage else None
     except collection_source.SourceError as error:
         raise CollectionError(str(error)) from error
     directory = WORKSPACE / source.key if source else WORKSPACE
+    if stage:
+        directory = WORKSPACE / "verified" / selection
+        if directory.exists():
+            shutil.rmtree(directory)
     copy = directory / "ansible_collections" / namespace / name
     shutil.rmtree(copy, ignore_errors=True)
     listed = subprocess.run(  # noqa: S603
@@ -267,7 +315,10 @@ def workspace(root: Path, *, install: bool = True, new_files: bool = True) -> tu
     own_ignores(copy, root)
     env = {"ANSIBLE_COLLECTIONS_PATH": str(directory)}
     if install and (wanted := dependencies(root)):
-        if source:
+        if stage:
+            folder = "registry-ci" if os.environ.get("CI") == "true" else f"registry-{selection}"
+            install_lock(directory, wanted, STACK.parent / "logs" / folder)
+        elif source:
             try:
                 source.install(copy, directory, wanted)
             except collection_source.SourceError as error:

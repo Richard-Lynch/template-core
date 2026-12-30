@@ -1118,6 +1118,11 @@ CHANGED_SINCE: dict[str, str] = (
         ),
         "https://github.com/Richard-Lynch/template-core/issues/510 (callers at a commit)",
     )
+    | {
+        "ansible/registry_fetch.py": (
+            "https://github.com/Richard-Lynch/template-core/issues/579 (locked collection reader)"
+        )
+    }
     | dict.fromkeys(
         (*SEEDED_LABELLED, *OWNED_LABELLED, "docs/template/web.md"),
         "https://github.com/Richard-Lynch/template-core/issues/515 (ownership headers)",
