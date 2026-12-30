@@ -4,13 +4,13 @@
 minimumReleaseAge: {{ cooldown_days * 24 * 60 }} # minutes
 # minimatch 11 below 11.0.25 has GHSA-p9q2-3w37-w9wr, and 11.0.25 was younger than the cooldown when
 # the advisory came out: that one version and the one new dependency it needs are let through, and
-# whatever would resolve to an older 11 takes it. The entries do nothing once newer versions are old
-# enough (after 2027-01-01).
+# whatever asks for a minimatch 11 gets 11.0.25 or newer. Newer versions still wait out the
+# cooldown, and `make web-upgrade` takes them after it.
 minimumReleaseAgeExclude:
   - minimatch@11.0.25
   - "@isaacs/nonrecursive-glob-match@1.1.13"
 overrides:
-  "minimatch@>=11.0.0 <11.0.25": 11.0.25
+  "minimatch@>=11.0.0 <11.0.25": ^11.0.25
 # `make web-add` saves the exact version; Renovate bumps it.
 saveExact: true
 # Dependencies may run install scripts only if listed here (none need to).
