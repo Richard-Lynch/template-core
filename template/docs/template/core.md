@@ -326,6 +326,14 @@ one if it needs those services:
 
 Start it with `devcontainer up --workspace-folder <name>`. Both then run side by side.
 
+## What git ignores
+
+The root `.gitignore` gives the reason for each rule; a stack ignores its own build output in
+`<stack>/.gitignore`. Your own rules go at the end of either: an update keeps them, and the last
+match wins, so `!.env.shared` there commits a file that `.env.*` hides. A file git already tracks
+stays tracked. `*.rej` is not ignored, so that `make lint` and the commit fail while an update's
+rejections are unresolved.
+
 ## The secret scan
 
 gitleaks looks for secrets in what you commit (the hook) and in every commit (`make check-core`), with
