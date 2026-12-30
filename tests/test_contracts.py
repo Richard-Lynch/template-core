@@ -10,6 +10,7 @@
 """
 
 import fnmatch
+import glob
 import importlib.util
 import json
 import re
@@ -408,13 +409,17 @@ RENOVATE_OWNS = {
     "renovate.json5",
     "web/package.json",
 }
+# What a package manager installs, ignored at any depth (D220). Renovate's own default list has
+# them, but a config's `ignorePaths` replaces that list.
+DEPENDENCY_FOLDERS = ("bower_components", "node_modules", "vendor")
 
 
 @pytest.mark.parametrize("project", ALL, indirect=True)
 def test_renovate_ignores_exactly_the_owned_files_it_could_update(project: Project) -> None:
     """#35: ignorePaths lists every owned file a Renovate manager reads (it changes only through
-    the copier PR), and nothing else: not seeds, examples or the project's files, which Renovate
-    keeps current. Each entry is precise: a character-class first letter is never a substring."""
+    the copier PR), and nothing else but the dependency folders: not seeds, examples or the
+    project's files, which Renovate keeps current. Each owned file's entry is precise: a
+    character-class first letter is never a substring."""
     seeded = pathspec.GitIgnoreSpec.from_lines(rendered_patterns("_skip_if_exists", project))
     example = (
         f"python/src/{project.package}/modules/hello/",
@@ -432,14 +437,56 @@ def test_renovate_ignores_exactly_the_owned_files_it_could_update(project: Proje
         for path in owned
         if path not in RENOVATE_OWNS and (RENOVATE_FILES.search(path) or path in pinned)
     )
-    config = load(project.path / "renovate.json5")
-    assert isinstance(config, dict)
-    globs = config["ignorePaths"]
-    assert isinstance(globs, list)
+    folders = {f"**/{folder}/**" for folder in DEPENDENCY_FOLDERS}
+    entries = ignore_paths(project.path)
+    assert folders <= set(entries)
+    globs = [entry for entry in entries if entry not in folders]
     precise = re.compile(r"\[(.)\](.+)")
-    have = [f"{m[1]}{m[2]}" for g in globs if (m := precise.fullmatch(str(g)))]
+    have = [f"{m[1]}{m[2]}" for g in globs if (m := precise.fullmatch(g))]
     assert len(have) == len(globs), f"not precise (first letter in a class): {globs}"
     assert sorted(have) == want
+
+
+def ignore_paths(out: Path) -> list[str]:
+    config = load(out / "renovate.json5")
+    assert isinstance(config, dict)
+    entries = config["ignorePaths"]
+    assert isinstance(entries, list)
+    return [str(entry) for entry in entries]
+
+
+def renovate_ignores(path: str, entries: list[str]) -> bool:
+    """Renovate's rule: an entry ignores a path that contains it, or that it matches as a glob."""
+    return any(
+        entry in path
+        or re.match(glob.translate(entry, recursive=True, include_hidden=True, seps="/"), path)
+        for entry in entries
+    )
+
+
+@pytest.mark.parametrize(
+    "stacks", [[], *([name] for name in layers())], ids=lambda stacks: "".join(stacks) or "none"
+)
+def test_renovate_ignores_dependency_folders_and_no_file_of_the_projects(
+    tmp_path: Path, stacks: list[str]
+) -> None:
+    """D220: files committed under a dependency folder are ignored at any depth, with no stack and
+    with each; the project's own are not, those under `tests` and `examples` included."""
+    entries = ignore_paths(render(tmp_path / "demo-proj", stacks=stacks))
+    installed = [
+        f"{parent}{folder}/{file}"
+        for folder in DEPENDENCY_FOLDERS
+        for parent in ("", "services/", "services/api/.cache/")
+        for file in ("Dockerfile", "some-package/package.json")
+    ]
+    assert [path for path in installed if not renovate_ignores(path, entries)] == []
+    own = [
+        f"{parent}{file}"
+        for parent in ("", "services/api/", "tests/", "services/api/tests/e2e/", "examples/app/")
+        for file in ("Dockerfile", "package.json")
+    ]
+    own += [f"{near}/Dockerfile" for near in ("vendors", "my-vendor", "node_modules_cache")]
+    assert [path for path in own if renovate_ignores(path, entries)] == []
 
 
 def pinned_lines(root: Path, paths: list[str]) -> list[tuple[str, int, str]]:
