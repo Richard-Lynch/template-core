@@ -306,7 +306,8 @@ def test_a_paused_container_is_not_ready(fake_host: Host) -> None:
 def test_a_headless_caller_uses_a_ready_container(fake_host: Host) -> None:
     code, stderr, asked = fake_host.run("make", "fix")
     assert code == 0, stderr
-    assert asked[-1].startswith("devcontainer exec ")
+    assert asked[-2].startswith("docker exec ")  # dev.py's own: no CLI of its own in front of it
+    assert asked[-1].startswith("devcontainer exec ")  # the stand-in, which the fake hands on to
     assert asked[-1].endswith(" make fix")
 
 
@@ -392,15 +393,19 @@ def test_a_silent_docker_ends_every_command_with_one_line(fake_host: Host, comma
     until(lambda: not fake_host.waiting(), "nothing waits")
 
 
-def test_a_quick_docker_is_asked_three_times_and_not_mentioned(fake_host: Host) -> None:
+def test_a_quick_docker_is_asked_a_few_times_and_not_mentioned(fake_host: Host) -> None:
+    """Three questions to be ready (D191), then two for the command's `docker exec` (the container
+    and its settings), the shell's environment, and the command itself: no devcontainer CLI of
+    dev.py's own (the stand-in's `devcontainer exec` is what the fake `docker exec` hands on to)."""
     code, stderr, asked = fake_host.run("make", "fix", headless=False)
     assert (code, stderr) == (0, "")
-    assert [a.split()[:2] for a in asked] == [
-        ["docker", "ps"],
-        ["docker", "inspect"],
-        ["docker", "ps"],
-        ["devcontainer", "exec"],
-    ]
+    docker = [a.split() for a in asked if a.startswith("docker ")]
+    assert [a[1] for a in docker] == ["ps", "inspect", "ps", "ps", "inspect", "exec", "exec"]
+    assert "cat /proc/self/environ" in " ".join(docker[5])  # the user's shell's environment
+    bridged = docker[6]
+    assert "--env-file" in bridged
+    assert not any(a.startswith(("--env", "--remote-env")) and "=" in a for a in bridged)
+    assert bridged[bridged.index("--user") + 1] == "dev"
 
 
 def test_an_answer_that_takes_long_is_waited_for_with_a_word(fake_host: Host) -> None:

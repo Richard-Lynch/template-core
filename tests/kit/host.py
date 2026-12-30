@@ -17,12 +17,45 @@ from tests.kit.render import render
 # lists, `inspect` the dev container; with `down`, `slow` or `sluggish` the daemon isn't there,
 # doesn't answer (`waiting` gets the id of each process that waits for it), or takes 2 seconds a
 # call. Both fakes log.
+#
+# A command that `tools/dev.py` bridges is a `docker exec` with an environment file (never an
+# argument): here it is handed on to the stand-in `devcontainer` beside this script as that CLI's
+# `exec` with the same --remote-env, so what the CLI's stand-ins do (log, report a status, really
+# run) is the one place for both. The user's shell's environment (the probe) is a fixed answer.
 FAKE_DOCKER = """#!/bin/sh
+home=$PWD
 cd "$(dirname "$0")" || exit 99
 echo "docker $*" >> log
 [ -e down ] && { echo "Cannot connect to the Docker daemon." >&2; exit 1; }
 [ -e slow ] && { echo $$ >> waiting; exec sleep 100; }
 [ -e sluggish ] && sleep 2
+case "$*" in # the bridged command, and the user's shell's environment
+  "exec "*"cat /proc/self/environ"*)
+    for mark; do :; done
+    printf 'a profile says hello\\n%sPROBED=yes\\0%s' "$mark" "$mark"
+    exit 0 ;;
+  "exec "*"--env-file "*)
+    shift
+    while :; do
+      case "$1" in
+        --interactive|--tty) shift ;;
+        --user|--workdir) shift 2 ;;
+        --env-file) envfile=$2; shift 2 ;;
+        --env) n=$((${n:-0} + 1)); printf '%s' "$2" > "inline.$n"; shift 2 ;;
+        *) break ;;
+      esac
+    done
+    shift
+    while IFS= read -r line; do set -- "--remote-env=$line" "$@"; done < "$envfile"
+    for f in inline.*; do
+      [ -e "$f" ] || continue
+      value=$(cat "$f"; echo x); value=${value%x}
+      set -- "--remote-env=$value" "$@"; rm "$f"
+    done
+    bin=$PWD
+    cd "$home" || exit 99
+    exec "$bin/devcontainer" exec --workspace-folder x "$@" ;;
+esac
 case "$*" in
   "ps --all"*) cat all ;;
   *status=running*) cat running ;;
@@ -149,12 +182,19 @@ class Host:
     def container(self, state: str) -> None:
         """The dev container is `running`, `paused`, `stopped`, `absent`, `stale` or `foreign`; or
         it is running and Docker itself is `down`, `slow` or `sluggish`."""
-        labels = {"config_hash": self.config_hash, "devcontainer.local_folder": str(self.out)}
+        labels = {
+            "config_hash": self.config_hash,
+            "devcontainer.local_folder": str(self.out),
+            "devcontainer.config_file": str(self.out / ".devcontainer" / "devcontainer.json"),
+            "devcontainer.metadata": json.dumps([{"remoteUser": "dev"}]),
+        }
         if state == "stale":
             labels["config_hash"] = "old"
         if state == "foreign":
             del labels["devcontainer.local_folder"]
-        (self.bin / "inspect").write_text(json.dumps([{"Config": {"Labels": labels}}]))
+        (self.bin / "inspect").write_text(
+            json.dumps([{"Config": {"Labels": labels, "User": "dev", "Env": ["PATH=/bin"]}}])
+        )
         (self.bin / "all").write_text("" if state == "absent" else "c1\n")
         gone = state in {"absent", "stopped"}
         (self.bin / "listed").write_text("" if gone else "c1\n")

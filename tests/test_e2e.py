@@ -358,7 +358,9 @@ def check_forwarding(dc: Devcontainer, tmp: Path) -> None:
                 assert time.monotonic() < deadline, "the probe never ran"
                 time.sleep(0.1)
             ours = [arguments(p) for p in Path("/proc").glob("[0-9]*")]
-            assert any(b"--remote-env=EXAMPLE=" in line for line in ours)  # it is looking
+            assert any(
+                b"\0EXAMPLE=" in line for line in ours
+            )  # it is looking: the setting is an argument
             part = value.splitlines()[-1]
             assert [line for line in ours if part.encode() in line] == []
             containers = docker("ps", "--quiet", "--filter", f"name={project_name(dc.workspace)}")
