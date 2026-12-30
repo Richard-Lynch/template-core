@@ -58,7 +58,7 @@ checkers) sees new files as well.
 **Git hooks are a convenience, not the gate** (D228). A commit runs the quick checks, about 2 s
 (Pyrefly is in, `tsc` is left out: `make check` and CI run it). A push runs no hook
 and starts no container; to push is not to have run the gate, CI decides. A commit whose hooks take over
-5 s says so and shows how to see each hook's time (`make run ARGS="prek run --verbose"`): move a slow
+5 s says so and shows how to see each hook's time (`python3 tools/dev.py run prek run --verbose`): move a slow
 check to `make check`. A project's own hook with `stages: [pre-push]` does not run on a push; `make
 lint`, so `make check` and CI, runs it.
 

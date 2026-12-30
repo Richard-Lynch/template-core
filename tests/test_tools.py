@@ -593,7 +593,7 @@ def test_a_slow_commit_says_its_time_and_where_to_see_each_hooks(tmp_path: Path)
     the commit's status is prek's, not the slowness's. Under the limit they say nothing."""
     result = run_hook(tmp_path, "", "0")
     assert re.search(r"pre-commit: the hooks took \d+\.\d s", result.stderr), result.stderr
-    assert 'make run ARGS="prek run --verbose"' in result.stderr
+    assert "tools/dev.py run prek run --verbose" in result.stderr
     assert "D228" in result.stderr
     assert result.returncode == 5
     quiet = run_hook(tmp_path / "again", "", "5")

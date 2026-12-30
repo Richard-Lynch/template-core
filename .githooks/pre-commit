@@ -47,7 +47,7 @@ with subprocess.Popen([sys.executable, dev, "run", *prek]) as bridge:
 if (took := time.monotonic() - begun) > SLOW_S:
     sys.stderr.write(
         f"pre-commit: the hooks took {took:.1f} s; they should add about 2 s. Each hook's time:\n"
-        '  make run ARGS="prek run --verbose"\n'
+        "  python3 tools/dev.py run prek run --verbose\n"
         "Move a slow check to `make check` and CI: hooks are a convenience (DECISIONS.md D228).\n"
     )
 sys.exit(128 - code if code < 0 else code)
