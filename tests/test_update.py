@@ -1015,6 +1015,49 @@ def rendered_files(out: Path) -> dict[str, str]:
     return found
 
 
+# The files that got an ownership header, or a table of those without one, after this release
+# (https://github.com/Richard-Lynch/template-core/issues/515).
+BEFORE_HEADERS = "v2.11.0"
+COMMON = "python/src/demo_proj/modules/common"
+SEEDED_LABELLED = (
+    "ansible/plugins/filter/greeting.yml",
+    "ansible/roles/hello/README.md",
+    "ansible/roles/hello/defaults/main.yml",
+    "ansible/roles/hello/meta/argument_specs.yml",
+    "ansible/roles/hello/meta/main.yml",
+    "python/src/demo_proj/__init__.py",
+    "python/src/demo_proj/cli.py",
+    "python/src/demo_proj/modules/__init__.py",
+    f"{COMMON}/MODULE.md",
+    f"{COMMON}/__init__.py",
+    f"{COMMON}/adapters/__init__.py",
+    f"{COMMON}/adapters/clock.py",
+    f"{COMMON}/adapters/db.py",
+    f"{COMMON}/domain/__init__.py",
+    f"{COMMON}/ports/__init__.py",
+    f"{COMMON}/ports/outbound.py",
+    "python/tests/__init__.py",
+    "python/tests/modules/__init__.py",
+    "python/tests/modules/common/__init__.py",
+    "python/tests/modules/common/test_clock.py",
+    "python/tests/modules/common/test_db.py",
+    "web/tsconfig.json",
+)
+OWNED_LABELLED = (
+    "python/astgrep/rules/fastapi-route-needs-return-type.yml",
+    "python/astgrep/rules/httpx-client-needs-timeout.yml",
+    "python/astgrep/rules/no-any-param.yml",
+    "python/astgrep/rules/suppression-needs-reason.yml",
+    "python/astgrep/tests/httpx-client-needs-timeout-test.yml",
+    "python/astgrep/tests/suppression-needs-reason-test.yml",
+    "python/sgconfig.yml",
+    "python/src/demo_proj/migrations/__init__.py",
+    "python/src/demo_proj/migrations/script.py.mako",
+    "python/src/demo_proj/migrations/versions/__init__.py",
+    "python/src/demo_proj/migrations/versions/hello_0001_echoes.py",
+)
+
+
 # A path that later work changed, on purpose, for a repo that publishes no image: it is left out of
 # the comparison below, with the pull request that changed it. Empty when the answer arrived.
 CHANGED_SINCE: dict[str, str] = (
@@ -1091,6 +1134,10 @@ CHANGED_SINCE: dict[str, str] = (
         ),
         "https://github.com/Richard-Lynch/template-core/issues/510 (callers at a commit)",
     )
+    | dict.fromkeys(
+        (*SEEDED_LABELLED, *OWNED_LABELLED, "docs/template/web.md"),
+        "https://github.com/Richard-Lynch/template-core/issues/515 (ownership headers)",
+    )
 )
 EVERY_STACK = {
     "stacks": ["ansible", "deploy", "python", "db", "web"],
@@ -1127,6 +1174,29 @@ def test_a_repo_that_publishes_no_image_renders_as_the_release_before_did(
         "a repo without an image no longer renders as it did at "
         f"{BEFORE_PUBLISH_IMAGE}: if that is the change's purpose, add the path to CHANGED_SINCE"
     )
+
+
+def test_an_update_labels_owned_files_and_leaves_seeded_ones_alone(tmp_path: Path) -> None:
+    """A seeded file is the project's from the first copy, so its new header reaches new projects
+    only. An owned file gets its header beside an edit made here, with no conflict."""
+    repo = TemplateRepo.at(tmp_path / "template-core", BEFORE_HEADERS)
+    out = released_project(repo, tmp_path / "p", **EVERY_STACK)
+    edited = out / "python/astgrep/rules/no-any-param.yml"
+    edited.write_text(edited.read_text() + "# ours\n")
+    commit(out, "an edit to an owned file")
+    before = {path: (out / path).read_text() for path in (*SEEDED_LABELLED, *OWNED_LABELLED)}
+    repo.release_working_tree("v1.1.0")
+
+    update(out)
+
+    assert_no_conflicts(out)
+    assert {path: (out / path).read_text() for path in SEEDED_LABELLED} == {
+        path: before[path] for path in SEEDED_LABELLED
+    }
+    for path in OWNED_LABELLED:
+        header, _, rest = (out / path).read_text().partition("\n")
+        assert "managed by template-core" in header, path
+        assert rest == before[path], path
 
 
 BEFORE_COMMIT_PINS = "v2.11.0"

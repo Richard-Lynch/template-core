@@ -48,7 +48,9 @@ Rules for any agent working in template-core. Read [README.md](README.md) and
   axes to `layer.toml` and the tiers test them.
 - **Ownership.** Each rendered path is owned, seeded, example or project (plan §3). A seed is listed
   in `copier.yml` twice, in `_skip_if_exists` and as a reseed `_exclude`, and carries
-  `Seeded by template-core`; owned config carries `managed by template-core`. Every `_exclude` and
+  `Seeded by template-core`; an owned file carries `managed by template-core`. Both go in the first five
+  lines, where `make template-why` looks. A file that can't carry one goes in its layer doc's table, "Files
+  without an ownership header" (`template/docs/template/`), which the contract test reads. Every `_exclude` and
   `_skip_if_exists` pattern is anchored with `/`. An example's toggle has an owned make target
   that turns it off and cleans up after it (`make example-off`: copier, then `dk module remove`);
   never document a bare `make update ARGS="-d python_example=false"`, which leaves its imports.

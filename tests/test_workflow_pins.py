@@ -222,18 +222,57 @@ def test_every_checkout_leaves_no_credentials(generated: Path, owner: str) -> No
         assert options.get("persist-credentials") is False, file
 
 
+def lint(repo: Path) -> subprocess.CompletedProcess[str]:
+    """The command the zizmor hook runs, without a token, so that it asks GitHub nothing."""
+    env = {k: v for k, v in os.environ.items() if k not in {"GH_TOKEN", "GITHUB_TOKEN"}}
+    argv = ["zizmor", "--offline", ".github/workflows"]
+    return subprocess.run(argv, cwd=repo, env=env, capture_output=True, text=True, check=False)
+
+
 @pytest.mark.parametrize("owner", ["Richard-Lynch", "code-is-magic"])
 def test_no_owner_is_exempt_from_the_pin_policy_and_the_callers_pass_it(
     generated: Path, owner: str
 ) -> None:
-    """With the command the zizmor hook runs, without a token, so that it asks GitHub nothing."""
     out = generated / owner / "demo-proj"
     policy = load(out / "zizmor.yml")
     assert policy == {"rules": {"unpinned-uses": {"config": {"policies": {"*": "hash-pin"}}}}}
-    env = {k: v for k, v in os.environ.items() if k not in {"GH_TOKEN", "GITHUB_TOKEN"}}
-    argv = ["zizmor", "--offline", ".github/workflows"]
-    lint = subprocess.run(argv, cwd=out, env=env, capture_output=True, text=True, check=False)
-    assert lint.returncode == 0, lint.stdout + lint.stderr
+    assert (TEMPLATE / "zizmor.yml").read_text() == (out / "zizmor.yml").read_text(), "ours too"
+    passed = lint(out)
+    assert passed.returncode == 0, passed.stdout + passed.stderr
+
+
+@pytest.mark.parametrize("owner", ["Richard-Lynch", "code-is-magic"])
+def test_lint_fails_a_call_by_tag_whoever_owns_it(
+    generated: Path, owner: str, tmp_path: Path
+) -> None:
+    """Standards RULE-0086: a caller that passes at its commit fails with only the tag left."""
+    out = generated / owner / "demo-proj"
+    example = tmp_path / ".github" / "workflows" / "example.yml"
+    example.parent.mkdir(parents=True)
+    policy = tmp_path / "zizmor.yml"
+    shutil.copy(out / "zizmor.yml", policy)
+    pinned = (out / ".github" / "workflows" / "template-drift.yml").read_text()
+
+    def by_tag(repo: str) -> str:
+        text, count = re.subn(rf"(uses: {repo}\S*@)[0-9a-f]{{40}} # (v\S+)", r"\1\2", pinned)
+        assert count == 1, repo
+        return text
+
+    example.write_text(pinned)
+    assert lint(tmp_path).returncode == 0
+    for repo in (f"{owner}/workflows-python", "actions/checkout"):
+        example.write_text(by_tag(repo))
+        failed = lint(tmp_path)
+        assert failed.returncode != 0, repo
+        assert failed.stdout.count("error[unpinned-uses]") == 1, failed.stdout + failed.stderr
+        assert failed.stdout.count("error[") == 1, failed.stdout
+
+    # An exemption for the owner is what would let ours through, and only ours.
+    policy.write_text(policy.read_text() + f'        "{owner}/*": ref-pin\n')
+    example.write_text(by_tag(f"{owner}/workflows-python"))
+    assert lint(tmp_path).returncode == 0
+    example.write_text(by_tag("actions/checkout"))
+    assert lint(tmp_path).returncode != 0
 
 
 def test_this_repos_own_workflows_call_a_proven_release() -> None:

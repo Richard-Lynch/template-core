@@ -1,4 +1,5 @@
 ---
+# Seeded by template-core: yours.
 # Validated frontmatter (a flat YAML subset). `depends_on` is written by `make deps-sync` only.
 name: common
 summary: Generic ports and adapters every module may use (the clock).
@@ -24,5 +25,3 @@ other module (`make deps` checks it), so anything specific to one module belongs
 
 Talking to another system is an integration module (`make module KIND=integration`), over the
 template's own `outbound` package (the HTTP client, its timeouts and the error taxonomy).
-
-Seeded by template-core: yours from the first commit, like any module.
