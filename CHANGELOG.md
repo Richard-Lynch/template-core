@@ -6,6 +6,16 @@ versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by 
 
 ## [2.11.0] - 2026-12-30
 
+Take it with `make update VERSION=v2.11.0`, or let Renovate open the pull request.
+Merge any existing VS Code workspace settings, run `make setup` and use `make editor`
+on the host. For updates from before v2.9.0, also follow that release's upgrade notes.
+
+Existing Ansible sources and release destinations keep their defaults. To opt in, follow
+the generated Ansible or deploy guide. Qualify the private endpoint with a trusted
+reader before selecting it. Configure the protected release environment and a short-lived
+OIDC publisher before enabling `publish_openartifact_ansible`. Allow enough time for
+import polling and download verification within the token lifetime.
+
 ### Added
 
 - VS Code uses each project's own locked environment, on the host and in the devcontainer, in every worktree: `.vscode/settings.json` names `<project>/.venv` for `python/` and `ansible/`, `make editor` makes it on the host, and `make setup` and `make editor-check` say which versions are there or fail. Imports of a collection's own code (`ansible_collections.<namespace>.<name>`) resolve. A repo with an Ansible project of its own names it with the new answer `ansible_project`. **If you have a `.vscode/settings.json`, merge yours with it when you update; the devcontainer is rebuilt** (https://github.com/Richard-Lynch/template-core/issues/507). (#554)
