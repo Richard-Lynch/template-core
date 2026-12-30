@@ -38,8 +38,17 @@ case "$*" in # the bridged command, and the user's shell's environment
     # a startup file that never ends, in a process of its own that carries the call's mark
     # The client (this) and the process in the container are two, as the daemon makes them: ending
     # the client leaves that, until `stop` finds it by the mark.
+    # The process is Python, which runs no other program: its command line is whole from the start
+    # to its end, and it notes its own pid (`setsid` may fork, so the pid of the one started is not
+    # it). Whoever finds the pid file can rely on that pid at once, and ending the pid ends it all.
+    # The client waits for the file, then for the process to end.
     if [ -e blocked ]; then
-      (setsid env "$labelled" sleep 100 </dev/null >/dev/null 2>&1 & echo $! > probe.pid)
+      noting='import os, time
+open("probe.pid.new", "w").write(f"{os.getpid()}\\n")
+os.replace("probe.pid.new", "probe.pid")
+time.sleep(100)'
+      (setsid env "$labelled" python3 -c "$noting" </dev/null >/dev/null 2>&1 &)
+      until [ -s probe.pid ]; do sleep 0.01; done
       while [ -n "$(cat "/proc/$(cat probe.pid)/cmdline" 2>/dev/null)" ]; do sleep 0.05; done
       exit 0
     fi
