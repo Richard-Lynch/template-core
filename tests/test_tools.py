@@ -25,6 +25,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from tests.kit.render import TEMPLATE, git, render
+from tools.protect_venv import protect
 
 
 @pytest.fixture(scope="module")
@@ -165,6 +166,10 @@ def test_env_writes_the_project_and_recreates_a_stale_dev_container(
     recreated: bool,
 ) -> None:
     docker = FakeDocker(labels)
+    (tmp_path / ".devcontainer").mkdir()
+    shutil.copy(
+        TEMPLATE / ".devcontainer" / "Dockerfile", tmp_path / ".devcontainer" / "Dockerfile"
+    )
     monkeypatch.setattr(dev, "ROOT", tmp_path)
     monkeypatch.setattr(dev, "config_hash", lambda: "fresh")
     monkeypatch.setattr(dev, "git_common_dir", lambda: tmp_path / ".git")
@@ -238,14 +243,19 @@ def test_clean_takes_the_project_down_with_its_volumes_and_images(
 ) -> None:
     """compose down -v --rmi local, then the CLI's images and the checkout-labelled ones (by id)."""
     docker = FakeDocker({"config_hash": "fresh", "devcontainer.local_folder": "/x"})
+    monkeypatch.setattr(dev, "git_common_dir", lambda: tmp_path)
     present = {"vsc-x-uid", "vsc-x", "f573dc067d97"}  # the last: the smoke image, by id
 
     def capture(*argv: str) -> str:
         if argv[:2] == ("docker", "images"):
             return "f573dc067d97"
+        if argv[:2] == ("docker", "ps") and docker.ran:
+            return ""
         return docker.capture(*argv)
 
     def run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        if tuple(argv[:3]) == ("docker", "volume", "inspect"):
+            return subprocess.CompletedProcess(argv, 1, "", "")
         if argv[:3] == ("docker", "image", "inspect"):
             return subprocess.CompletedProcess(argv, 0 if argv[3] in present else 1, "", "")
         return docker.run(argv, **kwargs)
@@ -259,7 +269,7 @@ def test_clean_takes_the_project_down_with_its_volumes_and_images(
     assert dev.compose("down", "--volumes", "--rmi", "local", "--remove-orphans") in docker.ran
     removed = {argv[-1] for argv in docker.ran if argv[:3] == ["docker", "image", "rm"]}
     assert removed == present
-    assert not [argv for argv in docker.ran if argv[:2] == ["docker", "volume"]]
+    assert not [argv for argv in docker.ran if argv[:3] == ["docker", "volume", "rm"]]
 
 
 def test_inside_the_devcontainer_commands_run_directly(
@@ -832,6 +842,9 @@ def test_a_bad_pin_can_still_be_cleaned_up(
     dev: ModuleType, pinned: Pinned, monkeypatch: pytest.MonkeyPatch, command: list[str]
 ) -> None:
     monkeypatch.setattr(dev, "capture", lambda *_: "")
+    monkeypatch.setattr(
+        dev, "ask", lambda *args: subprocess.CompletedProcess(args, 1, "", "no shared volume")
+    )
     pinned.dockerfile.write_text(PIN.replace(COMMIT, FORK_COMMIT))
     assert dev.main(command) == 0
     assert pinned.asked == []
@@ -2023,3 +2036,151 @@ def test_bootstrap_never_reruns_anything_but_a_denied_cache_push(
     with pytest.raises(dev.DevError, match="core failure"):
         dev.main(["bootstrap"])
     assert host.ci.reruns == []
+
+
+def test_shared_helper_uses_the_pinned_image_and_checkout_arguments(
+    dev: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    dockerfile = tmp_path / ".devcontainer" / "Dockerfile"
+    dockerfile.parent.mkdir()
+    dockerfile.write_text((TEMPLATE / ".devcontainer" / "Dockerfile").read_text())
+    monkeypatch.setattr(dev, "ROOT", tmp_path)
+    calls: list[tuple[str, ...]] = []
+    monkeypatch.setattr(dev, "watched", lambda args, what: calls.append(tuple(args)) or 0)
+    dev.make_shared_environment()
+    assert calls[0][:6] == (
+        "docker",
+        "run",
+        "--rm",
+        "--mount",
+        "source=uv-shared,target=/uv",
+        re.search(r"^FROM (debian:\S+) AS dev$", dockerfile.read_text(), re.MULTILINE)[1],
+    )
+    assert calls[0][-2:] == (dev.project_name(), str(tmp_path))
+    assert str(tmp_path) not in calls[0][-4]
+    assert 'chmod 0755 /uv/envs "/uv/envs/$1"' in calls[0][-4]
+    assert 'chmod 1777 /uv/cache "/uv/envs/$1/venv" "/uv/envs/$1/ansible-venv"' in calls[0][-4]
+    dev.remove_shared_environment(dev.project_name())
+    assert calls[1][-3] == 'rm -rf -- "/uv/envs/$1"'
+    assert calls[1][-1] == dev.project_name()
+    monkeypatch.setattr(dev, "project_name", lambda: "../other")
+    with pytest.raises(dev.DevError, match="invalid checkout id"):
+        dev.remove_shared_environment(dev.project_name())
+    dockerfile.write_text("FROM debian:latest AS dev\n")
+    monkeypatch.setattr(dev, "project_name", lambda: "safe")
+    with pytest.raises(dev.DevError, match="pinned Debian"):
+        dev.make_shared_environment()
+
+
+def test_shared_package_protection_preserves_metadata_and_unshared_files(tmp_path: Path) -> None:
+    env = tmp_path / "venv"
+    package = env / "site" / "package.py"
+    metadata = env / "site" / "example.dist-info" / "RECORD"
+    for path in (package, metadata):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("content")
+        os.link(path, tmp_path / path.name)
+    unshared = env / "site" / "local.py"
+    unshared.write_text("local")
+    protect(env)
+    assert package.stat().st_mode & 0o222 == 0
+    assert metadata.stat().st_mode & 0o200
+    assert unshared.stat().st_mode & 0o200
+    protect(env)
+    protect(tmp_path / "missing")
+
+
+def test_old_volumes_are_selected_by_both_compose_labels(
+    dev: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(dev, "ROOT", tmp_path)
+    queries: list[tuple[str, ...]] = []
+    removed: list[tuple[str, ...]] = []
+
+    def capture(*args: str) -> str:
+        queries.append(args)
+        return "old-venv" if args[-1].endswith("=venv") else "old-ansible"
+
+    def ask(*args: str) -> subprocess.CompletedProcess[str]:
+        removed.append(args)
+        return subprocess.CompletedProcess(args, 1, "", "volume is in use")
+
+    monkeypatch.setattr(dev, "capture", capture)
+    monkeypatch.setattr(dev, "ask", ask)
+    dev.old_volumes()
+    assert all(f"label=com.docker.compose.project={dev.project_name()}" in q for q in queries)
+    assert {q[-1] for q in queries} == {
+        "label=com.docker.compose.volume=venv",
+        "label=com.docker.compose.volume=ansible-venv",
+    }
+    assert {r[-1] for r in removed} == {"old-venv", "old-ansible"}
+    assert "volume is in use" in capsys.readouterr().err
+
+
+def test_clean_refuses_removal_when_a_container_remains(
+    dev: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(dev, "ROOT", tmp_path)
+    monkeypatch.setattr(dev, "compose_down", lambda *args, **kwargs: None)
+    monkeypatch.setattr(dev, "capture", lambda *args: "container")
+    monkeypatch.setattr(
+        dev, "remove_shared_environment", lambda *args: pytest.fail("must not remove")
+    )
+    monkeypatch.setattr(dev, "git_common_dir", lambda: tmp_path)
+    monkeypatch.setattr(dev, "config_hash", lambda: "fresh")
+    monkeypatch.setattr(dev, "outdated", lambda: None)
+
+    # The first ps feeds image inspection, the second finds a remaining container.
+    def capture(*args: str) -> str:
+        if args[:2] == ("docker", "inspect"):
+            return json.dumps([{"Config": {"Image": "image"}}])
+        return "container"
+
+    monkeypatch.setattr(dev, "capture", capture)
+    with pytest.raises(dev.DevError, match="containers of this project remain"):
+        dev.clean()
+
+
+def test_clean_propagates_shared_helper_failure_after_down(
+    dev: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(dev, "ROOT", tmp_path)
+    monkeypatch.setattr(dev, "config_hash", lambda: "fresh")
+    monkeypatch.setattr(dev, "git_common_dir", lambda: tmp_path)
+    events: list[str] = []
+    monkeypatch.setattr(dev, "compose_down", lambda *args, **kwargs: events.append("down"))
+    monkeypatch.setattr(dev, "capture", lambda *args: "")
+    monkeypatch.setattr(dev, "old_volumes", lambda: events.append("old"))
+    monkeypatch.setattr(dev, "ask", lambda *args: subprocess.CompletedProcess(args, 0, "", ""))
+
+    monkeypatch.setattr(dev, "helper_image", lambda: "image")
+
+    def failing_helper(argv: list[str], what: str) -> int:
+        assert argv[-1] == dev.project_name()
+        events.append("helper")
+        return 1
+
+    monkeypatch.setattr(dev, "watched", failing_helper)
+    with pytest.raises(dev.DevError, match="helper failed"):
+        dev.clean()
+    assert events == ["down", "old", "helper"]
+
+
+def test_env_refreshes_before_shared_directories_and_old_volumes(
+    dev: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    events = []
+    monkeypatch.setattr(dev, "ROOT", tmp_path)
+    monkeypatch.setattr(dev, "env_file", lambda: "")
+    monkeypatch.setattr(dev, "outdated", lambda: "stale")
+    monkeypatch.setattr(
+        dev, "compose_down", lambda *args, **kwargs: events.append("down stale container")
+    )
+    monkeypatch.setattr(dev, "capture", lambda *args: events.append("volume") or "")
+    monkeypatch.setattr(dev, "make_shared_environment", lambda: events.append("directories"))
+    monkeypatch.setattr(dev, "old_volumes", lambda: events.append("old volumes"))
+    dev.env()
+    assert events[-3:] == ["down stale container", "directories", "old volumes"]

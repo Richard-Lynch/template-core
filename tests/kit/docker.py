@@ -1,5 +1,7 @@
 """Docker: drive a rendered project's devcontainer as CI does; prove `make clean` left nothing."""
 
+from __future__ import annotations
+
 import hashlib
 import json
 import os
@@ -14,7 +16,7 @@ import pytest
 
 from tests.kit.gate import assert_warning_free, clean_env
 from tests.kit.timing import STEPS
-from tools.dev import DEVCONTAINER_CLI_VERSION
+from tools.dev import DEVCONTAINER_CLI_VERSION, helper_image
 
 DEVCONTAINER_CLI = ["npx", "--yes", f"@devcontainers/cli@{DEVCONTAINER_CLI_VERSION}"]
 CI_ENV = ["--remote-env", "CI=true", "--remote-env", "UV_LOCKED=1"]
@@ -43,7 +45,25 @@ def networks(folder: Path) -> list[str]:
     return sorted({*labelled, *named})
 
 
-def leftovers(folder: Path) -> dict[str, list[str]]:
+def environment_directory(folder: Path, volume: str = "uv-shared") -> list[str]:
+    """A checkout directory in a shared volume; never create a missing volume."""
+    if volume not in docker("volume", "ls", "--quiet"):
+        return []
+    return docker(
+        "run",
+        "--rm",
+        "--mount",
+        f"source={volume},target=/uv",
+        helper_image(),
+        "sh",
+        "-c",
+        'test ! -d "/uv/envs/$1" || printf "%s\n" "$1"',
+        "sh",
+        project_name(folder),
+    )
+
+
+def leftovers(folder: Path, volume: str = "uv-shared") -> dict[str, list[str]]:
     """What Docker still holds for ``folder``: containers, volumes, images, networks.
 
     Networks too: each takes one of the daemon's ~31 address pools
@@ -51,6 +71,7 @@ def leftovers(folder: Path) -> dict[str, list[str]]:
     """
     project = f"label=com.docker.compose.project={project_name(folder)}"
     return {
+        "environment directories": environment_directory(folder, volume),
         "networks": networks(folder),
         "containers": docker("ps", "--all", "--quiet", "--filter", project)
         + docker("ps", "--all", "--quiet", "--filter", f"label=devcontainer.local_folder={folder}"),
@@ -74,10 +95,57 @@ def service_logs(folder: Path, service: str, tail: int = 80) -> str:
     return found.stdout + found.stderr
 
 
-def assert_cleaned(folder: Path) -> None:
+def assert_cleaned(folder: Path, volume: str = "uv-shared") -> None:
     """No container, volume or image made for ``folder`` is left in Docker."""
-    left = {kind: ids for kind, ids in leftovers(folder).items() if ids}
+    left = {kind: ids for kind, ids in leftovers(folder, volume).items() if ids}
     assert not left, f"left behind for {folder}: {left}"
+
+
+# Run within the devcontainer, where /uv and its hard links are visible on the same mount.
+ENVIRONMENT_SIZE = r"""
+import json, os, stat, sys
+own = total = 0
+for root, dirs, files in os.walk(sys.argv[1]):
+    dirs[:] = [name for name in dirs if name != "__pycache__"]
+    for path in [root, *(os.path.join(root, name) for name in files)]:
+        info = os.lstat(path)
+        if stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode):
+            size = info.st_blocks * 512
+            total += size
+            if stat.S_ISDIR(info.st_mode) or info.st_nlink == 1:
+                own += size
+print(json.dumps([own, total]))
+"""
+ENVIRONMENT_HASH = r"""
+import hashlib, os, stat, sys
+root = sys.argv[1]
+hash = hashlib.sha256()
+for directory, dirs, files in os.walk(root):
+    dirs.sort()
+    for name in sorted(files):
+        path = os.path.join(directory, name)
+        info = os.lstat(path)
+        hash.update(os.path.relpath(path, root).encode() + b"\0")
+        if stat.S_ISLNK(info.st_mode):
+            hash.update(os.readlink(path).encode())
+        elif stat.S_ISREG(info.st_mode):
+            with open(path, "rb") as file:
+                while chunk := file.read(1048576):
+                    hash.update(chunk)
+        hash.update(b"\0")
+print(hash.hexdigest())
+"""
+
+
+def environment_size(dc: Devcontainer, path: str) -> tuple[int, int]:
+    """Allocated bytes unique to this environment and total, excluding bytecode directories."""
+    own, total = json.loads(dc.stdout("python3", "-c", ENVIRONMENT_SIZE, path))
+    return int(own), int(total)
+
+
+def environment_hash(dc: Devcontainer, path: str) -> str:
+    """Hash every file, including bytecode, with its relative name."""
+    return dc.stdout("python3", "-c", ENVIRONMENT_HASH, path).strip()
 
 
 def host_env() -> dict[str, str]:

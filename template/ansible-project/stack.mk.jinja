@@ -9,7 +9,7 @@ ANSIBLE_PROJECT_ROOT ?= {{ ansible_project_root }}
 ANSIBLE_PROJECT_BUILD ?=
 ifeq ($(IN_DEVCONTAINER),1)
 # Its own venv: /opt/venv is the python stack's.
-ANSIBLE_PROJECT_UV := UV_PROJECT_ENVIRONMENT=/tmp/ansible-project-venv uv --directory ansible-project
+ANSIBLE_PROJECT_UV := UV_LINK_MODE=copy UV_PROJECT_ENVIRONMENT=/tmp/ansible-project-venv uv --directory ansible-project
 ANSIBLE_PROJECT_RUN = $(ANSIBLE_PROJECT_UV) run python project.py $(abspath $(ANSIBLE_PROJECT_ROOT))
 STACK_SETUP += ansible-project-setup
 STACK_CHECK += ansible-project-check
