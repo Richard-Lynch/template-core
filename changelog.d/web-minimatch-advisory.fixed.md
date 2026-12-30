@@ -1,0 +1,1 @@
+A web project's `make audit` passes again: `minimatch` 11 below 11.0.25 has GHSA-p9q2-3w37-w9wr, and the fixed version was younger than the cooldown, so `web/pnpm-workspace.yaml` lets that one version (and the one new dependency it needs) through and takes it wherever an older 11 would resolve. **Take the update, then `make setup`**, which refreshes `web/pnpm-lock.yaml`.
