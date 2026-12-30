@@ -4,6 +4,21 @@ The template's releases: `v*` tags on main (v2.2.0 to v2.7.0 on the branch `v2`,
 `make update VERSION=vX.Y.Z`. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by their tags' commits.
 
+## [2.14.0] - 2026-12-30
+
+### Added
+
+- An unused devcontainer stack stops itself while keeping its data. Set the idle time per project or machine, or disable it. (#591)
+
+### Changed
+
+- Python environments now share package files across checkouts to save disk space; package files are read-only after setup. **Docker Engine 26 or newer is required.** The first checkout downloads packages once more. Remove the old `uv-cache` volume only after all older checkouts have updated. (#592)
+- Git hooks add almost no time: a commit runs the quick checks (Pyrefly now among them), a push runs no hook and starts no container, and `tsc` runs in `make check` and CI only. A commit whose hooks take over 5 s says so and how to see each hook's time. A project hook with `stages: [pre-push]` runs in `make lint` (so `make check` and CI), not on a push (D228). (#593)
+
+### Fixed
+
+- Fetch Devkit from its code-is-magic repository in both the host launcher and the development image. The pinned commit is unchanged. (#597)
+
 ## [2.13.0] - 2026-12-30
 
 Take it with `make update VERSION=v2.13.0`. Existing Ansible projects keep their current
