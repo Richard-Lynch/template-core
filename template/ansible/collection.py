@@ -42,6 +42,7 @@ own in the root's tools/ is in the copy when ANSIBLE_INCLUDE names it.
 import argparse
 import gzip
 import hashlib
+import http.client
 import importlib.metadata
 import io
 import json
@@ -517,17 +518,17 @@ def disclose(_root: Path, commit: str = "HEAD") -> None:
         run("devkit", "disclose", "--repo", str(repo), "--sha", head, *scope, cwd=repo)
 
 
-def ask(url: str, token: str = "") -> tuple[int, object]:
-    """The status and JSON that ``url`` answers; status 0 when there was no answer at all."""
+def ask(url: str, token: str = "", *, timeout: int = 30, status_only: bool = False) -> tuple[int, object]:
+    """The status and optionally JSON that ``url`` answers, or status 0 without an answer."""
     headers = {"Accept": "application/json"} | ({"Authorization": f"Bearer {token}"} if token else {})
     try:
         # S310: the address is GitHub's API or the repo's GALAXY_SERVER, never a user's
-        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30) as answer:  # noqa: S310
-            return answer.status, json.load(answer)
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=timeout) as answer:  # noqa: S310
+            return answer.status, None if status_only else json.load(answer)
     except urllib.error.HTTPError as error:
         return error.code, None
-    except (OSError, ValueError) as error:
-        print(f"no answer from {url}: {error}", file=sys.stderr)
+    except (OSError, ValueError, http.client.HTTPException) as error:
+        print(f"no answer from {url}: {type(error).__name__}", file=sys.stderr)
         return 0, None
 
 
@@ -560,7 +561,7 @@ def on_galaxy(namespace: str, name: str, version: str) -> bool | None:
     """Whether Galaxy has the version; None when it does not say, which must not stop the others."""
     server = os.environ.get("GALAXY_SERVER") or "https://galaxy.ansible.com"
     index = f"{server}/api/v3/plugin/ansible/content/published/collections/index"
-    code, _ = ask(f"{index}/{namespace}/{name}/versions/{version}/")
+    code, _ = ask(f"{index}/{namespace}/{name}/versions/{version}/", timeout=5, status_only=True)
     return {200: True, 404: False}.get(code)
 
 

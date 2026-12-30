@@ -52,15 +52,22 @@ def after(option):
     return argv[argv.index(option) + 1]
 def allowed():
     return world["may_tag"] in ("anyone", os.environ["GH_TOKEN"])
+if name == "curl":
+    assert after("--connect-timeout") == "3" and "--retry" not in argv
+    assert after("--max-time") == ("45" if "/artifacts/collections/" in line else "5")
+    assert after("-w") == "%{http_code}"
 if name == "curl" and "/artifacts/collections/" in line:
     if world["upload"]:
         world["did"].append("upload")
         world["got"] = pathlib.Path(after("-F").removeprefix("file=@")).read_text()
         world["galaxy"] = world["serves"]
         pathlib.Path(after("-o")).write_text('{"task": "https://galaxy.example/api/v3/imports/collections/7/"}')
+        print("202", end="")
+        if world.get("timeout"):
+            code = 28
     else:
         pathlib.Path(after("-o")).write_text("no such namespace")
-        code = 22
+        print("403", end="")
 elif name == "curl":
     url, answer, status = argv[-1], {}, 0
     if world["down"]:
@@ -69,7 +76,7 @@ elif name == "curl":
         status = 200 if "Token " + world["key"] in line else 401
     elif "/imports/collections/7/" in url:
         state = world["imports"].pop(0) if len(world["imports"]) > 1 else world["imports"][0]
-        status = 200 if state else 0
+        status = 200 if state else 503
         answer = {"state": state, "error": {"description": "no changelog"}}
     else:
         status = 200 if world["galaxy"] else 404
@@ -285,6 +292,7 @@ def test_each_answer_renders_its_own_jobs_and_nothing_of_the_other(
         assert "secrets." not in text["immutable-release"]
     if "galaxy" in to:
         job = jobs["publish-galaxy"]
+        assert job["timeout-minutes"] == 3
         assert (job["needs"], job["permissions"]) == (["build", "tag"], {})
         assert re.findall(r"secrets\.\w+", text["publish-galaxy"]) == ["secrets.GALAXY_API_KEY"]
         assert "publish-github" not in text["publish-galaxy"]
@@ -453,10 +461,16 @@ def test_a_release_that_can_be_changed_fails_its_own_check_alone(release: Releas
         ({}, "", [], "the release environment has no GALAXY_API_KEY"),
         ({}, "revoked", [], "Galaxy answered 401 to GALAXY_API_KEY"),
         ({"down": True}, "good", [], "Galaxy answered 503"),
-        ({"galaxy": "another"}, "good", [], "Galaxy serves another"),
-        ({"upload": False}, "good", [], "no such namespace"),
-        ({"imports": ["running", "failed"]}, "good", ["upload"], "import failed: no changelog"),
-        ({"serves": "another"}, "good", ["upload"], "Galaxy serves another"),
+        ({"galaxy": "another"}, "good", [], "Galaxy serves a different digest"),
+        ({"upload": False}, "good", [], "Galaxy answered 403 to the upload"),
+        ({"imports": ["running", "failed"]}, "good", ["upload"], "import failed"),
+        (
+            {"imports": [None, "completed"]},
+            "good",
+            ["upload"],
+            "Galaxy answered 503 for the import",
+        ),
+        ({"serves": "another"}, "good", ["upload"], "Galaxy serves a different digest"),
         ({"serves": None}, "good", ["upload"], "answers 404 for the version"),
     ],
 )
@@ -469,6 +483,7 @@ def test_galaxy_s_failures_are_its_own(
     done, said = release.run("publish-galaxy")
     assert done == did
     assert why in said
+    assert not any(body in said for body in ("no such namespace", "another", "no changelog"))
     assert release.run("publish-github") == (["draft", "release"], "")
 
 
@@ -480,9 +495,13 @@ def test_the_key_goes_to_no_server_the_build_did_not_ask(release: Release) -> No
     assert "set it on the repo, not on the environment" in said
 
 
-def test_a_request_that_fails_while_galaxy_imports_is_asked_again(release: Release) -> None:
-    release.world["imports"] = ["running", None, "completed"]
-    assert release.run("publish-galaxy") == (["upload"], "")
+def test_a_timed_out_upload_is_verified_on_replay(release: Release) -> None:
+    """Galaxy received the archive but curl timed out after the HTTP status arrived."""
+    release.world["timeout"] = True
+    did, said = release.run("publish-galaxy")
+    assert did == ["upload"]
+    assert "upload failed or timed out" in said
+    assert release.run("publish-galaxy") == ([], "")
 
 
 def test_an_import_that_never_ends_stops_the_job(release: Release) -> None:
@@ -490,11 +509,11 @@ def test_an_import_that_never_ends_stops_the_job(release: Release) -> None:
     (step,) = [
         s for s in release.jobs["publish-galaxy"]["steps"] if s.get("name") == "Publish to Galaxy"
     ]
-    assert "SECONDS + 900" in step["run"]
-    step["run"] = step["run"].replace("SECONDS + 900", "SECONDS + 1")
+    assert "SECONDS + 60" in step["run"]
+    step["run"] = step["run"].replace("SECONDS + 60", "SECONDS + 10")
     did, said = release.run("publish-galaxy")
     assert did == ["upload"]
-    assert "did not finish in 15 minutes" in said
+    assert "did not finish in 60 seconds" in said
 
 
 def test_a_run_again_finishes_only_what_is_missing(release: Release) -> None:

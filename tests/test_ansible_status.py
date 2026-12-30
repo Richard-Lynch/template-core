@@ -4,7 +4,9 @@ and Galaxy (https://github.com/Richard-Lynch/template-core/issues/503). No docke
 import contextlib
 import importlib.util
 import io
+import json
 import types
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -14,6 +16,12 @@ from tests.kit.render import TEMPLATE
 HERE, OTHER = "a" * 40, "b" * 40
 GALAXY = "https://galaxy.example"
 BOTH = ["github", "galaxy"]
+
+
+class Response(io.BytesIO):
+    def __init__(self, status: int, content: bytes) -> None:
+        super().__init__(content)
+        self.status = status
 
 
 class World:
@@ -27,14 +35,23 @@ class World:
         self.github = 200
         self.asked: list[str] = []
 
-    def ask(self, url: str, token: str = "") -> tuple[int, object]:
+    def open(self, request: urllib.request.Request, *, timeout: int) -> Response:
+        url = request.full_url
         self.asked.append(url)
         if url.startswith(GALAXY):
-            assert not token
+            assert timeout == 5
+            assert not request.has_header("Authorization")
             assert url.endswith("/index/me/demo/versions/1.2.3/")
-            return self.galaxy, None
+            if not self.galaxy:
+                raise TimeoutError
+            return Response(self.galaxy, b"")  # the status alone protects an existing version
+        assert timeout == 30
+        assert request.has_header("Authorization")
+        status, data = self.github_answer(url)
+        return Response(status, json.dumps(data).encode())
+
+    def github_answer(self, url: str) -> tuple[int, object]:
         assert url.startswith("https://api.github.com/repos/o/r/")
-        assert token
         if self.github != 200:
             return self.github, None
         if "/matching-refs/" in url:
@@ -70,7 +87,7 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
     script = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(script)
     world = World(script, tmp_path)
-    monkeypatch.setattr(script, "ask", world.ask)
+    monkeypatch.setattr(urllib.request, "urlopen", world.open)
     return world
 
 
