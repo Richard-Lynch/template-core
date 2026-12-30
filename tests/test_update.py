@@ -937,6 +937,7 @@ CHANGED_SINCE: dict[str, str] = dict.fromkeys(
     "tools/dev.py": "https://github.com/Richard-Lynch/template-core/issues/503 and https://github.com/Richard-Lynch/template-core/pull/534",
     "python/Dockerfile": "https://github.com/Richard-Lynch/template-core/issues/401",
     "docs/template/python.md": "https://github.com/Richard-Lynch/template-core/issues/401",
+    "web/pnpm-workspace.yaml": "https://github.com/Richard-Lynch/template-core/pull/551",
 }
 EVERY_STACK = {
     "stacks": ["ansible", "deploy", "python", "db", "web"],
