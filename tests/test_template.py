@@ -1127,9 +1127,9 @@ def test_compose_stack_services(project: Project) -> None:
         assert worker["build"] == dev["build"]
         assert "venv:/opt/venv" in worker["volumes"]
         assert worker["environment"]["DATABASE_URL"] == url
-        assert (
-            "watchfiles --filter python /opt/venv/bin/demo-proj-worker src &"
-            in worker["command"][-1]
+        assert worker["command"][-1].endswith(
+            "exec sh ../.devcontainer/supervise.sh /opt/venv/bin/watchfiles"
+            " --filter python /opt/venv/bin/demo-proj-worker src"
         )
         # It starts once `make setup` has synced the venv, not once its script exists (#76).
         assert worker["command"][-1].startswith("until [ -f /opt/venv/.synced ]")
