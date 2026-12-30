@@ -79,12 +79,13 @@ main() {
                     if [ -n "$others" ]; then stop_others; fi
                     exit 0
                 else
-                    rm -f "$marker"
                     failures=$((failures + 1))
                     if [ "$failures" -ge 3 ]; then
+                        # The marker stays: commands are refused until dev has ended.
                         echo "devcontainer idle: can't ask Docker; stopping dev" >&2
                         exit 0
                     fi
+                    rm -f "$marker"
                 fi
             fi
             last_pid

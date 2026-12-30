@@ -285,8 +285,7 @@ def check_interrupt(dc: Devcontainer) -> None:
             serve.terminate()  # make alone gets it
             code = serve.wait(60)
         finally:  # leaving the block waits for it; a server that it leaves goes with `workspace`
-            if serve.poll() is None:
-                os.killpg(serve.pid, signal.SIGKILL)
+            reap(serve)
         log.seek(0)
         said = log.read()
     assert code == -signal.SIGTERM, said
@@ -1009,6 +1008,17 @@ def background(workspace: Path, *argv: str) -> subprocess.Popen[bytes]:
     )
 
 
+def reap(process: subprocess.Popen[bytes]) -> None:
+    """End a ``background`` process: ask, wait a minute, then kill its whole group and reap it."""
+    if process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(60)
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
+
+
 def check_use_keeps_it_up(dc: Devcontainer, dev: str, capsys: pytest.CaptureFixture[str]) -> None:
     """Each of these alone keeps the stack up past the minute; the watcher costs next to nothing."""
     workspace = dc.workspace
@@ -1046,10 +1056,7 @@ def check_use_keeps_it_up(dc: Devcontainer, dev: str, capsys: pytest.CaptureFixt
             time.sleep(IDLE_WINDOW_S - 2)
             keeps_up(workspace, "make serve")
         finally:
-            serve.terminate()
-            serve.wait(60)
-            if serve.poll() is None:
-                os.killpg(serve.pid, signal.SIGKILL)
+            reap(serve)
 
 
 def check_unused_stops(workspace: Path, dev: str, image: str) -> None:
