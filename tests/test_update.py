@@ -1087,6 +1087,9 @@ CHANGED_SINCE: dict[str, str] = (
         "python/Dockerfile": "https://github.com/Richard-Lynch/template-core/issues/401",
         "docs/template/python.md": "https://github.com/Richard-Lynch/template-core/issues/401",
         "web/pnpm-workspace.yaml": "https://github.com/Richard-Lynch/template-core/pull/551",
+        "db/services.yaml": "https://github.com/Richard-Lynch/template-core/issues/568",
+        ".devcontainer/supervise.sh": "https://github.com/Richard-Lynch/template-core/issues/568",
+        "web/services.yaml": "https://github.com/Richard-Lynch/template-core/issues/568",
     }
     | dict.fromkeys(
         (
