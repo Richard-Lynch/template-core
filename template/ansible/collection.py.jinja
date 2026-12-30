@@ -90,6 +90,18 @@ TEMPLATE_PATHS = (
     "Makefile", "REPO.md", "_typos.toml", "compose.yaml", "data", "docs/PURPOSE.md", "docs/template",
     "logs", "make", "project.mk", "renovate.json5", "tools", "typos.base.toml", "zizmor.yml", STACK.name,
 )  # fmt: skip
+{%- if 'ansible-project' in stacks %}
+# The repo's other Ansible: the ansible-project stack, and the project that it tests.
+TEMPLATE_PATHS += (
+    "ansible-project",
+{%- if ansible_project_root != '.' %}
+    "{{ ansible_project_root }}",
+{%- if not ansible_project_adopt and ansible_project_top != ansible_project_root %}
+    "{{ ansible_project_top }}/PURPOSE.md",
+{%- endif %}
+{%- endif %}
+)
+{%- endif %}
 # The template's own in tools/, where a collection at the repo's root may keep helpers that it ships.
 TEMPLATE_TOOLS = ("tools/dev.py", "tools/editor.py", "tools/PURPOSE.md")
 # ansible-devkit's checks of Ansible content. Its others are not run: the core's runner-guards.yml
@@ -333,8 +345,16 @@ def workspace(root: Path, *, install: bool = True, new_files: bool = True) -> tu
     import collection_source  # not used by the standalone release-status and disclosure scripts
 
     namespace, name, _version = identity(root)
+{%- if 'ansible-project' in stacks and ansible_project_root == '.' %}
+    if root == STACK.parent:
+        msg = "the repo's root is its Ansible project (ansible_project_root): give the collection a directory"
+        raise CollectionError(msg)
+{%- endif %}
     locked = install and registry_active()
-    selection = os.environ.get("ANSIBLE_COLLECTION_SOURCE", "") or "openartifact"
+    scoped = os.environ.get("ANSIBLE_LOCK_SOURCE", "")
+    selection = scoped or os.environ.get("ANSIBLE_COLLECTION_SOURCE", "") or "openartifact"
+    if install and scoped and not locked:
+        raise CollectionError("ANSIBLE_LOCK_SOURCE requires an active collection lock")
     if locked and (selection not in ("openartifact", "github", "galaxy") or collection_source.AUTH):
         raise CollectionError("select only one supported collection source, without credentials")
     try:

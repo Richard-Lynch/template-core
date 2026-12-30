@@ -26,6 +26,7 @@ from typing import Any
 
 import pytest
 
+from tests.kit.ansible_project import BUILD_TARGET, ROOT, fingerprint, populate, replace
 from tests.kit.answers import answers, assert_no_conflicts
 from tests.kit.docker import (
     CHECKOUT_LABEL,
@@ -53,6 +54,7 @@ IDENTITY_ENV = {
     "GIT_COMMITTER_EMAIL": "t@example.com",
 }
 
+PROJECT_ANSIBLE_CORE = (2, 22, 1)  # the least that template/ansible-project/pyproject.toml takes
 ANSWERS: dict[str, dict[str, object]] = {
     "app": {
         "kind": "app",
@@ -64,6 +66,7 @@ ANSWERS: dict[str, dict[str, object]] = {
     "db": {"stacks": ["db"]},  # no python: Postgres for a repo of another stack (web, say)
     "web": {"stacks": ["python", "web"], "kind": "app", "interfaces": ["rest", "mcp"]},
     "ansible": {"stacks": ["ansible"]},  # a standalone collection
+    "ansible-project": {"stacks": ["ansible-project"]},  # a site play with roles of its own
     "editor": {"stacks": [], "ansible_project": "automation"},  # an Ansible project of its own
 }
 # To write a lock: a GitHub job's UV_LOCKED=1 would only check one.
@@ -146,6 +149,7 @@ def workspace(
         tracked = git(out, "ls-files")
         for stack, lock in (
             ("ansible", "ansible/uv.lock"),
+            ("ansible-project", "ansible-project/uv.lock"),
             ("deploy", "deploy/uv.lock"),
             ("python", "python/uv.lock"),
             ("web", "web/pnpm-lock.yaml"),
@@ -1155,7 +1159,14 @@ def check_disclosure(dc: Devcontainer, workspace: Path) -> None:
 
 def check_operator(dc: Devcontainer, workspace: Path, tarball: str) -> None:
     """Someone with the release's files and nothing else: no checkout, no Galaxy. They check the
-    sum, install the tarball in an empty directory, and run its role and its filter from there."""
+    sum, install the tarball in an empty directory, and run its role and its filter from there: on
+    the ansible-core the collection is tested on, and on the one an Ansible project is locked to
+    (https://github.com/Richard-Lynch/template-core/issues/508).
+
+    `--force`: the stack's environment has the checkout's own collection in it, for the editor, and
+    without it ansible-galaxy calls that one installed and leaves the tarball where it is.
+    """
+    project = ".".join(map(str, PROJECT_ANSIBLE_CORE))
     play = (
         '[{"hosts": "localhost", "connection": "local", "gather_facts": false,'
         ' "roles": ["richard_lynch.e2e_ansible.hello"], "tasks": [{"ansible.builtin.debug":'
@@ -1168,13 +1179,19 @@ def check_operator(dc: Devcontainer, workspace: Path, tarball: str) -> None:
         cp ansible/dist/{tarball} ansible/dist/SHA256SUMS ansible/dist/play.yml "$there"
         cd "$there"
         sha256sum --check --strict SHA256SUMS
-        "$bin/ansible-galaxy" collection install ./{tarball} -p ./collections --offline --no-deps
-        ANSIBLE_COLLECTIONS_PATH="$there/collections" "$bin/ansible-playbook" play.yml
+        "$bin/ansible-galaxy" collection install ./{tarball} -p ./collections \\
+            --offline --no-deps --force
+        export ANSIBLE_COLLECTIONS_PATH="$there/collections"
+        "$bin/ansible-playbook" play.yml
+        uvx --from ansible-core=={project} ansible-playbook --version
+        uvx --from ansible-core=={project} ansible-playbook play.yml
     """
     output = dc.exec("sh", "-c", script)
     assert f"{tarball}: OK" in output
-    assert "failed=0" in output
-    assert "operator" in output
+    assert "richard_lynch.e2e_ansible:0.1.0 was installed successfully" in output
+    assert f"ansible-playbook [core {project}]" in output
+    assert output.count("failed=0") == 2
+    assert output.count("operator") >= 2
 
 
 @pytest.mark.parametrize("workspace", ["ansible"], indirect=True)
@@ -1215,6 +1232,14 @@ def test_ansible(workspace: Path) -> None:
         "pyproject.toml",
         "uv.lock",
     }  # the stack's own
+    # built on the ansible-core it is tested on, not only on the locked one: the same bytes
+    build = "UV_PROJECT_ENVIRONMENT=/opt/ansible-venv uv --directory ansible run"
+    build += f" --with 'ansible-core=={ANSIBLE_CORE}.*'"
+    built_on = dc.exec(
+        "sh", "-c", f"{build} ansible --version && {build} python collection.py $PWD/ansible build"
+    )
+    assert f"[core {ANSIBLE_CORE}." in built_on
+    assert hashlib.sha256(tarball.read_bytes()).hexdigest() == digest
     check_operator(dc, workspace, name)
     check_editor(dc, "ansible", "Python 3.14.", "ansible-core ", "ansible-lint ")
     own = "ansible_collections.richard_lynch.e2e_ansible.plugins.filter"
@@ -1343,6 +1368,175 @@ def test_editor(workspace: Path) -> None:
         dc.exec("make", "editor-check")
     dc.exec("make", "setup")
     dc.exec("make", "editor-check")
+
+
+MAKE_IT = "- name: Make the workspace\n"
+EVERY_TIME = """- name: Change something every time
+  ansible.builtin.command: "true"
+  changed_when: true
+
+"""
+# Each way to break the example, the target that has to fail, and what it has to say: a missing
+# input, a path or a mode written into the role, a verify that fails, a second converge that changes
+# something, a role that names a host, and an inventory that does not resolve.
+BROKEN = (
+    (
+        "molecule/default/molecule.yml",
+        "        workspace_path: ${MOLECULE_EPHEMERAL_DIRECTORY}/two\n",
+        "",
+        "test",
+        "missing required arguments: workspace_path",
+    ),
+    (
+        "roles/workspace/tasks/main.yml",
+        '    path: "{{ workspace_path }}"\n    state: directory\n',
+        '    path: "{{ workspace_path | dirname }}/one"\n    state: directory\n',
+        "test",
+        "`molecule idempotence` failed",
+    ),
+    (
+        "roles/workspace/tasks/main.yml",
+        '    mode: "{{ workspace_mode }}"\n',
+        '    mode: "0750"\n',
+        "test",
+        "`molecule verify` failed",
+    ),
+    (
+        "molecule/default/verify.yml",
+        "verify_found.stat.isdir\n",
+        "not verify_found.stat.isdir\n",
+        "test",
+        "`molecule verify` failed",
+    ),
+    (
+        "roles/workspace/tasks/main.yml",
+        MAKE_IT,
+        EVERY_TIME + MAKE_IT,
+        "test",
+        "`molecule idempotence` failed",
+    ),
+    (
+        "roles/workspace/tasks/main.yml",
+        MAKE_IT,
+        f"{MAKE_IT}  delegate_to: studio.example.invalid\n",
+        "static",
+        "the host studio.example.invalid",
+    ),
+    (
+        "inventory/hosts.yml",
+        "    workspaces:\n",
+        "    workspaces: [\n",
+        "static",
+        "is no valid YAML",
+    ),
+    (  # well-formed, and no inventory: only ansible-inventory can tell
+        "inventory/hosts.yml",
+        "    workspaces:\n",
+        "    workspaces: &again\n      children: {again: planted-marker}\n",
+        "static",
+        "the inventory does not resolve",
+    ),
+    (
+        "roles/workspace/tasks/main.yml",
+        MAKE_IT,
+        f"{MAKE_IT}  delegate_to: another.example.invalid\n",
+        "static",
+        "`delegate_to` is no variable and not localhost",
+    ),
+)
+
+
+def with_its_tools(dc: Devcontainer, command: str) -> str:
+    """A command line in the example's directory, with the stack's own environment on the PATH."""
+    path = "PATH=/tmp/ansible-project-venv/bin:$PATH"
+    return dc.exec("sh", "-c", f"cd automation && {path} && {command}")
+
+
+def site_run(dc: Devcontainer, *options: str) -> str:
+    """The example's site play as an operator runs it, against two directories of the checkout."""
+    logs = dc.workspace / "logs"
+    hosts = {
+        name: {
+            "ansible_connection": "local",
+            "workspace_path": str(logs / name),
+            "workspace_mode": mode,
+        }
+        for name, mode in (("bench-a", "0750"), ("bench-b", "0700"))
+    }
+    inventory = {"all": {"children": {"workspaces": {"hosts": hosts}}}}
+    (logs / "bench.yml").write_text(json.dumps(inventory))
+    return with_its_tools(
+        dc, " ".join(["ansible-playbook -i ../logs/bench.yml site.yml", *options])
+    )
+
+
+@pytest.mark.parametrize("workspace", ["ansible-project"], indirect=True)
+def test_ansible_project(workspace: Path) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/497 A2 and A3, and AC1 of
+    https://github.com/Richard-Lynch/template-core/issues/508: the gate of a project as generated
+    converges both synthetic targets, each to its own path and mode, and changes nothing the second
+    time; each way to break it fails the gate; and a populated project passes the same gate, its
+    page built before the scenario that installs it.
+
+    Not `gate()`: Ansible and its tools print deprecation warnings of their own code.
+    """
+    dc = Devcontainer(workspace)
+    output = dc.exec("make", "check")
+    version = re.search(r"core (\d+)\.(\d+)\.(\d+)", with_its_tools(dc, "ansible --version"))
+    assert version is not None
+    assert tuple(map(int, version.groups())) >= PROJECT_ANSIBLE_CORE
+    assert "the inventory resolves: 2 hosts" in output
+    assert re.search(r"molecule/one: missing, wanted 0750", output)
+    assert re.search(r"molecule/two: missing, wanted 0700", output)
+    assert output.count("changed=1 ") == 2  # the first converge, each target; the second, none
+    assert "molecule/default: converged, changed nothing the second time, verified" in output
+    assert "example.invalid" not in output.partition("+ molecule converge")[2]
+    assert_no_diff(workspace)
+
+    # a plain run looks and changes nothing; a change is asked for
+    benches = [workspace / "logs" / name for name in ("bench-a", "bench-b")]
+    assert site_run(dc).count("changed=0 ") == 2
+    assert not any(bench.exists() for bench in benches)
+    assert site_run(dc, "-e workspace_apply=true").count("changed=1 ") == 2
+    assert [bench.stat().st_mode & 0o777 for bench in benches] == [0o750, 0o700]
+
+    for name, old, new, target, says in BROKEN:
+        replace(workspace / "automation" / name, old, new)
+        with pytest.raises(pytest.fail.Exception, match=re.escape(says)) as failed:
+            dc.exec("make", f"ansible-project-{target}")
+        assert "planted-marker" not in str(failed.value)
+        git(workspace, "checkout", "--quiet", "--", "automation")
+
+    check_populated_project(dc, workspace)
+
+
+def check_populated_project(dc: Devcontainer, workspace: Path) -> None:
+    """A tree that was there before the stack, with its own scenario and a build: the gate leaves
+    it as it is. The page is needed: without the build that makes it, the scenario fails. It passes
+    on the ansible-core a collection is tested on too."""
+    tree = populate(workspace)
+    project_mk = workspace / "project.mk"
+    seeded = project_mk.read_text()
+    project_mk.write_text(seeded + BUILD_TARGET)
+    before = fingerprint(tree)
+    rooted = f"ANSIBLE_PROJECT_ROOT={ROOT}"
+    output = dc.exec("make", "ansible-project-check", rooted)
+    assert output.index("the page is built") < output.index("+ molecule converge")
+    assert "molecule/racks: converged, changed nothing the second time, verified" in output
+    page = tree / "roles" / "page" / "files" / "index.html"
+    page.unlink()
+    page.parent.rmdir()
+    assert fingerprint(tree) == before
+    project_mk.write_text(seeded)
+    with pytest.raises(pytest.fail.Exception, match="`molecule converge` failed"):
+        dc.exec("make", "ansible-project-test", rooted)
+    project_mk.write_text(seeded + BUILD_TARGET)
+    run = "UV_PROJECT_ENVIRONMENT=/tmp/ansible-project-venv uv --directory ansible-project run"
+    older = f"{run} --with 'ansible-core=={ANSIBLE_CORE}.*'"
+    script = f"make page && {older} ansible --version && {older} python project.py $PWD/{ROOT} test"
+    output = dc.exec("sh", "-c", script)
+    assert f"core {ANSIBLE_CORE}." in output
+    assert "molecule/racks: converged, changed nothing the second time, verified" in output
 
 
 @dataclass

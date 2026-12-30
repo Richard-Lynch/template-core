@@ -259,7 +259,7 @@ def test_locked_consumer(locked: Path, source: str, cache: str, ci: str) -> None
     archive = folder / "demo-other-1.2.4.tar.gz"
     archive.write_bytes(b"demo.other")
     (folder / "demo-indirect-3.1.0.tar.gz").write_bytes(b"demo.indirect")
-    settings = {SOURCE: source, "CI": ci}
+    settings = {"ANSIBLE_LOCK_SOURCE": source, "CI": ci}
     archive_call, check_call = invoke(locked, "ansible-lint", **settings)
     for args in [archive_call[3], check_call[3]]:
         assert isinstance(args, list)
@@ -299,3 +299,19 @@ def test_galaxy_recovery_rejects_bad_download_before_install(locked: Path, probl
     assert isinstance(download[3], list)
     assert download[3][:2] == ["collection", "download"]
     assert not Path(download[3][5]).exists()
+
+
+def test_github_recovery_is_local_to_the_collection_stack(locked: Path) -> None:
+    folder = locked / "logs/registry-github"
+    folder.mkdir(parents=True)
+    (folder / "demo-other-1.2.4.tar.gz").write_bytes(b"demo.other")
+    (folder / "demo-indirect-3.1.0.tar.gz").write_bytes(b"demo.indirect")
+    archives, ranges, deploy = invoke(
+        locked, "ansible-lint", "deploy-lint", ANSIBLE_LOCK_SOURCE="github"
+    )
+    for row in [archives, ranges]:
+        assert isinstance(row[3], list)
+        assert "--offline" in row[3]
+    assert deploy[:3] == [None, None, False]
+    assert isinstance(deploy[3], list)
+    assert deploy[3][:5] == ["collection", "install", "-r", "requirements.yml", "-p"]

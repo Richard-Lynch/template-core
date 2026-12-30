@@ -133,7 +133,8 @@ An expired artifact needs a refresh. A failed read never falls back automaticall
 **R4 · Recovery.** Use `ANSIBLE_COLLECTION_SOURCE=galaxy` for an explicit direct
 public installation where every required version exists with the locked digest. For GitHub recovery, first
 place the complete reviewed set of original release tarballs into an empty
-`logs/registry-github/`, then run `make check ANSIBLE_COLLECTION_SOURCE=github`.
+`logs/registry-github/`, then run `make check ANSIBLE_LOCK_SOURCE=github`.
+This selection only affects the locked collection. A deploy stack keeps its own installer.
 A GitHub source tree or repackaged collection can have a different digest.
 Do not relax the lock on a mismatch. To withdraw the private check, return the answer
 to `prepare` and verify a working independent route before retiring credentials.

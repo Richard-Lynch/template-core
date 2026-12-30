@@ -34,26 +34,36 @@ ANSIBLE_GATE_GOALS := ansible-check ansible-lint ansible-test ansible-sanity tes
 ifneq ($(wildcard ansible/registry.url),)
 ifneq ($(IN_DEVCONTAINER),1)
 # Activation runs the new gate inside the update. Stage before entering the container.
-ifeq ($(shell sed -n '2p' ansible/registry.url),prepare)
+ANSIBLE_REGISTRY_STATE := $(shell sed -n '2p' ansible/registry.url)
+ifneq ($(ANSIBLE_REGISTRY_STATE),prepare)
+$(filter-out update,$(ANSIBLE_GATE_GOALS)): ansible-prefetch
+endif
+# Read only the documented -d option. Never evaluate commands from ARGS here.
+ANSIBLE_REGISTRY_OVERRIDE := $(lastword $(filter registry_ansible=%,$(value ARGS)))
+ifeq ($(or $(ANSIBLE_REGISTRY_OVERRIDE),registry_ansible=$(ANSIBLE_REGISTRY_STATE)),registry_ansible=active)
 update: ansible-prefetch
-else
-$(ANSIBLE_GATE_GOALS): ansible-prefetch
 endif
 endif
 endif
+ANSIBLE_PREFETCH_SOURCE := $(or $(ANSIBLE_LOCK_SOURCE),$(ANSIBLE_COLLECTION_SOURCE))
 ansible-prefetch: ## host: verify locked Ansible originals before the gate
 ifeq ($(wildcard ansible/registry.url),)
 	@echo "Set registry_ansible=prepare before prefetch" >&2; exit 1
 else ifeq ($(IN_DEVCONTAINER),1)
 	@echo "Run ansible-prefetch on the host" >&2; exit 1
-else ifeq ($(ANSIBLE_COLLECTION_SOURCE),galaxy)
+else ifeq ($(ANSIBLE_PREFETCH_SOURCE),galaxy)
 	@echo 'Explicit public Galaxy selection'
-else ifeq ($(ANSIBLE_COLLECTION_SOURCE),github)
+else ifeq ($(ANSIBLE_PREFETCH_SOURCE),github)
 	@python3 -I -B ansible/registry_fetch.py --offline --lock ansible/collections.lock.json --dest logs/registry-github
-else ifeq ($(filter-out openartifact,$(ANSIBLE_COLLECTION_SOURCE)),)
+else ifeq ($(filter-out openartifact,$(ANSIBLE_PREFETCH_SOURCE)),)
 	@python3 -I -B ansible/registry_fetch.py --op --lock ansible/collections.lock.json --dest logs/registry-openartifact --url "$$(tail -n 1 ansible/registry.url)"
 else
 	@echo "Unknown ANSIBLE_COLLECTION_SOURCE" >&2; exit 1
+endif
+
+# A collection recovery selection must never select a deploy stack's installer.
+ifneq ($(origin ANSIBLE_LOCK_SOURCE),undefined)
+$(foreach goal,$(ANSIBLE_GATE_GOALS),$(eval PRIVATE_ENV_FOR_$(goal) += ANSIBLE_LOCK_SOURCE))
 endif
 
 # Use the pipe even for the address. An isolated runner can have a private path.

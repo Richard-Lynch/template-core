@@ -4,7 +4,7 @@ The [copier](https://copier.readthedocs.io) template every Richard-Lynch repo is
 kept in sync with. A generated repo is **a core plus stacks**: the core at the root (devcontainer on
 Compose, the make bridge, hooks, CI callers, rulesets, Renovate, Claude Code config, `docs/`,
 `logs/`, `data/`) and each stack in its own directory (`python/`, `db/`, `web/`,
-`ansible/` and `deploy/`). It owns the tooling; each repo owns its code. A new template tag reaches every repo as a
+`ansible/`, `ansible-project/` and `deploy/`). It owns the tooling; each repo owns its code. A new template tag reaches every repo as a
 Renovate PR, and that repo's CI decides whether it merges. (It was `template-python-app` until v2.)
 
 **Status:** `main` is the v2 line, and v2 releases are tagged on it (v2.2.0 to v2.7.0 were on a branch `v2`). The v3 design and its code are on
@@ -65,6 +65,8 @@ Questions (asked once, stored in `.copier-answers.yml`; each layer's live in its
 | Q14 | `publish_github_ansible` | ansible | `false`          | a change of `galaxy.yml`'s version is released on GitHub: tarball, `SHA256SUMS`, notes, immutable (D211) |
 | Q15 | `publish_galaxy_ansible` | ansible | `false`          | the same tarball is published to Ansible Galaxy, in a job of its own |
 | Q16 | `publish_openartifact_ansible` | ansible | `false` | the same tarball through an approved group to a hosted deploy target. All off means no release workflow |
+| Q17 | `ansible_project_root` | ansible-project | `automation` | where the Ansible project is (`site.yml`, `inventory/`, `roles/`), nested or not; the template's own files are in `ansible-project/` |
+| Q18 | `ansible_project_adopt` | ansible-project | `false`   | a project is there already: nothing is written in it. Off: an example is, and refused if the directory has files |
 
 Two more core questions say whose the repo is: `repo_owner` (default `github_owner`), the account it
 lives under, and `codeowners` (default `@<github_owner>`, or `@<repo_owner>/maintainers` when the

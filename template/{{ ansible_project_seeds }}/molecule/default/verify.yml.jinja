@@ -1,0 +1,24 @@
+---
+# Seeded by template-core: an example, yours to replace. Asks the target, not the role.
+- name: Verify
+  hosts: workspaces
+  gather_facts: false
+  tasks:
+    - name: Look at this target's directory
+      ansible.builtin.stat:
+        path: {% raw %}"{{ workspace_path }}"{% endraw %}
+      register: verify_found
+
+    - name: It is there with this target's mode
+      ansible.builtin.assert:
+        that:
+          - verify_found.stat.exists
+          - verify_found.stat.isdir
+          - verify_found.stat.mode == workspace_mode
+
+    - name: No two targets were given the same
+      ansible.builtin.assert:
+        that:
+          - ansible_play_hosts | map('extract', hostvars, 'workspace_path') | unique | length == ansible_play_hosts | length
+          - ansible_play_hosts | map('extract', hostvars, 'workspace_mode') | unique | length == ansible_play_hosts | length
+      run_once: true

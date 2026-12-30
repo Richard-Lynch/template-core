@@ -6,6 +6,9 @@
 # Renovate app can then run `copier update` without --trust.
 _min_copier_version: "9.19" # = the devcontainer image's copier; python/scaffold/feature needs the same
 _subdirectory: template
+# What a repo has already, for a validator that must not take a file of the repo's own for the template's.
+_external_data:
+  recorded: .copier-answers.yml
 
 # Every pattern is anchored with `/` (gitignore matching: an unanchored `README.md` would hit every
 # README). With `_exclude` set, copier's own defaults no longer apply, so they come first.
@@ -43,6 +46,15 @@ _exclude:
   - "{% if 'ansible' not in stacks or not (publish_github_ansible or publish_galaxy_ansible or publish_openartifact_ansible) %}/.github/workflows/ansible-publish.yml{% endif %}"
   - "{% if 'ansible' not in stacks %}/.github/rulesets/ci-ansible.json{% endif %}"
   - "{% if 'ansible' not in stacks or not release_app_id %}/.github/rulesets/release-tag-creation.json{% endif %}"
+  - "{% if 'ansible-project' not in stacks %}/ansible-project{% endif %}"
+  - "{% if 'ansible-project' not in stacks %}/docs/template/ansible-project.md{% endif %}"
+  - "{% if 'ansible-project' not in stacks %}/.github/workflows/ansible-project.yml{% endif %}"
+  - "{% if 'ansible-project' not in stacks %}/.github/rulesets/ci-ansible-project.json{% endif %}"
+  # its example project, where `ansible_project_root` says; none beside a project that is adopted.
+  # The names have a default here and below: an update renders these patterns with a repo's old
+  # answers too, which may not have them, and a pattern left as `/` excludes the whole template.
+  - "{% if 'ansible-project' not in stacks or ansible_project_adopt %}/{{ ansible_project_seeds | default('.no-ansible-project') }}{% endif %}"
+  - "{% if 'ansible-project' not in stacks or ansible_project_adopt %}/{{ ansible_project_top | default('.no-ansible-project') }}{% endif %}"
   - "{% if 'deploy' not in stacks %}/deploy{% endif %}"
   - "{% if 'deploy' not in stacks %}/docs/template/deploy.md{% endif %}"
   - "{% if 'deploy' not in stacks %}/.github/actionlint.yaml{% endif %}"
@@ -163,6 +175,8 @@ _exclude:
   - "{% if _copier_operation == 'update' and 'ansible' not in reseed %}/ansible/roles{% endif %}"
   - "{% if _copier_operation == 'update' and 'ansible' not in reseed %}/ansible/plugins{% endif %}"
   - "{% if _copier_operation == 'update' and 'ansible' not in reseed %}/ansible/tests{% endif %}"
+  - "{% if _copier_operation == 'update' and 'ansible-project' not in reseed %}/{{ ansible_project_seeds | default('.no-ansible-project') }}{% endif %}"
+  - "{% if _copier_operation == 'update' and 'ansible-project' not in reseed %}/{{ ansible_project_top | default('.no-ansible-project') }}/PURPOSE.md{% endif %}"
   - "{% if _copier_operation == 'update' and 'deploy' not in reseed %}/deploy/deploy.toml{% endif %}"
   - "{% if _copier_operation == 'update' and 'deploy' not in reseed %}/deploy/requirements.yml{% endif %}"
   - "{% if _copier_operation == 'update' and 'deploy' not in reseed %}/deploy/known_hosts{% endif %}"
@@ -219,6 +233,8 @@ _skip_if_exists:
   - /ansible/roles
   - /ansible/plugins
   - /ansible/tests
+  - "/{{ ansible_project_seeds | default('.no-ansible-project') }}"
+  - "/{{ ansible_project_top | default('.no-ansible-project') }}/PURPOSE.md"
   - /deploy/deploy.toml
   - /deploy/requirements.yml
   - /deploy/known_hosts
@@ -241,6 +257,8 @@ _message_after_copy: |
 !include template/python/copier.python.yml
 ---
 !include template/ansible/copier.ansible.yml
+---
+!include template/ansible-project/copier.ansible-project.yml
 ---
 !include template/deploy/copier.deploy.yml
 ---

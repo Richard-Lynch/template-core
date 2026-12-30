@@ -287,3 +287,45 @@ def test_a_collection_in_ansible_has_nothing_to_include(tmp_path: Path) -> None:
     done = build(repo, repo / "ansible", tmp_path, ANSIBLE_INCLUDE="tools/helper.py")
     assert done.returncode == 1
     assert "everything git tracks in ansible/ is built already" in done.stderr
+
+
+@pytest.mark.parametrize("project", ["automation", "infra/ansible"])
+def test_a_collection_at_the_root_packs_nothing_of_the_other_ansible_stack(
+    tmp_path: Path, project: str
+) -> None:
+    """Both stacks, with the collection at the repo's root: the ansible-project stack's files and
+    the project it tests are no part of what is built, and the collection's own files are."""
+    answers: dict[str, object] = {
+        "stacks": ["ansible", "ansible-project"],
+        "ansible_project_root": project,
+    }
+    repo = render(tmp_path / "repo", answers)
+    alone = render(tmp_path / "alone", stacks=["ansible"])
+    for root in (repo, alone):
+        for name in ("galaxy.yml", "meta", "plugins", "roles", "tests"):
+            shutil.move(root / "ansible" / name, root / name)
+        commit(root)
+    assert (repo / project / "site.yml").is_file()
+    packs = []
+    for root in (repo, alone):
+        scratch = tmp_path / f"scratch-{root.name}"
+        scratch.mkdir()
+        done = build(root, root, scratch)
+        assert done.returncode == 0, done.stderr
+        packs.append(packed(root))
+    assert packs[0] == packs[1]
+
+
+def test_a_collection_and_a_project_are_never_both_the_root(tmp_path: Path) -> None:
+    answers: dict[str, object] = {
+        "stacks": ["ansible", "ansible-project"],
+        "ansible_project_root": ".",
+        "ansible_project_adopt": True,
+    }
+    repo = render(tmp_path / "repo", answers)
+    shutil.copy2(repo / "ansible" / "galaxy.yml", repo / "galaxy.yml")
+    commit(repo)
+    done = build(repo, repo, tmp_path)
+    assert done.returncode != 0
+    assert "the repo's root is its Ansible project" in done.stderr
+    assert build(repo, repo / "ansible", tmp_path).returncode == 0

@@ -1,0 +1,19 @@
+---
+# Seeded by template-core: an example role. Replace it with your own.
+- name: Look at the workspace
+  ansible.builtin.stat:
+    path: {% raw %}"{{ workspace_path }}"{% endraw %}
+  register: workspace_found
+
+- name: Say what is there and what is wanted
+  ansible.builtin.debug:
+    msg: >-
+      {% raw %}{{ workspace_path }}: {{ workspace_found.stat.mode if workspace_found.stat.exists else 'missing' }},
+      wanted {{ workspace_mode }}{% endraw %}
+
+- name: Make the workspace
+  ansible.builtin.file:
+    path: {% raw %}"{{ workspace_path }}"{% endraw %}
+    state: directory
+    mode: {% raw %}"{{ workspace_mode }}"{% endraw %}
+  when: workspace_apply | bool # `-e workspace_apply=true` is a string

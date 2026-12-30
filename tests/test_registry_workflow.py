@@ -182,7 +182,7 @@ def assert_prefetch(root: Path, state: str) -> None:
     assert config.read_text().splitlines()[1:] == [state, GROUP]
     env = clean_env()
     env.pop("IN_DEVCONTAINER", None)
-    env.pop("ANSIBLE_COLLECTION_SOURCE", None)
+    env.pop("ANSIBLE_LOCK_SOURCE", None)
 
     def dry_run(target: str, *args: str) -> str:
         return subprocess.check_output(
@@ -191,12 +191,16 @@ def assert_prefetch(root: Path, state: str) -> None:
 
     activation = dry_run("update", "ARGS=-d registry_ansible=active")
     assert activation.index("registry_fetch.py --op") < activation.index("tools/dev.py run")
+    for mode in ("prepare", "disabled"):
+        rollback = dry_run("update", f"ARGS=-d registry_ansible={mode}")
+        assert "registry_fetch.py" not in rollback
     if state == "prepare":
+        assert "registry_fetch.py" not in dry_run("update")
         assert "registry_fetch.py" not in dry_run("check")
         return
     for target in ["update", "regenerate", "upgrade", "check", "ansible-check"]:
-        recovery = dry_run(target, "ANSIBLE_COLLECTION_SOURCE=github")
+        recovery = dry_run(target, "ANSIBLE_LOCK_SOURCE=github")
         assert "--offline" in recovery
         assert "logs/registry-github" in recovery
-        assert "--private-env=ANSIBLE_COLLECTION_SOURCE" in recovery
+        assert "--private-env=ANSIBLE_LOCK_SOURCE" in recovery
         assert "registry_fetch.py --op" not in recovery

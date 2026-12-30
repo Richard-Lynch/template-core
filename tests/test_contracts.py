@@ -15,15 +15,17 @@ import glob
 import importlib.util
 import json
 import re
+import shutil
 import subprocess
+import tarfile
 import tomllib
 from collections import Counter
 from pathlib import Path, PurePosixPath
-from typing import cast
 
 import pathspec
 import pytest
 import yaml
+from jinja2 import Environment
 
 from tests.conftest import Project, params
 from tests.kit.answers import answers
@@ -52,10 +54,17 @@ def copier_settings() -> dict[str, object]:
     return settings
 
 
-def rendered_patterns(key: str, project: Project) -> list[str]:
+def rendered_patterns(key: str, package: str, *, ansible_project: bool) -> list[str]:
     patterns = copier_settings()[key]
     assert isinstance(patterns, list)
-    return [str(p).replace("{{ package_name }}", project.package) for p in patterns]
+    seeds = "automation" if ansible_project else ".no-ansible-project"  # the default root
+    names = {"package_name": package}
+    names |= {"ansible_project_seeds": seeds, "ansible_project_top": seeds}
+    text = [str(p) for p in patterns]
+    for name, value in names.items():
+        written = re.compile(rf"\{{\{{ {name}(?: \| default\([^)]*\))? \}}\}}")
+        text = [written.sub(value, p) for p in text]
+    return text
 
 
 def files(out: Path) -> list[str]:
@@ -77,7 +86,7 @@ def test_seeds_are_written_once() -> None:
     assert isinstance(seeds, list)
     assert isinstance(excludes, list)
     reseed = re.compile(
-        r"\{% if _copier_operation == 'update' and '(\w+)' not in reseed %\}(.+)\{% endif %\}"
+        r"\{% if _copier_operation == 'update' and '([\w-]+)' not in reseed %\}(.+)\{% endif %\}"
     )
     guarded = {m[2]: m[1] for e in excludes if (m := reseed.fullmatch(str(e)))}
     assert set(seeds) == set(guarded), "keep _skip_if_exists and the reseed excludes in step"
@@ -87,6 +96,11 @@ def test_seeds_are_written_once() -> None:
         assert isinstance(paths, list)
         root_owned |= {f"/{path}": name for path in paths}
     for seed, layer in guarded.items():
+        if seed.startswith(
+            "/{{ ansible_project_"
+        ):  # where its answer says, not in its own directory
+            assert layer == "ansible-project", seed
+            continue
         owner = seed.split("/")[1] if seed.count("/") > 1 else root_owned.get(seed, "core")
         assert layer == owner, seed
     # A layer's seed inside another layer's seeded directory (db's in python's `common`) is
@@ -99,6 +113,70 @@ def test_seeds_are_written_once() -> None:
         shared = layers()[layer]["shared"]
         assert isinstance(shared, list)
         assert any(fnmatch.fnmatch(path.lstrip("/"), str(g)) for g in shared), path
+
+
+@pytest.mark.parametrize("operation", ["copy", "update"])
+def test_no_pattern_excludes_everything_for_want_of_an_answer(operation: str) -> None:
+    """An update renders `_exclude` with a repo's old answers and `_skip_if_exists` with none: a
+    name that is not there leaves `/`, which is every file, and copier says nothing."""
+    settings = copier_settings()
+    old = {"stacks": [], "reseed": [], "features": [], "_copier_operation": operation}
+    for key in ("_exclude", "_skip_if_exists"):
+        patterns = settings[key]
+        assert isinstance(patterns, list)
+        for pattern in patterns:
+            rendered = Environment(autoescape=True).from_string(str(pattern)).render(old)
+            assert not re.fullmatch(r"!?/+(PURPOSE\.md)?", rendered), pattern
+
+
+def stack_choices(core: str) -> set[str]:
+    """The stacks that a copier.core.yml offers."""
+    (choices,) = [document["stacks"]["choices"] for document in yaml.safe_load_all(core)]
+    return set(choices.values())
+
+
+def rendered(template: Path, out: Path, answers: dict[str, object]) -> dict[str, tuple[str, int]]:
+    """Each file's text and mode, but for the line that says which template it came from."""
+    render(out, answers, template=template)
+    found = {}
+    for name in files(out):
+        text = (out / name).read_bytes().decode(errors="replace")
+        kept = [line for line in text.splitlines(keepends=True) if "_src_path: " not in line]
+        found[name] = ("".join(kept), (out / name).stat().st_mode & 0o777)
+    return found
+
+
+def test_a_new_stack_changes_nothing_for_a_repo_without_it(tmp_path: Path) -> None:
+    """https://github.com/Richard-Lynch/template-core/issues/497 A3, for every stack still to come:
+    a change that adds one renders what its base does for the answers that a repo has already."""
+    base = git(TEMPLATE, "merge-base", "refs/remotes/origin/main", "HEAD").strip()
+    core = "template/copier.core.yml"
+    before = stack_choices(git(TEMPLATE, "show", f"{base}:{core}"))
+    added = stack_choices((TEMPLATE / core).read_text()) - before
+    if not added:
+        return  # nothing to compare; a skip would be a lost test (tests/kit/combinations.py)
+    old, new = tmp_path / "old", tmp_path / "new"
+    archive = tmp_path / "base.tar"
+    git(TEMPLATE, "archive", f"--output={archive}", base, "copier.yml", "template")
+    with tarfile.open(archive) as packed:
+        packed.extractall(old, filter="data")
+    shutil.copytree(TEMPLATE / "template", new / "template", ignore=shutil.ignore_patterns("*.pyc"))
+    shutil.copy2(TEMPLATE / "copier.yml", new / "copier.yml")
+    collection = {"publish_github_ansible": True, "publish_galaxy_ansible": True}
+    for number, given in enumerate(
+        [
+            {"stacks": []},
+            {"stacks": ["ansible"]},
+            {"stacks": ["ansible"], **collection},
+            {"stacks": ["deploy"]},
+            {"stacks": ["python"], "kind": "library"},
+            {"stacks": sorted(before), **collection},
+        ]
+    ):
+        was = rendered(old, tmp_path / f"old-{number}", dict(given))
+        now = rendered(new, tmp_path / f"new-{number}", dict(given))
+        assert sorted(was) == sorted(now), given
+        assert [name for name in was if was[name] != now[name]] == [], (added, given)
 
 
 def test_every_pattern_is_anchored() -> None:
@@ -179,7 +257,10 @@ def project_path_problems(project: Project, path: str) -> list[str]:
 @pytest.mark.parametrize("project", ALL, indirect=True)
 def test_ownership(project: Project) -> None:
     """Every path is owned, seeded or example, and says which; no project path is written."""
-    seeded = pathspec.GitIgnoreSpec.from_lines(rendered_patterns("_skip_if_exists", project))
+    patterns = rendered_patterns(
+        "_skip_if_exists", project.package, ansible_project=project.ansible_project
+    )
+    seeded = pathspec.GitIgnoreSpec.from_lines(patterns)
     listed = headerless(project.path)
     wrong = [
         f"{path}: it is {owner}, and says {said or 'nothing'}"
@@ -209,10 +290,7 @@ def test_labels_agree_with_template_why(
     out = render(tmp_path / "demo-proj", given, template=released.path, vcs_ref="v1.0.0")
     commit(out)
     paths, listed = files(out), headerless(out)
-    patterns = [
-        str(seed).replace("{{ package_name }}", "demo_proj")
-        for seed in cast("list[object]", copier_settings()["_skip_if_exists"])
-    ]
+    patterns = rendered_patterns("_skip_if_exists", "demo_proj", ansible_project=given is POPULATED)
     seeded = pathspec.GitIgnoreSpec.from_lines(patterns)
     why = subprocess.run(
         ["dk", "template-why", *paths], cwd=out, capture_output=True, text=True, check=True
@@ -344,6 +422,7 @@ RENOVATE_FILES = re.compile(
 # its own config (whose presets project.json5 turns off).
 RENOVATE_OWNS = {
     "ansible/pyproject.toml",
+    "ansible-project/pyproject.toml",
     "deploy/pyproject.toml",
     ".copier-answers.yml",
     "python/pyproject.toml",
@@ -361,7 +440,10 @@ def test_renovate_ignores_exactly_the_owned_files_it_could_update(project: Proje
     the copier PR), and nothing else but the dependency folders: not seeds, examples or the
     project's files, which Renovate keeps current. Each owned file's entry is precise: a
     character-class first letter is never a substring."""
-    seeded = pathspec.GitIgnoreSpec.from_lines(rendered_patterns("_skip_if_exists", project))
+    patterns = rendered_patterns(
+        "_skip_if_exists", project.package, ansible_project=project.ansible_project
+    )
+    seeded = pathspec.GitIgnoreSpec.from_lines(patterns)
     example = (
         f"python/src/{project.package}/modules/hello/",
         "python/tests/modules/hello/",

@@ -1,0 +1,13 @@
+---
+# Seeded by template-core: yours.
+name: {{ ansible_project_top }}
+purpose: The Ansible project - its site play, inventory, roles and the Molecule scenarios that test them.
+owner: project
+committed: true
+contents: [{% if ansible_project_root == ansible_project_top %}site.yml, inventory/, playbooks/, roles/, molecule/, requirements.yml{% else %}{{ ansible_project_root.split('/')[1] }}/{% endif %}]
+---
+
+# {{ ansible_project_top }}
+
+This repo's Ansible project{% if ansible_project_root != ansible_project_top %}, in `{{ ansible_project_root }}`{% endif %}. A plain run of the site play only looks; a change is asked for.
+How it is checked: [docs/template/ansible-project.md](../docs/template/ansible-project.md).

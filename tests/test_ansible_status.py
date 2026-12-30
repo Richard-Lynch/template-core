@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.kit.render import TEMPLATE
+from tests.kit.render import render
 
 HERE, OTHER = "a" * 40, "b" * 40
 GALAXY = "https://galaxy.example"
@@ -73,15 +73,20 @@ class World:
         return release == "true", warning
 
 
+@pytest.fixture(scope="module")
+def collection_py(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    out = render(tmp_path_factory.mktemp("status") / "p", stacks=["ansible"])
+    return out / "ansible" / "collection.py"
+
+
 @pytest.fixture
-def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
+def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, collection_py: Path) -> World:
     (tmp_path / "galaxy.yml").write_text("namespace: me\nname: demo\nversion: 1.2.3\n")
     given = {"GITHUB_REPOSITORY": "o/r", "GH_TOKEN": "t", "GITHUB_SHA": HERE}
     for name, value in (given | {"GALAXY_SERVER": GALAXY}).items():
         monkeypatch.setenv(name, value)
     monkeypatch.delenv("GITHUB_API_URL", raising=False)
-    path = TEMPLATE / "template" / "ansible" / "collection.py"
-    spec = importlib.util.spec_from_file_location("collection", path)
+    spec = importlib.util.spec_from_file_location("collection", collection_py)
     assert spec is not None
     assert spec.loader is not None
     script = importlib.util.module_from_spec(spec)

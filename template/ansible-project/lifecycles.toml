@@ -1,0 +1,6 @@
+# The ansible-project layer's lifecycles: rows like the root lifecycles.toml's (its header has the
+# schema). Never rendered (copier.yml excludes */lifecycles.toml); `make dogfood` puts them in the docs.
+# Adding and removing the stack are the core's L3 and L9b (`make add-stack STACK=ansible-project`).
+# Adopting a tree that exists, and reverting that, are in docs/template/ansible-project.md.
+
+lifecycle = []
