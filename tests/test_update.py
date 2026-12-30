@@ -1092,6 +1092,7 @@ CHANGED_SINCE: dict[str, str] = (
         "web/services.yaml": "https://github.com/Richard-Lynch/template-core/issues/568",
         ".githooks/pre-commit": "https://github.com/Richard-Lynch/template-core/issues/590",
         ".githooks/pre-push": "https://github.com/Richard-Lynch/template-core/issues/590",
+        "make/prek_lint.py": "https://github.com/Richard-Lynch/template-core/issues/590",
         "python/.pre-commit-config.yaml": "https://github.com/Richard-Lynch/template-core/issues/590",
         "web/.pre-commit-config.yaml": "https://github.com/Richard-Lynch/template-core/issues/590",
     }
