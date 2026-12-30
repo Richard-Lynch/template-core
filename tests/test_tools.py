@@ -2048,13 +2048,15 @@ def test_shared_helper_uses_the_pinned_image_and_checkout_arguments(
     calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(dev, "watched", lambda args, what: calls.append(tuple(args)) or 0)
     dev.make_shared_environment()
+    pinned = re.search(r"^FROM (debian:\S+) AS dev$", dockerfile.read_text(), re.MULTILINE)
+    assert pinned
     assert calls[0][:6] == (
         "docker",
         "run",
         "--rm",
         "--mount",
         "source=uv-shared,target=/uv",
-        re.search(r"^FROM (debian:\S+) AS dev$", dockerfile.read_text(), re.MULTILINE)[1],
+        pinned[1],
     )
     assert calls[0][-2:] == (dev.project_name(), str(tmp_path))
     assert str(tmp_path) not in calls[0][-4]

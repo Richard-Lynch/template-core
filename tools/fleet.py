@@ -809,7 +809,7 @@ def checkout_note(project: str, sep: str, encoded: str) -> tuple[str, Path] | No
             and dev.project_name_for(path) == project
         ):
             return note, path
-    except ValueError, UnicodeError:
+    except ValueError:
         return None
     return None
 
