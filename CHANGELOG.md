@@ -6,6 +6,12 @@ versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by 
 
 ## [2.10.1] - 2026-12-30
 
+Take it with `make update VERSION=v2.10.1`, or let Renovate open the pull request. A Python app
+(`kind: app`) then rebuilds and redeploys its production image: the fix is in the image, and one built
+before the update still has no CA certificates. A repo with the web stack runs `make setup` with the
+update, which refreshes `web/pnpm-lock.yaml`. Coming from before v2.9.0, read that release's "Before
+you update" below: it still applies.
+
 ### Fixed
 
 - An app's production image has the system's CA certificates (`ca-certificates`), so its outbound HTTPS calls no longer fail with `CERTIFICATE_VERIFY_FAILED`, and it is not built without them: `make smoke` and the publishing workflow then fail. **Take the update, then rebuild and redeploy the image.** An app with a workaround of its own (`SSL_CERT_FILE`, or a derived image that installs `ca-certificates`) can drop it once the new image runs (https://github.com/Richard-Lynch/template-core/issues/401). (#548)
