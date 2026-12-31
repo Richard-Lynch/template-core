@@ -44,14 +44,13 @@ already gives it to every repo), **collection** (stays the collection's own file
 
 ## Where ansible-devkit's gates went (rows 14 and 15)
 
-Their home is the stack: its make targets run them, in the two jobs every collection already has,
-and no workflow of ansible-devkit is called. The checks themselves stay ansible-devkit's code, a
-tool locked in `ansible/uv.lock` at the fleet's `ansible_devkit_ref`, as the core's
-`runner-guards.yml` already runs two of them (D148). They were not copied: they are some 6,000
-lines with their own suites, they need PyYAML and Jinja (devkit-core is stdlib only), and a second
-copy would drift from the first. So ansible-devkit's workflows, template, Makefile and hooks can
-go once the collections are converted; its checks can move in one step later
-(https://github.com/Richard-Lynch/template-core/issues/384).
+The stack runs all eleven collection checks by name. Devkit ships these checks, the
+runner guards and the disclosure scanner in a separate Python package within the same
+[release](https://github.com/code-is-magic/devkit-core/tree/main/ansible-tools) as the CLI.
+The Ansible tool lock records the Git commit and the package subdirectory. The image and
+the runner guards use that release too. The independent disclosure job takes the scanner,
+lock and rules from main. See D198 and D231. The previous repository remains available for
+old pins until migration is verified.
 
 | ansible-devkit check | Now | Why |
 | --- | --- | --- |

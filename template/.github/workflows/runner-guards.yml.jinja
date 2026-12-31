@@ -1,5 +1,5 @@
 # managed by template-core: the fleet's self-hosted runner guardrails over this repo's own workflows
-# (D148). Every org repo may use the shared runner groups, so two ansible-devkit checks run here:
+# (D148). Every org repo may use the shared runner groups, so two Devkit checks run here:
 # FORKGUARD-01/02 (`devkit check workflow-fork-guard`: a fork PR's code never reaches a self-hosted
 # runner) and LABTRIGGER-01 (`devkit check lab-triggers`: a job that can reach the privileged `lab`
 # runner only in a workflow triggered by nothing but a push to main). Detection, not prevention: the
@@ -26,7 +26,7 @@ jobs:
     permissions:
       contents: read
     env:
-      DEVKIT: git+https://github.com/{{ github_owner }}/ansible-devkit@{{ ansible_devkit_sha }} # {{ ansible_devkit_ref }}
+      DEVKIT: git+https://github.com/code-is-magic/devkit-core@{{ ansible_devkit_sha }}#subdirectory=ansible-tools # {{ ansible_devkit_ref }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

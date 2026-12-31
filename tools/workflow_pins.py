@@ -44,7 +44,7 @@ TRUSTED = {
     "org_workflows": "code-is-magic/workflows-python",
     "workflows_web": "Richard-Lynch/workflows-web",
     "org_workflows_web": "code-is-magic/workflows-web",
-    "ansible_devkit": "Richard-Lynch/ansible-devkit",
+    "ansible_devkit": "code-is-magic/devkit-core",
 }
 VERSION = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+")
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -340,11 +340,20 @@ def uncovered(pins: list[Pin]) -> list[str]:
     Ours: by the owner's name, or because the call is made of the template's constants, whatever
     owner those name.
     """
-    pinned = {(pin.repo, pin.sha, pin.tag) for pin in pins}
+    # The tool's Git fragment selects a package within the same release. Keep it in the
+    # comparison so neither the root project nor a different subdirectory is accepted.
+    pinned = {
+        (
+            pin.repo,
+            pin.sha + ("#subdirectory=ansible-tools" if pin.name == "ansible_devkit" else ""),
+            pin.tag,
+        )
+        for pin in pins
+    }
     owners = {repo.split("/")[0].lower() for repo in TRUSTED.values()}
     ours, found = kept_workflows.calls(OURS), set()
     for call in kept_workflows.calls(USES):
-        name, _, release = call.partition("#")
+        name, _, release = call.partition(" #")
         path, _, ref = name.strip().strip("\"'").partition("@")
         owner, *rest = path.split("/")
         own = call in ours or owner.lower() in owners
