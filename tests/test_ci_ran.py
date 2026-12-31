@@ -181,10 +181,11 @@ def test_a_part_that_ran_nothing_or_shared_out_other_tests_is_noticed(
     github(PR_PLAN, jobs)
     assert ci_ran.verify() == 1
     assert f"- parts: 2 of {PARTS}\n" in capsys.readouterr().out
-    jobs["tests 2"] = {"parts": [f"2 of {PARTS}"], "collected": ["b"]}
-    github(PR_PLAN, jobs)
-    assert ci_ran.verify() == 1
-    assert "- collected: the parts did not share out the same tests\n" in capsys.readouterr().out
+    for collected in (["b"], []):  # other tests than the rest, or no word of which
+        jobs["tests 2"] = {"parts": [f"2 of {PARTS}"], "collected": collected}
+        github(PR_PLAN, jobs)
+        assert ci_ran.verify() == 1
+        assert "- collected: the parts did not show that" in capsys.readouterr().out
 
 
 def test_a_full_run_that_ran_only_the_pr_set_fails(github: Github) -> None:

@@ -142,9 +142,11 @@ def missing(plan: Plan, ran: list[Json]) -> list[str]:
         for kind, want in wanted.items()
         for name in sorted(want - names(ran, kind))
     ]
-    # Each part takes its share of the tests it collected: of other tests, some would be in none.
-    if len(names(ran, "collected")) > 1:
-        found.append("collected: the parts did not share out the same tests")
+    # Each part takes its share of the tests it collected: of other tests, some would be in none. So
+    # each has to say which, and they have to agree.
+    silent = [one for one in ran if one.get("parts") and not one.get("collected")]
+    if silent or len(names(ran, "collected")) > 1:
+        found.append("collected: the parts did not show that they shared out the same tests")
     if len(chosen) < len(PR_SET):
         found.append(f"tests/kit/combos.json has {len(chosen)} of the PR set's {len(PR_SET)}")
     return found
