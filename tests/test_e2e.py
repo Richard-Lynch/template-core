@@ -688,6 +688,12 @@ def test_app_modules(workspace: Path) -> None:
     git(workspace, "commit", "--quiet", "--no-verify", "-m", "add probe_notes")
     gate(dc)
 
+    check_example_off(dc)
+
+
+@pytest.mark.parametrize("workspace", ["app"], indirect=True)
+def test_app_integration_and_cli_modules(workspace: Path) -> None:
+    dc = Devcontainer(workspace)
     # An integration (#43), rendered as `dk module new --kind integration` does: the whole gate
     # (its contract suite against the fake and the adapter, pyrefly, coverage) passes as rendered,
     # and `make test-live` runs only the live tests, which skip saying what to set.
@@ -703,8 +709,6 @@ def test_app_modules(workspace: Path) -> None:
     assert "SKIPPED" in live
     assert "live: set E2E_APP_PROBE_API_API_KEY to run this test" in live
     assert "1 skipped" in live
-
-    check_example_off(dc)
 
 
 def check_example_off(dc: Devcontainer) -> None:
@@ -1724,6 +1728,12 @@ def test_ansible(workspace: Path) -> None:
     for stray in strays:
         (workspace / stray).unlink()
     assert "hello" in dc.exec("make", "-s", "ansible-release-notes")
+
+
+@pytest.mark.parametrize("workspace", ["ansible"], indirect=True)
+def test_ansible_gates_refuse(workspace: Path) -> None:
+    """What `make check` holds a collection to, on each ansible-core and Python it supports."""
+    dc = Devcontainer(workspace)
     both = dc.exec(
         "make", "ansible-test", f"ANSIBLE_CORE_VERSIONS={OLDER_ANSIBLE_CORE} {ANSIBLE_CORE}"
     )

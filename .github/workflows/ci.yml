@@ -106,7 +106,18 @@ jobs:
       PART: "4"
     steps: *tests-steps
 
-  # The end-to-end tests, as ten jobs side by side (D154). Each runs `make e2e` for its own tests in
+  tests-5:
+    name: tests 5
+    needs: already
+    if: *unless-tested
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions: *tests-permissions
+    env:
+      PART: "5"
+    steps: *tests-steps
+
+  # The end-to-end tests, as twelve jobs side by side (D154). Each runs `make e2e` for its own tests in
   # this repo's devcontainer, which reaches the runner's docker daemon (docker-outside-of-docker) to
   # build and gate the rendered projects' own devcontainers. Each has its own runner, so they share
   # nothing. Named jobs, not a matrix: GitHub gives a matrix one result, which has been
@@ -115,7 +126,7 @@ jobs:
   # skips its container. tests/test_repo.py checks that every test is in exactly one job and that the
   # required check below reads every job's result. tools/ci_ran.py knows these jobs by `e2e `.
   e2e-app:
-    name: e2e app and editor
+    name: e2e app and rebuild
     needs: already
     if: *unless-tested
     runs-on: ubuntu-latest
@@ -126,7 +137,7 @@ jobs:
     env:
       TESTS: >-
         tests/test_e2e.py::test_app
-        tests/test_e2e.py::test_editor
+        tests/test_e2e.py::test_a_changed_config_rebuilds_the_dev_container
     steps: &e2e-steps
       - run: echo "STARTED=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -148,8 +159,21 @@ jobs:
           echo "this job has taken ${took}s"
           [ "$took" -lt 600 ] || echo "::warning title=Slow end-to-end tests::This job took ${took}s; the limit to look into is 600s. Its log times every step."
 
+  e2e-modules:
+    name: e2e app modules and db
+    needs: already
+    if: *unless-tested
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions: *e2e-permissions
+    env:
+      TESTS: >-
+        tests/test_e2e.py::test_app_modules
+        tests/test_e2e.py::test_db_alone
+    steps: *e2e-steps
+
   e2e-runs:
-    name: e2e app runs, library
+    name: e2e app runs and move
     needs: already
     if: *unless-tested
     runs-on: ubuntu-latest
@@ -158,22 +182,24 @@ jobs:
     env:
       TESTS: >-
         tests/test_e2e.py::test_an_app_runs
-        tests/test_e2e.py::test_library
+        tests/test_e2e.py::test_an_existing_checkout_moves_to_the_shared_environment
     steps: *e2e-steps
 
-  e2e-modules:
-    name: e2e app modules
+  e2e-hooks:
+    name: e2e hooks and module kinds
     needs: already
     if: *unless-tested
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions: *e2e-permissions
     env:
-      TESTS: tests/test_e2e.py::test_app_modules
+      TESTS: >-
+        tests/test_e2e.py::test_host_commits_and_worktrees_run_their_own_checkouts_hooks
+        tests/test_e2e.py::test_app_integration_and_cli_modules
     steps: *e2e-steps
 
   e2e-web:
-    name: e2e web and rebuild
+    name: e2e web and editor
     needs: already
     if: *unless-tested
     runs-on: ubuntu-latest
@@ -182,7 +208,7 @@ jobs:
     env:
       TESTS: >-
         tests/test_e2e.py::test_web
-        tests/test_e2e.py::test_a_changed_config_rebuilds_the_dev_container
+        tests/test_e2e.py::test_editor
     steps: *e2e-steps
 
   e2e-idle:
@@ -197,20 +223,18 @@ jobs:
     steps: *e2e-steps
 
   e2e-command:
-    name: e2e idle, a command and db
+    name: e2e idle, a command
     needs: already
     if: *unless-tested
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions: *e2e-permissions
     env:
-      TESTS: >-
-        tests/test_e2e.py::test_a_command_keeps_an_idle_stack_up
-        tests/test_e2e.py::test_db_alone
+      TESTS: tests/test_e2e.py::test_a_command_keeps_an_idle_stack_up
     steps: *e2e-steps
 
   e2e-server:
-    name: e2e idle, a dev server and hooks
+    name: e2e idle, a dev server and library
     needs: already
     if: *unless-tested
     runs-on: ubuntu-latest
@@ -219,7 +243,7 @@ jobs:
     env:
       TESTS: >-
         tests/test_e2e.py::test_a_dev_server_keeps_an_idle_stack_up
-        tests/test_e2e.py::test_host_commits_and_worktrees_run_their_own_checkouts_hooks
+        tests/test_e2e.py::test_library
     steps: *e2e-steps
 
   e2e-ansible:
@@ -233,17 +257,26 @@ jobs:
       TESTS: tests/test_e2e.py::test_ansible
     steps: *e2e-steps
 
-  e2e-project:
-    name: e2e ansible-project and move
+  e2e-refuse:
+    name: e2e ansible gates
     needs: already
     if: *unless-tested
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions: *e2e-permissions
     env:
-      TESTS: >-
-        tests/test_e2e.py::test_ansible_project
-        tests/test_e2e.py::test_an_existing_checkout_moves_to_the_shared_environment
+      TESTS: tests/test_e2e.py::test_ansible_gates_refuse
+    steps: *e2e-steps
+
+  e2e-project:
+    name: e2e ansible-project
+    needs: already
+    if: *unless-tested
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions: *e2e-permissions
+    env:
+      TESTS: tests/test_e2e.py::test_ansible_project
     steps: *e2e-steps
 
   e2e-deploy:
@@ -265,8 +298,7 @@ jobs:
     # that ran nothing. The jobs above may be skipped only for an earlier run (`already`, only on a
     # merge to main), and then that run has to count still.
     name: make e2e (devcontainer)
-    needs:
-      [already, gate, tests-2, tests-3, tests-4, e2e-app, e2e-runs, e2e-modules, e2e-web, e2e-idle, e2e-command, e2e-server, e2e-ansible, e2e-project, e2e-deploy]
+    needs: [already, gate, tests-2, tests-3, tests-4, tests-5, e2e-app, e2e-modules, e2e-runs, e2e-hooks, e2e-web, e2e-idle, e2e-command, e2e-server, e2e-ansible, e2e-refuse, e2e-project, e2e-deploy]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -278,20 +310,23 @@ jobs:
           TESTS_2: ${{ needs.tests-2.result }}
           TESTS_3: ${{ needs.tests-3.result }}
           TESTS_4: ${{ needs.tests-4.result }}
+          TESTS_5: ${{ needs.tests-5.result }}
           APP: ${{ needs.e2e-app.result }}
-          RUNS: ${{ needs.e2e-runs.result }}
           MODULES: ${{ needs.e2e-modules.result }}
+          RUNS: ${{ needs.e2e-runs.result }}
+          HOOKS: ${{ needs.e2e-hooks.result }}
           WEB: ${{ needs.e2e-web.result }}
           IDLE: ${{ needs.e2e-idle.result }}
           COMMAND: ${{ needs.e2e-command.result }}
           SERVER: ${{ needs.e2e-server.result }}
           ANSIBLE: ${{ needs.e2e-ansible.result }}
+          REFUSE: ${{ needs.e2e-refuse.result }}
           PROJECT: ${{ needs.e2e-project.result }}
           DEPLOY: ${{ needs.e2e-deploy.result }}
         run: |
-          echo "gate: $GATE; tests-2: $TESTS_2; tests-3: $TESTS_3; tests-4: $TESTS_4; e2e-app: $APP; e2e-runs: $RUNS; e2e-modules: $MODULES; e2e-web: $WEB; e2e-idle: $IDLE; e2e-command: $COMMAND; e2e-server: $SERVER; e2e-ansible: $ANSIBLE; e2e-project: $PROJECT; e2e-deploy: $DEPLOY"
+          echo "gate: $GATE; tests-2: $TESTS_2; tests-3: $TESTS_3; tests-4: $TESTS_4; tests-5: $TESTS_5; e2e-app: $APP; e2e-modules: $MODULES; e2e-runs: $RUNS; e2e-hooks: $HOOKS; e2e-web: $WEB; e2e-idle: $IDLE; e2e-command: $COMMAND; e2e-server: $SERVER; e2e-ansible: $ANSIBLE; e2e-refuse: $REFUSE; e2e-project: $PROJECT; e2e-deploy: $DEPLOY"
           want=success; [ -z "$RELIED_ON" ] || want=skipped
-          [ "$GATE" = "$want" ] && [ "$TESTS_2" = "$want" ] && [ "$TESTS_3" = "$want" ] && [ "$TESTS_4" = "$want" ] && [ "$APP" = "$want" ] && [ "$RUNS" = "$want" ] && [ "$MODULES" = "$want" ] && [ "$WEB" = "$want" ] && [ "$IDLE" = "$want" ] && [ "$COMMAND" = "$want" ] && [ "$SERVER" = "$want" ] && [ "$ANSIBLE" = "$want" ] && [ "$PROJECT" = "$want" ] && [ "$DEPLOY" = "$want" ]
+          [ "$GATE" = "$want" ] && [ "$TESTS_2" = "$want" ] && [ "$TESTS_3" = "$want" ] && [ "$TESTS_4" = "$want" ] && [ "$TESTS_5" = "$want" ] && [ "$APP" = "$want" ] && [ "$MODULES" = "$want" ] && [ "$RUNS" = "$want" ] && [ "$HOOKS" = "$want" ] && [ "$WEB" = "$want" ] && [ "$IDLE" = "$want" ] && [ "$COMMAND" = "$want" ] && [ "$SERVER" = "$want" ] && [ "$ANSIBLE" = "$want" ] && [ "$REFUSE" = "$want" ] && [ "$PROJECT" = "$want" ] && [ "$DEPLOY" = "$want" ]
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

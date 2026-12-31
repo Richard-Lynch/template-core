@@ -39,7 +39,7 @@ ROOT = Path(__file__).resolve().parents[1]
 E2E = "tests/test_e2e.py"
 FULL_RUNS = ("schedule", "workflow_dispatch")  # the GitHub events that run everything
 # The jobs that share the fast tests in CI: the gate has part 1, ci.yml's `tests-<n>` the others.
-PARTS = 4
+PARTS = 5
 
 # The fixed PR set (D152), the same on every PR: each combination's answers on top of the defaults.
 # `make dogfood` puts them in tests/kit/combos.json as the `pr` tier.
