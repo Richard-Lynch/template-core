@@ -19,7 +19,7 @@ import sys
 
 from tools.select_tests import FULL_RUNS, ROOT
 
-REPO = "Richard-Lynch/template-core"
+REPO = "code-is-magic/template-core"
 WORKFLOW = "ci.yml"
 DK_READS = "databaseId,conclusion,url"  # of the runs `dk release tag` lists for a commit
 

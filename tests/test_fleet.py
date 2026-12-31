@@ -112,7 +112,7 @@ def test_push_and_nightly_use_distinct_events(monkeypatch: pytest.MonkeyPatch) -
     push = next(call for call in calls if "event=push" in " ".join(call))
     nightly = next(call for call in calls if "event=schedule" in call[2])
     assert "head_sha=" + "a" * 40 in push[2]
-    assert "/workflows/ci.yml/runs?" in nightly[2]
+    assert nightly[2].startswith("repos/code-is-magic/template-core/actions/workflows/ci.yml/runs?")
 
 
 def discovered(versions: dict[str, str | None]) -> tuple[fleet_discovery.Account, ...]:
@@ -173,7 +173,7 @@ def test_status_says_who_is_behind_the_newest_template(
                 ],
             }
         ),
-        "gh api repos/Richard-Lynch/template-core/actions/workflows/ci.yml/runs?": json.dumps(
+        "gh api repos/code-is-magic/template-core/actions/workflows/ci.yml/runs?": json.dumps(
             {"workflow_runs": [night_run("failure", 1)]}
         ),
         "gh api repos/Richard-Lynch/": json.dumps(
@@ -217,7 +217,7 @@ def test_status_says_who_is_behind_the_newest_template(
     assert fleet.main(["status", "--strict"]) == 1
 
     # Only current, green repos: --strict passes; a gh failure is reported on its own line.
-    answers["gh api repos/Richard-Lynch/template-core/actions/workflows/ci.yml/runs?"] = json.dumps(
+    answers["gh api repos/code-is-magic/template-core/actions/workflows/ci.yml/runs?"] = json.dumps(
         {"workflow_runs": [night_run("success", 1)]}
     )
     answers["gh api repos/Richard-Lynch/template-core/actions/runs?"] = answers[
