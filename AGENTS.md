@@ -22,7 +22,7 @@ Rules for any agent working in template-core. Read [README.md](README.md) and
     own) or an unknown file runs everything.
     A merge to main runs nothing again when its PR's run tested the very same content (D158).
     The fast tests are shared out over `PARTS` jobs, the gate being the first (D233). To run one job's
-    share here: `make test-full PART=2`. A new end-to-end test goes in the shortest `e2e-` job of ci.yml.
+    share here: `make test-full ARGS=--part=2`. A new end-to-end test goes in the shortest `e2e-` job of ci.yml.
   - **Every night and before a release:** a full run, with everything. `make release` refuses a
     commit without one that passed; `make full-run` starts it, and GitHub refuses a `v*` tag there
     too (D178). When the nightly run is red, an issue, every PR's checks and `make fleet-status`
