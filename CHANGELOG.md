@@ -6,6 +6,11 @@ versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by 
 
 ## [2.14.2] - 2026-12-31
 
+Take it with `make update VERSION=v2.14.2`, or let Renovate open the pull request.
+
+Generated CI now calls the pinned code-is-magic workflows. Renovate reads the shared
+project preset from the same organisation. Keep your existing repository owner and CODEOWNERS.
+
 ### Changed
 
 - Use the code-is-magic Python and web workflows and Renovate presets for every repository, keeping project ownership unchanged. (#615)
