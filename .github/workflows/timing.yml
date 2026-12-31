@@ -12,12 +12,12 @@ jobs:
   time:
     name: time ${{ matrix.n }}
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       max-parallel: 10
       matrix:
-        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        n: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -27,7 +27,7 @@ jobs:
       - run: lscpu | head -20; mkdir -p timing-out; chmod 777 timing-out; lscpu > timing-out/cpu.txt
       - uses: code-is-magic/workflows-python/.github/actions/devcontainer-run@f82054a6db7b35abf845e0b99a8f5e5c5cf03910 # v4.0.2
         with:
-          run: python3 .github/timing/run.py timing-out 62${{ matrix.n }} base=cc58fff,cheap=f098482
+          run: python3 .github/timing/run.py timing-out 63${{ matrix.n }} base=cc58fff,upgrade=484a7d7,both=c7d6402
           env: |
             GH_TOKEN=${{ github.token }}
             GITHUB_REPOSITORY=${{ github.repository }}

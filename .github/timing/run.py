@@ -6,6 +6,7 @@ its own clone, on this one runner. The clone is unmodified, so the experiment's 
 
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -18,8 +19,8 @@ HERE = Path(__file__).resolve().parent
 def main(out: str, seed: str, plan: str, *extra: str) -> int:
     results = []
     steps = plan.split(",")
-    if int(seed) % 2 == 0:  # half of the runners the other way round
-        steps.reverse()
+    turn = int(seed) % len(steps)  # each runner starts at another one
+    steps = steps[turn:] + steps[:turn]
     for number, step in enumerate(steps):
         label, commit = step.split("=")
         clone = Path("/tmp") / f"timing-{label}"
@@ -31,8 +32,17 @@ def main(out: str, seed: str, plan: str, *extra: str) -> int:
             url = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}.git"
             subprocess.run(["git", "remote", "set-url", "origin", url], cwd=clone, check=True)
         folder = ROOT / out / f"{number}-{label}"
-        env = os.environ | {"TIMING_OUT": str(folder), "PYTHONPATH": str(HERE), "UV_NO_SYNC": "1"}
-        argv = ["uv", "run", "--project", str(ROOT), "pytest", "-p", "timing_plugin"]
+        # Its own locked venv, and the copier of its own Dockerfile for `make update` and dk.
+        own = {"UV_PROJECT_ENVIRONMENT": f"/tmp/venv-{label}", "UV_TOOL_DIR": f"/tmp/tools-{label}"}
+        own |= {"UV_TOOL_BIN_DIR": f"/tmp/bin-{label}", "PATH": f"/tmp/bin-{label}:{os.environ['PATH']}"}
+        env = os.environ | own
+        version = re.search(r"^ARG COPIER_VERSION=(.+)$", (clone / ".devcontainer/Dockerfile").read_text(), re.M)[1]
+        subprocess.run(["uv", "sync", "--quiet", "--all-groups"], cwd=clone, env=env, check=True)
+        subprocess.run(["uv", "tool", "install", "--quiet", f"copier=={version}"], cwd=clone, env=env, check=True)
+        which = "command -v copier; copier --version; uv run --no-sync python -c 'import copier; print(copier.__version__, copier.__file__)'"
+        subprocess.run(["sh", "-c", which], cwd=clone, env=env, check=True)
+        env |= {"TIMING_OUT": str(folder), "PYTHONPATH": str(HERE), "UV_NO_SYNC": "1"}
+        argv = ["uv", "run", "pytest", "-p", "timing_plugin"]
         argv += ["-m", "not e2e", "--combinations=all", "--not-the-gate=timing"]
         argv += [f"--randomly-seed={seed}", "--color=no", *extra]
         begin = time.time()
