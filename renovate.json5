@@ -7,7 +7,7 @@
 // - workflow actions in template/.github/workflows/*.jinja through the github-actions manager, given
 //   the pattern below (it matches `.jinja`, as conditional names end in `{% endif %}.jinja`; S3);
 // - the devkit-core commit in template/.devcontainer/Dockerfile (and this repo's copy): a SHA pin with
-//   its tag in the comment, bumped together by the git-tags regex manager below (S5);
+//   its tag in the comment, bumped together by the preset's git-tags manager (S5);
 // - releases of our own repos in template/**/copier.*.yml, a tag (`<name>_ref`) and its commit
 //   (`<name>_sha`), bumped together by the regex manager below; `make check` has GitHub confirm the
 //   pair (tools/workflow_pins.py, D219);
@@ -21,7 +21,7 @@
 // Floors in template/python/pyproject.toml.jinja are bumped by hand (D35).
 {
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
-  extends: ["github>Richard-Lynch/config-renovate:default.json5"],
+  extends: ["github>code-is-magic/config-renovate:default.json5"],
   minimumReleaseAge: "7 days", // equals [tool.uv] exclude-newer and the copier cooldown_days constant
   // Renovate writes no changelog fragment, so its PRs carry the label `make fragments` skips (D146);
   // a pin worth a release note gets a fragment in the release PR's lead-up by hand.
@@ -50,14 +50,6 @@
       ],
       datasourceTemplate: "docker",
       autoReplaceStringTemplate: "\"version\": \"{{{newValue}}}\",\n      \"resolved\": \"{{{depName}}}@{{{newDigest}}}\",\n      \"integrity\": \"{{{newDigest}}}\"",
-    },
-    {
-      customType: "regex",
-      description: "devkit-core pinned by commit, its version in the comment above the ARG",
-      managerFilePatterns: ["/(^|/)\\.devcontainer/Dockerfile$/"],
-      matchStrings: [
-        "# renovate: datasource=(?<datasource>git-tags) depName=(?<depName>\\S+) packageName=(?<packageName>\\S+) version=(?<currentValue>\\S+)\\s+ARG \\S+_REF=(?<currentDigest>[0-9a-f]{40})",
-      ],
     },
     {
       customType: "regex",

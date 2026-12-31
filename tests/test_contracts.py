@@ -556,7 +556,7 @@ def manager(rel: str, lines: str) -> str | None:
         and renovate
         and re.match(r"ARG \w+_VERSION=", following),
         "config-renovate Python manager": name.endswith(".py") and PYTHON_PIN.search(lines),
-        "git-tags digest (renovate.json5)": docker
+        "config-renovate git-tags digest": docker
         and renovate
         and "datasource=git-tags" in line
         and re.match(r"ARG \w+_REF=[0-9a-f]{40}$", following),
@@ -598,13 +598,16 @@ def test_every_pin_has_a_renovate_manager(tmp_path: Path) -> None:
     managed = {p for m in config["customManagers"] for p in m["managerFilePatterns"]}
     compose = config["docker-compose"]["managerFilePatterns"]
     assert any(re.search(p.strip("/"), "template/db/services.yaml") for p in compose)
-    for path in (
-        "template/python/copier.python.yml",
-        "template/copier.core.yml",
-        ".devcontainer/Dockerfile",
-        "template/.devcontainer/Dockerfile",
-    ):
+    for path in ("template/python/copier.python.yml", "template/copier.core.yml"):
         assert any(re.search(p.strip("/"), path) for p in managed), path
+    # The preset owns the Dockerfile git-tags extractor. Never send the same pin twice.
+    assert "github>code-is-magic/config-renovate:default.json5" in config["extends"]
+    for path in (".devcontainer/Dockerfile", "template/.devcontainer/Dockerfile"):
+        assert not any(re.search(p.strip("/"), path) for p in managed), path
+        assert any(
+            rel == path and manager(rel, lines) == "config-renovate git-tags digest"
+            for rel, _, lines in pins
+        ), path
 
 
 def test_renovate_moves_the_devcontainer_cli_pin_here_and_never_in_a_project(
@@ -615,7 +618,7 @@ def test_renovate_moves_the_devcontainer_cli_pin_here_and_never_in_a_project(
     so no project is offered the update; its own files in `tools/` are still read."""
     config = load(TEMPLATE / "renovate.json5")
     assert isinstance(config, dict)
-    assert "github>Richard-Lynch/config-renovate:default.json5" in config["extends"]
+    assert "github>code-is-magic/config-renovate:default.json5" in config["extends"]
     for path in ("tools/dev.py", "template/tools/dev.py"):
         assert not renovate_ignores(path, config.get("ignorePaths", []))
         text = (TEMPLATE / path).read_text()
@@ -639,7 +642,7 @@ def test_own_tool_pins_skip_the_cooldown() -> None:
     the 7-day minimumReleaseAge, so template-core extends the preset and keeps no copy of it."""
     config = load(TEMPLATE / "renovate.json5")
     assert isinstance(config, dict)
-    assert "github>Richard-Lynch/config-renovate:default.json5" in config["extends"]
+    assert "github>code-is-magic/config-renovate:default.json5" in config["extends"]
     annotation = re.compile(r"# renovate: datasource=git-tags depName=\S+ packageName=(\S+)")
     found = annotation.search((TEMPLATE / "template/.devcontainer/Dockerfile").read_text())
     assert found is not None
@@ -662,8 +665,13 @@ def test_dev_py_checks_the_devkit_pin_renovate_moves_and_the_image_installs() ->
     spec.loader.exec_module(dev)
     config = load(TEMPLATE / "renovate.json5")
     assert isinstance(config, dict)
-    manager = next(m for m in config["customManagers"] if "devkit-core" in m["description"])
-    renovate = re.compile(manager["matchStrings"][0].replace("(?<", "(?P<"))
+    assert "github>code-is-magic/config-renovate:default.json5" in config["extends"]
+    # The shared preset's Dockerfile manager (config-renovate#6), like PYTHON_PIN above.
+    renovate = re.compile(
+        r"# renovate: datasource=(?P<datasource>git-tags) depName=(?P<depName>\S+)"
+        r"(?: packageName=(?P<packageName>\S+))? version=(?P<currentValue>\S+)\s+"
+        r"ARG [^\s=]+_REF=(?P<currentDigest>[0-9a-f]{40})(?:\s|$)"
+    )
     for path in (".devcontainer/Dockerfile", "template/.devcontainer/Dockerfile"):
         text = (TEMPLATE / path).read_text()
         (moved,) = renovate.finditer(text)

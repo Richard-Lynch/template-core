@@ -126,7 +126,7 @@ def test_a_trusted_release_resolves_to_its_full_commit_with_the_release_beside_i
         assert str(Pin.of(c)) == f"{c.repo}@{released} # {c.tag}"
     capsys.readouterr()
     assert workflow_pins.main(["check"]) == 0
-    assert "ok, 5 checked on GitHub" in capsys.readouterr().out
+    assert "ok, 3 checked on GitHub" in capsys.readouterr().out
 
 
 def test_the_updater_changes_only_the_commits(world: World) -> None:
@@ -194,10 +194,11 @@ def test_every_reference_of_a_generated_repo_is_at_a_full_commit(
             # The release comment follows the package fragment in a Git URL.
             version = m[2].replace("#subdirectory=ansible-tools", "") if m[1] == toolkit else m[2]
             assert COMMIT.fullmatch(version), f"{file}: {m[0]}"
-            if m[1].split("/")[0] in {repo.split("/")[0] for repo in approved}:
+            if m[1].split("/")[0].lower() in {"richard-lynch", "code-is-magic"}:
+                assert m[1] in approved, f"{file}: {m[0]}"
                 assert m[2] == approved[m[1]], f"{file}: {m[0]}"
                 called.setdefault(m[1], set()).add(file)
-    python, devkit = called.pop(f"{owner}/workflows-python"), called.pop(TRUSTED["ansible_devkit"])
+    python, devkit = called.pop(TRUSTED["workflows"]), called.pop(TRUSTED["ansible_devkit"])
     assert devkit == {"runner-guards.yml"}
     if generated.name.startswith("blank"):
         assert (python, called) == ({"core.yml", "template-drift.yml"}, {})
@@ -205,14 +206,14 @@ def test_every_reference_of_a_generated_repo_is_at_a_full_commit(
         stacks = {"python.yml", "ansible.yml", "deploy.yml"}
         releases = {"release.yml", "docs.yml", "ansible-publish.yml"}
         assert python == {"core.yml", "template-drift.yml"} | stacks | releases
-        assert called == {f"{owner}/workflows-web": {"web.yml"}}
+        assert called == {TRUSTED["workflows_web"]: {"web.yml"}}
 
 
 @pytest.mark.parametrize("owner", ["Richard-Lynch", "code-is-magic"])
 def test_every_checkout_leaves_no_credentials(generated: Path, owner: str) -> None:
     """Standards RULE-0102, in the generated workflows and in ours that they call."""
     texts = workflows(generated / owner / "demo-proj")
-    texts |= {str(p): p.read_text() for p in (kept_workflows.KEPT / owner).rglob("*.yml")}
+    texts |= {str(p): p.read_text() for p in (kept_workflows.KEPT / "code-is-magic").rglob("*.yml")}
     steps = [
         (file, step)
         for file, text in texts.items()
@@ -264,7 +265,7 @@ def test_lint_fails_a_call_by_tag_whoever_owns_it(
 
     example.write_text(pinned)
     assert lint(tmp_path).returncode == 0
-    for repo in (f"{owner}/workflows-python", "actions/checkout"):
+    for repo in (TRUSTED["workflows"], "actions/checkout"):
         example.write_text(by_tag(repo))
         failed = lint(tmp_path)
         assert failed.returncode != 0, repo
@@ -272,8 +273,8 @@ def test_lint_fails_a_call_by_tag_whoever_owns_it(
         assert failed.stdout.count("error[") == 1, failed.stdout
 
     # An exemption for the owner is what would let ours through, and only ours.
-    policy.write_text(policy.read_text() + f'        "{owner}/*": ref-pin\n')
-    example.write_text(by_tag(f"{owner}/workflows-python"))
+    policy.write_text(policy.read_text() + '        "code-is-magic/*": ref-pin\n')
+    example.write_text(by_tag(TRUSTED["workflows"]))
     assert lint(tmp_path).returncode == 0
     example.write_text(by_tag("actions/checkout"))
     assert lint(tmp_path).returncode != 0
@@ -282,14 +283,16 @@ def test_lint_fails_a_call_by_tag_whoever_owns_it(
 def test_this_repos_own_workflows_call_a_proven_release() -> None:
     pins = [Pin.of(c) for c in workflow_pins.trusted(workflow_pins.question_files())]
     approved = {pin.repo: f"{pin.sha} # {pin.tag}" for pin in pins}
+    # Match by repository name first so changing just one owner cannot hide a stale call.
+    names = {repo.split("/")[1] for repo in approved}
     found = [
         m
         for text in workflows(TEMPLATE).values()
         for line in text.splitlines()
-        if (m := REFERENCE.search(line)) and m[1] in approved
+        if (m := REFERENCE.search(line)) and m[1].split("/")[1] in names
     ]
     assert found
-    assert [m[0] for m in found if m[2] != approved[m[1]]] == []
+    assert [m[0] for m in found if m[2] != approved.get(m[1])] == []
 
 
 # --- a mismatched origin --------------------------------------------------------------------
@@ -302,7 +305,7 @@ def test_a_release_of_another_repo_is_refused(
     """The fork has that very tag, so only the name says that it isn't ours."""
     if not (world.github / origin).exists():
         repo(world.github / origin, world.constant("workflows").tag)
-    world.edit(CORE, "depName=Richard-Lynch/workflows-python", f"depName={origin}")
+    world.edit(CORE, "depName=code-is-magic/workflows-python", f"depName={origin}")
     refused(world, capsys, "not its trusted origin", "update", "check", "check-all")
 
 
@@ -407,12 +410,12 @@ def test_a_tag_whose_commit_the_origin_leaves_out_is_refused(
 
 
 def no_release(world: World, _: pytest.MonkeyPatch) -> None:
-    tag = world.constant("org_workflows_web").tag
-    git(world.github / TRUSTED["org_workflows_web"], "tag", "-d", tag)
+    tag = world.constant("workflows_web").tag
+    git(world.github / TRUSTED["workflows_web"], "tag", "-d", tag)
 
 
 def no_repo(world: World, _: pytest.MonkeyPatch) -> None:
-    (world.github / TRUSTED["org_workflows_web"]).rename(world.github / "gone")
+    (world.github / TRUSTED["workflows_web"]).rename(world.github / "gone")
 
 
 def web_page(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -555,14 +558,14 @@ def pair(world: World, name: str) -> tuple[str, str]:
 
 
 def test_an_omitted_pin_is_refused(world: World, capsys: pytest.CaptureFixture[str]) -> None:
-    ref, sha = pair(world, "org_workflows")
+    ref, sha = pair(world, "workflows")
     commands = ("update", "check", "check-all")
     world.edit(CORE, sha, "")
     refused(world, capsys, r"copier\.core\.yml:\d+: a release with no commit", *commands)
     world.edit(CORE, ref, ref.replace(" # renovate: ", " # "))
-    refused(world, capsys, "no release constant and commit for: org_workflows$", *commands)
+    refused(world, capsys, "no release constant and commit for: workflows$", *commands)
     world.edit(CORE, ref.replace(" # renovate: ", " # "), "")
-    refused(world, capsys, "no release constant and commit for: org_workflows$", *commands)
+    refused(world, capsys, "no release constant and commit for: workflows$", *commands)
 
 
 OTHER = "a" * 40
@@ -606,7 +609,7 @@ def test_a_file_that_is_not_yaml_is_refused_without_quoting_it(
     refused(world, capsys, rf"^workflow-pins: {WEB}: not YAML, line \d+$", "update", "check")
 
 
-PYTHON = "uses: Richard-Lynch/workflows-python/.github/workflows/python.yml"
+PYTHON = "uses: code-is-magic/workflows-python/.github/workflows/python.yml"
 SHARED = "uses: {{ shared_owner }}/{{ workflows_repo }}/.github/workflows/python.yml"
 DEVKIT = "run: git+https://github.com/code-is-magic/devkit-core"
 
@@ -615,22 +618,24 @@ DEVKIT = "run: git+https://github.com/code-is-magic/devkit-core"
     "call",
     [
         f"{PYTHON}@main",
-        'uses: "Richard-Lynch/workflows-python/.github/workflows/python.yml@v4"',
+        PYTHON.replace("code-is-magic", "Richard-Lynch")
+        + "@{{ workflows_sha }} # {{ workflows_ref }}",
+        'uses: "code-is-magic/workflows-python/.github/workflows/python.yml@v4"',
         f"{PYTHON}@{{{{ workflows_ref }}}}",
         f"{PYTHON}@{{{{ workflows_ref }}}} # {{{{ workflows_ref }}}}",
         f"{PYTHON}@{{{{ workflows_sha }}}}",
         f"{PYTHON}@{{{{ workflows_sha }}}} # v0.0.1",
         f"{PYTHON}@{{{{ workflows_sha }}}} # {{{{ workflows_ref }}}} or so",
         f"{PYTHON}@{{{{ workflows_sha[:12] }}}} # {{{{ workflows_ref }}}}",
-        f"{PYTHON}@{{{{ org_workflows_sha }}}} # {{{{ workflows_ref }}}}",
+        f"{PYTHON}@{{{{ workflows_web_sha }}}} # {{{{ workflows_ref }}}}",
         f"{PYTHON}@{'e' * 40} # {{{{ workflows_ref }}}}",
         f"{PYTHON}@ # {{{{ workflows_ref }}}}",
         PYTHON,
-        PYTHON.replace("Richard", "richard") + "@v0.0.1",
-        f"{SHARED}@{{{{ shared_workflows_ref }}}}",
-        f"{SHARED}@{{{{ shared_workflows_sha }}}}",
+        PYTHON.replace("code-is-magic", "CODE-IS-MAGIC") + "@v0.0.1",
+        f"{SHARED}@{{{{ workflows_ref }}}}",
+        f"{SHARED}@{{{{ workflows_sha }}}}",
         SHARED.replace("{{ workflows_repo }}", "another")
-        + "@{{ shared_workflows_sha }} # {{ shared_workflows_ref }}",
+        + "@{{ workflows_sha }} # {{ workflows_ref }}",
         f"{DEVKIT}@{{{{ ansible_devkit_ref }}}}",
         f"{DEVKIT}@{{{{ ansible_devkit_sha }}}} # {{{{ ansible_devkit_ref }}}}",
         f"{DEVKIT}@{{{{ ansible_devkit_sha }}}}#subdirectory=python # {{{{ ansible_devkit_ref }}}}",
@@ -657,7 +662,7 @@ def test_a_call_at_a_proven_commit_is_accepted_however_it_is_written(
     quoted = PYTHON.replace("uses: ", 'uses: "') + f'@{world.released(c)}" # {c.tag}'
     lines = [
         f"{PYTHON}@{{{{ workflows_sha }}}} # {{{{ workflows_ref }}}}",
-        f"{SHARED}@{{{{ shared_workflows_sha }}}} # {{{{ shared_workflows_ref }}}}",
+        f"{SHARED}@{{{{ workflows_sha }}}} # {{{{ workflows_ref }}}}",
         DEVKIT + "@{{ ansible_devkit_sha }}#subdirectory=ansible-tools # {{ ansible_devkit_ref }}",
         quoted,
     ]
@@ -670,7 +675,7 @@ def test_a_call_that_follows_a_constant_to_another_owner_is_refused(
 ) -> None:
     """The pins stay as they are; what the template puts before `@` no longer matches them."""
     assert workflow_pins.main(["check"]) == 0
-    world.edit(CORE, "  default: Richard-Lynch\n", "  default: someone\n")
+    world.edit(CORE, "  default: code-is-magic", "  default: someone")
     refused(world, capsys, "pinned release: .*someone/workflows-python/", "check", "check-all")
 
 
@@ -699,14 +704,14 @@ def test_only_a_changed_pin_needs_github_but_in_a_full_run(
     monkeypatch.setattr(workflow_pins, "GITHUB", str(world.github / "offline"))
     capsys.readouterr()
     assert workflow_pins.main(["check"]) == 0
-    assert "ok, 0 checked on GitHub, 5 as on main" in capsys.readouterr().out
+    assert "ok, 0 checked on GitHub, 3 as on main" in capsys.readouterr().out
     refused(world, capsys, "cannot verify", "check-all")
     text = (world.root / CORE).read_text()
     ref, sha = pair(world, "workflows")
     new = git(world.github / c.repo, "rev-parse", "main").strip()
     bumped = (ref + sha).replace(c.tag, "v99.0.0").replace(world.released(c), new)
     (world.root / CORE).write_text(text.replace(ref + sha, bumped))
-    refused(world, capsys, "cannot verify Richard-Lynch/workflows-python v99.0.0", "check")
+    refused(world, capsys, "cannot verify code-is-magic/workflows-python v99.0.0", "check")
     monkeypatch.setattr(workflow_pins, "GITHUB", str(world.github))
     assert workflow_pins.main(["check"]) == 0
     assert f"{c.repo}@{new} # v99.0.0" in capsys.readouterr().out

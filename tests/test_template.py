@@ -527,7 +527,7 @@ def caller(project: Project, name: str) -> dict[str, object]:
     assert isinstance(workflow, dict)
     assert list(workflow["jobs"]) == [name]
     job = workflow["jobs"][name]
-    owner, repo, sha = const("github_owner"), const("workflows_repo"), const("workflows_sha")
+    owner, repo, sha = const("shared_owner"), const("workflows_repo"), const("workflows_sha")
     assert job["uses"] == f"{owner}/{repo}/.github/workflows/python.yml@{sha}"
     # pull-requests: read for the gate's fragments check (D145), which workflows-python's gate
     # job asks for in every caller (a job may hold no more than its caller grants)
@@ -670,7 +670,7 @@ def test_the_runner_guards_run_on_every_repo(project: Project) -> None:
     for check in ("workflow-fork-guard", "lab-triggers"):
         assert any(f"devkit check {check} " in r for r in runs), (check, runs)
     config = next(r for r in runs if "devkit.toml" in r)
-    owner, repo = const("github_owner"), const("workflows_repo")
+    owner, repo = const("shared_owner"), const("workflows_repo")
     assert f'"{owner}/{repo}"' in config
     assert f'"{owner}/workflows-web"' in config
     labels = '["lab", "deploy"]' if project.deploy else '["lab"]'
@@ -1580,7 +1580,7 @@ def test_a_repo_in_another_account_names_its_own_owner(tmp_path: Path) -> None:
         'repo_url = "https://github.com/some-org/' in (out / "python" / "zensical.toml").read_text()
     )
     core = (out / ".github" / "workflows" / "core.yml").read_text()
-    assert f"uses: {const('github_owner')}/{const('workflows_repo')}/" in core
+    assert f"uses: {const('shared_owner')}/{const('workflows_repo')}/" in core
     # Unanswered, the code owner of a repo outside the fleet owner's account is its team.
     team = render(tmp_path / "q", stacks=["python"], kind="library", repo_owner="some-org")
     assert (team / ".github" / "CODEOWNERS").read_text().splitlines()[
@@ -1588,13 +1588,14 @@ def test_a_repo_in_another_account_names_its_own_owner(tmp_path: Path) -> None:
     ] == "* @some-org/maintainers"
 
 
-def test_a_repo_in_the_organisation_calls_its_copies(tmp_path: Path) -> None:
-    """D193: `repo_owner` alone moves the workflows, their tags, the Renovate preset, the zizmor
-    policy and the code owner to the organisation's; nothing new is stored."""
-    org, home = str(const("org_owner")), str(const("github_owner"))
-    ref = f"{const('org_workflows_sha')} # {const('org_workflows_ref')}"
-    web_ref = f"{const('org_workflows_web_sha')} # {const('org_workflows_web_ref')}"
-    out = render(tmp_path / "p", stacks=["python", "web"], repo_owner=org)
+@pytest.mark.parametrize("owner", ["Richard-Lynch", "code-is-magic"])
+def test_shared_sources_do_not_change_project_ownership(tmp_path: Path, owner: str) -> None:
+    """D232: one trusted source for both owners, with their separate CODEOWNERS."""
+    org, home = str(const("shared_owner")), str(const("github_owner"))
+    assert org == "code-is-magic"
+    ref = f"{const('workflows_sha')} # {const('workflows_ref')}"
+    web_ref = f"{const('workflows_web_sha')} # {const('workflows_web_ref')}"
+    out = render(tmp_path / "p", stacks=["python", "web"], repo_owner=owner)
     workflows = out / ".github" / "workflows"
     used = {
         line.split("uses: ")[1].split("/.github/")[0] + "@" + line.rsplit("@", 1)[1]
@@ -1612,7 +1613,8 @@ def test_a_repo_in_the_organisation_calls_its_copies(tmp_path: Path) -> None:
     policies = zizmor["rules"]["unpinned-uses"]["config"]["policies"]
     assert policies == {"*": "hash-pin"}
     codeowners = out / ".github" / "CODEOWNERS"
-    assert codeowners.read_text().splitlines()[1] == f"* @{org}/maintainers"
+    expected = f"@{org}/maintainers" if owner == org else f"@{home}"
+    assert codeowners.read_text().splitlines()[1] == f"* {expected}"
     # The only remaining references to the personal account are links.
     left = [
         line
@@ -1620,7 +1622,6 @@ def test_a_repo_in_the_organisation_calls_its_copies(tmp_path: Path) -> None:
             *workflows.glob("*.yml"),
             out / "renovate.json5",
             out / "zizmor.yml",
-            codeowners,
         )
         for line in path.read_text().splitlines()
         if home in line and f"github.com/{home}/" not in line
@@ -1628,7 +1629,7 @@ def test_a_repo_in_the_organisation_calls_its_copies(tmp_path: Path) -> None:
     assert left == []
     stored = set(answers(out))
     assert "repo_owner" in stored
-    constants = {"shared_workflows_ref", "shared_workflows_sha", "org_workflows_ref"}
+    constants = {"workflows_ref", "workflows_sha", "workflows_web_ref", "workflows_web_sha"}
     assert not stored & {"org_owner", "shared_owner", *constants}
 
 

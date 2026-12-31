@@ -11,17 +11,21 @@ github_owner:
   type: str
   default: Richard-Lynch
   when: false
+shared_owner:
+  type: str
+  default: code-is-magic # workflows and Renovate for all projects (D232)
+  when: false
 workflows_repo:
   type: str
   default: workflows-python # reusable workflows, called by commit (D223)
   when: false
 workflows_ref:
   type: str
-  default: v4.0.1 # renovate: datasource=github-tags depName=Richard-Lynch/workflows-python
+  default: v4.0.2 # renovate: datasource=github-tags depName=code-is-magic/workflows-python
   when: false
 workflows_sha:
   type: str
-  default: 3ea3556c8f92ed77e350fe11a211d5cd8afed36c # v4.0.1
+  default: f82054a6db7b35abf845e0b99a8f5e5c5cf03910 # v4.0.2
   when: false
 ansible_devkit_ref:
   type: str
@@ -54,10 +58,7 @@ description:
   type: str
   help: One-line description
   default: "{{ project_name }}"
-# Where this repo lives and who owns its code. `github_owner` above is the fleet's home account,
-# which is not always this repo's (https://github.com/Richard-Lynch/IaaC/issues/934). Where the
-# shared workflows and the Renovate presets come from follows from this one answer: see
-# `shared_owner` below.
+# A project's owner determines its metadata and code owners. Shared CI stays with shared_owner.
 repo_owner:
   type: str
   help: GitHub account this repo lives under (a user or an organisation)
@@ -77,37 +78,6 @@ ask_targets:
   help: Make targets Claude Code must ask before it runs, as a list, e.g. [deploy,repo-apply] (docs/template/core.md)
   default: []
   validator: "{% if ask_targets is string or ask_targets is mapping or ask_targets is not iterable or ask_targets | map('string') | map('regex_search', '^[A-Za-z0-9][A-Za-z0-9._-]*$') | reject('string') | list %}a list of make target names (letters, digits, dots, dashes, underscores){% endif %}"
-# --- derived from `repo_owner`: never asked, never stored (D193) ---
-# The organisation `org_owner` keeps its own copies of the shared workflows (workflows-python,
-# workflows-web) and of the Renovate presets (config-renovate), released at their own tags. A repo
-# that lives there calls those; every other repo calls `github_owner`'s. One answer, `repo_owner`,
-# decides it: the caller workflows, their releases and the Renovate preset follow
-# (https://github.com/Richard-Lynch/template-core/issues/364). The host launcher and image
-# install devkit-core from code-is-magic regardless of the generated repository owner.
-org_owner:
-  type: str
-  default: code-is-magic
-  when: false
-org_workflows_ref:
-  type: str
-  default: v4.0.2 # renovate: datasource=github-tags depName=code-is-magic/workflows-python
-  when: false
-org_workflows_sha:
-  type: str
-  default: f82054a6db7b35abf845e0b99a8f5e5c5cf03910 # v4.0.2
-  when: false
-shared_owner:
-  type: str
-  default: "{{ org_owner if repo_owner | lower == org_owner | lower else github_owner }}"
-  when: false
-shared_workflows_ref:
-  type: str
-  default: "{{ org_workflows_ref if shared_owner == org_owner else workflows_ref }}"
-  when: false
-shared_workflows_sha:
-  type: str
-  default: "{{ org_workflows_sha if shared_owner == org_owner else workflows_sha }}"
-  when: false
 stacks:
   type: str
   help: Stacks on top of the core, each in its own directory (add one later with `make add-stack`)

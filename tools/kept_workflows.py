@@ -48,11 +48,10 @@ def calls(call: re.Pattern[str] = CALL) -> set[str]:
 
     Or every other text of its workflows that ``call`` finds.
 
-    For a repo of the default owner and for one in the organisation, which calls its own copies at
-    their own releases (D193).
+    Check both project owners. They share the same releases (D232).
     """
     env = jinja2.Environment(undefined=jinja2.StrictUndefined, autoescape=False)  # ruff: ignore[jinja2-autoescape-false] renders workflow names, not HTML
-    org = str(constants(env, None)["org_owner"])
+    org = str(constants(env, None)["shared_owner"])
     return {
         env.from_string(found).render(values)
         for values in (constants(env, None), constants(env, org))

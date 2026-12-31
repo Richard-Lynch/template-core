@@ -33,7 +33,7 @@ ARTIFACT_PATH = re.compile(r"\bartifacts/([\w.-]+)/")
 def shared(file: str) -> str:
     """workflows-python's ``file`` at `workflows_ref`."""
     owner, repo, ref = (
-        DEFAULT_ANSWERS[name] for name in ("github_owner", "workflows_repo", "workflows_ref")
+        DEFAULT_ANSWERS[name] for name in ("shared_owner", "workflows_repo", "workflows_ref")
     )
     return kept_workflows.kept(f"{owner}/{repo}/.github/workflows/{file}@{ref}").read_text()
 
@@ -168,9 +168,10 @@ def test_bootstrap_retries_the_job_workflows_python_names() -> None:
 def test_no_shipped_workflow_or_hook_passes_args(tmp_path: Path) -> None:
     """D172: with ARGS typed, a test target drops the coverage floor. Neither what the template
     ships nor the workflows it calls, at their pinned tags, may do that."""
-    owners = [str(DEFAULT_ANSWERS[name]) for name in ("github_owner", "org_owner")]
+    owners = [str(DEFAULT_ANSWERS[name]) for name in ("github_owner", "shared_owner")]
+    source = DEFAULT_ANSWERS["shared_owner"]
     called: set[str] = set()
-    for owner, kind in itertools.product(owners, ("app", "library")):  # each owner's copies (D193)
+    for owner, kind in itertools.product(owners, ("app", "library")):
         project = tmp_path / owner / kind
         out = render(project, kind=kind, stacks=["python", "web"], repo_owner=owner)
         shipped = [*out.glob(".github/workflows/*.yml"), *out.glob(".githooks/*")]
@@ -178,7 +179,7 @@ def test_no_shipped_workflow_or_hook_passes_args(tmp_path: Path) -> None:
         for path in shipped:
             text = path.read_text()
             assert not re.search(r"\bARGS\b", text), path
-            called |= set(re.findall(rf"uses: ({owner}/[\w./-]+\.yml@.+)$", text, re.MULTILINE))
+            called |= set(re.findall(rf"uses: ({source}/[\w./-]+\.yml@.+)$", text, re.MULTILINE))
     assert called == kept_workflows.calls(), "a copy of every workflow a rendered repo calls"
     runs = "\n".join(kept_workflows.kept(call).read_text() for call in called)
     for command in ('make "$TARGET"', "make test-on PYTHON=", 'make "$STACK-test"'):

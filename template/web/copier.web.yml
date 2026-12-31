@@ -4,27 +4,11 @@
 # --- fleet-wide constants (D22) ---
 workflows_web_ref:
   type: str
-  default: v1.0.0 # renovate: datasource=github-tags depName=Richard-Lynch/workflows-web
+  default: v1.0.1 # renovate: datasource=github-tags depName=code-is-magic/workflows-web
   when: false
 workflows_web_sha:
   type: str
-  default: 67fda5b70b21e0fd5a9bbd465124f3c7879f253f # v1.0.0
-  when: false
-org_workflows_web_ref: # the organisation's copy, for a repo that lives there (`shared_owner`)
-  type: str
-  default: v1.0.1 # renovate: datasource=github-tags depName=code-is-magic/workflows-web
-  when: false
-org_workflows_web_sha:
-  type: str
   default: 2ad2df454d96350775fbfeef00ddc81494ed8e2b # v1.0.1
-  when: false
-shared_workflows_web_ref:
-  type: str
-  default: "{{ org_workflows_web_ref if shared_owner == org_owner else workflows_web_ref }}"
-  when: false
-shared_workflows_web_sha:
-  type: str
-  default: "{{ org_workflows_web_sha if shared_owner == org_owner else workflows_web_sha }}"
   when: false
 
 # --- per-repo choices ---

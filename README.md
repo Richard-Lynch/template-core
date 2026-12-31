@@ -23,9 +23,9 @@ commit in the dev image): `make help`, `docs-index` and the docs check in `lint`
 uvx at the same pin). Before either runs it, `tools/dev.py` asks devkit-core once per pin that the
 commit is the release tag's, so a fork's commit can't pass for it (D167). A generated repo copies only `make/bridge.mk`,
 `make/core.mk` (the core's targets), `make/prek_lint.py` (the hooks over new files too, D171) and
-`tools/dev.py`. Related repos: [`workflows-python`](https://github.com/Richard-Lynch/workflows-python) (reusable
+`tools/dev.py`. Related repos: [`workflows-python`](https://github.com/code-is-magic/workflows-python) (reusable
 workflows and the `devcontainer-run` action, called by commit, D223) and
-[`config-renovate`](https://github.com/Richard-Lynch/config-renovate) (Renovate presets).
+[`config-renovate`](https://github.com/code-is-magic/config-renovate) (Renovate presets).
 
 ## Create a repo
 
@@ -73,18 +73,16 @@ Two more core questions say whose the repo is: `repo_owner` (default `github_own
 lives under, and `codeowners` (default `@<github_owner>`, or `@<repo_owner>/maintainers` when the
 repo lives elsewhere), an `@user` or `@org/team` for CODEOWNERS and REPO.md. A repo in an
 organisation answers `repo_owner`, and `codeowners` when its owner is not that team (which has to
-exist, with write access). Where the shared workflows and the Renovate presets come from follows
-from `repo_owner` too, with no second answer (D193): a repo in the organisation `org_owner`
-(`code-is-magic`) calls the organisation's copies at their own tags (`org_workflows_ref`,
-`org_workflows_web_ref`) and extends its Renovate preset; every
-other repo calls `github_owner`'s. A repo that moves there runs
+exist, with write access). Every project uses the same reusable workflows and Renovate presets from
+`code-is-magic` (D232). Taking a template update leaves the project owner unchanged.
+After a repository transfer to that organisation, run
 `make update ARGS="-d repo_owner=code-is-magic -d codeowners=@code-is-magic/maintainers"` once.
 
 Fleet-wide constants (`when: false`: never stored, so a change reaches every repo on its next
 update, D22): `cooldown_days` (7), `library_pythons` (3.13–3.15), `library_dev_python` (3.14),
 `coverage_floor` (95), `github_owner`, `workflows_repo` + `workflows_ref` (an exact tag,
-Renovate-bumped), `renovate_repo`, and the organisation's `org_owner`, `org_workflows_ref` and
-`org_workflows_web_ref`. Each release `<name>_ref` has its commit in `<name>_sha`, which its own
+Renovate-bumped), `renovate_repo`, `shared_owner` and `workflows_web_ref`.
+Each release `<name>_ref` has its commit in `<name>_sha`, which its own
 repo has confirmed (`make workflow-pins`, L17, D219); the generated workflows call that commit, with
 the tag as its comment (D223). The hidden `reseed` (never stored) is how `make add-stack` brings a
 new stack's seeds.
