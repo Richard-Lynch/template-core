@@ -1,6 +1,7 @@
 """`make friction-triage` (L15, tools/triage.py): open friction issues grouped by layer and path."""
 
 from datetime import UTC, datetime
+from unittest.mock import patch
 
 from tools import triage
 
@@ -53,3 +54,12 @@ def test_groups_reports_by_layer_and_path() -> None:
     assert "3 open friction issues" in text
     assert "#1 (3 reports, 9d) friction 1" in text
     assert triage.render([]) == "no open friction issues"
+
+
+def test_triage_queries_the_current_owner() -> None:
+    with patch.object(triage.subprocess, "run") as run:
+        run.return_value.returncode = 0
+        run.return_value.stdout = "[]"
+        assert triage.fetch() == []
+        argv = run.call_args.args[0]
+        assert argv[argv.index("-R") + 1] == "code-is-magic/template-core"

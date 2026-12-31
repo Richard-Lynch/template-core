@@ -6,6 +6,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+# The repository lives here. Older consumers still record the personal source.
+TEMPLATE = "code-is-magic/template-core"
+
 QUERY = """query($owner: String!, $cursor: String) {
   repositoryOwner(login:$owner) {
     __typename ... on User { isViewer } ... on Organization { viewerCanAdminister }
