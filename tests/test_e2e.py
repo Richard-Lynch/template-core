@@ -1094,6 +1094,7 @@ def test_a_dev_server_keeps_an_idle_stack_up(workspace: Path) -> None:
             keeps_up(workspace, "make serve")
         finally:
             reap(serve)
+    host(workspace, "make", "run", "ARGS=true")  # used just now, or up again if reaping took long
     check_refused_while_stopping(dc)
 
 
