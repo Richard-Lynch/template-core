@@ -1211,6 +1211,17 @@ def test_a_repo_that_publishes_no_image_renders_as_the_release_before_did(
     old["README.md"] = old["README.md"].replace(
         previous, "https://github.com/code-is-magic/template-core"
     )
+    # D231 replaces just the tool source. Keep comparing every other byte of the file.
+    manifest = "ansible/pyproject.toml"
+    if manifest in old:
+        previous_tool = 'git = "https://github.com/Richard-Lynch/ansible-devkit", tag = "v0.8.0"'
+        assert old[manifest].count(previous_tool) == 1
+        (pin,) = [c for c in constants(question_files()) if c.name == "ansible_devkit"]
+        old[manifest] = old[manifest].replace(
+            previous_tool,
+            'git = "https://github.com/code-is-magic/devkit-core", '
+            f'rev = "{pin.sha}", subdirectory = "ansible-tools"',
+        )
     differing = {path for path in old.keys() | new.keys() if old.get(path) != new.get(path)}
     assert differing - CHANGED_SINCE.keys() == set(), (
         "a repo without an image no longer renders as it did at "
