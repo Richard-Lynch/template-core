@@ -14,7 +14,7 @@ tests = [
   "tests/test_module.py::test_adds_a_registered_module_that_passes_lint",
   "tests/test_module.py::test_a_module_serves_the_apps_interfaces",
   "tests/test_cli_kind.py::test_make_module_renders_the_cli_kind",
-  "tests/test_e2e.py::test_app", # a module with DB=1 WORKER=1, its revision, the gate; hello's and probe_ops' commands
+  "tests/test_e2e.py::test_app_modules", # a module with DB=1 WORKER=1, its revision, the gate; hello's and probe_ops' commands
 ]
 
 [[lifecycle]]
@@ -43,7 +43,7 @@ tests = [
   "tests/test_update.py::test_example_off_refuses_a_dirty_tree",
   "tests/test_update.py::test_example_off_keeps_a_revision_the_project_builds_on",
   "tests/test_update.py::test_example_off_changes_nothing_if_alembic_can_t_load_the_revisions",
-  "tests/test_e2e.py::test_app",  # with the db stack: two databases lose hello's table, no command before
+  "tests/test_e2e.py::test_app_modules",  # with the db stack: two databases lose hello's table, no command before
 ]
 
 [[lifecycle]]

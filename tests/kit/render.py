@@ -12,6 +12,8 @@ from typing import Literal
 import yaml
 from copier import run_copy, run_update
 
+from tests.kit import cheaper_copier  # ruff: ignore[unused-import] patches Jinja
+
 TEMPLATE = Path(__file__).resolve().parents[2]
 DEFAULTS: dict[str, object] = {"project_name": "demo-proj"}
 

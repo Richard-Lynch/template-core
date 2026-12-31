@@ -26,16 +26,18 @@ from tests.kit.gate import clean_env, devcontainer_env
 from tests.kit.github_job import in_github_job
 from tests.kit.render import TEMPLATE
 from tools import ci_ran
+from tools.select_tests import PARTS
 
 LOCAL = "not e2e and not matrix and not update"
 IN_JOB, NOT_IN_JOB = "IN_GITHUB_JOB=yes", "IN_GITHUB_JOB="  # as the Makefile finds out itself
+WHOLE = "PART="  # not one of the parts that CI's jobs share the tests out in
 (EVERYTHING_ON,) = [combo.id for combo in COMBOS if "all" in combo.tiers]
 PR = [combo for combo in COMBOS if "pr" in combo.tiers]
 
 
 def environment(**env: str) -> dict[str, str]:
     """This process's, without what says it is a CI or a test run, plus ``env``."""
-    drop = {"CI", "PYTEST_ADDOPTS"}
+    drop = {"CI", "PYTEST_ADDOPTS", "PART"}
     kept = {k: v for k, v in clean_env().items() if k not in drop and not k.startswith("GITHUB_")}
     return kept | {"IN_DEVCONTAINER": "1"} | env
 
@@ -70,11 +72,14 @@ def in_github(line: str, args: str = "-n 0", **env: str) -> subprocess.Completed
 
 def test_a_github_job_picks_the_chosen_combinations_and_anything_else_one() -> None:
     selected = "pytest -m 'not e2e' --combinations=selected"
-    assert command("check", IN_JOB) == command("test-selected") == selected
+    assert command("check", IN_JOB, WHOLE) == command("test-selected", WHOLE) == selected
+    assert command("check", IN_JOB).split() == [*selected.split(), "--part=1"]
+    assert command("test-selected", "PART=2").split() == [*selected.split(), "--part=2"]
     assert command("check", NOT_IN_JOB) == command("test") == f"pytest -m '{LOCAL}'"
     everything = "pytest -m 'not e2e' --combinations=all"
     for where in (IN_JOB, NOT_IN_JOB):
-        assert command("check-full", where) == command("test-full") == everything
+        assert command("check-full", where, WHOLE) == command("test-full", WHOLE) == everything
+    assert command("check-full", IN_JOB).split() == [*everything.split(), "--part=1"]
 
 
 def test_the_template_update_tests_run_in_ci_but_not_in_a_local_check() -> None:
@@ -92,7 +97,7 @@ def test_the_template_update_tests_run_in_ci_but_not_in_a_local_check() -> None:
 
     assert "tests/test_update.py::" not in collected(command("test"))
     for target in ("test-selected", "test-full"):
-        assert "test_a_deleted_seed_stays_deleted" in collected(command(target)), target
+        assert "test_a_deleted_seed_stays_deleted" in collected(command(target, WHOLE)), target
 
 
 def test_a_rendered_project_never_inherits_ci(
@@ -136,14 +141,14 @@ def test_variables_do_not_make_a_run_a_github_job(
 def test_a_gate_that_runs_every_combination_passes(target: str) -> None:
     """A change that needs everything, and a full run whatever the commit changed."""
     plan = "everything" if target == "check" else "pr"
-    done = in_github(command(target, IN_JOB), PRETEND_PLAN=plan)
+    done = in_github(command(target, IN_JOB, WHOLE), PRETEND_PLAN=plan)
     assert done.returncode == 0, done.stdout + done.stderr
     assert f"option combinations: ran all {len(COMBOS)}\n" in done.stdout
     assert all(f"\n  {combo.id}\n" in done.stdout for combo in COMBOS)
 
 
 def test_a_prs_gate_runs_exactly_the_pr_set() -> None:
-    done = in_github(command("check", IN_JOB), PRETEND_PLAN="pr")
+    done = in_github(command("check", IN_JOB, WHOLE), PRETEND_PLAN="pr")
     assert done.returncode == 0, done.stdout + done.stderr
     assert f"option combinations: ran {len(PR)} of {len(COMBOS)};" in done.stdout
     (ran,) = ci_ran.records(done.stdout)
@@ -151,8 +156,28 @@ def test_a_prs_gate_runs_exactly_the_pr_set() -> None:
     assert ran["modules"] == ["tests/test_template.py"]
 
 
+@pytest.mark.parametrize("plan", ["pr", "everything"])
+def test_the_parts_run_every_test_once(plan: str) -> None:
+    """Each passes on its own, and between them they run what one run of everything does."""
+
+    def passed(done: subprocess.CompletedProcess[str]) -> list[str]:
+        assert done.returncode == 0, done.stdout + done.stderr
+        return re.findall(r"^PASSED (\S.*)$", done.stdout, re.MULTILINE)
+
+    whole = in_github(command("check", IN_JOB, WHOLE), "-n 0 -rA", PRETEND_PLAN=plan)
+    parts = [
+        in_github(command("check", IN_JOB, f"PART={part}"), "-n 2 -rA", PRETEND_PLAN=plan)
+        for part in range(1, PARTS + 1)
+    ]
+    plain = [test.split("@")[0] for part in parts for test in passed(part)]
+    assert sorted(plain) == sorted(test.split("@")[0] for test in passed(whole))
+    records = [one for part in parts for one in ci_ran.records(part.stdout)]
+    assert ci_ran.names(records, "parts") == {f"{n} of {PARTS}" for n in range(1, PARTS + 1)}
+    assert len(ci_ran.names(records, "collected")) == 1
+
+
 def test_a_prs_gate_that_leaves_one_of_the_pr_set_out_fails() -> None:
-    done = in_github(command("check", IN_JOB), PRETEND_PLAN="pr", PRETEND_SKIP="stacks=[db]")
+    done = in_github(command("check", IN_JOB, WHOLE), PRETEND_PLAN="pr", PRETEND_SKIP="stacks=[db]")
     assert done.returncode == 1, done.stdout + done.stderr
     assert f"must run the {len(PR)} combinations chosen for this commit" in done.stdout
     assert done.stdout.count("\n  not run: ") == 1
@@ -174,13 +199,13 @@ def test_a_gate_that_ran_the_local_tests_fails() -> None:
 )
 def test_a_gate_given_narrower_arguments_fails(args: str) -> None:
     """Through ARGS, as a workflow could: `make e2e`'s own marker expression is no way out."""
-    done = in_github(command("check", IN_JOB, ARGS=args))
+    done = in_github(command("check", IN_JOB, WHOLE, ARGS=args))
     assert done.returncode == 1, done.stdout + done.stderr
     assert "ERROR: this is CI's gate" in done.stdout
 
 
 def test_a_gate_that_skips_a_combination_fails() -> None:
-    done = in_github(command("check", IN_JOB), PRETEND_SKIP="stacks=[]")
+    done = in_github(command("check", IN_JOB, WHOLE), PRETEND_SKIP="stacks=[]")
     assert done.returncode == 1, done.stdout + done.stderr
     assert "  skipped, not run: stacks=[]\n" in done.stdout
     assert "  not run: stacks=[]\n" in done.stdout
@@ -197,7 +222,7 @@ def test_a_gate_that_skips_a_combination_fails() -> None:
 )
 def test_a_gate_that_drops_one_test_fails(args: str, workers: str) -> None:
     """Every combination ran, and every file: only the test itself is missing."""
-    done = in_github(command("check", IN_JOB), f"{args} {workers}", PRETEND_PLAN="pr")
+    done = in_github(command("check", IN_JOB, WHOLE), f"{args} {workers}", PRETEND_PLAN="pr")
     assert done.returncode == 1, done.stdout + done.stderr
     assert "ERROR: this is CI's gate" not in done.stdout
     assert "\n  deselected: tests/test_template.py::test_pyproject[default" in done.stdout
@@ -234,7 +259,7 @@ def test_only_a_known_reason_may_skip_a_test_in_ci() -> None:
 @pytest.mark.parametrize("target", ["check", "e2e"])
 @pytest.mark.parametrize("lost", [{"CI": ""}, {"CI": "false"}, {"UV_LOCKED": ""}], ids=str)
 def test_a_job_without_the_actions_variables_fails(target: str, lost: dict[str, str]) -> None:
-    line = command(target, IN_JOB).split(" --basetemp")[0]
+    line = command(target, IN_JOB, WHOLE).split(" --basetemp")[0]
     done = in_github(line, "-n 0 --collect-only", **lost)
     assert done.returncode == pytest.ExitCode.USAGE_ERROR, done.stdout + done.stderr
     assert "a GitHub job must set" in done.stderr
@@ -260,7 +285,7 @@ def workers(done: subprocess.CompletedProcess[str]) -> dict[str, set[str]]:
 def test_each_combinations_tests_run_on_one_worker() -> None:
     """The gate's real command, tests, groups and ids on 2 workers, which also have to report every
     combination to the controller for this run to pass."""
-    done = in_github(command("check", IN_JOB), "tests/test_web_module.py -n 2 -v")
+    done = in_github(command("check", IN_JOB, WHOLE), "tests/test_web_module.py -n 2 -v")
     assert done.returncode == 0, done.stdout + done.stderr
     assert f"option combinations: ran all {len(COMBOS)}\n" in done.stdout
     ran = workers(done)

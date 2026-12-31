@@ -11,7 +11,7 @@ import pytest
 
 from tests.kit.render import git
 from tools import ci_ran, full_run
-from tools.select_tests import E2E, Plan, select
+from tools.select_tests import E2E, PARTS, Plan, select
 
 HEAD = "b" * 40
 CHECK, AUDIT = "gate / make check (devcontainer)", "gate / make audit (devcontainer)"
@@ -42,6 +42,12 @@ def ran(plan: Plan) -> dict[str, dict[str, object]]:
             "combinations": sorted(chosen),
             "linted": sorted(linted),
             "modules": modules,
+            "parts": [f"1 of {PARTS}"],
+            "collected": ["a"],
+        },
+        **{
+            f"tests {part}": {"parts": [f"{part} of {PARTS}"], "collected": ["a"]}
+            for part in range(2, PARTS + 1)
         },
         AUDIT: {"finished": "make audit"},
         "e2e web": {"tests": plan.e2e},
@@ -144,7 +150,7 @@ def test_a_green_job_that_ran_nothing_is_noticed(
 ) -> None:
     """The shared action skipped its command, and the job passed."""
     jobs = ran(PR_PLAN)
-    lost = jobs[job]
+    lost = {key: value for key, value in jobs[job].items() if key != "collected"}
     jobs[job] = {}
     github(PR_PLAN, jobs)
     assert ci_ran.verify() == 1
@@ -165,6 +171,20 @@ def test_one_thing_left_out_is_noticed(
     github(PR_PLAN, jobs)
     assert ci_ran.verify() == 1
     assert f"- {key}: {gone}\n" in capsys.readouterr().out
+
+
+def test_a_part_that_ran_nothing_or_shared_out_other_tests_is_noticed(
+    github: Github, capsys: pytest.CaptureFixture[str]
+) -> None:
+    jobs = ran(PR_PLAN)
+    jobs["tests 2"] = {}
+    github(PR_PLAN, jobs)
+    assert ci_ran.verify() == 1
+    assert f"- parts: 2 of {PARTS}\n" in capsys.readouterr().out
+    jobs["tests 2"] = {"parts": [f"2 of {PARTS}"], "collected": ["b"]}
+    github(PR_PLAN, jobs)
+    assert ci_ran.verify() == 1
+    assert "- collected: the parts did not share out the same tests\n" in capsys.readouterr().out
 
 
 def test_a_full_run_that_ran_only_the_pr_set_fails(github: Github) -> None:
