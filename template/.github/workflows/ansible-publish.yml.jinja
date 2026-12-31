@@ -81,7 +81,7 @@ jobs:
           persist-credentials: false
       # The commands run in the devcontainer and write into the workspace; the runner reads the
       # files back (devcontainers/ci exposes no stdout).
-      - uses: {{ shared_owner }}/{{ workflows_repo }}/.github/actions/devcontainer-run@{{ shared_workflows_sha }} # {{ shared_workflows_ref }}
+      - uses: {{ shared_owner }}/{{ workflows_repo }}/.github/actions/devcontainer-run@{{ workflows_sha }} # {{ workflows_ref }}
         with:
           run: >-
             mkdir -p ansible/dist && make -s ansible-release-status ANSIBLE_TAG_PREFIX={{ tag_prefix }}
@@ -100,7 +100,7 @@ jobs:
           WARNING: {% raw %}${{ steps.status.outputs.warning }}{% endraw %}
         run: echo "::warning::${WARNING}"
       - if: steps.status.outputs.release == 'true'
-        uses: {{ shared_owner }}/{{ workflows_repo }}/.github/actions/devcontainer-run@{{ shared_workflows_sha }} # {{ shared_workflows_ref }}
+        uses: {{ shared_owner }}/{{ workflows_repo }}/.github/actions/devcontainer-run@{{ workflows_sha }} # {{ workflows_ref }}
         with:
           run: make ansible-release-build && make -s ansible-release-notes > ansible/dist/notes.md
       - if: steps.status.outputs.release == 'true'

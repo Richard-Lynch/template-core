@@ -94,12 +94,12 @@ jobs:
           path: logs/registry-ci
       - name: Verify all originals before installation
         run: python3 -I -B ansible/registry_fetch.py --offline --lock ansible/collections.lock.json --dest logs/registry-ci
-      - uses: {{ shared_owner }}/{{ workflows_repo }}/.github/actions/devcontainer-run@{{ shared_workflows_sha }} # {{ shared_workflows_ref }}
+      - uses: {{ shared_owner }}/{{ workflows_repo }}/.github/actions/devcontainer-run@{{ workflows_sha }} # {{ workflows_ref }}
         with:
           run: make ansible-check
 {%- else %}
   ansible:
-    uses: {{ shared_owner }}/{{ workflows_repo }}/.github/workflows/python.yml@{{ shared_workflows_sha }} # {{ shared_workflows_ref }}
+    uses: {{ shared_owner }}/{{ workflows_repo }}/.github/workflows/python.yml@{{ workflows_sha }} # {{ workflows_ref }}
     # The ceiling the called workflow declares (its image-cache job writes packages); with
     # `image: false` that job never runs here, and every job that does keeps read-only tokens.
     permissions:

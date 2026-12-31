@@ -40,10 +40,8 @@ TIMEOUT = 30  # seconds, each git command
 GIT_CA = {"GIT_SSL_CAINFO", "GIT_SSL_CAPATH"}  # all that git keeps of this environment's GIT_*
 # The one repo each release may come from, by the constants' name without `_ref` or `_sha`.
 TRUSTED = {
-    "workflows": "Richard-Lynch/workflows-python",
-    "org_workflows": "code-is-magic/workflows-python",
-    "workflows_web": "Richard-Lynch/workflows-web",
-    "org_workflows_web": "code-is-magic/workflows-web",
+    "workflows": "code-is-magic/workflows-python",
+    "workflows_web": "code-is-magic/workflows-web",
     "ansible_devkit": "code-is-magic/devkit-core",
 }
 VERSION = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+")
@@ -350,7 +348,8 @@ def uncovered(pins: list[Pin]) -> list[str]:
         )
         for pin in pins
     }
-    owners = {repo.split("/")[0].lower() for repo in TRUSTED.values()}
+    # A stale literal reference to the former owner must still fail pin validation.
+    owners = {"richard-lynch"} | {repo.split("/")[0].lower() for repo in TRUSTED.values()}
     ours, found = kept_workflows.calls(OURS), set()
     for call in kept_workflows.calls(USES):
         name, _, release = call.partition(" #")

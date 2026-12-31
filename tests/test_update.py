@@ -1328,15 +1328,16 @@ def test_an_update_moves_the_callers_from_the_tag_to_its_commit(tmp_path: Path) 
     repo = TemplateRepo.at(tmp_path / "template-core", BEFORE_COMMIT_PINS)
     out = with_a_caller_of_its_own(repo, tmp_path / "p")
     own = (out / OWN_CALLER).read_bytes()
-    ours = re.compile(r"uses: (?:Richard-Lynch)/\S+@(.+)$", re.MULTILINE)
+    ours = re.compile(r"uses: Richard-Lynch/\S+@(.+)$", re.MULTILINE)
     before = {name: ours.findall((out / name).read_text()) for name in CALLERS}
     assert all(refs and all(ref.startswith("v") for ref in refs) for refs in before.values())
     repo.release_working_tree("v1.1.0")
     update(out)
     assert_no_conflicts(out)
     assert (out / OWN_CALLER).read_bytes() == own
+    current = re.compile(r"uses: code-is-magic/\S+@(.+)$", re.MULTILINE)
     for name in CALLERS:
-        refs = ours.findall((out / name).read_text())
+        refs = current.findall((out / name).read_text())
         assert len(refs) == len(before[name]), name
         assert all(re.fullmatch(r"[0-9a-f]{40} # v[0-9.]+", ref) for ref in refs), (name, refs)
 
@@ -1382,6 +1383,7 @@ def test_an_existing_collection_opts_in_to_the_third_destination(tmp_path: Path)
     pinned = f"/devcontainer-run@{python.sha} # {python.tag}"
     want, moved = re.subn(r"/devcontainer-run@v\S+", pinned, before)  # by tag until v2.11.0
     assert moved == 2
+    want = want.replace("Richard-Lynch/workflows-python/", f"{python.repo}/")
     old.release_working_tree("v1.1.0")
     update(repo)
     assert_no_conflicts(repo)

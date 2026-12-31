@@ -17,7 +17,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   core:
-    uses: {{ shared_owner }}/{{ workflows_repo }}/.github/workflows/python.yml@{{ shared_workflows_sha }} # {{ shared_workflows_ref }}
+    uses: {{ shared_owner }}/{{ workflows_repo }}/.github/workflows/python.yml@{{ workflows_sha }} # {{ workflows_ref }}
     # The ceiling for the called jobs: each keeps only what it needs, and only the image-cache job
     # (pushes to main; the core's caller owns it) writes packages.
     permissions:
