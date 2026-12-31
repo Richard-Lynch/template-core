@@ -63,6 +63,9 @@ class GitHub:
             msg = "HTTP 403:\nResource not accessible"
             raise GhError(msg)
         (path,) = [arg for arg in args if arg.startswith("repos/")]
+        assert path.startswith("repos/code-is-magic/template-core/"), (
+            "no redirect from an old owner"
+        )
         sent = dict(value.split("=", 1) for flag, value in pairwise(args) if flag == "-f")
         if sent:
             return self.write(path, sent, patch="PATCH" in args)
