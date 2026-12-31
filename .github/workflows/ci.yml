@@ -234,7 +234,18 @@ jobs:
     steps: *e2e-steps
 
   e2e-project:
-    name: e2e ansible-project and move
+    name: e2e ansible-project
+    needs: already
+    if: *unless-tested
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions: *e2e-permissions
+    env:
+      TESTS: tests/test_e2e.py::test_ansible_project
+    steps: *e2e-steps
+
+  e2e-deploy:
+    name: e2e deploy and move
     needs: already
     if: *unless-tested
     runs-on: ubuntu-latest
@@ -242,19 +253,8 @@ jobs:
     permissions: *e2e-permissions
     env:
       TESTS: >-
-        tests/test_e2e.py::test_ansible_project
+        tests/test_e2e.py::test_deploy
         tests/test_e2e.py::test_an_existing_checkout_moves_to_the_shared_environment
-    steps: *e2e-steps
-
-  e2e-deploy:
-    name: e2e deploy
-    needs: already
-    if: *unless-tested
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions: *e2e-permissions
-    env:
-      TESTS: tests/test_e2e.py::test_deploy
     steps: *e2e-steps
 
   e2e:
