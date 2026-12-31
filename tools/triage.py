@@ -17,7 +17,8 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-REPO = "Richard-Lynch/template-core"
+from tools.fleet_discovery import TEMPLATE
+
 STACKS = ("python", "db", "web", "infra", "ansible", "ansible-project", "deploy")
 SECTION = re.compile(r"^## Paths\s*\n(.*?)(?=^## |\Z)", re.MULTILINE | re.DOTALL)
 FIELDS = "number,title,body,comments,createdAt,url"
@@ -64,7 +65,7 @@ def parse(issue: dict[str, object], now: datetime) -> Report:
 
 
 def fetch() -> list[dict[str, object]]:
-    argv = ["gh", "issue", "list", "-R", REPO, "--label", "friction", "--state", "open"]
+    argv = ["gh", "issue", "list", "-R", TEMPLATE, "--label", "friction", "--state", "open"]
     argv += ["--limit", "200", "--json", FIELDS]
     result = subprocess.run(argv, capture_output=True, text=True, check=False)
     if result.returncode != 0:

@@ -65,7 +65,7 @@ def test_names_come_from_real_template() -> None:
 
 
 def test_discovery_roles_pages_and_exclusions() -> None:
-    a, b = fleet.OWNERS
+    b, a = fleet.OWNERS
     responses = iter(
         [
             page(
@@ -186,7 +186,7 @@ def test_incomplete_scan_fails_without_partial_output(
     assert fleet.main(["status"]) == 1
     output = capsys.readouterr()
     assert output.out == ""
-    assert owner in output.err
+    assert (fleet.TEMPLATE.split("/")[0] if kind == "no-template" else owner) in output.err
 
 
 @pytest.mark.parametrize("command", ["status", "pins"])
@@ -212,7 +212,7 @@ def test_missing_template_pin_metadata(tmp_path: Path) -> None:
 def test_status_uses_discovered_branch_and_answers(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    owner, other = fleet.OWNERS
+    other, owner = fleet.OWNERS
     first = node(1, owner, "template-core")
     second = node(2, owner, "invented-tool", source=source(), branch="develop")
     second["defaultBranchRef"]["target"]["oid"] = "b" * 40
@@ -402,3 +402,10 @@ def test_source_double_quoted_wrapped() -> None:
     assert fleet.source_path('_src_path: "/invented/long name\n  more names"') == (
         "/invented/long name more names"
     )
+
+
+@pytest.mark.parametrize("owner", ["code-is-magic", "Richard-Lynch"])
+def test_copier_sources_across_transfer(owner: str) -> None:
+    for path in (f"gh:{owner}/template-core", f"https://github.com/{owner}/template-core.git"):
+        assert fleet.on_template(f"_src_path: {path}\n_commit: v2.14.0\n") == "v2.14.0"
+    assert fleet.on_template(f"_src_path: gh:other-{owner}/template-core\n") is None

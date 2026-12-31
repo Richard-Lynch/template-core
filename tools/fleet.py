@@ -37,7 +37,8 @@ from tools.fleet_discovery import Repository as Repo
 ROOT = Path(__file__).resolve().parents[1]
 OWNER = "Richard-Lynch"
 OWNERS = (OWNER, "code-is-magic")  # the accounts whose repos are the fleet's own (D193)
-TEMPLATE = f"{OWNER}/template-core"
+TEMPLATE = fleet_discovery.TEMPLATE
+TEMPLATE_SOURCES = (TEMPLATE, f"{OWNER}/template-core")
 ROLES = ("template", "tool", "generated")
 VERSION = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -189,7 +190,11 @@ def on_template(text: str | None) -> str | None:
         return None
     found = answers(text)
     source = (source_path(text) or "").removesuffix("/").removesuffix(".git")
-    if not source.lower().endswith(TEMPLATE.lower()):
+    if not any(
+        source.lower() == slug.lower()
+        or source.lower().endswith(("/" + slug.lower(), ":" + slug.lower()))
+        for slug in TEMPLATE_SOURCES
+    ):
         return None
     return found.get("_commit", "")
 

@@ -37,7 +37,7 @@ fleet-clean fleet-clean-apply:
 friction-triage: ## host: open friction issues grouped by layer and path (L15)
 friction-triage-json: ## host: `make friction-triage` as JSON (L15)
 friction-triage friction-triage-json:
-	@python3 tools/triage.py $(if $(filter friction-triage-json,$@),--json) $(ARGS)
+	@python3 -m tools.triage $(if $(filter friction-triage-json,$@),--json) $(ARGS)
 
 test-plan test-plan-json: BASE ?= origin/main
 test-plan: ## host: what this branch's changes have to run under the testing policy, and why (D152): [BASE=origin/main]

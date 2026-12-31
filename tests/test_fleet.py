@@ -146,7 +146,7 @@ def test_status_says_who_is_behind_the_newest_template(
     monkeypatch.setattr(fleet_discovery, "discover", lambda *args: discovered(versions))
     contents = "gh api repos/Richard-Lynch/{}/contents/.copier-answers.yml"
     answers: dict[str, Answer] = {
-        "gh api repos/Richard-Lynch/template-core/tags": "v2.0.0\nv2.1.0\nv10.0.0\nlatest\n",
+        "gh api repos/code-is-magic/template-core/tags": "v2.0.0\nv2.1.0\nv10.0.0\nlatest\n",
         "gh api repos/Richard-Lynch/template-core/actions/runs?": json.dumps(
             {
                 "total_count": 1,
