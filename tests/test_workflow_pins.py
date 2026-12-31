@@ -283,14 +283,16 @@ def test_lint_fails_a_call_by_tag_whoever_owns_it(
 def test_this_repos_own_workflows_call_a_proven_release() -> None:
     pins = [Pin.of(c) for c in workflow_pins.trusted(workflow_pins.question_files())]
     approved = {pin.repo: f"{pin.sha} # {pin.tag}" for pin in pins}
+    # Match by repository name first so changing just one owner cannot hide a stale call.
+    names = {repo.split("/")[1] for repo in approved}
     found = [
         m
         for text in workflows(TEMPLATE).values()
         for line in text.splitlines()
-        if (m := REFERENCE.search(line)) and m[1] in approved
+        if (m := REFERENCE.search(line)) and m[1].split("/")[1] in names
     ]
     assert found
-    assert [m[0] for m in found if m[2] != approved[m[1]]] == []
+    assert [m[0] for m in found if m[2] != approved.get(m[1])] == []
 
 
 # --- a mismatched origin --------------------------------------------------------------------
