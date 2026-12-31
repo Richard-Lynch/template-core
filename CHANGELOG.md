@@ -4,6 +4,17 @@ The template's releases: `v*` tags on main (v2.2.0 to v2.7.0 on the branch `v2`,
 `make update VERSION=vX.Y.Z`. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by their tags' commits.
 
+## [2.14.2] - 2026-12-31
+
+Take it with `make update VERSION=v2.14.2`, or let Renovate open the pull request.
+
+Generated CI now calls the pinned code-is-magic workflows. Renovate reads the shared
+project preset from the same organisation. Keep your existing repository owner and CODEOWNERS.
+
+### Changed
+
+- Use the code-is-magic Python and web workflows and Renovate presets for every repository, keeping project ownership unchanged. (#615)
+
 ## [2.14.1] - 2026-12-31
 
 Take it with `make update VERSION=v2.14.1`, or let Renovate open the pull request.
