@@ -12,7 +12,7 @@ jobs:
   time:
     name: time ${{ matrix.n }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       max-parallel: 10
@@ -27,7 +27,7 @@ jobs:
       - run: lscpu | head -20; mkdir -p timing-out; chmod 777 timing-out; lscpu > timing-out/cpu.txt
       - uses: code-is-magic/workflows-python/.github/actions/devcontainer-run@f82054a6db7b35abf845e0b99a8f5e5c5cf03910 # v4.0.2
         with:
-          run: python3 .github/timing/run.py timing-out 61${{ matrix.n }} base=cc58fff
+          run: python3 .github/timing/run.py timing-out 62${{ matrix.n }} base=cc58fff,cheap=f098482
           env: |
             GH_TOKEN=${{ github.token }}
             GITHUB_REPOSITORY=${{ github.repository }}

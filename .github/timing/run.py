@@ -17,12 +17,17 @@ HERE = Path(__file__).resolve().parent
 
 def main(out: str, seed: str, plan: str, *extra: str) -> int:
     results = []
-    for number, step in enumerate(plan.split(",")):
+    steps = plan.split(",")
+    if int(seed) % 2 == 0:  # half of the runners the other way round
+        steps.reverse()
+    for number, step in enumerate(steps):
         label, commit = step.split("=")
         clone = Path("/tmp") / f"timing-{label}"
         if not clone.exists():
             subprocess.run(["git", "clone", "--quiet", str(ROOT), str(clone)], check=True)
             subprocess.run(["git", "checkout", "--quiet", "--detach", commit], cwd=clone, check=True)
+            refs = ["git", "update-ref", "refs/remotes/origin/main", "cc58fff"]
+            subprocess.run(refs, cwd=clone, check=True)
             url = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}.git"
             subprocess.run(["git", "remote", "set-url", "origin", url], cwd=clone, check=True)
         folder = ROOT / out / f"{number}-{label}"
