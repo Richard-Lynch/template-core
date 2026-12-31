@@ -673,7 +673,7 @@ def test_a_call_that_follows_a_constant_to_another_owner_is_refused(
 ) -> None:
     """The pins stay as they are; what the template puts before `@` no longer matches them."""
     assert workflow_pins.main(["check"]) == 0
-    world.edit(CORE, "  default: code-is-magic\n", "  default: someone\n")
+    world.edit(CORE, "  default: code-is-magic", "  default: someone")
     refused(world, capsys, "pinned release: .*someone/workflows-python/", "check", "check-all")
 
 
