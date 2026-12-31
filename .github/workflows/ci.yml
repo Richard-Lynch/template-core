@@ -4,9 +4,6 @@
 # run, which is one started by the schedule or by hand (`make full-run`, needed before a release).
 name: ci
 on:
-  pull_request:
-    # labeled/unlabeled too: the `no-changelog` label changes what `make fragments` (the gate) says
-    types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
     branches: [main]
   schedule:

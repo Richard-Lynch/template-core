@@ -1,0 +1,4 @@
+# Throwaway experiment code on a branch that is never merged (issue 610): pyflakes errors only.
+line-length = 120
+[lint]
+select = ["F"]
