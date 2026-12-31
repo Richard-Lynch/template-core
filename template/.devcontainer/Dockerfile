@@ -36,7 +36,7 @@ RUN apt-get update \
 # renovate: datasource=pypi depName=prek
 ARG PREK_VERSION=0.5.11
 # renovate: datasource=pypi depName=copier
-ARG COPIER_VERSION=9.19.2
+ARG COPIER_VERSION=9.19.1
 # renovate: datasource=pypi depName=typos
 ARG TYPOS_VERSION=1.52.2
 # renovate: datasource=pypi depName=zizmor

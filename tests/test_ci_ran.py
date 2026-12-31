@@ -150,7 +150,7 @@ def test_a_green_job_that_ran_nothing_is_noticed(
 ) -> None:
     """The shared action skipped its command, and the job passed."""
     jobs = ran(PR_PLAN)
-    lost = jobs[job]
+    lost = {key: value for key, value in jobs[job].items() if key != "collected"}
     jobs[job] = {}
     github(PR_PLAN, jobs)
     assert ci_ran.verify() == 1
