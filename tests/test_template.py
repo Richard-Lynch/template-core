@@ -1522,6 +1522,13 @@ def test_the_core_seeds_carry_no_layer_conditionals() -> None:
 def test_the_layer_docs_index_lists_the_layers_present(project: Project) -> None:
     """#143 (D150): docs/template/README.md links the core's doc and each present layer's, and no
     other; README.md, AGENTS.md and REPO.md link it, the first two name no layer; links resolve."""
+    assert (
+        "https://github.com/code-is-magic/template-core" in (project.path / "README.md").read_text()
+    )
+    assert (
+        "gh:code-is-magic/template-core"
+        in (project.path / "docs/template/lifecycles.md").read_text()
+    )
     docs = project.path / "docs" / "template"
     stacks = answers(project.path)["stacks"]
     assert isinstance(stacks, list)

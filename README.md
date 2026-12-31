@@ -1,14 +1,14 @@
 # template-core
 
-The [copier](https://copier.readthedocs.io) template every Richard-Lynch repo is generated from, and
-kept in sync with. A generated repo is **a core plus stacks**: the core at the root (devcontainer on
+The [Copier](https://copier.readthedocs.io) template for repositories in `code-is-magic` and
+`Richard-Lynch`. A generated repo is **a core plus stacks**: the core at the root (devcontainer on
 Compose, the make bridge, hooks, CI callers, rulesets, Renovate, Claude Code config, `docs/`,
 `logs/`, `data/`) and each stack in its own directory (`python/`, `db/`, `web/`,
 `ansible/`, `ansible-project/` and `deploy/`). It owns the tooling; each repo owns its code. A new template tag reaches every repo as a
 Renovate PR, and that repo's CI decides whether it merges. (It was `template-python-app` until v2.)
 
 **Status:** `main` is the v2 line, and v2 releases are tagged on it (v2.2.0 to v2.7.0 were on a branch `v2`). The v3 design and its code are on
-the [`v3`](https://github.com/Richard-Lynch/template-core/tree/v3) branch (D204).
+the [`v3`](https://github.com/code-is-magic/template-core/tree/v3) branch (D204).
 
 | ID  | Read                                                     | For                                                      |
 | --- | -------------------------------------------------------- | -------------------------------------------------------- |
@@ -33,7 +33,7 @@ Host needs: docker (with compose), python3 ≥ 3.12, node (the devcontainer CLI 
 `gh`, uv ≥ 0.13 (`uvx`).
 
 ```bash
-uvx copier copy gh:Richard-Lynch/template-core my-service   # the one raw command (OD-8)
+uvx copier copy gh:code-is-magic/template-core my-service   # the one raw command (OD-8)
 cd my-service && make bootstrap   # or make bootstrap-public / make bootstrap-local
 ```
 
@@ -96,7 +96,12 @@ shared preset: its `packageRules` win (`docs/template/core.md`; D196).
 Seeds are written once, so an option turned on later (`cli` in `interfaces`, `data` in `features`,
 `has_docs`) brings its seeded files only with `make update ARGS="-d reseed=[python]"` (a reseed never
 overwrites a file that exists). `make update` runs copier inside the devcontainer, so a repo whose
-`_src_path` in `.copier-answers.yml` is a host path can't update: render from `gh:Richard-Lynch/template-core`.
+`_src_path` in `.copier-answers.yml` is a host path can't update: render from `gh:code-is-magic/template-core`.
+
+The template moved to `code-is-magic` on 31 December 2026. Existing projects with
+`gh:Richard-Lynch/template-core` in their answers can keep using `make update` through the
+GitHub redirect. Leave the generated answers file intact. The project's own `repo_owner`
+still selects its workflow and Renovate sources.
 
 ## What a generated repo gets
 
@@ -160,7 +165,7 @@ plugin in [cc-marketplace](https://github.com/Richard-Lynch/cc-marketplace).
 <!-- lifecycles:start (make dogfood) -->
 | ID | Lifecycle | Runs in | Target | How | Verifies | Skill |
 | --- | --- | --- | --- | --- | --- | --- |
-| L1 | Create a repo | a generated repo | `make bootstrap` `make bootstrap-local` `make bootstrap-public` | `uvx copier copy gh:Richard-Lynch/template-core <dir>` (the one raw command, OD-8), then `make bootstrap` in it (private; `make bootstrap-public` stops before it publishes a git email that isn't a GitHub noreply address, unless you add `--publish-email`). In an organisation that creates the repo itself and takes changes to main by pull request only, bootstrap does not fit: copy on a branch with `-d repo_owner=<org>`, `make up`, commit, open the pull request, and once it is merged run `make repo-apply` on main with `GH_TOKEN` set to a token that administers the repo (an App's will do), or no status check is required there | one commit, pushed to a new GitHub repo, settings applied, every CI run on the first commit green (a library's first release only warned until PyPI is set up); in an organisation, GitHub's rulesets match .github/ | `cc-marketplace:new-repo` |
+| L1 | Create a repo | a generated repo | `make bootstrap` `make bootstrap-local` `make bootstrap-public` | `uvx copier copy gh:code-is-magic/template-core <dir>` (the one raw command, OD-8), then `make bootstrap` in it (private; `make bootstrap-public` stops before it publishes a git email that isn't a GitHub noreply address, unless you add `--publish-email`). In an organisation that creates the repo itself and takes changes to main by pull request only, bootstrap does not fit: copy on a branch with `-d repo_owner=<org>`, `make up`, commit, open the pull request, and once it is merged run `make repo-apply` on main with `GH_TOKEN` set to a token that administers the repo (an App's will do), or no status check is required there | one commit, pushed to a new GitHub repo, settings applied, every CI run on the first commit green (a library's first release only warned until PyPI is set up); in an organisation, GitHub's rulesets match .github/ | `cc-marketplace:new-repo` |
 | L2 | Add a module | a generated repo | `make module` | `make module NAME=<name> [KIND=feature] [DESCRIPTION=...]` (`make module` alone lists the kinds): a feature's domain, ports, application and an adapter per interface (REST, MCP, CLI: `<app> <module> <command>`) with tests; `KIND=cli`: commands only | MODULE.md valid, the module registered, the gate passes | `template-module` |
 | L2b | Add a web module | a generated repo | `make web-test` | add `web/src/modules/<name>/index.tsx` default-exporting a WebModule; `make check` | App.tsx shows it with no registration; its tests and the gate pass | `template-web` |
 | L3 | Add a stack | a generated repo | `make add-stack` `make repo-apply` | `make add-stack STACK=<stack>` on a clean tree, `make check` (the host rebuilds the devcontainer), commit with any lockfile it made; after merging, `make repo-apply` adds the stack's ruleset | the stack's directory and seeds arrive; every other path is unchanged but the shared ones; the gate passes; after merging, its `ci-<stack>` ruleset is live | `template-stack` |
