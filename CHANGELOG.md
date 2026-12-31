@@ -6,6 +6,12 @@ versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by 
 
 ## [2.14.1] - 2026-12-31
 
+Take it with `make update VERSION=v2.14.1`, or let Renovate open the pull request.
+
+**Ansible collections.** Run `make ansible-setup` after the update. Review and commit
+`ansible/uv.lock` with the updated tool source. The `ansible-devkit` package now comes
+from the `ansible-tools` directory of Devkit v0.12.0. The runner check name is unchanged.
+
 ### Changed
 
 - Generated runner checks and Ansible tools now come from the same verified Devkit release as the CLI, with a separate dependency environment. (#608)
