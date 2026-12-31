@@ -1,12 +1,16 @@
 """The test kit's own tests: each assertion fails on a bad case and passes a near miss."""
 
+import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 from tests.kit import answers as copier_kit
 from tests.kit import docs, files, gate
-from tests.kit.render import commit
+from tests.kit.render import TemplateRepo, commit, git, render, update
+from tests.kit.tiers import combos
 from tests.kit.timing import Steps
 
 
@@ -199,3 +203,54 @@ def test_frontmatter_against_its_schema(
     path.write_text(MODULE.replace(*edit))
     with pytest.raises(AssertionError, match=finding):
         docs.assert_frontmatter(path, "module")
+
+
+AS_RELEASED = """
+import json, sys
+from copier import run_copy, run_update
+dst, template, answers = sys.argv[1], sys.argv[2], json.loads(sys.argv[3])
+if template:
+    run_copy(template, dst, data=answers, vcs_ref="v1.0.0", defaults=True, quiet=True)
+else:
+    run_update(dst, defaults=True, overwrite=True, quiet=True)
+"""
+
+
+@pytest.mark.parametrize("file_mode", ["true", "false"])
+def test_cheaper_copier_writes_what_copier_does(
+    template_repo: TemplateRepo, tmp_path: Path, file_mode: str
+) -> None:
+    """tests/kit/cheaper_copier.py patches Jinja in this process; a process of its own runs it as
+    released. Every option on: the same files and modes after a copy and after an update. Where git
+    doesn't track modes, copier writes them to the index itself."""
+
+    def released(dst: Path, template: Path | None = None, answers: object = None) -> None:
+        argv = [sys.executable, "-c", AS_RELEASED, str(dst), str(template or "")]
+        subprocess.run([*argv, json.dumps(answers)], check=True, capture_output=True)
+
+    def written(out: Path) -> dict[str, tuple[int, bytes]]:
+        kept = [p for p in out.rglob("*") if p.is_file() and ".git" not in p.relative_to(out).parts]
+        return {str(p.relative_to(out)): (p.stat().st_mode, p.read_bytes()) for p in kept}
+
+    (everything,) = (combo.answers for combo in combos() if "all" in combo.tiers)
+    answers = {"project_name": "demo-proj", **everything}
+    plain, cheap = tmp_path / "plain" / "demo-proj", tmp_path / "cheap" / "demo-proj"
+    released(plain, template_repo.path, answers)
+    render(cheap, answers, template=template_repo.path, vcs_ref="v1.0.0")
+    assert written(cheap) == written(plain)
+
+    bridge = "make/bridge.mk"
+    template_repo.release("v1.1.0", {bridge: template_repo.read(bridge) + "# v1.1 marker\n"})
+    (template_repo.path / "template" / bridge).chmod(0o755)
+    commit(template_repo.path, "v1.2.0")
+    git(template_repo.path, "tag", "v1.2.0")
+    for out in (plain, cheap):
+        commit(out)
+        git(out, "config", "core.fileMode", file_mode)
+    released(plain)
+    update(cheap)
+    assert written(cheap) == written(plain)
+    files.assert_text(cheap / bridge, "# v1.1 marker")
+    staged = git(cheap, "ls-files", "--stage")
+    assert staged == git(plain, "ls-files", "--stage")
+    assert staged.split(bridge)[0].splitlines()[-1].startswith("100755") == (file_mode == "false")
