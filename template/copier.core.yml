@@ -25,11 +25,11 @@ workflows_sha:
   when: false
 ansible_devkit_ref:
   type: str
-  default: v0.8.0 # renovate: datasource=github-tags depName=Richard-Lynch/ansible-devkit
+  default: v0.12.0 # renovate: datasource=github-tags depName=code-is-magic/devkit-core
   when: false
 ansible_devkit_sha:
   type: str
-  default: 419c69aba5c932d3ff96ea1f979964bcb120cfae # v0.8.0
+  default: 8836e6c4a3ba071d935b642c8c90cd3c6cb2f435 # v0.12.0
   when: false
 renovate_repo:
   type: str

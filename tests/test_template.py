@@ -660,7 +660,7 @@ def test_the_runner_guards_run_on_every_repo(project: Project) -> None:
     assert job["permissions"] == {"contents": "read"}
     sha = const("ansible_devkit_sha")
     assert job["env"]["DEVKIT"] == (
-        f"git+https://github.com/{const('github_owner')}/ansible-devkit@{sha}"
+        f"git+https://github.com/code-is-magic/devkit-core@{sha}#subdirectory=ansible-tools"
     )
     steps = job["steps"]
     uses = [s["uses"] for s in steps if "uses" in s]
@@ -861,8 +861,9 @@ def test_the_ansible_stack_runs_ansible_devkit_s_gates_itself(project: Project) 
     tools = tomllib.loads((stack / "pyproject.toml").read_text())
     assert "ansible-devkit" in tools["dependency-groups"]["dev"]
     assert tools["tool"]["uv"]["sources"]["ansible-devkit"] == {
-        "git": f"https://github.com/{const('github_owner')}/ansible-devkit",
-        "tag": const("ansible_devkit_ref"),
+        "git": "https://github.com/code-is-magic/devkit-core",
+        "rev": const("ansible_devkit_sha"),
+        "subdirectory": "ansible-tools",
     }
     for workflow in (project.path / ".github" / "workflows").glob("*.yml"):
         assert "ansible-devkit/.github/workflows" not in workflow.read_text(), workflow
@@ -1612,7 +1613,7 @@ def test_a_repo_in_the_organisation_calls_its_copies(tmp_path: Path) -> None:
     assert policies == {"*": "hash-pin"}
     codeowners = out / ".github" / "CODEOWNERS"
     assert codeowners.read_text().splitlines()[1] == f"* @{org}/maintainers"
-    # These owned files name the home account only for what has no copy: ansible-devkit, and links.
+    # The only remaining references to the personal account are links.
     left = [
         line
         for path in (
@@ -1622,7 +1623,7 @@ def test_a_repo_in_the_organisation_calls_its_copies(tmp_path: Path) -> None:
             codeowners,
         )
         for line in path.read_text().splitlines()
-        if home in line and "ansible-devkit" not in line and f"github.com/{home}/" not in line
+        if home in line and f"github.com/{home}/" not in line
     ]
     assert left == []
     stored = set(answers(out))

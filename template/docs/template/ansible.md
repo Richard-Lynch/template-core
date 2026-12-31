@@ -157,14 +157,17 @@ A `python_requires` in your `tests/config.yml` narrows all of this: `controller`
 
 ## The static gates and the disclosure gate
 
-Both are ansible-devkit's, at the release `ansible/uv.lock` pins; no workflow of its is called.
+Both use [Devkit's Ansible tools](https://github.com/code-is-magic/devkit-core/tree/main/ansible-tools).
+The package retains the name `ansible-devkit`. The template pins the same Devkit release
+as the development image and records the commit in `ansible/uv.lock`. After an update
+review the lock diff and run `make ansible-check` and `make ansible-disclose`.
 
 - `make ansible-gates` runs its checks of Ansible content: guards that cannot fire
   (`silent-guards`), a rendered credential that `--diff` would print (`diff-leak`), a molecule
   `verify.yml` that never runs (`molecule-verify`), undeclared or unpinned dependencies
   (`dependencies`), and `inventory-strict`, `rootfs-seal`, `vendored-secrets`,
   `agent-tree-writes`, `no-tracked-ignored`, `defaults-resolved`, `regex-anchors`. A finding names
-  its rule; the rules are in ansible-devkit's `docs/RULES.md`. They need no configuration. A
+  its rule. Run `devkit check --list` in the Ansible environment to see the checks. A
   collection with more to tell them (a directory on a target that an agent can write, the script
   that selects molecule scenarios, a baseline of dependency findings) says so in a `devkit.toml`
   beside `galaxy.yml`, which then replaces the defaults in `ansible/collection.py` (`DEVKIT_TOML`).

@@ -1211,6 +1211,17 @@ def test_a_repo_that_publishes_no_image_renders_as_the_release_before_did(
     old["README.md"] = old["README.md"].replace(
         previous, "https://github.com/code-is-magic/template-core"
     )
+    # D231 replaces just the tool source. Keep comparing every other byte of the file.
+    manifest = "ansible/pyproject.toml"
+    if manifest in old:
+        previous_tool = 'git = "https://github.com/Richard-Lynch/ansible-devkit", tag = "v0.8.0"'
+        assert old[manifest].count(previous_tool) == 1
+        (pin,) = [c for c in constants(question_files()) if c.name == "ansible_devkit"]
+        old[manifest] = old[manifest].replace(
+            previous_tool,
+            'git = "https://github.com/code-is-magic/devkit-core", '
+            f'rev = "{pin.sha}", subdirectory = "ansible-tools"',
+        )
     differing = {path for path in old.keys() | new.keys() if old.get(path) != new.get(path)}
     assert differing - CHANGED_SINCE.keys() == set(), (
         "a repo without an image no longer renders as it did at "
@@ -1381,3 +1392,30 @@ def test_an_existing_collection_opts_in_to_the_third_destination(tmp_path: Path)
     assert_no_conflicts(repo)
     assert_text(workflow, "publish-openartifact:", "publish-github:")
     assert "publish-galaxy:" not in workflow.read_text()
+
+
+def test_collection_update_moves_both_devkit_sources_together(tmp_path: Path) -> None:
+    """An existing collection replaces both installs without changing the protected job."""
+    old = TemplateRepo.at(tmp_path / "release", "v2.14.0")
+    repo = released_project(old, tmp_path / "project", stacks=["ansible"])
+    tools = repo / "ansible/pyproject.toml"
+    guards = repo / ".github/workflows/runner-guards.yml"
+    disclosure = repo / ".github/workflows/ansible-disclose.yml"
+    trusted = disclosure.read_bytes()
+    old_source = "github.com/Richard-Lynch/ansible-devkit"
+    assert all(old_source in path.read_text() for path in (tools, guards))
+    marker = repo / "project.mk"
+    with marker.open("a") as f:
+        f.write("\n# Preserve this collection's own targets.\n")
+    kept = marker.read_bytes()
+    commit(repo, "custom collection targets")
+    old.release_working_tree("v1.1.0")
+    update(repo)
+    assert_no_conflicts(repo)
+    (pin,) = [c for c in constants(question_files()) if c.name == "ansible_devkit"]
+    assert all(old_source not in path.read_text() for path in (tools, guards))
+    assert f"devkit-core@{pin.sha}#subdirectory=ansible-tools" in guards.read_text()
+    assert f'rev = "{pin.sha}", subdirectory = "ansible-tools"' in tools.read_text()
+    assert "name: runner guards (ansible-devkit)" in guards.read_text()
+    assert disclosure.read_bytes() == trusted
+    assert marker.read_bytes() == kept

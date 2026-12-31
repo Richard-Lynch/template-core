@@ -564,7 +564,8 @@ def manager(rel: str, lines: str) -> str | None:
         and re.match(r"\s*image: \S+@sha256:[0-9a-f]{64}$", line),
         "copier constant of ansible-devkit (renovate.json5), through a template update": name
         == "runner-guards.yml"
-        and f"/ansible-devkit@{questions()['ansible_devkit_sha']['default']} #" in line,
+        and f"/devkit-core@{questions()['ansible_devkit_sha']['default']}" in line
+        and "#subdirectory=ansible-tools #" in line,
         "copier constant (renovate.json5)": renovate
         and "default:" in line
         and re.match(r"copier(\.[\w-]+)?\.ya?ml$", name),
@@ -670,6 +671,10 @@ def test_dev_py_checks_the_devkit_pin_renovate_moves_and_the_image_installs() ->
         assert moved["packageName"] == dev.DEVKIT_CORE
         (proven,) = dev.DEVKIT_PIN.findall(text)
         assert proven == (moved["currentValue"], moved["currentDigest"])
+        assert proven == (
+            questions()["ansible_devkit_ref"]["default"],
+            questions()["ansible_devkit_sha"]["default"],
+        )
         source = f'"git+{dev.DEVKIT_CORE}@${{DEVKIT_CORE_REF}}#subdirectory=python"'
         instructions = [line for line in text.splitlines() if not line.startswith("#")]
         assert [line for line in instructions if "/devkit-core" in line] == [

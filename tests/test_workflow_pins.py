@@ -183,13 +183,17 @@ def test_every_reference_of_a_generated_repo_is_at_a_full_commit(
     its commit with the release beside it, and ours by the very pair this repo has proven."""
     pins = [Pin.of(c) for c in workflow_pins.trusted(workflow_pins.question_files())]
     approved = {pin.repo: f"{pin.sha} # {pin.tag}" for pin in pins}
+    toolkit = TRUSTED["ansible_devkit"]
+    approved[toolkit] = approved[toolkit].replace(" # ", "#subdirectory=ansible-tools # ")
     called: dict[str, set[str]] = {}
     for file, text in workflows(generated / owner / "demo-proj").items():
         found = [m for line in text.splitlines() if (m := REFERENCE.search(line))]
         outside = [u for u in used(yaml.safe_load(text)) if not str(u["uses"]).startswith("./")]
         assert len([m for m in found if "uses: " in m[0]]) == len(outside), f"{file}: all were read"
         for m in found:
-            assert COMMIT.fullmatch(m[2]), f"{file}: {m[0]}"
+            # The release comment follows the package fragment in a Git URL.
+            version = m[2].replace("#subdirectory=ansible-tools", "") if m[1] == toolkit else m[2]
+            assert COMMIT.fullmatch(version), f"{file}: {m[0]}"
             if m[1].split("/")[0] in {repo.split("/")[0] for repo in approved}:
                 assert m[2] == approved[m[1]], f"{file}: {m[0]}"
                 called.setdefault(m[1], set()).add(file)
@@ -604,7 +608,7 @@ def test_a_file_that_is_not_yaml_is_refused_without_quoting_it(
 
 PYTHON = "uses: Richard-Lynch/workflows-python/.github/workflows/python.yml"
 SHARED = "uses: {{ shared_owner }}/{{ workflows_repo }}/.github/workflows/python.yml"
-DEVKIT = "run: git+https://github.com/{{ github_owner }}/ansible-devkit"
+DEVKIT = "run: git+https://github.com/code-is-magic/devkit-core"
 
 
 @pytest.mark.parametrize(
@@ -628,6 +632,8 @@ DEVKIT = "run: git+https://github.com/{{ github_owner }}/ansible-devkit"
         SHARED.replace("{{ workflows_repo }}", "another")
         + "@{{ shared_workflows_sha }} # {{ shared_workflows_ref }}",
         f"{DEVKIT}@{{{{ ansible_devkit_ref }}}}",
+        f"{DEVKIT}@{{{{ ansible_devkit_sha }}}} # {{{{ ansible_devkit_ref }}}}",
+        f"{DEVKIT}@{{{{ ansible_devkit_sha }}}}#subdirectory=python # {{{{ ansible_devkit_ref }}}}",
         f"{DEVKIT}@{{{{ ansible_devkit_sha }}}}",
         f"{DEVKIT}@{{{{ workflows_sha }}}} # {{{{ ansible_devkit_ref }}}}",
         DEVKIT,
@@ -652,7 +658,7 @@ def test_a_call_at_a_proven_commit_is_accepted_however_it_is_written(
     lines = [
         f"{PYTHON}@{{{{ workflows_sha }}}} # {{{{ workflows_ref }}}}",
         f"{SHARED}@{{{{ shared_workflows_sha }}}} # {{{{ shared_workflows_ref }}}}",
-        f"{DEVKIT}@{{{{ ansible_devkit_sha }}}} # {{{{ ansible_devkit_ref }}}}",
+        DEVKIT + "@{{ ansible_devkit_sha }}#subdirectory=ansible-tools # {{ ansible_devkit_ref }}",
         quoted,
     ]
     workflow.write_text("jobs:\n" + "".join(f"  x{n}:\n    {s}\n" for n, s in enumerate(lines)))
