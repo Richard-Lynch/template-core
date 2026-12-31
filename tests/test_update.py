@@ -1204,6 +1204,13 @@ def test_a_repo_that_publishes_no_image_renders_as_the_release_before_did(
         render(tmp_path / "old" / "demo-proj", asked_then, template=before.path, vcs_ref="v1.0.0")
     )
     new = rendered_files(render(tmp_path / "new" / "demo-proj", answers))
+    # The transfer changed only the generator link in the seeded README (#602).
+    # Keep checking the entire file, including its new URL, against the historical render.
+    previous = "https://github.com/Richard-Lynch/template-core"
+    assert old["README.md"].count(previous) == 1
+    old["README.md"] = old["README.md"].replace(
+        previous, "https://github.com/code-is-magic/template-core"
+    )
     differing = {path for path in old.keys() | new.keys() if old.get(path) != new.get(path)}
     assert differing - CHANGED_SINCE.keys() == set(), (
         "a repo without an image no longer renders as it did at "
