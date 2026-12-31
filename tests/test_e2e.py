@@ -612,13 +612,18 @@ def check_updated_app(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("workspace", ["app"], indirect=True)
-def test_app(workspace: Path, tmp_path: Path) -> None:
+def test_app(workspace: Path) -> None:
     dc = Devcontainer(workspace)
     gate(dc)
 
     check_args(dc)
     check_telemetry(dc)
 
+
+@pytest.mark.parametrize("workspace", ["app"], indirect=True)
+def test_an_app_runs(workspace: Path, tmp_path: Path) -> None:
+    """Its worker, production image, dev server, MCP bridge and command line."""
+    dc = Devcontainer(workspace)
     # The compose worker (from dev's venv, after `make setup`) runs a deferred job.
     try:
         pinged = dc.exec("make", "worker-ping")
@@ -651,6 +656,10 @@ def test_app(workspace: Path, tmp_path: Path) -> None:
     assert "the gate: everything CI checks" in host(workspace, "make")  # `make` alone = help
     assert re.search(r"app \(REST .*\): http://127\.0\.0\.1:\d+", host(workspace, "make", "urls"))
 
+
+@pytest.mark.parametrize("workspace", ["app"], indirect=True)
+def test_app_modules(workspace: Path) -> None:
+    dc = Devcontainer(workspace)
     # `make module` on the host (D64): the bridge carries NAME and DESCRIPTION verbatim into the
     # devcontainer, copier renders the module, and the gate still passes with no warnings.
     host(
@@ -1022,9 +1031,28 @@ def reap(process: subprocess.Popen[bytes]) -> None:
             process.wait()
 
 
-def check_use_keeps_it_up(dc: Devcontainer, dev: str, capsys: pytest.CaptureFixture[str]) -> None:
-    """Each of these alone keeps the stack up past the minute; the watcher costs next to nothing."""
+def stop_after_a_minute(dc: Devcontainer) -> str:
+    """Set the least idle time; the id of the dev container, which stays the same."""
     workspace = dc.workspace
+    where = f"label=devcontainer.local_folder={workspace}"
+    (dev,) = docker("ps", "--quiet", "--filter", where)
+    # One minute, set in the clone's git config: the next `make` takes it up in the container that
+    # runs, which is not recreated.
+    git(workspace, "config", "template-core.idleStopMinutes", "1")
+    host(workspace, "python3", "tools/dev.py", "env")
+    assert "IDLE_STOP_MINUTES=1\n" in (workspace / ".env").read_text()
+    assert dc.exec("grep", "-x", "IDLE_STOP_MINUTES=1", str(workspace / ".env")).strip()
+    assert docker("ps", "--quiet", "--filter", where) == [dev]
+    return dev
+
+
+@pytest.mark.parametrize("workspace", ["app"], indirect=True)
+def test_a_command_keeps_an_idle_stack_up(
+    workspace: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Each of these alone keeps the stack up past the minute; the watcher costs next to nothing."""
+    dc = Devcontainer(workspace)
+    dev = stop_after_a_minute(dc)
     before = watcher_cost(dc)
     with (
         STEPS.step(f"{workspace.name}, host: a bridged command that sleeps past the minute"),
@@ -1049,7 +1077,13 @@ def check_use_keeps_it_up(dc: Devcontainer, dev: str, capsys: pytest.CaptureFixt
         docker("exec", "--detach", dev, "sleep", str(IDLE_WINDOW_S))
         time.sleep(IDLE_WINDOW_S - 2)
         keeps_up(workspace, "a detached docker exec")
-        time.sleep(4)
+
+
+@pytest.mark.parametrize("workspace", ["app"], indirect=True)
+def test_a_dev_server_keeps_an_idle_stack_up(workspace: Path) -> None:
+    """As a command does. What arrives as the stack stops is refused and does not run."""
+    dc = Devcontainer(workspace)
+    stop_after_a_minute(dc)
     with (
         STEPS.step(f"{workspace.name}, host: make serve"),
         background(workspace, "make", "serve") as serve,
@@ -1060,6 +1094,7 @@ def check_use_keeps_it_up(dc: Devcontainer, dev: str, capsys: pytest.CaptureFixt
             keeps_up(workspace, "make serve")
         finally:
             reap(serve)
+    check_refused_while_stopping(dc)
 
 
 def check_unused_stops(workspace: Path, dev: str, image: str) -> None:
@@ -1134,29 +1169,17 @@ def check_deleted_folder_stops(workspace: Path) -> None:
 
 
 @pytest.mark.parametrize("workspace", ["app"], indirect=True)
-def test_an_idle_stack_stops_itself(workspace: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_an_idle_stack_stops_itself(workspace: Path) -> None:
     """https://github.com/Richard-Lynch/template-core/issues/574: a stack that nobody uses for the
-    set minutes ends, data in place; what is in use keeps it up, and a command that arrives as it
-    stops is refused and does not run."""
-    dc = Devcontainer(workspace)
-    where = f"label=devcontainer.local_folder={workspace}"
-    (dev,) = docker("ps", "--quiet", "--filter", where)
+    set minutes ends, data in place, also once its folder is gone."""
+    dev = stop_after_a_minute(Devcontainer(workspace))
     image = docker("inspect", "--format", "{{.Config.Image}}", dev)[0]
-    # One minute, set in the clone's git config: the next `make` takes it up in the container that
-    # runs, which is not recreated.
-    git(workspace, "config", "template-core.idleStopMinutes", "1")
-    host(workspace, "python3", "tools/dev.py", "env")
-    assert "IDLE_STOP_MINUTES=1\n" in (workspace / ".env").read_text()
-    assert dc.exec("grep", "-x", "IDLE_STOP_MINUTES=1", str(workspace / ".env")).strip()
-    assert docker("ps", "--quiet", "--filter", where) == [dev]
     sql(workspace, "CREATE TABLE idle_probe (x int)")
     sql(workspace, "INSERT INTO idle_probe VALUES (42)")
 
-    check_use_keeps_it_up(dc, dev, capsys)
     check_unused_stops(workspace, dev, image)
     host(workspace, "make", "run", "ARGS=true")  # the next `make` starts it
     assert sql(workspace, "SELECT x FROM idle_probe") == ["42"]
-    check_refused_while_stopping(dc)
     check_deleted_folder_stops(workspace)
 
 

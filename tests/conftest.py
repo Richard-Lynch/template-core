@@ -5,6 +5,7 @@
 tools/select_tests.py chooses for the commit, the six of the PR set or all of them (D156).
 """
 
+import hashlib
 import os
 import shutil
 import tempfile
@@ -16,7 +17,7 @@ from pathlib import Path, PurePosixPath
 import pytest
 from _pytest.mark import ParameterSet
 
-from tests.kit.combinations import COMBINATION, DESELECTED, RENDERED, Combinations
+from tests.kit.combinations import COLLECTED, COMBINATION, DESELECTED, RENDERED, Combinations
 from tests.kit.gate import SHARED_DIR
 from tests.kit.github_job import in_github_job
 from tests.kit.render import TEMPLATE, TemplateRepo, git, render
@@ -25,6 +26,7 @@ from tools import select_tests
 
 COMBOS = combos()
 CHOSEN = "TEMPLATE_TESTS_COMBINATIONS"  # `pr` or `all`: the controller's choice, for its workers
+OTHER_PART = pytest.StashKey[bool]()  # a test that another of CI's jobs runs
 DEFAULT_ANSWERS = {
     name: spec.get("default")
     for name, spec in questions().items()
@@ -159,6 +161,17 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         choices=["selected", "all"],
         help="run every combination, or those tools/select_tests.py chooses for this commit",
     )
+    parser.addoption(
+        "--part",
+        type=int,
+        choices=range(1, select_tests.PARTS + 1),
+        help=f"run one of {select_tests.PARTS} equal shares of the tests, as each CI job does",
+    )
+
+
+def share[T](part: int | None, everything: Sequence[T]) -> Sequence[T]:
+    """Every PARTS-th, from this part's first: together the parts have each exactly once."""
+    return everything if part is None else everything[part - 1 :: select_tests.PARTS]
 
 
 def pytest_itemcollected(item: pytest.Item) -> None:
@@ -204,18 +217,55 @@ def pytest_configure(config: pytest.Config) -> None:
     if choice != "all" and (choice or gate) and not select_tests.ci_plan().everything:
         wanted = "pr"
     os.environ[CHOSEN] = wanted if choice else "all"  # without a choice, nothing is left out here
-    chosen = [combo for combo in COMBOS if wanted == "all" or "pr" in combo.tiers]
-    plugin = Combinations(COMBOS, chosen, gate=gate, record=in_job)
+    part = config.getoption("--part")
+    plugin = Combinations(
+        COMBOS,
+        share(part, chosen_combos()),
+        gate=gate,
+        record=in_job,
+        part=f"{part} of {select_tests.PARTS}" if part else "",
+    )
     config.pluginmanager.register(plugin, DESELECTED)
 
 
+def chosen_combos() -> list[Combo]:
+    """Those of this run's choice, in the order the parts share them out."""
+    return [combo for combo in COMBOS if os.environ[CHOSEN] == "all" or "pr" in combo.tiers]
+
+
 def outside_the_choice(item: pytest.Item) -> bool:
+    if item.stash.get(OTHER_PART, False):
+        return True
     left_out = {combo.id for combo in COMBOS if "pr" not in combo.tiers}
     combination = dict(item.user_properties).get(COMBINATION)
     return os.environ[CHOSEN] != "all" and combination in left_out
 
 
+def leave_to_the_other_parts(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Mark what isn't in this run's `--part`. A combination's tests stay together: one worker
+    renders it for all of them. The parts agree without a word, because each sorts the same tests;
+    the digest of those, in the record, is how CI's last job knows that they were (tools/ci_ran.py).
+    """
+    part = config.getoption("--part")
+    if part is None:
+        return
+    single = sorted(i.nodeid for i in items if COMBINATION not in dict(i.user_properties))
+    combinations = [combo.id for combo in chosen_combos()]
+    mine = {*share(part, single), *share(part, combinations)}
+    for item in items:
+        unit = dict(item.user_properties).get(COMBINATION, item.nodeid)
+        item.stash[OTHER_PART] = unit not in mine
+    digest = hashlib.sha256("\n".join([*single, *combinations]).encode()).hexdigest()[:16]
+    plugin = config.pluginmanager.get_plugin(DESELECTED)
+    if isinstance(plugin, Combinations):
+        plugin.collected.add(digest)
+    else:  # an xdist worker
+        getattr(config, "workeroutput", {})[COLLECTED] = [digest]
+
+
+@pytest.hookimpl(tryfirst=True)  # before `-k` or `-m` leaves any out, and xdist adds to the ids
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    leave_to_the_other_parts(config, items)
     dropped = [item for item in items if outside_the_choice(item)]
     config.hook.pytest_deselected(items=dropped)
     items[:] = [item for item in items if item not in dropped]
