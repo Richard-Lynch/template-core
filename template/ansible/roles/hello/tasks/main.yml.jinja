@@ -1,0 +1,12 @@
+---
+# Seeded by template-core: an example role. Replace it with your own.
+- name: Say hello
+  ansible.builtin.debug:
+    var: hello_name
+
+- name: Leave the greeting
+  ansible.builtin.copy:
+    content: "{% raw %}hello, {{ hello_name }}{% endraw %}\n"
+    dest: {% raw %}"{{ hello_path }}"{% endraw %}
+    mode: "0644"
+  when: hello_path | length > 0

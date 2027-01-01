@@ -12,6 +12,8 @@ export ANSIBLE_INCLUDE
 # The ansible-core versions `ansible-sanity` and `ansible-test` run on: one. A move to another adds
 # it here for as long as the move takes (docs/template/ansible.md, "Moving to another ansible-core").
 ANSIBLE_CORE_VERSIONS ?= 2.21
+# What runs the scenarios in extensions/molecule/, laid over the locked tools like those versions.
+ANSIBLE_MOLECULE ?= 26
 # The Pythons of the hosts a collection's modules run on, besides the devcontainer's own: Debian 12
 # (3.11), Ubuntu 24.04 (3.12), Debian 13 (3.13). The compile and import sanity tests and the unit
 # tests run on each (docs/template/ansible.md, "The Pythons of the managed hosts").
@@ -74,16 +76,16 @@ ifeq ($(IN_DEVCONTAINER),1)
 # Its own venv: /opt/venv is the python stack's. The editor sees it as ansible/.venv (compose.yaml).
 ANSIBLE_UV := UV_PROJECT_ENVIRONMENT=$(patsubst %/venv,%/ansible-venv,$(UV_PROJECT_ENVIRONMENT)) uv --directory ansible
 ANSIBLE_RUN = $(ANSIBLE_UV) run python collection.py $(abspath $(ANSIBLE_COLLECTION))
-# The same on each ansible-core of the list, laid over the locked tools: $(call ANSIBLE_RUN_ON,<action>)
+# The same on each ansible-core of the list, laid over the locked tools: $(call ANSIBLE_RUN_ON,<action>[,<uv options>])
 ANSIBLE_RUN_ON = $(if $(strip $(ANSIBLE_CORE_VERSIONS)),,$(error ANSIBLE_CORE_VERSIONS is empty: nothing would be tested))set -e; for core in $(ANSIBLE_CORE_VERSIONS); do \
-	$(ANSIBLE_UV) run --with "ansible-core==$$core.*" python collection.py $(abspath $(ANSIBLE_COLLECTION)) $(1) $(if $(strip $(ANSIBLE_PYTHONS)),--pythons $(ANSIBLE_PYTHONS),$(error ANSIBLE_PYTHONS is empty: the managed hosts' Pythons would not be tested)); done
+	$(ANSIBLE_UV) run --with "ansible-core==$$core.*" $(2) python collection.py $(abspath $(ANSIBLE_COLLECTION)) $(1) $(if $(strip $(ANSIBLE_PYTHONS)),--pythons $(ANSIBLE_PYTHONS),$(error ANSIBLE_PYTHONS is empty: the managed hosts' Pythons would not be tested)); done
 STACK_SETUP += ansible-setup
 STACK_CHECK += ansible-check
 STACK_CHECK_CORE += ansible-disclose
 STACK_TEST += ansible-test
 STACK_UPGRADE += ansible-upgrade
 
-.PHONY: ansible-setup ansible-check ansible-lint ansible-sanity ansible-test ansible-build
+.PHONY: ansible-setup ansible-check ansible-lint ansible-sanity ansible-test ansible-molecule ansible-build
 .PHONY: ansible-gates ansible-disclose ansible-release-build
 .PHONY: ansible-upgrade ansible-add ansible-release-status ansible-release-notes
 
@@ -91,7 +93,7 @@ ansible-setup: ## ansible: install its tools (creates/refreshes ansible/uv.lock;
 	$(ANSIBLE_UV) sync --all-groups
 	$(ANSIBLE_RUN) link
 
-ansible-check: ansible-lint ansible-gates ansible-sanity ansible-test ansible-build ansible-release-notes ## ansible: the stack's gate (CI's ansible job)
+ansible-check: ansible-lint ansible-gates ansible-sanity ansible-test ansible-molecule ansible-build ansible-release-notes ## ansible: the stack's gate (CI's ansible job)
 
 ansible-lint: ## ansible: ansible-lint over the collection (.ansible-lint is yours)
 	$(ANSIBLE_RUN) lint
@@ -104,6 +106,9 @@ ansible-sanity: ## ansible: ansible-test sanity on each of ANSIBLE_CORE_VERSIONS
 
 ansible-test: ## ansible: ansible-test units over tests/unit on each of ANSIBLE_CORE_VERSIONS and ANSIBLE_PYTHONS (nothing to run without it)
 	@$(call ANSIBLE_RUN_ON,units)
+
+ansible-molecule: ## ansible: every scenario in extensions/molecule/: converge, a second converge that changes nothing, verify (nothing to run without one)
+	@$(call ANSIBLE_RUN_ON,molecule,--with "molecule==$(ANSIBLE_MOLECULE).*")
 
 ansible-disclose: ## ansible: the disclosure gate over what this branch adds to main (in the core's gate: it reads commits)
 	$(ANSIBLE_RUN) disclose

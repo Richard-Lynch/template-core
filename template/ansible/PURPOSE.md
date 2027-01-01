@@ -4,7 +4,7 @@ name: ansible
 purpose: The ansible stack - an Ansible collection, its checks, its make targets and its release to Galaxy.
 owner: template
 committed: true
-contents: [galaxy.yml, roles/, plugins/, tests/, collection.py, collection_source.py, stack.mk, pyproject.toml]
+contents: [galaxy.yml, roles/, plugins/, tests/, extensions/, collection.py, collection_source.py, stack.mk, pyproject.toml]
 ---
 
 # ansible
@@ -17,7 +17,7 @@ The ansible layer of template-core: one Ansible collection. Who owns what here:
   type checker reads).
 - **seeded (yours from the first commit):** `galaxy.yml` (the collection's identity, **version** and
   dependencies), `meta/runtime.yml`, `.ansible-lint`, `README.md`, `CHANGELOG.md`, and the example
-  role, filter and unit test under `roles/`, `plugins/` and `tests/`.
+  role, filter, unit test and Molecule scenario under `roles/`, `plugins/`, `tests/` and `extensions/`.
 - **project:** every other role, plugin and test, and anything you add.
 
 `uv.lock` is created by `make setup` and committed, like `python/uv.lock`.

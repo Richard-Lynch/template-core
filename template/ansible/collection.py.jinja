@@ -18,6 +18,8 @@ own in the root's tools/ is in the copy when ANSIBLE_INCLUDE names it.
 - `units`: `ansible-test units` the same way, on this interpreter and on each of `--pythons`;
   nothing to do without tests/unit. On a Python that ansible-core's controller does not support,
   ansible-test runs the tests of modules and module_utils only.
+- `molecule`: each scenario in extensions/molecule/ is converged, converged again (a change fails) and
+  verified, with the collection under its own name. Nothing to do without that directory.
 - `gates`: ansible-devkit's static checks of Ansible content (GATES), each over the same copy.
   What they need to know about the collection is its `devkit.toml`; without one, DEVKIT_TOML.
   Every gate runs; one finding fails.
@@ -112,6 +114,8 @@ GATES = (
     "molecule-verify", "no-tracked-ignored", "defaults-resolved", "regex-anchors", "dependencies",
     "diff-leak",
 )  # fmt: skip
+SCENARIOS = "extensions/molecule"  # where Molecule looks in a collection
+SCENARIO = ("molecule.yml", "converge.yml", "verify.yml")
 ON_TARGET = ("modules", "module_utils")  # what of plugins/ runs on the managed host
 FIELD = r"^{key}:\s*[\"']?([^\"'\s#]+)[\"']?\s*(?:#.*)?$"
 VERSION = re.compile(r"\d+\.\d+\.\d+")
@@ -505,6 +509,26 @@ def units(root: Path, pythons: list[str]) -> None:
         run("ansible-test", "units", "--venv", "--python", version, "--color", cwd=copy, env=env)
 
 
+def molecule(root: Path) -> None:
+    """Run the collection's roles: each step by name, so that no scenario's own sequence can leave one out."""
+    places = sorted(place for place in (root / SCENARIOS).glob("*") if place.is_dir())
+    if not places:
+        print(f"no scenario in {SCENARIOS}/: no role is run here")
+        return
+    for place in places:
+        if lost := [name for name in SCENARIO if not (place / name).is_file()]:
+            msg = f"{SCENARIOS}/{place.name} has no {' and no '.join(lost)}: it would prove nothing"
+            raise CollectionError(msg)
+    on_ansible_core()
+    copy, env = workspace(root)
+    for place in places:
+        with tempfile.TemporaryDirectory() as scratch:
+            env["MOLECULE_EPHEMERAL_DIRECTORY"] = scratch
+            for step in ("converge", "idempotence", "verify"):
+                run("molecule", step, "--scenario-name", place.name, cwd=(copy / SCENARIOS).parent, env=env)
+        print(f"{SCENARIOS}/{place.name}: converged, changed nothing the second time, verified")
+
+
 def as_json(value: object) -> bytes:
     """As ansible-galaxy writes a collection's MANIFEST.json and FILES.json."""
     return json.dumps(value, indent=True, sort_keys=True).encode()
@@ -785,6 +809,7 @@ def notes(root: Path) -> None:
 
 ACTIONS = {
     "lint": lint, "gates": gates, "disclose": disclose, "link": link, "notes": notes,
+    "molecule": molecule,
 }  # fmt: skip
 ON_PYTHONS = {"sanity": sanity, "units": units}
 

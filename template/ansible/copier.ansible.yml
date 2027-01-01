@@ -39,6 +39,12 @@ publish_openartifact_ansible:
   help: Publish the collection to an OpenArtifact group with a hosted deploy target (docs/template/ansible.md)
   default: false
   when: "{{ 'ansible' in stacks }}"
+# A hosted Mac costs ten times a Linux runner in a private repo, so it is asked for.
+macos_ansible:
+  type: bool
+  help: Run the collection's Molecule scenarios on a hosted Mac too, after a merge that touches it (docs/template/ansible.md)
+  default: false
+  when: "{{ 'ansible' in stacks }}"
 # Install the protected reader on main before enabling the consumer gate.
 registry_ansible:
   type: str

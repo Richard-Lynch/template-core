@@ -18,6 +18,7 @@ shared = [
   ".github/workflows/ansible.yml",
   ".github/workflows/ansible-disclose.yml",
   ".github/workflows/ansible-publish.yml",
+  ".github/workflows/ansible-macos.yml",
   "REPO.md",
   "docs/template/README.md", # the layer docs index lists it (D150)
   "docs/template/lifecycles.md",
@@ -32,6 +33,7 @@ root_owned = [
   ".github/workflows/ansible.yml", # the ansible job (its CI caller)
   ".github/workflows/ansible-disclose.yml", # the disclosure gate, as main has it
   ".github/workflows/ansible-publish.yml", # the collection's release
+  ".github/workflows/ansible-macos.yml", # its scenarios on a hosted Mac
 ]
 
 [axes]
@@ -41,3 +43,4 @@ root_owned = [
 publish_github_ansible = [true]
 publish_galaxy_ansible = [true]
 publish_openartifact_ansible = [true]
+macos_ansible = [true] # one workflow more, and no other file changes

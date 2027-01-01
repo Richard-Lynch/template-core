@@ -1,0 +1,30 @@
+---
+# Seeded by template-core: an example, yours to replace. Two targets, both this machine, each with a
+# file that is removed after the run. They differ in every input, so a role that ignores one fails.
+driver:
+  name: default
+  options:
+    managed: false
+    ansible_connection_options:
+      ansible_connection: local
+platforms:
+  - name: bench-one
+  - name: bench-two
+prerun: false # the gate has installed the collections
+scenario:
+  converge_sequence: [converge] # nothing to create or prepare: the targets are this machine
+provisioner:
+  name: ansible
+  inventory:
+    group_vars:
+      all:
+        ansible_python_interpreter: {% raw %}"{{ ansible_playbook_python }}"{% endraw %}
+    host_vars:
+      bench-one:
+        hello_name: one
+        hello_path: ${MOLECULE_EPHEMERAL_DIRECTORY}/first
+      bench-two:
+        hello_name: two
+        hello_path: ${MOLECULE_EPHEMERAL_DIRECTORY}/second
+verifier:
+  name: ansible
