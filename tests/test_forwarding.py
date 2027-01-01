@@ -26,8 +26,9 @@ from tests.kit.render import TEMPLATE
 pytestmark = pytest.mark.skipif(
     not Path("/proc").is_dir(), reason="dev.py's part in the container is Linux's (its sockets)"
 )
-# ruff: ignore[hardcoded-password-string] made up, with all that a shell or make could change
-SECRET = "made-up $(id) $HOME 'q' \"d\" `b` é\nsecond line=\\"
+# Made up, with all that a shell or make could change. The pid makes it this worker's own: a test
+# looks for it in every process (https://github.com/code-is-magic/template-core/issues/475).
+SECRET = f"made-up {os.getpid()} $(id) $HOME 'q' \"d\" `b` é\nsecond line=\\"
 REFERENCE = "op://My  Vault/it's api/key?attribute=x"
 PROJECT_MK = f"""\
 FORWARD_ENV += E2E_PORT EXAMPLE

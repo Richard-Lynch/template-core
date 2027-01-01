@@ -29,8 +29,9 @@ pytestmark = pytest.mark.skipif(
     not Path("/proc").is_dir(), reason="it looks for what still runs, and for the token, in /proc"
 )
 DEADLINE_S = 60
-# ruff: ignore[hardcoded-password-string] made up
-TOKEN = "made-up-$HOME-'q'-\"d\"-token"
+# Made up. The pid makes it this worker's own: a test looks for it in every process there is, and
+# another worker's test may have it in one (https://github.com/code-is-magic/template-core/issues/475).
+TOKEN = f"made-up-{os.getpid()}-$HOME-'q'-\"d\"-token"
 # ruff: ignore[hardcoded-password-string] where a token would be, not one
 TOKEN_MK = "SECRET_APP_TOKEN := op://vault/item/field\nSECRETS_FOR_mcp := APP_TOKEN\n"
 
