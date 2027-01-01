@@ -23,6 +23,7 @@ How the ansible stack (`ansible/`: one Ansible collection) is checked, built and
   | `make ansible-gates` | ansible-devkit's static checks of roles, plugins and molecule scenarios (below) |
   | `make ansible-sanity` | `ansible-test sanity` on each ansible-core it tests, and its compile and import tests on the managed hosts' Pythons (your `tests/sanity/ignore-*.txt` apply) |
   | `make ansible-test` | `ansible-test units` over `tests/unit/` on each of them and on those Pythons; nothing without it |
+  | `make ansible-molecule` | every scenario in `extensions/molecule/`: converge, a second converge that must change nothing, verify (below); nothing without one |
   | `make ansible-build` | the collection's tarball and its `SHA256SUMS` into `ansible/dist/`, installed once outside the checkout |
   | `make ansible-release-notes` | `CHANGELOG.md` has the section of `galaxy.yml`'s version |
 
@@ -154,6 +155,27 @@ uv installs the interpreters when a check first needs them.
 If your collection manages a host with another Python, set the whole list in `project.mk`
 (`ANSIBLE_PYTHONS := 3.9 3.11 3.12 3.13`). ansible-test refuses a version its ansible-core does not support.
 A `python_requires` in your `tests/config.yml` narrows all of this: `controller` leaves the older ones out.
+
+## Running the roles: Molecule scenarios
+
+`make ansible-molecule` runs each `extensions/molecule/<scenario>/` with the collection under its own
+name. Every scenario needs `molecule.yml`, `converge.yml` and `verify.yml`; one without them fails, and so
+does a step that ran no task on a target.
+The example converges the `hello` role on two targets with different inputs. Both are the machine that
+runs the check, and each writes to a directory that is removed afterwards. Write yours the same way: the
+devcontainer has no Docker for a scenario to start targets in. Molecule is not in `uv.lock`: the newest
+release of the major version `ANSIBLE_MOLECULE` (`ansible/stack.mk`) inside the cooldown is used.
+Scenarios elsewhere, such as `roles/<role>/molecule/`, are not run by this target.
+
+**On a Mac.** `make update ARGS="-d macos_ansible=true"` adds `ansible-macos.yml`, which runs the same
+target on a GitHub-hosted Mac after a merge that touches the collection, or by hand
+(`gh workflow run ansible-macos.yml`). It never runs on a pull request and is no required check, as a
+private repo pays about ten times a Linux minute for it. It stops after 10 minutes. It does not work with
+`registry_ansible=active`, whose dependencies it can't read.
+
+The devcontainer and the Mac run every scenario, with one exception: one called `macos-<name>` runs on a
+Mac only, for a role that needs one. The gate says that it did not run it, so turn `macos_ansible` on for
+it. On your own Mac such a scenario changes that Mac: leave those to the hosted one, which is thrown away.
 
 ## The static gates and the disclosure gate
 

@@ -33,6 +33,9 @@
 {%- if publish_github_ansible or publish_galaxy_ansible or publish_openartifact_ansible %}
     "[.]github/workflows/ansible-publish.yml",
 {%- endif %}
+{%- if macos_ansible %}
+    "[.]github/workflows/ansible-macos.yml",
+{%- endif %}
     "[.]github/workflows/ansible.yml",
     "[a]nsible/.python-version",
 {%- endif %}

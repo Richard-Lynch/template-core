@@ -44,6 +44,7 @@ _exclude:
   - "{% if 'ansible' not in stacks or registry_ansible == 'disabled' %}/ansible/registry.url{% endif %}"
   - "{% if 'ansible' not in stacks %}/.github/workflows/ansible-disclose.yml{% endif %}"
   - "{% if 'ansible' not in stacks or not (publish_github_ansible or publish_galaxy_ansible or publish_openartifact_ansible) %}/.github/workflows/ansible-publish.yml{% endif %}"
+  - "{% if 'ansible' not in stacks or not macos_ansible %}/.github/workflows/ansible-macos.yml{% endif %}"
   - "{% if 'ansible' not in stacks %}/.github/rulesets/ci-ansible.json{% endif %}"
   - "{% if 'ansible' not in stacks or not release_app_id %}/.github/rulesets/release-tag-creation.json{% endif %}"
   - "{% if 'ansible-project' not in stacks %}/ansible-project{% endif %}"
@@ -175,6 +176,7 @@ _exclude:
   - "{% if _copier_operation == 'update' and 'ansible' not in reseed %}/ansible/roles{% endif %}"
   - "{% if _copier_operation == 'update' and 'ansible' not in reseed %}/ansible/plugins{% endif %}"
   - "{% if _copier_operation == 'update' and 'ansible' not in reseed %}/ansible/tests{% endif %}"
+  - "{% if _copier_operation == 'update' and 'ansible' not in reseed %}/ansible/extensions{% endif %}"
   - "{% if _copier_operation == 'update' and 'ansible-project' not in reseed %}/{{ ansible_project_seeds | default('.no-ansible-project') }}{% endif %}"
   - "{% if _copier_operation == 'update' and 'ansible-project' not in reseed %}/{{ ansible_project_top | default('.no-ansible-project') }}/PURPOSE.md{% endif %}"
   - "{% if _copier_operation == 'update' and 'deploy' not in reseed %}/deploy/deploy.toml{% endif %}"
@@ -233,6 +235,7 @@ _skip_if_exists:
   - /ansible/roles
   - /ansible/plugins
   - /ansible/tests
+  - /ansible/extensions
   - "/{{ ansible_project_seeds | default('.no-ansible-project') }}"
   - "/{{ ansible_project_top | default('.no-ansible-project') }}/PURPOSE.md"
   - /deploy/deploy.toml

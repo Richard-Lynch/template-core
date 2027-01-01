@@ -1005,6 +1005,7 @@ def rendered_files(out: Path) -> dict[str, str]:
         "_src_path:",
         "publish_image:",
         "publish_openartifact_ansible:",
+        "macos_ansible:",
         *(f"{name}:" for name in DESTINATIONS),
     )
     found = {}
@@ -1175,6 +1176,16 @@ for path in (
 ):
     issue = "https://github.com/Richard-Lynch/template-core/issues/569"
     CHANGED_SINCE[path] = f"{CHANGED_SINCE[path]} and {issue}" if path in CHANGED_SINCE else issue
+CHANGED_SINCE |= dict.fromkeys(
+    (
+        "ansible/roles/hello/tasks/main.yml",
+        *(
+            f"ansible/extensions/molecule/default/{name}.yml"
+            for name in ("converge", "molecule", "verify")
+        ),
+    ),
+    "https://github.com/code-is-magic/template-core/issues/511",
+)
 EVERY_STACK = {
     "stacks": ["ansible", "deploy", "python", "db", "web"],
     "interfaces": ["rest", "mcp", "cli", "worker"],

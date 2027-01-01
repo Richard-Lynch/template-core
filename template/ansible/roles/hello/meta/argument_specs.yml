@@ -8,3 +8,7 @@ argument_specs:
         type: str
         default: world
         description: Who to greet.
+      hello_path:
+        type: str
+        default: ""
+        description: A file on the managed host to leave the greeting in. Empty leaves none.

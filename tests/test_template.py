@@ -292,6 +292,7 @@ STACK_TARGETS = {
         "ansible-prefetch", "ansible-refresh",
         "ansible-setup", "ansible-check", "ansible-lint", "ansible-sanity", "ansible-test",
         "ansible-build", "ansible-upgrade", "ansible-add", "ansible-gates", "ansible-disclose",
+        "ansible-molecule",
         "ansible-release-status", "ansible-release-notes", "ansible-release-build",
     },
     "ansible-project": {
@@ -572,7 +573,7 @@ def test_a_ci_caller_and_required_checks_per_stack(project: Project) -> None:
     assert isinstance(stacks, list)
     checked = [s for s in stacks if s not in SERVICE_STACKS]
     other = {"ansible-disclose", "ansible-publish", "docs", "release", "runner-guards"}
-    other |= {"cd", "image", "template-drift"}
+    other |= {"ansible-macos", "cd", "image", "template-drift"}
     assert ("cd" in workflows) is project.deploy
     assert ("image" in workflows) is bool(project.platforms)  # which no ruleset requires
     assert workflows - other == {"core", *checked}
@@ -760,7 +761,7 @@ def test_the_ansible_stack_is_a_collection_with_its_gate_and_release(project: Pr
     # the stack's own tooling is never in the tarball
     assert {"collection.py", "stack.mk", "pyproject.toml", "uv.lock"} <= set(galaxy["build_ignore"])
     gate = make(project.path, "--dry-run", "ansible-check")
-    for action in ("lint", "gates", "sanity", "units", "build", "notes"):
+    for action in ("lint", "gates", "sanity", "units", "molecule", "build", "notes"):
         assert f"collection.py {project.path / 'ansible'} {action}" in gate, action
     assert "collection.py" in make(project.path, "--dry-run", "check")  # in the repo's gate
     # a collection that keeps galaxy.yml at the repo's root says so in project.mk
@@ -775,6 +776,60 @@ def test_the_ansible_stack_is_a_collection_with_its_gate_and_release(project: Pr
     prefix = "ansible-v" if project.library else "v"
     assert f"ANSIBLE_TAG_PREFIX={prefix} " in json.dumps(release["jobs"]["build"])
     assert f'== \\"{prefix}${{VERSION}}\\"' in json.dumps(release["jobs"]["tag"])
+
+
+@pytest.mark.parametrize("asked", [False, True])
+def test_a_collection_s_scenarios_run_on_a_hosted_mac_when_asked(
+    tmp_path: Path, asked: bool
+) -> None:
+    """https://github.com/code-is-magic/template-core/issues/511: a Mac's minutes cost
+    more, so the job is asked for, never runs on a pull request, and ends after 10 minutes."""
+    out = render(tmp_path / "out", stacks=["ansible"], macos_ansible=asked)
+    workflow = out / ".github" / "workflows" / "ansible-macos.yml"
+    assert workflow.exists() is asked
+    if not asked:
+        return
+    found = load(workflow)
+    assert isinstance(found, dict)
+    triggers = found.get("on", found.get(True))
+    assert set(triggers) == {"push", "workflow_dispatch"}
+    assert triggers["push"]["branches"] == ["main"]
+    job = found["jobs"]["molecule"]
+    assert job["runs-on"].startswith("macos-")
+    assert job["timeout-minutes"] == 10
+    assert "make ansible-molecule IN_DEVCONTAINER=1" in job["steps"][-1]["run"]
+
+
+def test_the_mac_job_is_refused_with_the_private_reader(tmp_path: Path) -> None:
+    """It has no step that fetches the reader's archives, so it could only fail."""
+    url = "https://registry.example.com/repos/group/api/"
+    reader = {"registry_ansible": "active", "registry_url_ansible": url}
+    with pytest.raises(ValueError, match="the Mac job has no private dependency reader"):
+        render(tmp_path / "out", stacks=["ansible"], macos_ansible=True, **reader)
+
+
+def test_a_collection_s_scenario_is_whole_or_fails(tmp_path: Path) -> None:
+    """A scenario without its verify is an error and never skipped. A collection that has no
+    scenario is told so."""
+    out = render(tmp_path / "out", stacks=["ansible"])
+    commit(out)
+
+    def run() -> subprocess.CompletedProcess[str]:
+        argv = [sys.executable, "ansible/collection.py", "ansible", "molecule"]
+        env = {"PATH": "/usr/bin:/bin", "ANSIBLE_WORKSPACE": str(tmp_path / "workspace")}
+        return subprocess.run(argv, cwd=out, env=env, capture_output=True, text=True, check=False)
+
+    scenario = out / "ansible" / "extensions" / "molecule" / "default"
+    (scenario / "verify.yml").unlink()
+    refused = run()
+    assert refused.returncode == 1
+    assert "extensions/molecule/default has no verify.yml" in refused.stderr
+    scenario.rename(scenario.with_name("macos-only"))
+    assert "extensions/molecule/macos-only has no verify.yml" in run().stderr  # on Linux too
+    shutil.rmtree(scenario.with_name("macos-only"))
+    none = run()
+    assert none.returncode == 0
+    assert "no role is run here" in none.stdout
 
 
 def stack_module(project: Project) -> types.ModuleType:

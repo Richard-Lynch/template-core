@@ -1624,6 +1624,36 @@ def check_disclosure(dc: Devcontainer, workspace: Path) -> None:
     assert "--since" in merged
 
 
+SCENARIO = "extensions/molecule/default"
+
+
+def check_broken_roles(dc: Devcontainer, tasks: Path, gate: str) -> None:
+    """The static gates fail a role that breaks a rule. The example's scenario passed in ``gate``,
+    and fails a role that changes something every time, one that ignores its target's input, and a
+    verify that is turned off
+    (https://github.com/code-is-magic/template-core/issues/511)."""
+    assert f"{SCENARIO}: converged, changed nothing the second time, verified" in gate
+    sound = tasks.read_text()
+    tasks.write_text(sound + UNSEALED)
+    with pytest.raises(pytest.fail.Exception, match="rootfs-seal failed"):
+        dc.exec("make", "ansible-gates")
+    always = sound + "\n- name: Change\n  ansible.builtin.command: 'true'\n  changed_when: true\n"
+    deaf = sound.replace("hello, {{ hello_name }}", "hello, one")
+    for broken, step in ((always, "idempotence"), (deaf, "verify")):
+        assert broken != sound
+        tasks.write_text(broken)
+        with pytest.raises(pytest.fail.Exception, match=f"`molecule {step}` failed"):
+            dc.exec("make", "ansible-molecule")
+    tasks.write_text(sound)
+    # Molecule itself skips a verify that is turned off, and exits 0
+    config = dc.workspace / "ansible" / SCENARIO / "molecule.yml"
+    kept = config.read_text()
+    config.write_text(kept + "  enabled: false\n")
+    with pytest.raises(pytest.fail.Exception, match="`molecule verify` ran no task on any target"):
+        dc.exec("make", "ansible-molecule")
+    config.write_text(kept)
+
+
 def check_operator(dc: Devcontainer, workspace: Path, tarball: str) -> None:
     """Someone with the release's files and nothing else: no checkout, no Galaxy. They check the
     sum, install the tarball in an empty directory, and run its role and its filter from there: on
@@ -1733,10 +1763,7 @@ def test_ansible(workspace: Path) -> None:
     # the seeded test is a filter's: on the Pythons ansible-core's controller supports, not on 3.11
     assert both.count("1 passed") == 2 * 3
     tasks = workspace / "ansible" / "roles" / "hello" / "tasks" / "main.yml"
-    tasks.write_text(tasks.read_text() + UNSEALED)
-    with pytest.raises(pytest.fail.Exception, match="rootfs-seal failed"):
-        dc.exec("make", "ansible-gates")
-    tasks.write_text(tasks.read_text().replace(UNSEALED, ""))
+    check_broken_roles(dc, tasks, output)
     check_shellcheck(dc, workspace)
     check_older_pythons(dc, workspace)
     check_disclosure(dc, workspace)

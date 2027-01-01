@@ -52,3 +52,10 @@ registry_url_ansible:
   default: ""
   when: "{{ 'ansible' in stacks and registry_ansible != 'disabled' }}"
   validator: "{% if registry_ansible != 'disabled' and not (registry_url_ansible | regex_search('^https://[A-Za-z0-9.-]+/repos/[A-Za-z0-9_-]+/api/$')) %}use https://host/repos/group/api/{% endif %}"
+# A hosted Mac costs ten times a Linux runner in a private repo, so it is asked for.
+macos_ansible:
+  type: bool
+  help: Run the collection's Molecule scenarios on a hosted Mac too, after a merge that touches it (docs/template/ansible.md)
+  default: false
+  when: "{{ 'ansible' in stacks }}"
+  validator: "{% if macos_ansible and registry_ansible == 'active' %}the Mac job has no private dependency reader: leave it off with registry_ansible=active{% endif %}"

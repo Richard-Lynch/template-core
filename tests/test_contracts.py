@@ -719,15 +719,20 @@ def test_the_devcontainer_lock_has_a_renovate_manager() -> None:
             assert rewrite == match.group(0), rel
 
 
-def starts_on_push_to_main(on: object) -> bool:
-    """PyYAML's reading of whether a workflow's `on:` surely starts for a push to main."""
+def starts_on_push_to_main(on: object, files: list[str]) -> bool:
+    """PyYAML's reading of whether a workflow surely starts for a push of ``files`` to main."""
     if isinstance(on, str | list):
         return "push" in ([on] if isinstance(on, str) else on)
     if not isinstance(on, dict) or "push" not in on:
         return False
     push = on["push"] or {}
-    # No rendered workflow filters a push by path; dev.py's GitHub glob is tested in test_tools.
-    assert not {"paths", "paths-ignore"} & set(push), "a path filter: compare it with GitHub's glob"
+    # Rendered path filters are names and `<directory>/**`, which fnmatch reads as GitHub does.
+    # dev.py's own glob is tested in test_tools.
+    assert "paths-ignore" not in push, "a path filter: compare it with GitHub's glob"
+    if "paths" in push:
+        assert all(re.fullmatch(r"[\w./-]+(/\*\*)?", path) for path in push["paths"])
+        if not any(fnmatch.fnmatchcase(file, path) for file in files for path in push["paths"]):
+            return False
     if "branches" in push:  # in order: the last pattern that matches main decides
         verdicts = [
             not b.startswith("!")
@@ -760,7 +765,7 @@ def test_bootstrap_waits_for_every_workflow_a_push_starts(project: Project) -> N
     for path in (project.path / ".github" / "workflows").glob("*.y*ml"):
         workflow = yaml.safe_load(path.read_text())
         on = workflow.get("on", workflow.get(True))  # YAML 1.1 reads a bare `on` as true
-        if starts_on_push_to_main(on):
+        if starts_on_push_to_main(on, files):
             want[workflow.get("name", f".github/workflows/{path.name}")] += 1
     assert dev.push_workflows(files) == want
     assert "core" in want

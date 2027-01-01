@@ -25,7 +25,7 @@
     ]
   },
   {
-    "id": "stacks=[ansible,python] publish_github_ansible=false publish_galaxy_ansible=false publish_openartifact_ansible=false",
+    "id": "stacks=[ansible,python] publish_github_ansible=false publish_galaxy_ansible=false publish_openartifact_ansible=false macos_ansible=false",
     "answers": {
       "stacks": [
         "ansible",
@@ -34,6 +34,7 @@
       "publish_github_ansible": false,
       "publish_galaxy_ansible": false,
       "publish_openartifact_ansible": false,
+      "macos_ansible": false,
       "kind": "app",
       "interfaces": [
         "rest",
@@ -357,7 +358,7 @@
     ]
   },
   {
-    "id": "stacks=[ansible,ansible-project,deploy,python,db,web] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true interfaces=[rest,mcp,cli,worker] features=[data] has_docs=true image_platforms=[linux/amd64,linux/arm64] web_example=true",
+    "id": "stacks=[ansible,ansible-project,deploy,python,db,web] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true macos_ansible=true interfaces=[rest,mcp,cli,worker] features=[data] has_docs=true image_platforms=[linux/amd64,linux/arm64] web_example=true",
     "answers": {
       "stacks": [
         "ansible",
@@ -370,6 +371,7 @@
       "publish_github_ansible": true,
       "publish_galaxy_ansible": true,
       "publish_openartifact_ansible": true,
+      "macos_ansible": true,
       "kind": "app",
       "interfaces": [
         "rest",
@@ -429,7 +431,7 @@
     ]
   },
   {
-    "id": "stacks=[ansible,deploy,python,db,web] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true interfaces=[rest,mcp,cli,worker] features=[data] has_docs=true image_platforms=[linux/amd64,linux/arm64] web_example=true",
+    "id": "stacks=[ansible,deploy,python,db,web] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true macos_ansible=true interfaces=[rest,mcp,cli,worker] features=[data] has_docs=true image_platforms=[linux/amd64,linux/arm64] web_example=true",
     "answers": {
       "stacks": [
         "ansible",
@@ -441,6 +443,7 @@
       "publish_github_ansible": true,
       "publish_galaxy_ansible": true,
       "publish_openartifact_ansible": true,
+      "macos_ansible": true,
       "kind": "app",
       "interfaces": [
         "rest",
@@ -465,7 +468,7 @@
     ]
   },
   {
-    "id": "stacks=[ansible,ansible-project,python,db,web] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true interfaces=[rest,mcp,cli,worker] features=[data] has_docs=true image_platforms=[linux/amd64,linux/arm64] web_example=true",
+    "id": "stacks=[ansible,ansible-project,python,db,web] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true macos_ansible=true interfaces=[rest,mcp,cli,worker] features=[data] has_docs=true image_platforms=[linux/amd64,linux/arm64] web_example=true",
     "answers": {
       "stacks": [
         "ansible",
@@ -477,6 +480,7 @@
       "publish_github_ansible": true,
       "publish_galaxy_ansible": true,
       "publish_openartifact_ansible": true,
+      "macos_ansible": true,
       "kind": "app",
       "interfaces": [
         "rest",
@@ -501,7 +505,7 @@
     ]
   },
   {
-    "id": "stacks=[ansible,ansible-project,deploy,db,web] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true web_example=true",
+    "id": "stacks=[ansible,ansible-project,deploy,db,web] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true macos_ansible=true web_example=true",
     "answers": {
       "stacks": [
         "ansible",
@@ -513,6 +517,7 @@
       "publish_github_ansible": true,
       "publish_galaxy_ansible": true,
       "publish_openartifact_ansible": true,
+      "macos_ansible": true,
       "web_example": true
     },
     "tiers": [
@@ -521,7 +526,7 @@
     ]
   },
   {
-    "id": "stacks=[ansible,ansible-project,deploy,python,db] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true interfaces=[rest,mcp,cli,worker] features=[data] has_docs=true image_platforms=[linux/amd64,linux/arm64]",
+    "id": "stacks=[ansible,ansible-project,deploy,python,db] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true macos_ansible=true interfaces=[rest,mcp,cli,worker] features=[data] has_docs=true image_platforms=[linux/amd64,linux/arm64]",
     "answers": {
       "stacks": [
         "ansible",
@@ -533,6 +538,7 @@
       "publish_github_ansible": true,
       "publish_galaxy_ansible": true,
       "publish_openartifact_ansible": true,
+      "macos_ansible": true,
       "kind": "app",
       "interfaces": [
         "rest",
@@ -556,7 +562,7 @@
     ]
   },
   {
-    "id": "stacks=[ansible,ansible-project,deploy,python,db,web] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true kind=library features=[data] has_docs=true web_example=true",
+    "id": "stacks=[ansible,ansible-project,deploy,python,db,web] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true macos_ansible=true kind=library features=[data] has_docs=true web_example=true",
     "answers": {
       "stacks": [
         "ansible",
@@ -569,6 +575,7 @@
       "publish_github_ansible": true,
       "publish_galaxy_ansible": true,
       "publish_openartifact_ansible": true,
+      "macos_ansible": true,
       "kind": "library",
       "features": [
         "data"
@@ -581,7 +588,7 @@
     ]
   },
   {
-    "id": "stacks=[ansible,ansible-project,deploy,python,db,web] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true interfaces=[mcp,cli,worker] features=[data] has_docs=true image_platforms=[linux/amd64,linux/arm64] web_example=true",
+    "id": "stacks=[ansible,ansible-project,deploy,python,db,web] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true macos_ansible=true interfaces=[mcp,cli,worker] features=[data] has_docs=true image_platforms=[linux/amd64,linux/arm64] web_example=true",
     "answers": {
       "stacks": [
         "ansible",
@@ -594,6 +601,7 @@
       "publish_github_ansible": true,
       "publish_galaxy_ansible": true,
       "publish_openartifact_ansible": true,
+      "macos_ansible": true,
       "kind": "app",
       "interfaces": [
         "mcp",
@@ -617,7 +625,7 @@
     ]
   },
   {
-    "id": "stacks=[ansible,ansible-project,deploy,python,db,web] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true interfaces=[rest,cli,worker] features=[data] has_docs=true image_platforms=[linux/amd64,linux/arm64] web_example=true",
+    "id": "stacks=[ansible,ansible-project,deploy,python,db,web] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true macos_ansible=true interfaces=[rest,cli,worker] features=[data] has_docs=true image_platforms=[linux/amd64,linux/arm64] web_example=true",
     "answers": {
       "stacks": [
         "ansible",
@@ -630,6 +638,7 @@
       "publish_github_ansible": true,
       "publish_galaxy_ansible": true,
       "publish_openartifact_ansible": true,
+      "macos_ansible": true,
       "kind": "app",
       "interfaces": [
         "rest",
@@ -653,7 +662,7 @@
     ]
   },
   {
-    "id": "stacks=[ansible,ansible-project,deploy,python,db,web] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true interfaces=[rest,mcp,worker] features=[data] has_docs=true image_platforms=[linux/amd64,linux/arm64] web_example=true",
+    "id": "stacks=[ansible,ansible-project,deploy,python,db,web] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true macos_ansible=true interfaces=[rest,mcp,worker] features=[data] has_docs=true image_platforms=[linux/amd64,linux/arm64] web_example=true",
     "answers": {
       "stacks": [
         "ansible",
@@ -666,6 +675,7 @@
       "publish_github_ansible": true,
       "publish_galaxy_ansible": true,
       "publish_openartifact_ansible": true,
+      "macos_ansible": true,
       "kind": "app",
       "interfaces": [
         "rest",
@@ -689,7 +699,7 @@
     ]
   },
   {
-    "id": "stacks=[ansible,ansible-project,deploy,python,db,web] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true interfaces=[rest,mcp,cli] features=[data] has_docs=true image_platforms=[linux/amd64,linux/arm64] web_example=true",
+    "id": "stacks=[ansible,ansible-project,deploy,python,db,web] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true macos_ansible=true interfaces=[rest,mcp,cli] features=[data] has_docs=true image_platforms=[linux/amd64,linux/arm64] web_example=true",
     "answers": {
       "stacks": [
         "ansible",
@@ -702,6 +712,7 @@
       "publish_github_ansible": true,
       "publish_galaxy_ansible": true,
       "publish_openartifact_ansible": true,
+      "macos_ansible": true,
       "kind": "app",
       "interfaces": [
         "rest",
@@ -725,7 +736,7 @@
     ]
   },
   {
-    "id": "stacks=[ansible,ansible-project,deploy,python,db,web] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true interfaces=[rest,mcp,cli,worker] has_docs=true image_platforms=[linux/amd64,linux/arm64] web_example=true",
+    "id": "stacks=[ansible,ansible-project,deploy,python,db,web] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true macos_ansible=true interfaces=[rest,mcp,cli,worker] has_docs=true image_platforms=[linux/amd64,linux/arm64] web_example=true",
     "answers": {
       "stacks": [
         "ansible",
@@ -738,6 +749,7 @@
       "publish_github_ansible": true,
       "publish_galaxy_ansible": true,
       "publish_openartifact_ansible": true,
+      "macos_ansible": true,
       "kind": "app",
       "interfaces": [
         "rest",
@@ -760,7 +772,7 @@
     ]
   },
   {
-    "id": "stacks=[ansible,ansible-project,deploy,python,db,web] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true interfaces=[rest,mcp,cli,worker] features=[data] image_platforms=[linux/amd64,linux/arm64] web_example=true",
+    "id": "stacks=[ansible,ansible-project,deploy,python,db,web] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true macos_ansible=true interfaces=[rest,mcp,cli,worker] features=[data] image_platforms=[linux/amd64,linux/arm64] web_example=true",
     "answers": {
       "stacks": [
         "ansible",
@@ -773,6 +785,7 @@
       "publish_github_ansible": true,
       "publish_galaxy_ansible": true,
       "publish_openartifact_ansible": true,
+      "macos_ansible": true,
       "kind": "app",
       "interfaces": [
         "rest",
@@ -797,7 +810,7 @@
     ]
   },
   {
-    "id": "stacks=[ansible,ansible-project,deploy,python,db,web] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true interfaces=[rest,mcp,cli,worker] features=[data] has_docs=true python_example=false image_platforms=[linux/amd64,linux/arm64] web_example=true",
+    "id": "stacks=[ansible,ansible-project,deploy,python,db,web] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true macos_ansible=true interfaces=[rest,mcp,cli,worker] features=[data] has_docs=true python_example=false image_platforms=[linux/amd64,linux/arm64] web_example=true",
     "answers": {
       "stacks": [
         "ansible",
@@ -810,6 +823,7 @@
       "publish_github_ansible": true,
       "publish_galaxy_ansible": true,
       "publish_openartifact_ansible": true,
+      "macos_ansible": true,
       "kind": "app",
       "interfaces": [
         "rest",
@@ -835,7 +849,7 @@
     ]
   },
   {
-    "id": "stacks=[ansible,ansible-project,deploy,python,db,web] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true interfaces=[rest,mcp,cli,worker] features=[data] has_docs=true publish_image=false web_example=true",
+    "id": "stacks=[ansible,ansible-project,deploy,python,db,web] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true macos_ansible=true interfaces=[rest,mcp,cli,worker] features=[data] has_docs=true publish_image=false web_example=true",
     "answers": {
       "stacks": [
         "ansible",
@@ -848,6 +862,7 @@
       "publish_github_ansible": true,
       "publish_galaxy_ansible": true,
       "publish_openartifact_ansible": true,
+      "macos_ansible": true,
       "kind": "app",
       "interfaces": [
         "rest",
@@ -868,7 +883,7 @@
     ]
   },
   {
-    "id": "stacks=[ansible,ansible-project,deploy,python,db,web] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true interfaces=[rest,mcp,cli,worker] features=[data] has_docs=true web_example=true",
+    "id": "stacks=[ansible,ansible-project,deploy,python,db,web] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true macos_ansible=true interfaces=[rest,mcp,cli,worker] features=[data] has_docs=true web_example=true",
     "answers": {
       "stacks": [
         "ansible",
@@ -881,6 +896,7 @@
       "publish_github_ansible": true,
       "publish_galaxy_ansible": true,
       "publish_openartifact_ansible": true,
+      "macos_ansible": true,
       "kind": "app",
       "interfaces": [
         "rest",
@@ -904,7 +920,7 @@
     ]
   },
   {
-    "id": "stacks=[ansible,ansible-project,deploy,python,db,web] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true interfaces=[rest,mcp,cli,worker] features=[data] has_docs=true image_platforms=[linux/amd64,linux/arm64] web_example=false",
+    "id": "stacks=[ansible,ansible-project,deploy,python,db,web] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true macos_ansible=true interfaces=[rest,mcp,cli,worker] features=[data] has_docs=true image_platforms=[linux/amd64,linux/arm64] web_example=false",
     "answers": {
       "stacks": [
         "ansible",
@@ -917,6 +933,7 @@
       "publish_github_ansible": true,
       "publish_galaxy_ansible": true,
       "publish_openartifact_ansible": true,
+      "macos_ansible": true,
       "kind": "app",
       "interfaces": [
         "rest",
@@ -965,7 +982,7 @@
     ]
   },
   {
-    "id": "stacks=[ansible,ansible-project,deploy,python,db] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true interfaces=[mcp] python_example=false publish_image=false",
+    "id": "stacks=[ansible,ansible-project,deploy,python,db] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true macos_ansible=true interfaces=[mcp] python_example=false publish_image=false",
     "answers": {
       "stacks": [
         "ansible",
@@ -977,6 +994,7 @@
       "publish_github_ansible": true,
       "publish_galaxy_ansible": true,
       "publish_openartifact_ansible": true,
+      "macos_ansible": true,
       "kind": "app",
       "interfaces": [
         "mcp"
@@ -1015,7 +1033,7 @@
     ]
   },
   {
-    "id": "stacks=[ansible,python,db] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true interfaces=[rest,cli,worker] features=[data] has_docs=true python_example=false",
+    "id": "stacks=[ansible,python,db] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true macos_ansible=true interfaces=[rest,cli,worker] features=[data] has_docs=true python_example=false",
     "answers": {
       "stacks": [
         "ansible",
@@ -1025,6 +1043,7 @@
       "publish_github_ansible": true,
       "publish_galaxy_ansible": true,
       "publish_openartifact_ansible": true,
+      "macos_ansible": true,
       "kind": "app",
       "interfaces": [
         "rest",
@@ -1076,7 +1095,7 @@
     ]
   },
   {
-    "id": "stacks=[ansible,ansible-project,deploy,python,web] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true interfaces=[rest] features=[data] has_docs=true image_platforms=[linux/amd64,linux/arm64] web_example=false",
+    "id": "stacks=[ansible,ansible-project,deploy,python,web] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true macos_ansible=true interfaces=[rest] features=[data] has_docs=true image_platforms=[linux/amd64,linux/arm64] web_example=false",
     "answers": {
       "stacks": [
         "ansible",
@@ -1088,6 +1107,7 @@
       "publish_github_ansible": true,
       "publish_galaxy_ansible": true,
       "publish_openartifact_ansible": true,
+      "macos_ansible": true,
       "kind": "app",
       "interfaces": [
         "rest"
@@ -1109,7 +1129,7 @@
     ]
   },
   {
-    "id": "stacks=[ansible,ansible-project,python,db,web] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true kind=library features=[data] web_example=true",
+    "id": "stacks=[ansible,ansible-project,python,db,web] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true macos_ansible=true kind=library features=[data] web_example=true",
     "answers": {
       "stacks": [
         "ansible",
@@ -1121,6 +1141,7 @@
       "publish_github_ansible": true,
       "publish_galaxy_ansible": true,
       "publish_openartifact_ansible": true,
+      "macos_ansible": true,
       "kind": "library",
       "features": [
         "data"
@@ -1148,7 +1169,7 @@
     ]
   },
   {
-    "id": "stacks=[ansible,ansible-project,deploy,python,db,web] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true interfaces=[mcp,worker] has_docs=true web_example=true",
+    "id": "stacks=[ansible,ansible-project,deploy,python,db,web] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true macos_ansible=true interfaces=[mcp,worker] has_docs=true web_example=true",
     "answers": {
       "stacks": [
         "ansible",
@@ -1161,6 +1182,7 @@
       "publish_github_ansible": true,
       "publish_galaxy_ansible": true,
       "publish_openartifact_ansible": true,
+      "macos_ansible": true,
       "kind": "app",
       "interfaces": [
         "mcp",
@@ -1180,7 +1202,7 @@
     ]
   },
   {
-    "id": "stacks=[ansible,ansible-project,deploy,python,db,web] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true interfaces=[rest,cli,worker] features=[data] has_docs=true python_example=false publish_image=false web_example=true",
+    "id": "stacks=[ansible,ansible-project,deploy,python,db,web] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true macos_ansible=true interfaces=[rest,cli,worker] features=[data] has_docs=true python_example=false publish_image=false web_example=true",
     "answers": {
       "stacks": [
         "ansible",
@@ -1193,6 +1215,7 @@
       "publish_github_ansible": true,
       "publish_galaxy_ansible": true,
       "publish_openartifact_ansible": true,
+      "macos_ansible": true,
       "kind": "app",
       "interfaces": [
         "rest",
@@ -1224,7 +1247,7 @@
     ]
   },
   {
-    "id": "stacks=[ansible,python,db] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true interfaces=[rest,mcp,cli,worker] features=[data] has_docs=true image_platforms=[linux/amd64,linux/arm64]",
+    "id": "stacks=[ansible,python,db] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true macos_ansible=true interfaces=[rest,mcp,cli,worker] features=[data] has_docs=true image_platforms=[linux/amd64,linux/arm64]",
     "answers": {
       "stacks": [
         "ansible",
@@ -1234,6 +1257,7 @@
       "publish_github_ansible": true,
       "publish_galaxy_ansible": true,
       "publish_openartifact_ansible": true,
+      "macos_ansible": true,
       "kind": "app",
       "interfaces": [
         "rest",
@@ -1257,7 +1281,7 @@
     ]
   },
   {
-    "id": "stacks=[ansible,ansible-project,deploy,python,db,web] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true interfaces=[rest,mcp,cli,worker] features=[data] has_docs=true publish_image=false web_example=false",
+    "id": "stacks=[ansible,ansible-project,deploy,python,db,web] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true macos_ansible=true interfaces=[rest,mcp,cli,worker] features=[data] has_docs=true publish_image=false web_example=false",
     "answers": {
       "stacks": [
         "ansible",
@@ -1270,6 +1294,7 @@
       "publish_github_ansible": true,
       "publish_galaxy_ansible": true,
       "publish_openartifact_ansible": true,
+      "macos_ansible": true,
       "kind": "app",
       "interfaces": [
         "rest",
@@ -1290,7 +1315,7 @@
     ]
   },
   {
-    "id": "stacks=[ansible,ansible-project,deploy,python,db,web] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true kind=library features=[data] has_docs=true web_example=false",
+    "id": "stacks=[ansible,ansible-project,deploy,python,db,web] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true macos_ansible=true kind=library features=[data] has_docs=true web_example=false",
     "answers": {
       "stacks": [
         "ansible",
@@ -1303,6 +1328,7 @@
       "publish_github_ansible": true,
       "publish_galaxy_ansible": true,
       "publish_openartifact_ansible": true,
+      "macos_ansible": true,
       "kind": "library",
       "features": [
         "data"
@@ -1315,7 +1341,7 @@
     ]
   },
   {
-    "id": "stacks=[ansible,ansible-project,deploy,db] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true",
+    "id": "stacks=[ansible,ansible-project,deploy,db] publish_github_ansible=true publish_galaxy_ansible=true publish_openartifact_ansible=true macos_ansible=true",
     "answers": {
       "stacks": [
         "ansible",
@@ -1325,7 +1351,8 @@
       ],
       "publish_github_ansible": true,
       "publish_galaxy_ansible": true,
-      "publish_openartifact_ansible": true
+      "publish_openartifact_ansible": true,
+      "macos_ansible": true
     },
     "tiers": [
       "pairwise"

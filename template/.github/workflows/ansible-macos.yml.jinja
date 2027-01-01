@@ -1,0 +1,30 @@
+# managed by template-core: the collection's Molecule scenarios on a hosted Mac (`macos_ansible`).
+# A Mac's minutes are expensive, so never on a pull request and no required check: after a merge that
+# touches the collection, or by hand.
+name: ansible-macos
+on:
+  push:
+    branches: [main]
+    paths: [ansible/**, galaxy.yml, extensions/**, meta/**, plugins/**, roles/**]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: {% raw %}${{ github.workflow }}-${{ github.ref }}{% endraw %}
+  cancel-in-progress: true
+jobs:
+  molecule:
+    name: make ansible-molecule (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      # a Mac runner has no Docker, so no devcontainer: make runs the target where it is
+      - run: make ansible-molecule IN_DEVCONTAINER=1 UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/venv"
+        env:
+          UV_LOCKED: "1"

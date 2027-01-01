@@ -1,0 +1,7 @@
+---
+# Seeded by template-core: an example, yours to replace.
+- name: Converge
+  hosts: all
+  gather_facts: false
+  roles:
+    - role: {{ galaxy_namespace }}.{{ collection_name }}.hello

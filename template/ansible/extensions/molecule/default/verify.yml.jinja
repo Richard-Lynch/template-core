@@ -1,0 +1,14 @@
+---
+# Seeded by template-core: an example, yours to replace. Asks the target, not the role.
+- name: Verify
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Read this target's greeting
+      ansible.builtin.slurp:
+        src: {% raw %}"{{ hello_path }}"{% endraw %}
+      register: verify_greeting
+
+    - name: It greets this target
+      ansible.builtin.assert:
+        that: verify_greeting.content | b64decode == 'hello, ' ~ hello_name ~ '\n'
