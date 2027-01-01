@@ -547,6 +547,24 @@ def required_checks(project: Project, ruleset: str) -> list[str]:
 
 
 @pytest.mark.parametrize("project", ALL, indirect=True)
+def test_the_rulesets_declare_what_github_enforces(project: Project) -> None:
+    """D234: a PR need not be up to date with main, in any ruleset; and the field GitHub adds to
+    every pull request rule is declared, or `make repo-check` could not see it change."""
+    found = []
+    for path in (project.path / ".github" / "rulesets").glob("*.json"):
+        rules = read_json5(path)["rules"]
+        assert isinstance(rules, list)
+        for rule in rules:
+            found.append(rule["type"])
+            if rule["type"] == "required_status_checks":
+                assert rule["parameters"]["strict_required_status_checks_policy"] is False, path
+            if rule["type"] == "pull_request":
+                field = "require_extra_approval_for_unattributed_changes"
+                assert rule["parameters"][field] is True, path
+    assert {"pull_request", "required_status_checks"} <= set(found)
+
+
+@pytest.mark.parametrize("project", ALL, indirect=True)
 def test_a_ci_caller_and_required_checks_per_stack(project: Project) -> None:
     """#35: the core and each stack present have their own caller and ruleset, nothing else."""
     workflows = {p.stem for p in (project.path / ".github" / "workflows").glob("*.yml")}
