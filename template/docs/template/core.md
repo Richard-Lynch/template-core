@@ -38,7 +38,7 @@ them, so the same command works in every repo.
 | `make add-stack`, `make remove-stack` | add or remove a layer (`STACK=python`) |
 | `make template-why`, `make friction` | whose is this file; report a template problem |
 | `make docs-index` | refresh REPO.md's index and required-checks table |
-| `make repo-check`, `make repo-apply` | compare or apply `.github/`'s repository settings |
+| `make repo-check`, `make repo-apply` | compare or apply `.github/`'s repository settings. A pull request need not be up to date with main before it merges (`strict_required_status_checks_policy` is off in every ruleset, on purpose) |
 
 Run `make fix` before `make check`. The gate's hooks are the commit's, and some of them fix what they
 find (Ruff, trailing whitespace; Prettier only reports). A hook that fixes a file fails the run,
