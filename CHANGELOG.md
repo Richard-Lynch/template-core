@@ -4,6 +4,22 @@ The template's releases: `v*` tags on main (v2.2.0 to v2.7.0 on the branch `v2`,
 `make update VERSION=vX.Y.Z`. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by their tags' commits.
 
+## [2.15.0] - 2027-01-01
+
+Take it with `make update VERSION=v2.15.0`, or let Renovate open the pull request.
+
+**Ansible collections.** Nothing to do. To have your roles run in the gate, add scenarios in
+`ansible/extensions/molecule/`; `docs/template/ansible.md` says how, and how to run them on a hosted
+Mac as well. Scenarios in `roles/<role>/molecule/` are left to whatever runs them today.
+
+### Added
+
+- The ansible stack runs the Molecule scenarios in `ansible/extensions/molecule/` as part of `make ansible-check` (`make ansible-molecule`), and `macos_ansible=true` runs them on a hosted Mac after a merge. A collection without that directory sees no change. (#629)
+
+### Changed
+
+- `.github/rulesets/main.json` declares `require_extra_approval_for_unattributed_changes: true`, as GitHub already has it, so `make repo-check` sees a change to it. (#628)
+
 ## [2.14.3] - 2027-01-01
 
 Take it with `make update VERSION=v2.14.3`, or let Renovate open the pull request.
