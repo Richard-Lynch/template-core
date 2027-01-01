@@ -6,6 +6,12 @@ versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by 
 
 ## [2.14.3] - 2027-01-01
 
+Take it with `make update VERSION=v2.14.3`, or let Renovate open the pull request.
+
+The devcontainer rebuilds for the new copier. Conflicts in `make update` work as before. If git
+refuses to reapply your changes at all (a patch over about 1 GiB, say), the update now stops with
+git's error; before, it reported success and your changes were lost.
+
 ### Changed
 
 - The devcontainer has copier 9.19.2, with two security fixes; `make update` reads git's `core.fileMode` once per run. (#625)
