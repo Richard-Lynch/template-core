@@ -159,7 +159,8 @@ A `python_requires` in your `tests/config.yml` narrows all of this: `controller`
 ## Running the roles: Molecule scenarios
 
 `make ansible-molecule` runs each `extensions/molecule/<scenario>/` with the collection under its own
-name. Every scenario needs `molecule.yml`, `converge.yml` and `verify.yml`; one without them fails.
+name. Every scenario needs `molecule.yml`, `converge.yml` and `verify.yml`; one without them fails, and so
+does a step that ran no task on a target.
 The example converges the `hello` role on two targets with different inputs. Both are the machine that
 runs the check, and each writes to a directory that is removed afterwards. Write yours the same way: the
 devcontainer has no Docker for a scenario to start targets in. Molecule is not in `uv.lock`: the newest
@@ -169,9 +170,12 @@ Scenarios elsewhere, such as `roles/<role>/molecule/`, are not run by this targe
 **On a Mac.** `make update ARGS="-d macos_ansible=true"` adds `ansible-macos.yml`, which runs the same
 target on a GitHub-hosted Mac after a merge that touches the collection, or by hand
 (`gh workflow run ansible-macos.yml`). It never runs on a pull request and is no required check, as a
-private repo pays about ten times a Linux minute for it. It stops after 10 minutes. The hosted Mac is
-thrown away after the run, so a scenario may change it; keep those out of `default`, which also runs in
-the devcontainer.
+private repo pays about ten times a Linux minute for it. It stops after 10 minutes. It does not work with
+`registry_ansible=active`, whose dependencies it can't read.
+
+The devcontainer and the Mac run every scenario, with one exception: one called `macos-<name>` runs on a
+Mac only, for a role that needs one. The gate says that it did not run it, so turn `macos_ansible` on for
+it. On your own Mac such a scenario changes that Mac: leave those to the hosted one, which is thrown away.
 
 ## The static gates and the disclosure gate
 

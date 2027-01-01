@@ -19,7 +19,8 @@ own in the root's tools/ is in the copy when ANSIBLE_INCLUDE names it.
   nothing to do without tests/unit. On a Python that ansible-core's controller does not support,
   ansible-test runs the tests of modules and module_utils only.
 - `molecule`: each scenario in extensions/molecule/ is converged, converged again (a change fails) and
-  verified, with the collection under its own name. Nothing to do without that directory.
+  verified, with the collection under its own name. One called `macos-*` runs on a Mac only. Nothing to
+  do without that directory.
 - `gates`: ansible-devkit's static checks of Ansible content (GATES), each over the same copy.
   What they need to know about the collection is its `devkit.toml`; without one, DEVKIT_TOML.
   Every gate runs; one finding fails.
@@ -115,6 +116,7 @@ GATES = (
     "diff-leak",
 )  # fmt: skip
 SCENARIOS = "extensions/molecule"  # where Molecule looks in a collection
+HOST_WORKED = re.compile(r"ok=[1-9]")  # a target's line in Ansible's recap
 SCENARIO = ("molecule.yml", "converge.yml", "verify.yml")
 ON_TARGET = ("modules", "module_utils")  # what of plugins/ runs on the managed host
 FIELD = r"^{key}:\s*[\"']?([^\"'\s#]+)[\"']?\s*(?:#.*)?$"
@@ -509,6 +511,25 @@ def units(root: Path, pythons: list[str]) -> None:
         run("ansible-test", "units", "--venv", "--python", version, "--color", cwd=copy, env=env)
 
 
+def run_on_hosts(*argv: str, cwd: Path, env: dict[str, str]) -> None:
+    """`run` for a step of Molecule, which skips one that is turned off or has no playbook and exits 0."""
+    print("+", *argv, flush=True)
+    worked = False
+    with subprocess.Popen(  # noqa: S603
+        argv, cwd=cwd, env=os.environ | env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        text=True, errors="replace",
+    ) as process:  # fmt: skip
+        for line in process.stdout or ():
+            print(line, end="", flush=True)
+            worked = worked or bool(HOST_WORKED.search(line))
+    if process.returncode:
+        msg = f"`{' '.join(argv[:2])}` failed (exit {process.returncode})"
+        raise CollectionError(msg)
+    if not worked:
+        msg = f"`{' '.join(argv[:2])}` ran no task on any target: it proves nothing"
+        raise CollectionError(msg)
+
+
 def molecule(root: Path) -> None:
     """Run the collection's roles: each step by name, so that no scenario's own sequence can leave one out."""
     places = sorted(place for place in (root / SCENARIOS).glob("*") if place.is_dir())
@@ -522,10 +543,13 @@ def molecule(root: Path) -> None:
     on_ansible_core()
     copy, env = workspace(root)
     for place in places:
+        if place.name.startswith("macos-") and sys.platform != "darwin":
+            print(f"{SCENARIOS}/{place.name}: for a Mac, not run here")
+            continue
         with tempfile.TemporaryDirectory() as scratch:
             env["MOLECULE_EPHEMERAL_DIRECTORY"] = scratch
             for step in ("converge", "idempotence", "verify"):
-                run("molecule", step, "--scenario-name", place.name, cwd=(copy / SCENARIOS).parent, env=env)
+                run_on_hosts("molecule", step, "--scenario-name", place.name, cwd=(copy / SCENARIOS).parent, env=env)
         print(f"{SCENARIOS}/{place.name}: converged, changed nothing the second time, verified")
 
 

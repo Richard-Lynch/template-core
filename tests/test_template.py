@@ -782,6 +782,14 @@ def test_a_collection_s_scenarios_run_on_a_hosted_mac_when_asked(
     assert "make ansible-molecule IN_DEVCONTAINER=1" in job["steps"][-1]["run"]
 
 
+def test_the_mac_job_is_refused_with_the_private_reader(tmp_path: Path) -> None:
+    """It has no step that fetches the reader's archives, so it could only fail."""
+    url = "https://registry.example.com/repos/group/api/"
+    reader = {"registry_ansible": "active", "registry_url_ansible": url}
+    with pytest.raises(ValueError, match="the Mac job has no private dependency reader"):
+        render(tmp_path / "out", stacks=["ansible"], macos_ansible=True, **reader)
+
+
 def test_a_collection_s_scenario_is_whole_or_fails(tmp_path: Path) -> None:
     """A scenario without its verify is an error and never skipped. A collection that has no
     scenario is told so."""
@@ -798,7 +806,9 @@ def test_a_collection_s_scenario_is_whole_or_fails(tmp_path: Path) -> None:
     refused = run()
     assert refused.returncode == 1
     assert "extensions/molecule/default has no verify.yml" in refused.stderr
-    shutil.rmtree(scenario)
+    scenario.rename(scenario.with_name("macos-only"))
+    assert "extensions/molecule/macos-only has no verify.yml" in run().stderr  # on Linux too
+    shutil.rmtree(scenario.with_name("macos-only"))
     none = run()
     assert none.returncode == 0
     assert "no role is run here" in none.stdout

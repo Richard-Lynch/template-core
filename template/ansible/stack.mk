@@ -32,7 +32,7 @@ ansible-refresh: ## host: refresh trusted main archives or a proposed lock with 
 	@test -f .github/workflows/ansible-read.yml || { echo 'Prepare the private registry reader first' >&2; exit 1; }
 	@gh workflow run ansible-read.yml --ref main -f pr="$${PR:-}"
 
-ANSIBLE_GATE_GOALS := ansible-check ansible-lint ansible-test ansible-sanity test check update regenerate upgrade
+ANSIBLE_GATE_GOALS := ansible-check ansible-lint ansible-test ansible-sanity ansible-molecule test check update regenerate upgrade
 ifneq ($(wildcard ansible/registry.url),)
 ifneq ($(IN_DEVCONTAINER),1)
 # Activation runs the new gate inside the update. Stage before entering the container.

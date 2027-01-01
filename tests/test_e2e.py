@@ -1629,7 +1629,8 @@ SCENARIO = "extensions/molecule/default"
 
 def check_broken_roles(dc: Devcontainer, tasks: Path, gate: str) -> None:
     """The static gates fail a role that breaks a rule. The example's scenario passed in ``gate``,
-    and fails a role that changes something every time, and one that ignores its target's input
+    and fails a role that changes something every time, one that ignores its target's input, and a
+    verify that is turned off
     (https://github.com/code-is-magic/template-core/issues/511)."""
     assert f"{SCENARIO}: converged, changed nothing the second time, verified" in gate
     sound = tasks.read_text()
@@ -1641,11 +1642,16 @@ def check_broken_roles(dc: Devcontainer, tasks: Path, gate: str) -> None:
     for broken, step in ((always, "idempotence"), (deaf, "verify")):
         assert broken != sound
         tasks.write_text(broken)
-        with pytest.raises(
-            pytest.fail.Exception, match=rf"\+ molecule {step}[\s\S]*`molecule` failed"
-        ):
+        with pytest.raises(pytest.fail.Exception, match=f"`molecule {step}` failed"):
             dc.exec("make", "ansible-molecule")
     tasks.write_text(sound)
+    # Molecule itself skips a verify that is turned off, and exits 0
+    config = dc.workspace / "ansible" / SCENARIO / "molecule.yml"
+    kept = config.read_text()
+    config.write_text(kept + "  enabled: false\n")
+    with pytest.raises(pytest.fail.Exception, match="`molecule verify` ran no task on any target"):
+        dc.exec("make", "ansible-molecule")
+    config.write_text(kept)
 
 
 def check_operator(dc: Devcontainer, workspace: Path, tarball: str) -> None:
