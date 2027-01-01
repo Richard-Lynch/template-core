@@ -1,1 +1,0 @@
-The ansible stack runs the Molecule scenarios in `ansible/extensions/molecule/` as part of `make ansible-check` (`make ansible-molecule`), and `macos_ansible=true` runs them on a hosted Mac after a merge. A collection without that directory sees no change.
