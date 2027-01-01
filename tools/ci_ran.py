@@ -32,7 +32,7 @@ from datetime import UTC, date, datetime, timedelta
 from tests.kit.github_job import in_github_job
 from tools import full_run
 from tools.full_run import GhError, gh
-from tools.select_tests import E2E, FULL_RUNS, PR_SET, ROOT, Plan, changed_by_head, ci_plan
+from tools.select_tests import E2E, FULL_RUNS, PARTS, PR_SET, ROOT, Plan, changed_by_head, ci_plan
 
 RECORD = "template-core ran: "
 # A line of its own, after the time GitHub puts before each: not one quoted in other output.
@@ -82,8 +82,8 @@ def records(text: str) -> list[Json]:
 def produced(job: str, one: Json) -> Json:
     """The part of a record that this job, by its name in ci.yml, is there to produce."""
     kinds: tuple[str, ...] = ()
-    if job.startswith("gate / make check"):  # or check-full
-        kinds = ("combinations", "linted", "modules")
+    if job.startswith(("gate / make check", "tests ")):  # or check-full; the other parts
+        kinds = ("combinations", "linted", "modules", "parts", "collected")
     elif job.startswith("e2e "):
         kinds = ("tests",)
     if job.startswith(f"gate / {one.get('finished')}"):
@@ -134,6 +134,7 @@ def missing(plan: Plan, ran: list[Json]) -> list[str]:
         "combinations": chosen,
         "linted": linted,
         "modules": modules,
+        "parts": {f"{part} of {PARTS}" for part in range(1, PARTS + 1)},
         "tests": set(plan.e2e),
     }
     found = [
@@ -141,6 +142,11 @@ def missing(plan: Plan, ran: list[Json]) -> list[str]:
         for kind, want in wanted.items()
         for name in sorted(want - names(ran, kind))
     ]
+    # Each part takes its share of the tests it collected: of other tests, some would be in none. So
+    # each has to say which, and they have to agree.
+    silent = [one for one in ran if one.get("parts") and not one.get("collected")]
+    if silent or len(names(ran, "collected")) > 1:
+        found.append("collected: the parts did not show that they shared out the same tests")
     if len(chosen) < len(PR_SET):
         found.append(f"tests/kit/combos.json has {len(chosen)} of the PR set's {len(PR_SET)}")
     return found

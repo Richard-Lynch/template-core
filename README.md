@@ -206,7 +206,8 @@ plugin in [cc-marketplace](https://github.com/Richard-Lynch/cc-marketplace).
    `make test-selected` instead (D153, D156): the PR set of six combinations and the update
    regressions, or every combination of the tiers generated from each layer's `layer.toml` (single,
    all-but-one, pairwise, all), linted but for the pairwise rows, when the change needs that.
-   `make test-plan` says which. `make test-full` runs them all here, on purpose: it is heavy, so
+   `make test-plan` says which. There it runs one of four equal parts of them, and three more jobs
+   run the others (D233). `make test-full` runs them all here, on purpose: it is heavy, so
    narrow it to what your change touches, e.g. `make test-full ARGS="-k library"`, or
    `ARGS=tests/test_update.py` for the update regressions. The last lines of a run say which
    combinations it ran.
@@ -214,7 +215,7 @@ plugin in [cc-marketplace](https://github.com/Richard-Lynch/cc-marketplace).
    runs its full gate as CI does (failing on any warning line); then the app's smoke test, MCP
    bridge, `make` bridge, the rebuild guard and a worktree, and the library's matrix, build,
    versioned docs and API-break check. Each is removed by `make clean`, which must leave nothing.
-   It runs one test at a time; CI runs those the change can affect, as parallel jobs (D154, D156).
+   It runs one test at a time; CI runs those the change can affect, as parallel jobs (D156, D233).
    Every test ends with a line per step and its seconds, and the run with each test's setup, call
    and teardown.
 4. `make dogfood` after changing a file this repo shares (`tools/dogfood.py` names them) or the

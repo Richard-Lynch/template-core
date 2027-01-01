@@ -12,6 +12,6 @@ verifies = "a revision on the project's branch for the rows' changes; `alembic c
 skill = "template-db-migrations"
 how = "change the rows, `make db-revision MSG=...`, read it, commit; `make db-migrate` applies every head"
 tests = [
-  "tests/test_e2e.py::test_app",
+  "tests/test_e2e.py::test_app_modules",
   "tests/test_template.py::test_make_is_the_one_entrypoint",
 ]

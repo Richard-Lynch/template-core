@@ -57,6 +57,9 @@ setup: ## install dependencies and the git hooks (the devcontainer's postCreateC
 # picks `make test-selected` there. `CI` doesn't: it can be set in anyone's devcontainer.
 IN_GITHUB_JOB := $(shell python3 tests/kit/github_job.py)
 STARTED := $(shell date +%s)
+# CI shares the fast tests out over jobs (PARTS in tools/select_tests.py): the gate has part 1, and
+# ci.yml's `tests-<n>` jobs set the others.
+PART ?= $(if $(IN_GITHUB_JOB),1)
 check: lint fragments workflow-pins-check types $(if $(IN_GITHUB_JOB),test-selected,test) ## the gate: lint, the changelog fragments, the release pins, types, `make test` (in CI `make test-selected`); no docker
 	@python3 -m tools.ci_ran done check $(STARTED)
 
@@ -89,13 +92,13 @@ test: ## fast tests on one option combination, everything on: render, lint, cont
 	uv run pytest -m 'not e2e and not matrix and not update' $(ARGS)
 
 test-selected: ## the fast tests on the combinations this commit needs, and the update tests, as CI's gate runs them (D156)
-	uv run pytest -m 'not e2e' --combinations=selected $(ARGS)
+	uv run pytest -m 'not e2e' --combinations=selected $(if $(PART),--part=$(PART)) $(ARGS)
 
 test-full: ## the fast tests on every tier's combinations, and the update tests (heavy); ARGS="-k ..." or ARGS=tests/test_update.py
-	uv run pytest -m 'not e2e' --combinations=all $(ARGS)
+	uv run pytest -m 'not e2e' --combinations=all $(if $(PART),--part=$(PART)) $(ARGS)
 
 # One test at a time: each runs up to four containers. CI runs the same tests as parallel jobs, each
-# on its own runner (.github/workflows/ci.yml, D154); without ARGS this is the serial way to run all.
+# on its own runner (.github/workflows/ci.yml, D233); without ARGS this is the serial way to run all.
 e2e: ## render an app and a library and run their gates in their own devcontainers, as CI does: [ARGS=tests/test_e2e.py::test_web]
 	uv run pytest --not-the-gate=e2e -m e2e -n 0 --basetemp=.e2e --durations=0 --durations-min=1 $(ARGS)
 

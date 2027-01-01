@@ -30,6 +30,7 @@ COMBINATION = "combination"
 LINTED = "linted"
 RENDERED = "rendered"
 DESELECTED = "deselected"
+COLLECTED = "collected"
 # Why a test may skip itself in CI: it has nothing to check there. Any other skip is a lost test.
 MAY_SKIP = ("no python stack", "the job's own mount decides, whatever is set")
 SHOWN = 20
@@ -45,13 +46,17 @@ class Combinations:
         *,
         gate: bool,
         record: bool = False,
+        part: str = "",
     ) -> None:
-        """``chosen``: those CI's gate has to run (every one, if not given)."""
+        """``chosen``: those CI's gate has to run (every one, if not given); ``part``: which share
+        of the tests this run is, such as `2 of 4`."""
         self.ids = [combo.id for combo in combos]
         self.chosen = [combo.id for combo in (combos if chosen is None else chosen)]
         self.full_lint = [c.id for c in combos if c.full_lint and c.id in self.chosen]
         self.gate = gate
         self.record = record
+        self.part = part
+        self.collected: set[str] = set()  # what the workers shared out: one digest
         self.passed: set[str] = set()  # tests, without their parameters
         self.ran: set[str] = set()
         self.linted: set[str] = set()
@@ -62,7 +67,9 @@ class Combinations:
 
     def pytest_testnodedown(self, node: object) -> None:
         """An xdist worker ended."""
-        self.deselected.update(getattr(node, "workeroutput", {}).get(DESELECTED, ()))
+        output = getattr(node, "workeroutput", {})
+        self.deselected.update(output.get(DESELECTED, ()))
+        self.collected.update(output.get(COLLECTED, ()))
 
     def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
         if report.passed and report.when == "call":
@@ -120,6 +127,8 @@ class Combinations:
             linted=[i for i in self.ids if i in self.linted],
             modules=sorted({test.split("::")[0] for test in self.passed}) if self.gate else [],
             tests=[] if self.gate else sorted(self.passed),
+            parts=[self.part] if self.part else [],
+            collected=sorted(self.collected),
         )
 
     @pytest.hookimpl(trylast=True)

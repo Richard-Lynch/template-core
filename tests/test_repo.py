@@ -26,7 +26,7 @@ from tools.dogfood import (
     render_scaffold,
     web_hello_sources,
 )
-from tools.select_tests import FULL_RUNS, e2e_stacks
+from tools.select_tests import FULL_RUNS, PARTS, e2e_stacks
 
 E2E_CHECK = "make e2e (devcontainer)"  # the required check
 
@@ -187,6 +187,11 @@ def e2e_jobs(jobs: dict[str, Job]) -> dict[str, Job]:
     return {name: job for name, job in jobs.items() if "make e2e" in json.dumps(job.get("steps"))}
 
 
+def part_jobs(jobs: dict[str, Job]) -> dict[str, Job]:
+    """The jobs that run a part of the gate's tests, beside the gate itself."""
+    return {name: job for name, job in jobs.items() if "PART" in job.get("env", {})}
+
+
 def assert_only_an_earlier_run_skips(name: str, job: Job) -> None:
     assert job.get("needs") == "already", f"{name} has needs: {job.get('needs')}"
     assert job.get("if") == UNLESS_TESTED, f"{name} has if: {job.get('if')}"
@@ -228,7 +233,7 @@ def assert_e2e_check_reads_every_job(jobs: dict[str, Job]) -> None:
     """GitHub counts a skipped required check as passed, so the job with its name always runs, and
     fails on any other result than success of any one job: failed, cancelled, never started."""
     (check,) = [job for job in jobs.values() if job.get("name") == E2E_CHECK]
-    names = {"gate", *e2e_jobs(jobs)}
+    names = {"gate", *part_jobs(jobs), *e2e_jobs(jobs)}
     assert set(check["needs"]) == {"already", *names}, (
         "the required check needs every end-to-end job"
     )
@@ -263,6 +268,23 @@ def assert_e2e_check_reads_every_job(jobs: dict[str, Job]) -> None:
     assert not passes(skipped | {"gate": "failure"}, "5")
 
 
+def test_the_gate_and_the_other_parts_run_every_test_once(ci_jobs: dict[str, Job]) -> None:
+    """tools/ci_ran.py checks that each part ran; here, that nothing can skip or excuse one."""
+    found = part_jobs(ci_jobs)
+    assert [job["env"] for job in found.values()] == [
+        {"PART": str(part)} for part in range(2, PARTS + 1)
+    ]
+    keys = {"name", "needs", "if", "runs-on", "timeout-minutes", "permissions", "env", "steps"}
+    for name, job in found.items():
+        assert_only_an_earlier_run_skips(name, job)
+        assert set(job) == keys, name
+        assert job["name"].startswith("tests "), "as tools/ci_ran.py knows them"
+        assert all(set(step) == {"uses", "with"} for step in job["steps"]), name
+        full = " || ".join(f"github.event_name == '{event}'" for event in FULL_RUNS)
+        target = f"${{{{ ({full}) && 'test-full' || 'test-selected' }}}}"
+        assert job["steps"][-1]["with"]["run"] == f"make {target} PART=${{{{ env.PART }}}}"
+
+
 def test_every_e2e_test_is_in_exactly_one_ci_job(ci_jobs: dict[str, Job]) -> None:
     assert_e2e_tests_run_once(ci_jobs)
 
@@ -292,7 +314,7 @@ def test_without_an_answer_no_earlier_run_is_relied_on(
 
 def test_the_e2e_guard_sees_a_test_in_no_job_or_two(ci_jobs: dict[str, Job]) -> None:
     app, web = ci_jobs["e2e-app"], ci_jobs["e2e-web"]
-    test, others = app["env"]["TESTS"], web["env"]["TESTS"]
+    test, others = app["env"]["TESTS"].split()[0], web["env"]["TESTS"]
     web["env"]["TESTS"] = f"{others} {test}"
     with pytest.raises(AssertionError, match="exactly one job"):
         assert_e2e_tests_run_once(ci_jobs)
