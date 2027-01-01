@@ -6,6 +6,12 @@ versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by 
 
 ## [2.15.0] - 2027-01-01
 
+Take it with `make update VERSION=v2.15.0`, or let Renovate open the pull request.
+
+**Ansible collections.** Nothing to do. To have your roles run in the gate, add scenarios in
+`ansible/extensions/molecule/`; `docs/template/ansible.md` says how, and how to run them on a hosted
+Mac as well. Scenarios in `roles/<role>/molecule/` are left to whatever runs them today.
+
 ### Added
 
 - The ansible stack runs the Molecule scenarios in `ansible/extensions/molecule/` as part of `make ansible-check` (`make ansible-molecule`), and `macos_ansible=true` runs them on a hosted Mac after a merge. A collection without that directory sees no change. (#629)
