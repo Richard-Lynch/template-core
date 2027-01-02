@@ -459,6 +459,47 @@ def test_editor_settings_from_before_the_template_s_survive(tmp_path: Path) -> N
     assert editor_projects(out) == ["python"]
 
 
+@pytest.mark.parametrize("rule", [".vscode/", ".vscode/settings.json"])
+@pytest.mark.parametrize("stacks", [[], ["python"]], ids=["blank", "python"])
+def test_a_repo_that_ignores_editor_settings_sets_up_without_them(
+    tmp_path: Path, stacks: list[str], rule: str
+) -> None:
+    """https://github.com/code-is-magic/template-core/issues/632: the update writes the file, the
+    repo's own rule keeps it out of the commit, and a checkout of that commit (CI's) has none. Its
+    `make setup` ends with tools/editor.py all the same. The rule is the repo's to keep."""
+    repo = TemplateRepo.at(tmp_path / "template-core", BEFORE_EDITOR)
+    out = released_project(repo, tmp_path / "p", stacks=stacks)
+    ignore = out / ".gitignore"
+    ignore.write_text(ignore.read_text() + f"{rule}\n")
+    commit(out, "editor settings are each person's own here")
+    repo.release_working_tree("v1.1.0")
+
+    update(out)
+    commit(out, "take v1.1.0")  # what git sees, as Renovate commits it
+
+    assert_no_conflicts(out)
+    assert ignore.read_text().endswith(f"{rule}\n")
+    assert_exists(out, ".vscode/settings.json", "tools/editor.py")
+    assert ".vscode" not in git(out, "ls-files")
+    checkout = tmp_path / "ci"
+    git(tmp_path, "clone", "--quiet", str(out), str(checkout))
+    assert_absent(checkout, ".vscode")
+    # `make setup`'s last steps (tests/test_editor.py has their order)
+    for action in ("sync", "check"):
+        done = subprocess.run(
+            [sys.executable, "tools/editor.py", action],
+            cwd=checkout,
+            env=devcontainer_env(checkout),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert done.returncode == 0, done.stderr
+        assert "the repo's ignore rules keep it out of git" in done.stdout
+    if not stacks:  # all of it: without a stack, setup installs nothing
+        assert "keep it out of git" in make(checkout, "setup")
+
+
 DESTINATIONS = ("publish_github_ansible", "publish_galaxy_ansible")
 
 

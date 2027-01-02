@@ -323,6 +323,11 @@ devcontainer, in the first checkout and in every worktree; the environment there
 - `.vscode/settings.json` is yours to add to, comments included: an update merges the template's
   changes into it. If your repo had the file before the template did, that update leaves a conflict in
   it: keep both sides' settings.
+- If your repo's own ignore rules hide `.vscode/settings.json` from git (a `.vscode/` line in
+  `.gitignore`, say), its editor settings are each checkout's own. An update still writes the file
+  where it runs, but no commit carries it; in a checkout without it (CI's, a new clone) `make setup`
+  and `make editor-check` say so and make or check no environment. Take the rule away and commit the
+  file to share the settings.
 - An environment is never shared: the check and `make editor` refuse a `.venv` that is a link, or
   whose programs are another checkout's (a copied checkout's, say), and change nothing there.
 

@@ -205,6 +205,64 @@ def test_check_says_what_the_editor_has(tmp_path: Path, editor: Editor) -> None:
         assert said in done.stdout
 
 
+def without_settings(out: Path, rule: str) -> Path:
+    """The populated fixture as a git repo: .gitignore ends with ``rule``, the settings are gone."""
+    own_project(out)
+    ignore = out / ".gitignore"
+    ignore.write_text(ignore.read_text() + rule)
+    subprocess.run(["git", "init", "--quiet", str(out)], check=True)
+    (out / ".vscode" / "settings.json").unlink()
+    return out
+
+
+@pytest.mark.parametrize("action", ["sync", "check"])
+@pytest.mark.parametrize("rule", [".vscode/\n", ".vscode/settings.json\n", "/.vscode/*\n"])
+def test_a_repo_that_ignores_the_settings_needs_none(
+    tmp_path: Path, editor: Editor, action: str, rule: str
+) -> None:
+    """https://github.com/code-is-magic/template-core/issues/632: such a repo's checkouts (CI's)
+    never have the file, and `make setup` must pass there. Nothing is made or written."""
+    out = without_settings(tmp_path / "out", rule)
+    done = editor(out, action)
+    assert done.returncode == 0, done.stderr
+    assert "the repo's ignore rules keep it out of git" in done.stdout
+    assert not (out / ".vscode" / "settings.json").exists()
+    assert not (tmp_path / "calls").exists()  # uv was not asked
+
+
+@pytest.mark.parametrize("action", ["sync", "check"])
+@pytest.mark.parametrize("how", ["no-rule", "a-person-s-rule", "tracked", "no-repo"])
+def test_settings_that_are_gone_for_another_reason_still_fail(
+    tmp_path: Path, editor: Editor, action: str, how: str
+) -> None:
+    """Only the repo's own rule says that the file is meant to be absent: one person's ignore file
+    for every repo doesn't, a rule can't hide a file git tracks, and outside a repo there's none."""
+    out = tmp_path / "out"
+    home = tmp_path / "home"
+    (home / "config" / "git").mkdir(parents=True)
+    # git's own default place for a person's rules: no configuration names it
+    env = {"HOME": str(home), "XDG_CONFIG_HOME": str(home / "config")}
+    if how == "tracked":
+        own_project(out)
+        subprocess.run(["git", "init", "--quiet", str(out)], check=True)
+        subprocess.run(["git", "add", "--force", ".vscode/settings.json"], cwd=out, check=True)
+        ignore = out / ".gitignore"
+        ignore.write_text(ignore.read_text() + ".vscode/\n")
+        (out / ".vscode" / "settings.json").unlink()
+    else:
+        without_settings(out, "")
+    if how == "a-person-s-rule":
+        (home / "config" / "git" / "ignore").write_text(".vscode/\n")
+        asked = ["git", "check-ignore", "--quiet", ".vscode/settings.json"]
+        assert subprocess.run(asked, cwd=out, env=os.environ | env, check=False).returncode == 0
+    if how == "no-repo":
+        shutil.rmtree(out / ".git")
+        env["GIT_CEILING_DIRECTORIES"] = str(tmp_path)
+    done = editor(out, action, **env)
+    assert done.returncode == 1
+    assert ".vscode/settings.json is gone" in done.stderr
+
+
 def test_a_second_checkout_has_its_own(tmp_path: Path, editor: Editor) -> None:
     """The environment of one checkout is no answer for another."""
     first = own_project(tmp_path / "first")

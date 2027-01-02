@@ -12,6 +12,9 @@ own (`make editor`), in the devcontainer this checkout's volume, mounted over it
 
 `check` reads the settings the editor reads and asks the interpreters they name, so a green check is
 about the environment in use, not about another one. It needs no credentials. Stdlib only; needs uv.
+
+A repo whose own ignore rules hide the file from git keeps its editor settings to each checkout: a
+checkout without the file (CI's, a new clone) then has no environment to make or check here.
 """
 
 import json
@@ -96,6 +99,20 @@ def plain(text: str) -> str:
         return match[0] if match[0].startswith('"') else " " + "\n" * match[0].count("\n")
 
     return TRAILING_COMMA.sub(blank, COMMENT.sub(blank, text))
+
+
+def kept_out_of_git() -> bool:
+    """Whether the repo's own ignore rules hide the settings, so that no checkout has them from git.
+
+    The rules of the repo alone: what one person's global ignore file says is no choice of the
+    repo's. A tracked file is never ignored, whatever the rules say.
+    """
+    if not shutil.which("git"):
+        return False
+    rules = ["-c", f"core.excludesFile={os.devnull}"]
+    ask = ["git", *rules, "check-ignore", "--quiet", "--", SETTINGS.relative_to(ROOT).as_posix()]
+    # 0: ignored. 1: not ignored. Anything else (no repo here): no rule is known to hide it.
+    return subprocess.run(ask, cwd=ROOT, capture_output=True, check=False).returncode == 0
 
 
 def read_settings() -> Settings:
@@ -329,6 +346,13 @@ def main(argv: list[str]) -> int:
         print(__doc__, file=sys.stderr)
         return 2
     failed = 0
+    if not SETTINGS.exists() and kept_out_of_git():
+        print(
+            ".vscode/settings.json is not in this checkout and the repo's ignore rules keep it out "
+            "of git: its editor settings are each checkout's own, and there is none to make an "
+            "environment for"
+        )
+        return 0
     try:
         settings = read_settings()
         for setting, path in settings.interpreters.items():
