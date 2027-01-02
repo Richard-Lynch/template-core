@@ -78,6 +78,13 @@ def ansible_command(project: Path, config: Path | None, of: Path | None = None) 
 type Editor = Callable[..., subprocess.CompletedProcess[str]]
 
 
+def own_git() -> dict[str, str]:
+    """The environment without the GIT_* of whoever runs the tests, and without the system's
+    configuration: git then acts on the directory it is run in, by that directory's rules."""
+    kept = {k: v for k, v in clean_env().items() if not k.startswith("GIT_")}
+    return kept | {"GIT_CONFIG_NOSYSTEM": "1"}
+
+
 @pytest.fixture
 def editor(tmp_path: Path) -> Editor:
     """Runs a checkout's own tools/editor.py, with the stand-in for uv."""
@@ -87,12 +94,8 @@ def editor(tmp_path: Path) -> Editor:
     (fake / "uv").chmod(0o755)
 
     def run(out: Path, action: str, **env: str) -> subprocess.CompletedProcess[str]:
-        # no GIT_* of whoever runs the tests: editor.py asks git about the checkout it is in
-        base = {
-            k: v
-            for k, v in clean_env().items()
-            if k != "IN_DEVCONTAINER" and not k.startswith("GIT_")
-        } | {"GIT_CONFIG_NOSYSTEM": "1"}
+        # editor.py asks git about the checkout it is in
+        base = {k: v for k, v in own_git().items() if k != "IN_DEVCONTAINER"}
         path = {"PATH": f"{fake}{os.pathsep}{os.environ['PATH']}", "CALLS": str(tmp_path / "calls")}
         return subprocess.run(
             [sys.executable, "tools/editor.py", action],
@@ -215,7 +218,7 @@ def without_settings(out: Path, rule: str) -> Path:
     own_project(out)
     ignore = out / ".gitignore"
     ignore.write_text(ignore.read_text() + rule)
-    subprocess.run(["git", "init", "--quiet", str(out)], check=True)
+    subprocess.run(["git", "init", "--quiet", str(out)], env=own_git(), check=True)
     (out / ".vscode" / "settings.json").unlink()
     return out
 
@@ -236,12 +239,15 @@ def test_a_repo_that_ignores_the_settings_needs_none(
 
 
 @pytest.mark.parametrize("action", ["sync", "check"])
-@pytest.mark.parametrize("how", ["no-rule", "a-person-s-rule", "tracked", "no-repo"])
+@pytest.mark.parametrize(
+    "how", ["no-rule", "a-person-s-rule", "another-repo-s-rule", "tracked", "no-repo"]
+)
 def test_settings_that_are_gone_for_another_reason_still_fail(
     tmp_path: Path, editor: Editor, action: str, how: str
 ) -> None:
     """Only the repo's own rule says that the file is meant to be absent: one person's ignore file
-    for every repo doesn't, a rule can't hide a file git tracks, and outside a repo there's none."""
+    for every repo doesn't, nor does the rule of another repo that the caller's environment names;
+    a rule can't hide a file git tracks, and outside a repo there's none."""
     out = tmp_path / "out"
     home = tmp_path / "home"
     (home / "config" / "git").mkdir(parents=True)
@@ -249,8 +255,9 @@ def test_settings_that_are_gone_for_another_reason_still_fail(
     env = {"HOME": str(home), "XDG_CONFIG_HOME": str(home / "config")}
     if how == "tracked":
         own_project(out)
-        subprocess.run(["git", "init", "--quiet", str(out)], check=True)
-        subprocess.run(["git", "add", "--force", ".vscode/settings.json"], cwd=out, check=True)
+        subprocess.run(["git", "init", "--quiet", str(out)], env=own_git(), check=True)
+        add = ["git", "add", "--force", ".vscode/settings.json"]
+        subprocess.run(add, cwd=out, env=own_git(), check=True)
         ignore = out / ".gitignore"
         ignore.write_text(ignore.read_text() + ".vscode/\n")
         (out / ".vscode" / "settings.json").unlink()
@@ -260,9 +267,13 @@ def test_settings_that_are_gone_for_another_reason_still_fail(
         (home / "config" / "git" / "ignore").write_text(".vscode/\n")
         asked = ["git", "check-ignore", "--quiet", ".vscode/settings.json"]
         # the premise, in the environment editor.py gets: git alone would call the file ignored
-        own = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-        own |= env | {"GIT_CONFIG_NOSYSTEM": "1"}
-        assert subprocess.run(asked, cwd=out, env=own, check=False).returncode == 0
+        assert subprocess.run(asked, cwd=out, env=own_git() | env, check=False).returncode == 0
+    if how == "another-repo-s-rule":
+        other = without_settings(tmp_path / "other", ".vscode/\n")
+        env |= {"GIT_DIR": str(other / ".git"), "GIT_WORK_TREE": str(other)}
+        asked = ["git", "check-ignore", "--quiet", ".vscode/settings.json"]
+        # the premise: with these, git answers for the other repo from any directory
+        assert subprocess.run(asked, cwd=out, env=own_git() | env, check=False).returncode == 0
     if how == "no-repo":
         shutil.rmtree(out / ".git")
         env["GIT_CEILING_DIRECTORIES"] = str(tmp_path)

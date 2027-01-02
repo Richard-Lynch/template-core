@@ -35,6 +35,9 @@ PYTHON = Path(".venv", "bin", "python")
 SHOWN = ("ansible-core", "ansible-lint", "ruff", "pyrefly")
 IN_DEVCONTAINER = os.environ.get("IN_DEVCONTAINER") == "1"
 FIX = "run `make setup`" if IN_DEVCONTAINER else "run `make editor`"
+# What tells git which repository and work tree to use, whatever directory it runs in: a
+# caller's (a hook's, a wrapper's) may be another checkout's.
+ELSEWHERE = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_PREFIX")
 # Run by the interpreter that is asked: where its environment is, and what is installed there.
 PROBE = """
 import importlib.metadata as m, json, platform, sys, sysconfig
@@ -105,13 +108,15 @@ def kept_out_of_git() -> bool:
     """Whether the repo's own ignore rules hide the settings, so that no checkout has them from git.
 
     The rules of the repo alone: what one person's global ignore file says is no choice of the
-    repo's. A tracked file is never ignored, whatever the rules say.
+    repo's. A tracked file is never ignored, whatever the rules say. The repo is the one this
+    file is in, found from here and not from the caller's environment.
     """
     if not shutil.which("git"):
         return False
     rules = ["-c", f"core.excludesFile={os.devnull}"]
     ask = ["git", *rules, "check-ignore", "--quiet", "--", SETTINGS.relative_to(ROOT).as_posix()]
-    done = subprocess.run(ask, cwd=ROOT, capture_output=True, text=True, check=False)
+    here = {key: value for key, value in os.environ.items() if key not in ELSEWHERE}
+    done = subprocess.run(ask, cwd=ROOT, env=here, capture_output=True, text=True, check=False)
     if done.returncode not in (0, 1):  # 0: ignored. 1: not ignored. Else git has no answer.
         why = done.stderr.strip() or f"exit {done.returncode}"
         print(f"editor.py: git could not say whether the repo ignores it: {why}", file=sys.stderr)
