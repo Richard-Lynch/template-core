@@ -4,6 +4,17 @@ The template's releases: `v*` tags on main (v2.2.0 to v2.7.0 on the branch `v2`,
 `make update VERSION=vX.Y.Z`. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions: [SemVer](https://semver.org). Releases before v1.2.3 are described by their tags' commits.
 
+## [2.15.1] - 2027-01-02
+
+Take it with `make update VERSION=v2.15.1`, or let Renovate open the pull request.
+
+Nothing to do. A repo that ignores `.vscode/` or `.vscode/settings.json` keeps its rule: its update
+pull request, which failed in `make setup`, now gets past it.
+
+### Fixed
+
+- `make setup` passes in a repo whose own ignore rules keep `.vscode/settings.json` out of git: a checkout without the file (CI's, after an update that brought it) has no editor environment to make or check, instead of failing with `.vscode/settings.json is gone`. The check writes nothing and the repo keeps its rule. An update run in your own checkout still replaces or removes an ignored file of yours (https://github.com/code-is-magic/template-core/issues/652): keep a copy first. (#651)
+
 ## [2.15.0] - 2027-01-01
 
 Take it with `make update VERSION=v2.15.0`, or let Renovate open the pull request.
