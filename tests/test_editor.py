@@ -87,7 +87,12 @@ def editor(tmp_path: Path) -> Editor:
     (fake / "uv").chmod(0o755)
 
     def run(out: Path, action: str, **env: str) -> subprocess.CompletedProcess[str]:
-        base = {k: v for k, v in clean_env().items() if k != "IN_DEVCONTAINER"}
+        # no GIT_* of whoever runs the tests: editor.py asks git about the checkout it is in
+        base = {
+            k: v
+            for k, v in clean_env().items()
+            if k != "IN_DEVCONTAINER" and not k.startswith("GIT_")
+        } | {"GIT_CONFIG_NOSYSTEM": "1"}
         path = {"PATH": f"{fake}{os.pathsep}{os.environ['PATH']}", "CALLS": str(tmp_path / "calls")}
         return subprocess.run(
             [sys.executable, "tools/editor.py", action],
@@ -254,13 +259,20 @@ def test_settings_that_are_gone_for_another_reason_still_fail(
     if how == "a-person-s-rule":
         (home / "config" / "git" / "ignore").write_text(".vscode/\n")
         asked = ["git", "check-ignore", "--quiet", ".vscode/settings.json"]
-        assert subprocess.run(asked, cwd=out, env=os.environ | env, check=False).returncode == 0
+        # the premise, in the environment editor.py gets: git alone would call the file ignored
+        own = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        own |= env | {"GIT_CONFIG_NOSYSTEM": "1"}
+        assert subprocess.run(asked, cwd=out, env=own, check=False).returncode == 0
     if how == "no-repo":
         shutil.rmtree(out / ".git")
         env["GIT_CEILING_DIRECTORIES"] = str(tmp_path)
     done = editor(out, action, **env)
     assert done.returncode == 1
     assert ".vscode/settings.json is gone" in done.stderr
+    # git's own words when it has no answer, and only then
+    assert ("git could not say" in done.stderr) is (how == "no-repo"), done.stderr
+    if how == "no-repo":
+        assert "not a git repository" in done.stderr
 
 
 def test_a_second_checkout_has_its_own(tmp_path: Path, editor: Editor) -> None:

@@ -111,8 +111,11 @@ def kept_out_of_git() -> bool:
         return False
     rules = ["-c", f"core.excludesFile={os.devnull}"]
     ask = ["git", *rules, "check-ignore", "--quiet", "--", SETTINGS.relative_to(ROOT).as_posix()]
-    # 0: ignored. 1: not ignored. Anything else (no repo here): no rule is known to hide it.
-    return subprocess.run(ask, cwd=ROOT, capture_output=True, check=False).returncode == 0
+    done = subprocess.run(ask, cwd=ROOT, capture_output=True, text=True, check=False)
+    if done.returncode not in (0, 1):  # 0: ignored. 1: not ignored. Else git has no answer.
+        why = done.stderr.strip() or f"exit {done.returncode}"
+        print(f"editor.py: git could not say whether the repo ignores it: {why}", file=sys.stderr)
+    return done.returncode == 0
 
 
 def read_settings() -> Settings:
